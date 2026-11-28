@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=ATOMIC
+Comment=ATOMIC Desktop Environment
+Exec=/usr/local/bin/rosella-session
+Type=Application
+DesktopNames=Rosella

@@ -1,0 +1,161 @@
+/* Local editor styles: rooted in the editor or its namespaced teleported toast. */
+
+body:has(> #app > .katana-editor) { margin: 0; background: #141619; }
+
+.katana-editor {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #e9e7e2;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  color-scheme: dark;
+  container-type: inline-size;
+  --accent: #e9aa70;
+  --muted: #a5a7aa;
+  --border: #34363a;
+}
+.katana-editor * { box-sizing: border-box; }
+.katana-editor { margin: 0; min-width: 0; width: 100%; min-height: 100%; }
+.katana-editor button, .katana-editor input, .katana-editor select { font: inherit; }
+.katana-editor button, .katana-editor input[type="text"], .katana-editor select { min-height: 42px; border: 1px solid #484a4d; border-radius: 7px; }
+.katana-editor button { padding: 9px 15px; background: #303236; color: #f2eee9; cursor: pointer; font-size: .84rem; font-weight: 650; transition: background .15s, border-color .15s; }
+.katana-editor button:hover:not(:disabled) { background: #3d3f43; border-color: #87888a; }
+.katana-editor button:disabled, .katana-editor input:disabled, .katana-editor select:disabled { opacity: .45; cursor: not-allowed; }
+.katana-editor button.primary { background: var(--accent); border-color: var(--accent); color: #251d17; }
+.katana-editor button.primary:hover:not(:disabled) { background: #fac38f; border-color: #fac38f; }
+.katana-editor button.quiet { background: transparent; border-color: transparent; }
+.katana-editor button.quiet:hover:not(:disabled) { background: #2e3033; }
+.katana-editor button.danger { color: #efa99b; }
+.katana-editor :focus-visible { outline: 3px solid #f2bf8c; outline-offset: 3px; }
+.katana-editor input[type="text"], .katana-editor select { background: #17191c; color: #eeeae5; padding: 9px 12px; width: 100%; }
+.katana-editor input::placeholder { color: #8b8e92; }
+.katana-editor h1, .katana-editor h2, .katana-editor h3, .katana-editor h4, .katana-editor p { margin: 0; }
+.katana-editor h2 { font-size: clamp(1.8rem, 3vw, 2.45rem); font-weight: 650; letter-spacing: -.045em; margin: 8px 0 12px; }
+.katana-editor h3 { font-size: 1.17rem; font-weight: 600; letter-spacing: -.02em; }
+.katana-editor p { line-height: 1.6; }
+.katana-editor small { line-height: 1.5; }
+.katana-editor .app-shell { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 100dvh; padding: 12px 16px; }
+.katana-editor main { min-height: 0; }
+.katana-editor .topbar { padding-bottom: 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid var(--border); }
+.katana-editor .brand { display: flex; gap: 14px; align-items: center; }
+.katana-editor .brand-mark { display: grid; place-items: center; width: 46px; height: 46px; border: 1px solid #e9aa705c; border-radius: 12px; background: #e9aa701a; color: var(--accent); font-family: "Katana Brush", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", "Hiragino Kaku Gothic ProN", sans-serif; font-size: 30px; font-weight: 400; font-style: normal; line-height: 1; flex-shrink: 0; }
+/* Optical centring: the Japanese glyph sits below its font line-box centre. */
+.katana-editor .brand-glyph { display: block; transform: translateY(-2px); }
+.katana-editor .brand > div { display: flex; flex-direction: column; justify-content: center; gap: 4px; font-family: var(--font-body, ui-sans-serif, system-ui, sans-serif); }
+.katana-editor .brand h1 { font-size: 23px; letter-spacing: .025em; line-height: 1.2; margin: 0; font-weight: 700; }
+.katana-editor .brand p { font-size: 10px; letter-spacing: .13em; line-height: 1.2; text-transform: uppercase; color: var(--muted); margin: 0; }
+.katana-editor .connection-actions { display: flex; align-items: center; gap: 8px; }
+.katana-editor .connection { font-size: .8rem; color: var(--muted); margin-right: 12px; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+.katana-editor .connection > span { width: 6px; height: 6px; background: #a5a7aa; border-radius: 50%; flex-shrink: 0; }
+.katana-editor .connection.connected > span { background: #a7c8a6; box-shadow: 0 0 0 4px #a7c8a611; }
+.katana-editor .workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.katana-editor .card { background: #1e2024; border: 1px solid var(--border); border-radius: 13px; padding: 18px; min-width: 0; }
+.katana-editor .library { display: flex; flex-direction: column; min-height: 0; max-height: min(36dvh, 320px); padding: 14px; }
+@container (min-width: 680px) {
+  .katana-editor .app-shell { height: 100dvh; }
+  .katana-editor .workspace {
+    height: 100%;
+    grid-template-columns: clamp(196px, 20%, 230px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .katana-editor .library { align-self: stretch; max-height: none; }
+}
+.katana-editor .card-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; gap: 10px; }
+.katana-editor .muted { color: var(--muted); }
+.katana-editor .compact { font-size: .78rem; margin-bottom: 25px; }
+.katana-editor .compact strong { color: #c5c4c0; font-weight: 500; }
+.katana-editor .controls-grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px 8px; }
+.katana-editor .parameter-heading { display: flex; gap: 5px; align-items: baseline; flex-wrap: wrap; justify-content: space-between; margin-bottom: 12px; }
+.katana-editor .parameter label { font-size: .84rem; font-weight: 500; }
+.katana-editor .parameter output { font-size: .8rem; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.katana-editor .parameter output span { font-size: .66rem; }
+.katana-editor .parameter select { font-size: .8rem; padding-left: 6px; }
+.katana-editor .controls-grid.option-controls { column-gap: 24px; }
+.katana-editor .vertical-range { display: grid; grid-template-columns: 28px minmax(0, 1fr); }
+.katana-editor .parameter input[type="range"] { grid-column: 1; grid-row: 1; writing-mode: vertical-lr; direction: rtl; width: 28px; height: 160px; accent-color: var(--accent); margin: 0; cursor: pointer; }
+.katana-editor .parameter .range-labels { grid-column: 2; grid-row: 1; margin-left: 6px; display: flex; flex-direction: column; justify-content: space-between; color: #929599; font-size: .62rem; }
+.katana-editor .tone-toolbar { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+.katana-editor .effect-tabs { display: flex; gap: 5px; flex-wrap: wrap; }
+.katana-editor .effect-tabs button, .katana-editor .harmony-views button { font-size: .76rem; background: transparent; border-color: transparent; padding: 6px 10px; }
+.katana-editor .effect-tabs button[aria-selected="true"], .katana-editor .harmony-views button[aria-pressed="true"] { background: #3a3027; border-color: #79624e; color: #eeeae5; }
+.katana-editor .effect-tabs button.enabled { color: var(--accent); }
+.katana-editor .harmony-views { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.katana-editor .empty { color: var(--muted); font-size: .83rem; padding: 12px 0; }
+.katana-editor .preset-list { min-height: 0; margin: 0 -8px; padding: 0 8px; list-style: none; overflow-y: auto; overscroll-behavior-y: contain; }
+.katana-editor .preset-row, .katana-editor .rename-form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px; align-items: center; }
+.katana-editor .preset-row { padding: 3px 0; }
+.katana-editor .preset-row + .preset-row { border-top: 1px solid var(--border); }
+.katana-editor .rename-form { grid-column: 1 / -1; }
+.katana-editor .preset-row button, .katana-editor .rename-form input { min-height: 34px; }
+.katana-editor .preset-open { display: flex; align-items: center; justify-content: space-between; min-width: 0; gap: 5px; padding: 3px 4px; text-align: left; font-size: .82rem; background: transparent; border-color: transparent; }
+.katana-editor .preset-open:disabled { opacity: 1; color: var(--muted); }
+.katana-editor .preset-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.katana-editor .preset-icon { display: grid; place-items: center; width: 30px; padding: 0; }
+.katana-editor .preset-icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.katana-editor .rename-form input { min-width: 0; padding: 3px 5px; font-size: .82rem; }
+@media (max-width: 540px) {
+.katana-editor .topbar { gap: 10px; }
+.katana-editor .brand { gap: 8px; }
+.katana-editor .connection-actions { flex-wrap: wrap; justify-content: flex-end; }
+.katana-editor .connection { flex-basis: 100%; justify-content: flex-end; margin-right: 0; font-size: .75rem; }
+.katana-editor .connection-actions button { padding: 7px 9px; white-space: nowrap; }
+}
+
+.katana-editor .effect-toggle.active { background: #3a3027; border-color: var(--accent); color: var(--accent); }
+.katana-editor .effect-toggle:focus-visible { outline: 3px solid #f2bf8c; outline-offset: 3px; }
+
+.katana-editor .controls-grid .parameter { width: 80px; max-width: 100%; min-width: 0; }
+.katana-editor .controls-grid .option-parameter { width: 168px; }
+.katana-editor .controls-grid .parameter-heading { justify-content: flex-start; text-align: left; }
+.katana-editor .controls-grid .parameter-heading label { font-size: .72rem; line-height: 1.35; overflow-wrap: anywhere; }
+.katana-editor .controls-grid .fader-parameter .parameter-heading { min-height: 3em; align-items: flex-end; justify-content: flex-start; text-align: left; }
+.katana-editor .fader-parameter output { display: block; text-align: left; margin-top: 10px; font-size: .75rem; white-space: normal; overflow-wrap: anywhere; }
+
+.katana-editor .control-rows { display: flex; flex-direction: column; gap: 16px; }
+.katana-editor .tone-editor .controls-grid { gap: 12px 8px; }
+.katana-editor .tone-editor .fader-parameter { width: clamp(62px, 8cqw, 80px); }
+.katana-editor .tone-editor .option-controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(95px, 20%, 168px)), 1fr)); align-items: stretch; }
+.katana-editor .tone-editor .option-controls .option-parameter { display: flex; flex-direction: column; width: 100%; max-width: 168px; }
+.katana-editor .tone-editor .option-controls .option-parameter > :is(select, button) { margin-top: auto; }
+.katana-editor .tone-editor .parameter input[type="range"] { height: clamp(75px, calc((100dvh - 310px) / 3), 160px); }
+.katana-editor .tone-editor .compact-fader { width: clamp(50px, 7cqw, 76px); }
+.katana-editor .tone-editor .compact-fader .parameter-heading { min-height: 2rem; margin-bottom: 5px; }
+.katana-editor .tone-editor .compact-fader input[type="range"] { height: clamp(46px, calc((100dvh - 460px) / 2), 124px); }
+.katana-editor .tone-editor .compact-fader output { margin-top: 5px; }
+@media (max-height: 640px) {
+  .katana-editor .tone-editor { padding: 10px 14px; }
+  .katana-editor .tone-toolbar { padding-bottom: 8px; margin-bottom: 10px; }
+  .katana-editor .effect-tabs { gap: 3px; }
+  .katana-editor .effect-tabs button { padding-inline: 6px; }
+  .katana-editor .tone-editor .control-rows { gap: 12px; }
+  .katana-editor .tone-editor button, .katana-editor .tone-editor select { min-height: 34px; }
+  .katana-editor .tone-editor .parameter-heading { margin-bottom: 6px; }
+  .katana-editor .tone-editor .fader-parameter:not(.compact-fader) output { margin-top: 6px; }
+}
+@container (width < 680px) {
+  .katana-editor .tone-editor .parameter input[type="range"] { height: clamp(70px, 12dvh, 112px); }
+}
+.katana-editor .usb-muted { color: #ffad9e; }
+
+.katana-editor .usb-audio-dialog { margin: auto; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 24px; border: 1px solid var(--border); border-radius: 13px; background: #1e2024; color: inherit; }
+.katana-editor .usb-audio-dialog::backdrop { background: #0009; }
+.katana-editor .usb-audio-dialog .muted { font-size: .8rem; }
+.katana-editor .usb-levels { margin: 24px 0; justify-content: center; }
+.katana-editor .usb-level output { white-space: normal; min-height: 32px; }
+
+/* Teleported outside the editor's container so fixed feedback stays viewport-relative. */
+.katana-toast { position: fixed; z-index: 1000; right: 24px; bottom: 24px; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow: auto; display: flex; align-items: flex-start; gap: 16px; box-sizing: border-box; padding: 16px; border: 1px solid #52664f; border-radius: 9px; background: #242d25; color: #c5ddc2; box-shadow: 0 8px 32px #0006; font: .88rem/1.5 ui-sans-serif, system-ui, sans-serif; }
+.katana-toast p { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.katana-toast.katana-toast-error { border-color: #93594b; background: #392823; color: #f1c2b8; }
+.katana-toast button { flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; font-size: 1.4rem; cursor: pointer; }
+.katana-toast button:hover { background: #ffffff14; }
+.katana-toast button:focus-visible { outline: 3px solid #f2bf8c; outline-offset: 2px; }
+.katana-editor .usb-audio-dialog { position: relative; }
+.katana-editor .katana-dialog-toast { position: absolute; right: 16px; bottom: 16px; width: calc(100% - 32px); max-height: calc(100% - 32px); }
+
+.katana-editor .save-preset { margin-inline-start: auto; }
+.katana-editor .save-dialog { margin: auto; width: min(360px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--border); border-radius: 13px; background: #1e2024; color: inherit; }
+.katana-editor .save-dialog::backdrop { background: #0009; }
+.katana-editor .save-dialog form { display: grid; gap: 10px; }
+.katana-editor .save-dialog [role="alert"] { color: #efa99b; }
+.katana-editor .save-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }

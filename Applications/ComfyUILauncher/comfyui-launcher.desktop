@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=ComfyUI
+Comment=Update ComfyUI and open it in your browser
+Exec=/home/michael/Projects/atomic/Applications/ComfyUILauncher/launch.sh
+Icon=/home/michael/Projects/atomic/Applications/ComfyUILauncher/comfyui.png
+Terminal=false
+Categories=Graphics;
+Actions=LaunchWithoutUpdate;
+
+[Desktop Action LaunchWithoutUpdate]
+Name=Launch Without Update
+Exec=/home/michael/Projects/atomic/Applications/ComfyUILauncher/launch.sh --skip-update

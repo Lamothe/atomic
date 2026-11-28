@@ -1,0 +1,194 @@
+/* Shared Audio Studio theme and control styles. */
+:root {
+  /* Accent + focus */
+  --atomic-blue: #1976d2;
+  --atomic-blue-hover: #1565c0;
+  --focus-ring: #2563eb;
+
+  /* Surfaces */
+  --bg: #121212;
+  --bg-raised: #1d1d1d; /* sidebar, wells */
+  --surface-card: #141414; /* cards, wells */
+  --surface-hover: #1f1f1f; /* hover fills, table headers */
+  --surface-input: #1b1b1b;
+  --surface-overlay: #242424; /* dialogs */
+
+  /* Text */
+  --text: #e0e0e0;
+  --text-strong: #f5f5f5;
+  --text-secondary: #bdbdbd;
+  --text-muted: #999;
+
+  /* Lines */
+  --border: #333;
+  --border-strong: #444;
+
+  /* Status */
+  --danger-bg: #450a0a;
+  --danger-text: #fca5a5;
+  --danger-border: #7f1d1d;
+
+  /* Shape + type */
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --font-body: "Roboto", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Scrollbars */
+  --scrollbar-track: #1b1b1b;
+  --scrollbar-thumb: #555;
+  --scrollbar-thumb-hover: #707070;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+* {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 2px solid var(--scrollbar-track);
+  border-radius: 8px;
+  background: var(--scrollbar-thumb);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+body {
+  font-family: var(--font-body);
+  background: var(--bg);
+  color: var(--text);
+  padding-top: env(titlebar-area-height, 0px);
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, 0px);
+  height: env(titlebar-area-height, 0px);
+  app-region: drag;
+}
+
+.btn {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 8px 16px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ===== Status and feedback ===== */
+
+.error {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+}
+
+.status,
+.empty {
+  text-align: center;
+  padding: 3rem 1rem;
+  color: var(--text-muted);
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.hint {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+/* Audio controls live in child components; page-scoped .icon/.message-action
+   selectors do not reach their descendants. Keep these primitives global. */
+.audio-icon {
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  font-family: "Material Symbols Outlined";
+  font-weight: 300;
+  font-style: normal;
+  font-size: 18px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  direction: ltr;
+  font-feature-settings: "liga";
+  -webkit-font-smoothing: antialiased;
+}
+
+.audio-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.audio-control-quiet {
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.audio-control-quiet:hover:not(:disabled) {
+  color: var(--text);
+}
+
+#app {
+  --page-padding: 16px;
+  overflow-y: auto;
+  padding: var(--page-padding);
+}
