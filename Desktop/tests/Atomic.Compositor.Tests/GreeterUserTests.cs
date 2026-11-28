@@ -1,6 +1,6 @@
-using Atomic.Compositor.Greeter;
+using Atomic.Desktop.Compositor.Greeter;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The login screen's prefilled username. The rule is separated from the file

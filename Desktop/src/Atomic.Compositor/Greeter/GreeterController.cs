@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
-using Atomic.Input;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor.Greeter;
+namespace Atomic.Desktop.Compositor.Greeter;
 
 /// <summary>
 /// Drives the greetd conversation on its own thread while the input threads

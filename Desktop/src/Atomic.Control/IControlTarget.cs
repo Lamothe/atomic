@@ -1,4 +1,4 @@
-namespace Atomic.Control;
+namespace Atomic.Desktop.Control;
 
 /// <summary>
 /// What the control socket can drive. The compositor implements this over

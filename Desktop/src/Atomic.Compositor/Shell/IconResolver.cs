@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Icon= name to file: absolute paths pass through, bare names are looked

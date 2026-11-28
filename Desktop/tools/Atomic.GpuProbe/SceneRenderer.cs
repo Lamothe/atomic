@@ -1,4 +1,4 @@
-namespace Atomic.GpuProbe;
+namespace Atomic.Desktop.GpuProbe;
 
 /// <summary>
 /// The composite the probe measures: a full-output wallpaper, one opaque

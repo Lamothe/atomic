@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// A decoded icon in the compositor's pixel format: one premultiplied

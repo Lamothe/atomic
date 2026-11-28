@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
-using CentreStage.Core;
+using Atomic.CentreStage.Core;
 using Silk.NET.Windowing;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>GTK owns the surrounding chrome, not the GLFW window or its GL context.</summary>
 internal sealed class GtkViewerHost : IDisposable

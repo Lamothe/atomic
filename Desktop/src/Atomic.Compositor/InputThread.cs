@@ -1,7 +1,7 @@
 using System.Net.Sockets;
-using Atomic.Input;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Discovers evdev devices synchronously (before clients bind, so seat

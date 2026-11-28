@@ -1,9 +1,9 @@
 using System.Net.Sockets;
-using Atomic.Protocol;
-using Atomic.Server;
-using Atomic.Transport;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
+using Atomic.Desktop.Transport;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// A minimal Wayland client for exercising the compositor end to end over a

@@ -1,6 +1,6 @@
 using System.Numerics;
 
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 /// <summary>
 /// Transform helpers for glTF's column-major matrices.

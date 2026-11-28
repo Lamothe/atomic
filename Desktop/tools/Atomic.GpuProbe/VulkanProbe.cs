@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 
-namespace Atomic.GpuProbe;
+namespace Atomic.Desktop.GpuProbe;
 
 /// <summary>
 /// Minimal Vulkan enumeration: create an instance with the system loader and

@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.GpuProbe;
+namespace Atomic.Desktop.GpuProbe;
 
 /// <summary>
 /// A GBM device on a render node plus the EGL display, config and context

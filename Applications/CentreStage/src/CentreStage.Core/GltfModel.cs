@@ -1,9 +1,9 @@
 using System.Numerics;
 using System.Text;
 using System.Text.Json;
-using CentreStage.Core.Schema;
+using Atomic.CentreStage.Core.Schema;
 
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 /// <summary>
 /// Loads a GLB or glTF (including external/data-URI buffers and images) into a runtime model ready to render.

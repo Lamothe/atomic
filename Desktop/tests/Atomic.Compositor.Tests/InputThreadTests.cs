@@ -1,6 +1,6 @@
-using Atomic.Input;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// Device lifecycle around a VT switch: hot-plug while running grabs the

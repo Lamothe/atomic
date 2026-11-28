@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// Runs real, third-party Wayland clients (from their distro packages)

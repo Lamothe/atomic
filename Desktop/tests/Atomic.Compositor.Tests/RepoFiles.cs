@@ -1,4 +1,4 @@
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>Locates repository files from the test binaries.</summary>
 internal static class RepoFiles

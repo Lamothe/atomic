@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The embedded 8x16 font: glyph fidelity (the classic VGA 'A' is pinned so

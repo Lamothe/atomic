@@ -1,7 +1,7 @@
-using Atomic.Compositor;
+using Atomic.Desktop.Compositor;
 using Xunit;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The blank latch: the screen goes dark exactly once per blank, on the

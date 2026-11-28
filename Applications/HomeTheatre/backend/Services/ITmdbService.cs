@@ -1,4 +1,4 @@
-namespace HomeTheatre.Services;
+namespace Atomic.HomeTheatre.Services;
 
 public interface ITmdbService
 {

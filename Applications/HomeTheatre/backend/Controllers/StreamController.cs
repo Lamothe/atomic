@@ -1,8 +1,8 @@
-using HomeTheatre.Models;
-using HomeTheatre.Services;
+using Atomic.HomeTheatre.Models;
+using Atomic.HomeTheatre.Services;
 using Microsoft.AspNetCore.Mvc;
 
-namespace HomeTheatre.Controllers;
+namespace Atomic.HomeTheatre.Controllers;
 
 [ApiController]
 [Route("api/stream")]

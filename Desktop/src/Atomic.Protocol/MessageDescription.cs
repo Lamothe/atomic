@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using System.Text;
 
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// One request or event of an interface, with its opcode and wire signature.

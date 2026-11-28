@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace CentreStage.Core.Tests;
+namespace Atomic.CentreStage.Core.Tests;
 
 public class ExternalImageTests
 {

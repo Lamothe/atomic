@@ -1,7 +1,7 @@
-using Atomic.Control;
-using Atomic.Input;
+using Atomic.Desktop.Control;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The control socket's hands and eyes on a live session. Everything here

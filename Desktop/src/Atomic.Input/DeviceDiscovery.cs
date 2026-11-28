@@ -1,4 +1,4 @@
-namespace Atomic.Input;
+namespace Atomic.Desktop.Input;
 
 /// <summary>Finds the evdev device nodes on the system.</summary>
 public static class DeviceDiscovery

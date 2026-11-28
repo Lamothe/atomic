@@ -1,4 +1,4 @@
-namespace Katana.Core;
+namespace Atomic.Katana.Core;
 
 // Single-owner, synchronous transport: callers must not use it concurrently.
 public interface IMidiTransport : IDisposable

@@ -1,7 +1,7 @@
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Handles <c>xdg_toplevel</c>: the window's identity (title, app id) and

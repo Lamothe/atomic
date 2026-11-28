@@ -1,7 +1,7 @@
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// xdg_positioner placement as real toolkits use it: anchor and gravity pick

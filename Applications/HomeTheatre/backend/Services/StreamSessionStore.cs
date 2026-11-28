@@ -1,9 +1,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
-using HomeTheatre.Models;
+using Atomic.HomeTheatre.Models;
 
-namespace HomeTheatre.Services;
+namespace Atomic.HomeTheatre.Services;
 
 public sealed class StreamSession
 {

@@ -5,9 +5,9 @@ using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
-using Atomic.Server;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Owns one authenticated rootless X display for a desktop.</summary>
 internal sealed class XWaylandSession : IDisposable

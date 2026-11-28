@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal sealed partial class SeatState
 {

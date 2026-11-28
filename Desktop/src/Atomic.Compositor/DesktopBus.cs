@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Serves notifications and idle inhibition without replacing another desktop's bus names.</summary>
 internal sealed unsafe partial class DesktopBus : IDisposable

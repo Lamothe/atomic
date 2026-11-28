@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.GpuProbe;
+namespace Atomic.Desktop.GpuProbe;
 
 /// <summary>libEGL: the GBM platform display, contexts, and the dma-buf image import extension.</summary>
 internal static unsafe class Egl

@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The output scale policy: how many physical pixels make one logical

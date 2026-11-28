@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>What the display should do about power on the next loop turn.</summary>
 internal enum ScreenPowerAction

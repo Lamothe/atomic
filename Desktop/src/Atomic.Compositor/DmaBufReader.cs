@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal readonly record struct DmaBufFormat(uint Fourcc, ulong Modifier);
 internal readonly record struct DmaBufPlane(int Fd, uint Offset, uint Stride, ulong Modifier);

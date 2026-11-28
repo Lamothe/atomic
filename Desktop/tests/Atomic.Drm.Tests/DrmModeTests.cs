@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Atomic.Drm.Tests;
+namespace Atomic.Desktop.Drm.Tests;
 
 public class DrmModeTests
 {

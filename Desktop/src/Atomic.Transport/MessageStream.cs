@@ -1,7 +1,7 @@
 using Microsoft.Win32.SafeHandles;
-using Atomic.Protocol;
+using Atomic.Desktop.Protocol;
 
-namespace Atomic.Transport;
+namespace Atomic.Desktop.Transport;
 
 /// <summary>
 /// Resolves the wire signature of a message from the receiving side's object

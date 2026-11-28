@@ -1,10 +1,10 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
-using CentreStage.Core;
+using Atomic.CentreStage.Core;
 using Silk.NET.OpenGL;
 using StbImageSharp;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>
 /// OpenGL renderer for a GltfModel: uploads geometry and textures, then draws each

@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 /// <summary>Asset-independent studio presentation; radiance is linear, exposure is in stops.</summary>
 public sealed record PresentationSettings

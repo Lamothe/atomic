@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Atomic.Input;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The input policy, and deliberately the only policy there is: the cursor

@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>A clean snapshot and its precomputed dim layer, both in cached memory.</summary>
 internal sealed record ScreenshotFrame(byte[] Pixels, byte[]? Dimmed, int Stride);

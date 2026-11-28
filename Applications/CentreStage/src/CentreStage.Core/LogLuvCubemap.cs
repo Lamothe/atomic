@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 /// <summary>A full osgjs LogLuv mip chain, largest first, with six consecutive faces per level.</summary>
 public sealed class LogLuvCubemap

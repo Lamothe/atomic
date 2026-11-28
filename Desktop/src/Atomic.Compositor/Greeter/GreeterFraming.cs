@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 
-namespace Atomic.Compositor.Greeter;
+namespace Atomic.Desktop.Compositor.Greeter;
 
 /// <summary>greetd's wire format was violated, or the peer sent nonsense.</summary>
 internal sealed class GreeterProtocolException : Exception

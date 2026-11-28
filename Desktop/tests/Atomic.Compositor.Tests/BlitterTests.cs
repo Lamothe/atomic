@@ -1,4 +1,4 @@
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 public class BlitterTests
 {

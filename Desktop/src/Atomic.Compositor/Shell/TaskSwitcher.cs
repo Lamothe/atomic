@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The Alt+Tab window switcher: a centred panel listing the windows in

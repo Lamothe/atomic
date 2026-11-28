@@ -1,6 +1,6 @@
-using Atomic.Transport;
+using Atomic.Desktop.Transport;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Read-only, best-effort Chrome singleton detection at launch time.

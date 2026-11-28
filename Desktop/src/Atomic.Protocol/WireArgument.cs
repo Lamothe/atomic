@@ -1,4 +1,4 @@
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// A single argument value as transmitted on the wire.

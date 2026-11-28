@@ -1,6 +1,6 @@
-using Atomic.Compositor;
+using Atomic.Desktop.Compositor;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The real font path: load a face, rasterise, and draw. These assert the

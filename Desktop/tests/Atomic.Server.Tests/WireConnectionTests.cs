@@ -1,9 +1,9 @@
 using System.Net.Sockets;
 using Microsoft.Win32.SafeHandles;
-using Atomic.Protocol;
-using Atomic.Transport;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Transport;
 
-namespace Atomic.Server.Tests;
+namespace Atomic.Desktop.Server.Tests;
 
 public class WireConnectionTests
 {

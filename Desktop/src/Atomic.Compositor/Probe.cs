@@ -1,6 +1,6 @@
-using Atomic.Drm;
+using Atomic.Desktop.Drm;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Prints what the DRM cards, connectors and drivers offer, and whether dumb

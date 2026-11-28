@@ -1,10 +1,10 @@
 using System.Runtime.InteropServices;
 
 #if ATOMIC_DASHBOARD_WIDGETS
-using Atomic.Compositor;
-namespace Atomic.DashboardWidgets;
+using Atomic.Desktop.Compositor;
+namespace Atomic.Desktop.DashboardWidgets;
 #else
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 #endif
 
 internal static class DashboardWidgetChrome

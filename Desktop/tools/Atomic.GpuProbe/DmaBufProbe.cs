@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.GpuProbe;
+namespace Atomic.Desktop.GpuProbe;
 
 /// <summary>
 /// The dma-buf question, answered with ioctl results and nothing else: can a

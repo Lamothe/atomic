@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>One image inside a test Xcursor file.</summary>
 internal readonly record struct XCursorSpec(int Size, int Width, int Height, int HotspotX, int HotspotY, uint[] Pixels);

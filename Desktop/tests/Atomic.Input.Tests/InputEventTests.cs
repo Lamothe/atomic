@@ -1,4 +1,4 @@
-namespace Atomic.Input.Tests;
+namespace Atomic.Desktop.Input.Tests;
 
 /// <summary>Golden-byte decoding of <c>struct input_event</c> streams.</summary>
 public class InputEventTests

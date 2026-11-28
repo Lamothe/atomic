@@ -1,4 +1,4 @@
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>
 /// Sampler-free, asset-independent studio lighting for GLSL 3.30. Append <see cref="Glsl"/>

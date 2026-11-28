@@ -1,7 +1,7 @@
 using System.Net.Sockets;
 using System.Text;
 
-namespace Atomic.Control;
+namespace Atomic.Desktop.Control;
 
 /// <summary>
 /// The speaking side of the control protocol. Small enough to live here so

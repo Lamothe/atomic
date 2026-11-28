@@ -1,6 +1,6 @@
-using CentreStage.Core;
+using Atomic.CentreStage.Core;
 
-namespace CentreStage.Core.Tests;
+namespace Atomic.CentreStage.Core.Tests;
 
 public class TextureColorSpaceTests
 {

@@ -1,6 +1,6 @@
-using Atomic.Protocol;
+using Atomic.Desktop.Protocol;
 
-namespace Atomic.Server.Tests;
+namespace Atomic.Desktop.Server.Tests;
 
 public class DisplayServerTests
 {

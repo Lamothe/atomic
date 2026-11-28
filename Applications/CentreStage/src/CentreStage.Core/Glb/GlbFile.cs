@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text.Json;
 
-namespace CentreStage.Core.Glb;
+namespace Atomic.CentreStage.Core.Glb;
 
 /// <summary>
 /// Parsed GLB container: 12-byte header plus chunks. The first chunk is the JSON manifest;

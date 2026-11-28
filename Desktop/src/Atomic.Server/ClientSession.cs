@@ -1,10 +1,10 @@
 using System.Net.Sockets;
 using Microsoft.Win32.SafeHandles;
-using Atomic.Protocol;
-using Atomic.Server.Handlers;
-using Atomic.Transport;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server.Handlers;
+using Atomic.Desktop.Transport;
 
-namespace Atomic.Server;
+namespace Atomic.Desktop.Server;
 
 /// <summary>
 /// One connected client: its object map, request dispatch, and event

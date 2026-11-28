@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// xdg-shell error codes, as defined by the protocol's per-interface enums.

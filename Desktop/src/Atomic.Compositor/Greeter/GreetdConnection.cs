@@ -1,6 +1,6 @@
 using System.Net.Sockets;
 
-namespace Atomic.Compositor.Greeter;
+namespace Atomic.Desktop.Compositor.Greeter;
 
 /// <summary>
 /// The one connection to greetd's socket (GREETD_SOCK). The greeter lives for

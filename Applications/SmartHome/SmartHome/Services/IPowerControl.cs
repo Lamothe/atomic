@@ -1,4 +1,4 @@
-namespace SmartHome.Services;
+namespace Atomic.SmartHome.Services;
 
 public sealed record PowerDevice(string Id, string Name, bool IsReachable, bool? IsOn);
 

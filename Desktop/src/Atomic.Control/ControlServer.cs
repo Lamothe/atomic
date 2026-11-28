@@ -1,7 +1,7 @@
 using System.Net.Sockets;
 using System.Text;
 
-namespace Atomic.Control;
+namespace Atomic.Desktop.Control;
 
 /// <summary>
 /// A live sibling already owns the control socket: starting a second

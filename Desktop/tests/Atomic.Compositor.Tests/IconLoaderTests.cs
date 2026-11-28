@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// Icon decoding through gdk-pixbuf against the shipped fixtures: PNG

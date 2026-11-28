@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-namespace Atomic.Drm;
+namespace Atomic.Desktop.Drm;
 
 /// <summary>
 /// An open DRM card: modesetting, dumb buffers, framebuffers and page flips.

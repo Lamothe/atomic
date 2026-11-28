@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Atomic.Input;
+namespace Atomic.Desktop.Input;
 
 /// <summary>
 /// Generates the wl_keyboard keymap with xkbcommon (the standard keymap

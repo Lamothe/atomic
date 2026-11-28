@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.GpuProbe;
+namespace Atomic.Desktop.GpuProbe;
 
 /// <summary>
 /// OpenGL ES 2.0 entry points, imported straight from libGLESv2. The probe

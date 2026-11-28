@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Atomic.Compositor.Greeter;
+namespace Atomic.Desktop.Compositor.Greeter;
 
 /// <summary>
 /// One message from greetd. The socket carries JSON objects with a "type"

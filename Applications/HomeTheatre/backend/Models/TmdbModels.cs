@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace HomeTheatre.Models;
+namespace Atomic.HomeTheatre.Models;
 
 public class TmdbSearchResponse
 {

@@ -1,8 +1,8 @@
-using Atomic.Input;
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Input;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>Alt+Tab focus and keyboard events over a real Wayland socket.</summary>
 public class AltTabFocusTests

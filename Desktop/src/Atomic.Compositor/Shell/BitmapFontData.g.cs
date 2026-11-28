@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The 8x16 bitmap font data: lib/fonts/font_8x16.c from the Linux kernel

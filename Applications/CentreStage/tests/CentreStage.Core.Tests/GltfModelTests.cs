@@ -1,4 +1,4 @@
-namespace CentreStage.Core.Tests;
+namespace Atomic.CentreStage.Core.Tests;
 
 public class GltfModelTests
 {

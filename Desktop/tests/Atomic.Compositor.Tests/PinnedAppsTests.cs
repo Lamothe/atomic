@@ -1,6 +1,6 @@
-using Atomic.Compositor;
+using Atomic.Desktop.Compositor;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The pinned launchers: the static table, app-id matching (running

@@ -1,4 +1,4 @@
-namespace Katana.Core;
+namespace Atomic.Katana.Core;
 
 public static class KatanaProtocol
 {

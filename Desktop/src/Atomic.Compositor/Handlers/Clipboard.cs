@@ -1,9 +1,9 @@
 using Microsoft.Win32.SafeHandles;
-using Atomic.Protocol;
-using Atomic.Server;
-using Atomic.Server.Handlers;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
+using Atomic.Desktop.Server.Handlers;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>One seat's Wayland clipboard, including compositor-owned PNG captures.</summary>
 internal sealed class Clipboard

@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// Strict UTF-8 handling: malformed input or output is an error, never a

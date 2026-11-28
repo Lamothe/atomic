@@ -1,6 +1,6 @@
-using Atomic.Drm;
+using Atomic.Desktop.Drm;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 public class ScanoutTests
 {

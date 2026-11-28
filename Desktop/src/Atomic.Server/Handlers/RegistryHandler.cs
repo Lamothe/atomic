@@ -1,6 +1,6 @@
-using Atomic.Protocol;
+using Atomic.Desktop.Protocol;
 
-namespace Atomic.Server.Handlers;
+namespace Atomic.Desktop.Server.Handlers;
 
 /// <summary>
 /// Handles <c>wl_registry</c>: advertises globals and binds them.

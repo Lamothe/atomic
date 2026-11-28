@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Drm;
+namespace Atomic.Desktop.Drm;
 
 /// <summary>The libc calls DRM interop needs.</summary>
 internal static partial class Libc

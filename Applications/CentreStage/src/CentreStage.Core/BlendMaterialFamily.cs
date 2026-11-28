@@ -1,4 +1,4 @@
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 /// <summary>
 /// Matches blend materials by name family, for the hair opacity levers.

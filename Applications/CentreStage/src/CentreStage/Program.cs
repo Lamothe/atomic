@@ -2,14 +2,14 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
-using CentreStage.Core;
+using Atomic.CentreStage.Core;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.OpenGL;
 using Silk.NET.Windowing;
 using StbImageSharp;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 internal static class Program
 {
@@ -843,7 +843,7 @@ internal static class Program
                     }
                     else
                     {
-                        dlss.HandleAction(CentreStage.Core.DemoAction.Enlarge);
+                        dlss.HandleAction(Atomic.CentreStage.Core.DemoAction.Enlarge);
                         Console.WriteLine("synth: enlarge control activated (action entry point; no GTK shell)");
                     }
                 }

@@ -1,7 +1,7 @@
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Handles <c>xdg_wm_base</c>: creates xdg surfaces and positioners, and

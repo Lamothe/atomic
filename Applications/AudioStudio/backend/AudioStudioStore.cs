@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace AudioStudio.Backend;
+namespace Atomic.AudioStudio.Backend;
 
 /// <summary>User-isolated manifests and immutable assets. Unreferenced uploads are retained in v1.</summary>
 public sealed class AudioStudioStore(string directory)

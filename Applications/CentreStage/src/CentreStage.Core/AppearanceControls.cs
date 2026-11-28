@@ -1,4 +1,4 @@
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 public enum AppearanceControl
 {

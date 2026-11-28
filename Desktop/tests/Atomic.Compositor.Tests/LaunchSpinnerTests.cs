@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The busy cursor: a click that spawns starts the animation until

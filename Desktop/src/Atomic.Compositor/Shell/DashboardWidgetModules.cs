@@ -1,7 +1,7 @@
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal sealed record DashboardWidgetGeneration(IDashboardWidget Widget, ISettingsPanel? Settings = null,
     AssemblyLoadContext? Context = null, string? Build = null);
@@ -27,6 +27,7 @@ internal sealed class DashboardWidgetSet(DashboardWidgetGeneration[] widgets)
 internal sealed class DashboardWidgetModules
 {
     private const string AssemblyName = "Atomic.DashboardWidgets";
+    private const string WidgetNamespace = "Atomic.Desktop.DashboardWidgets";
     internal const string AssemblyFile = AssemblyName + ".dll";
     internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", "dashboard", "v2", AssemblyFile);
 
@@ -143,7 +144,7 @@ internal sealed class DashboardWidgetModules
             using var file = new MemoryStream(bytes, writable: false);
             var assembly = context.LoadFromStream(file);
             var type = page == DashboardPage.Applications ? "AppsWidget" : page + "Widget";
-            var entry = assembly.GetType(AssemblyName + "." + type, throwOnError: true)!;
+            var entry = assembly.GetType(WidgetNamespace + "." + type, throwOnError: true)!;
             var implementation = (IDashboardWidget)Activator.CreateInstance(entry)!;
             var settings = page == DashboardPage.Settings
                 ? ((IDashboardSettingsWidget)implementation).CreateSettings(_actions!, _volume!) : null;

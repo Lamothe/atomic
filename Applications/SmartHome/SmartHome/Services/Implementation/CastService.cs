@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using SmartHome.Models;
+using Atomic.SmartHome.Models;
 using GoogleCast;
 using GoogleCast.Channels;
 using GoogleCast.Models.Media;
@@ -8,7 +8,7 @@ using KokoroSharp.Core;
 using KokoroSharp.Processing;
 using Microsoft.Extensions.Options;
 
-namespace SmartHome.Services.Implementation;
+namespace Atomic.SmartHome.Services.Implementation;
 
 public class CastService : ICastService, IDisposable
 {

@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 
-namespace Atomic.Compositor.Greeter;
+namespace Atomic.Desktop.Compositor.Greeter;
 
 /// <summary>
 /// Incremental greetd frame reader. A socket read may end anywhere — inside

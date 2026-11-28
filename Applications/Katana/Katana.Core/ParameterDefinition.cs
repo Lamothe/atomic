@@ -1,4 +1,4 @@
-namespace Katana.Core;
+namespace Atomic.Katana.Core;
 
 public sealed record ParameterOption(int Value, string Label);
 public sealed record ParameterDefinition(string Id, string Label, string Group, int Offset, int Size, int Min, int Max, string Unit, ParameterOption[]? Options = null, double DisplayOffset = 0, double DisplayScale = 1, string? DependsOn = null, int? DependsOnValue = null)

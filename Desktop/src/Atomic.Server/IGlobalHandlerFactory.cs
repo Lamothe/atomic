@@ -1,4 +1,4 @@
-namespace Atomic.Server;
+namespace Atomic.Desktop.Server;
 
 /// <summary>
 /// Hook for the compositor to supply real handlers for bound globals; any

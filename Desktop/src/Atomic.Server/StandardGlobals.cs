@@ -1,4 +1,4 @@
-namespace Atomic.Server;
+namespace Atomic.Desktop.Server;
 
 /// <summary>
 /// The globals Atomic advertises. Opinionated and hardcoded: these are the

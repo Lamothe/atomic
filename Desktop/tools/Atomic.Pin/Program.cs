@@ -1,4 +1,4 @@
-namespace Atomic.Pin;
+namespace Atomic.Desktop.Pin;
 
 internal enum Mode
 {

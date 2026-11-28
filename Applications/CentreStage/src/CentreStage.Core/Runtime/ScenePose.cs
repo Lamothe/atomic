@@ -1,6 +1,6 @@
 using System.Numerics;
 
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 /// <summary>
 /// Mutable scene pose. A GltfModel's world transforms are baked at load; playing an

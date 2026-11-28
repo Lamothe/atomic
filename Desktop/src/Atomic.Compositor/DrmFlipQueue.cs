@@ -1,6 +1,6 @@
-using Atomic.Drm;
+using Atomic.Desktop.Drm;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Demultiplexes page-flip events from the card shared by the render loops.</summary>
 internal sealed class DrmFlipQueue : IDisposable

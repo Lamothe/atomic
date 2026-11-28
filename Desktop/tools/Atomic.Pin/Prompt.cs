@@ -1,4 +1,4 @@
-namespace Atomic.Pin;
+namespace Atomic.Desktop.Pin;
 
 /// <summary>
 /// Reading the secret. Interactive terminals get a silent prompt; anything

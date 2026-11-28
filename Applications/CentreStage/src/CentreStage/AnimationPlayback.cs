@@ -1,6 +1,6 @@
-using CentreStage.Core;
+using Atomic.CentreStage.Core;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>
 /// Clip selection and clock for the viewer. Owns the ScenePose so the render loop

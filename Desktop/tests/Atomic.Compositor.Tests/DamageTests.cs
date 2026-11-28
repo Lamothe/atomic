@@ -1,9 +1,9 @@
 using System.Buffers.Binary;
 using System.Net.Sockets;
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// Damage tracking and the fast paths that make a repaint cheap: the model

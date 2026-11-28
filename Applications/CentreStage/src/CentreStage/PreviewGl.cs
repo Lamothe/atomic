@@ -1,8 +1,8 @@
 using System.Numerics;
-using CentreStage.Core;
+using Atomic.CentreStage.Core;
 using Silk.NET.OpenGL;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>
 /// GL and image plumbing shared by the neural-rendering preview windows: textured

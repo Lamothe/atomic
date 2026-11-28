@@ -1,4 +1,4 @@
-﻿namespace SmartHome.Models;
+﻿namespace Atomic.SmartHome.Models;
 
 public class ApiResponse<T>
 {

@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Restarts a failed desktop bridge without restarting the Wayland session.</summary>
 internal sealed class XWaylandBridge : IDisposable

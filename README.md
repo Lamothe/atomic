@@ -13,3 +13,5 @@ This repository is the canonical source for the ATOMIC Desktop Environment and i
 | [Katana](Applications/Katana/README.md) | `Applications/Katana/` | BOSS Katana Artist editor and preset library |
 
 The ATOMIC desktop launcher expects the checkout at `~/Projects/atomic`. Desktop builds and tests use `Desktop/Atomic.slnx`.
+
+First-party .NET namespaces use `Atomic.Desktop` for the desktop and `Atomic.<App>` for each application, with subnamespaces such as `Atomic.Desktop.Compositor` and `Atomic.Katana.Core`.

@@ -1,8 +1,8 @@
 using System.Net.Sockets;
 using System.Text;
-using Atomic.Control;
+using Atomic.Desktop.Control;
 
-namespace Atomic.Control.Tests;
+namespace Atomic.Desktop.Control.Tests;
 
 /// <summary>Records what the server drives and answers with canned payloads.</summary>
 internal sealed class FakeTarget : IControlTarget

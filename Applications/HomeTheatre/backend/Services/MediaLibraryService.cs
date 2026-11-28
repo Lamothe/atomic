@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using HomeTheatre.Models;
+using Atomic.HomeTheatre.Models;
 using Microsoft.Extensions.Options;
 
-namespace HomeTheatre.Services;
+namespace Atomic.HomeTheatre.Services;
 
 public interface IMediaLibraryService
 {

@@ -1,8 +1,8 @@
 using System.Reflection.Metadata;
 
-[assembly: MetadataUpdateHandler(typeof(Atomic.Compositor.LiveReload))]
+[assembly: MetadataUpdateHandler(typeof(Atomic.Desktop.Compositor.LiveReload))]
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal static class LiveReload
 {

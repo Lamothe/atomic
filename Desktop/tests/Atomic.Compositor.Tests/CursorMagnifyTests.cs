@@ -1,8 +1,8 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
-using Atomic.Input;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// Shake to find the pointer: fast strokes grow it for a second, a drag

@@ -1,7 +1,7 @@
 using System.Text;
-using Katana.Core;
+using Atomic.Katana.Core;
 
-namespace Katana.Web;
+namespace Atomic.Katana.Runtime;
 
 public sealed record DeviceConnection(bool Connected);
 

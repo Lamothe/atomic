@@ -1,4 +1,4 @@
-namespace SmartHome.Services;
+namespace Atomic.SmartHome.Services;
 
 public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 {

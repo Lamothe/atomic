@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Atomic.Pin;
+namespace Atomic.Desktop.Pin;
 
 /// <summary>The three outcomes a verifier can report, and nothing else.</summary>
 internal enum CryptResult

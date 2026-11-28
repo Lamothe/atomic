@@ -1,8 +1,8 @@
-using SmartHome.Models;
-using SmartHome.Services;
+using Atomic.SmartHome.Models;
+using Atomic.SmartHome.Services;
 using Microsoft.AspNetCore.Mvc;
 
-namespace SmartHome.Controllers;
+namespace Atomic.SmartHome.Controllers;
 
 [ApiController]
 [Route("api/smart-home")]

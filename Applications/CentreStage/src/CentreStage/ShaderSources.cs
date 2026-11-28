@@ -1,4 +1,4 @@
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>
 /// GLSL for the viewer. The fragment shader is a full metallic-roughness PBR implementation

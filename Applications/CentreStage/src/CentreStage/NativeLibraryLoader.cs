@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>
 /// The assembly's single DllImport resolver. .NET permits exactly one resolver per

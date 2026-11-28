@@ -1,11 +1,11 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Input.Tests;
+namespace Atomic.Desktop.Input.Tests;
 
 /// <summary>
 /// Pins the native struct layouts and ioctl request codes to x86_64 kernel
 /// ABI values from include/uapi/linux/input.h. A failure here invalidates
-/// every evdev operation in Atomic.Input.
+/// every evdev operation in Atomic.Desktop.Input.
 /// </summary>
 public class InputLayoutTests
 {

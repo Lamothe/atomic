@@ -1,4 +1,4 @@
-namespace Atomic.Compositor.Greeter;
+namespace Atomic.Desktop.Compositor.Greeter;
 
 /// <summary>Where one authentication attempt has got to.</summary>
 internal enum GreeterPhase

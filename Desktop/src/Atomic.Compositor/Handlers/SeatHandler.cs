@@ -1,8 +1,8 @@
-using Atomic.Protocol;
-using Atomic.Server;
-using Atomic.Server.Handlers;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
+using Atomic.Desktop.Server.Handlers;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Handles <c>wl_seat</c>: advertises the devices the compositor found and

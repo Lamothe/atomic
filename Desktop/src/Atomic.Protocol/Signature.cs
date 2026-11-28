@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// Parses Wayland message signatures (for example <c>"usun"</c>) into wire argument types.

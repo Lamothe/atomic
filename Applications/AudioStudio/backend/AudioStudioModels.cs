@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace AudioStudio.Backend;
+namespace Atomic.AudioStudio.Backend;
 
 public sealed record AudioStudioProject(
     [property: JsonRequired] int Version,

@@ -1,4 +1,4 @@
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>
 /// Live presentation variant. The original source remains untouched for pinned evidence.

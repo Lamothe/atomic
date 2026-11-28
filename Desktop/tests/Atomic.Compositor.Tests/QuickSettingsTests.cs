@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using Atomic.Input;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The quick settings panel's audio controls and power buttons.

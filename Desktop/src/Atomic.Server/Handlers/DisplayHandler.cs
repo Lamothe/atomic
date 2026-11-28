@@ -1,6 +1,6 @@
-using Atomic.Protocol;
+using Atomic.Desktop.Protocol;
 
-namespace Atomic.Server.Handlers;
+namespace Atomic.Desktop.Server.Handlers;
 
 /// <summary>
 /// Handles <c>wl_display</c>: <c>sync</c> and <c>get_registry</c>.

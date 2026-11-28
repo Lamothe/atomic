@@ -1,4 +1,4 @@
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The XDG data-root search order: $XDG_DATA_HOME replaces ~/.local/share

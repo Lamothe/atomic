@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using System.Text;
 
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// The encoded form of one message: its wire bytes plus the file descriptors

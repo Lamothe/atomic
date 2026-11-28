@@ -1,4 +1,4 @@
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// One argument as declared in the protocol XML: its kind, nullability and,

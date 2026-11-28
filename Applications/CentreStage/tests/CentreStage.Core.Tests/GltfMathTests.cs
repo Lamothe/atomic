@@ -1,6 +1,6 @@
 using System.Numerics;
 
-namespace CentreStage.Core.Tests;
+namespace Atomic.CentreStage.Core.Tests;
 
 public class GltfMathTests
 {

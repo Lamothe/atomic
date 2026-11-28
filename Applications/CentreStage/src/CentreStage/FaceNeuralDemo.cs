@@ -1,11 +1,11 @@
 using System.Numerics;
-using CentreStage.Core;
+using Atomic.CentreStage.Core;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.OpenGL;
 using Silk.NET.Windowing;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>
 /// Opt-in Centre Stage view of the face-trained renderer. The locked held-out face

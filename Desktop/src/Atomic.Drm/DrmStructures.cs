@@ -1,10 +1,10 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Drm;
+namespace Atomic.Desktop.Drm;
 
 // Native structures from the kernel's DRM UAPI (include/uapi/drm/drm.h and
 // drm_mode.h), laid out exactly as x86_64 C lays them out. Layouts are pinned
-// by golden-value tests in Atomic.Drm.Tests — if those fail, the kernel ABI
+// by golden-value tests in Atomic.Desktop.Drm.Tests — if those fail, the kernel ABI
 // has been violated and every ioctl here is suspect.
 
 [StructLayout(LayoutKind.Sequential)]

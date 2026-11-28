@@ -1,4 +1,4 @@
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 /// <summary>Which node property an animation channel drives.</summary>
 public enum AnimationPath

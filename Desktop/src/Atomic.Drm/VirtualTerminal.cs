@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Drm;
+namespace Atomic.Desktop.Drm;
 
 /// <summary>
 /// The session's virtual terminal. The compositor grabs input devices

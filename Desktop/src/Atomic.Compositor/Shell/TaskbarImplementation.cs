@@ -1,9 +1,9 @@
 #if ATOMIC_TASKBAR
-using Atomic.Compositor;
+using Atomic.Desktop.Compositor;
 
-namespace Atomic.Taskbar;
+namespace Atomic.Desktop.Taskbar;
 #else
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 #endif
 
 internal sealed class TaskbarImplementation : ITaskbarModule

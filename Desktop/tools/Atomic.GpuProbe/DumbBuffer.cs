@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.GpuProbe;
+namespace Atomic.Desktop.GpuProbe;
 
 /// <summary>
 /// A dumb buffer on a card node, mmap'd for CPU writes — exactly the scanout

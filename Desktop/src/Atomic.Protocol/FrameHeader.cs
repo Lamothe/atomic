@@ -1,4 +1,4 @@
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// The 8-byte message header: the target object id, then one word holding the

@@ -22,6 +22,7 @@
   </ItemGroup>
 
   <PropertyGroup>
+    <RootNamespace>Atomic.CentreStage</RootNamespace>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace Katana.Core;
+namespace Atomic.Katana.Core;
 
 public sealed class AlsaMidiTransport : IMidiTransport
 {

@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal sealed class DashboardCalendar
 {

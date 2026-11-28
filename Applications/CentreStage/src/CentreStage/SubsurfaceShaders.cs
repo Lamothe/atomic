@@ -1,4 +1,4 @@
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 internal static class SubsurfaceShaders
 {

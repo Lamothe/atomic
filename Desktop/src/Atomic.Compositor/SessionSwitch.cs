@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using Atomic.Drm;
+using Atomic.Desktop.Drm;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The session's side of a VT switch. The kernel asks for release before

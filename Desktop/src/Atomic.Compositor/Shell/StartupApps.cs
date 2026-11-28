@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>The dock apps selected to start on this machine at Atomic login.</summary>
 internal sealed class StartupApps(string path)

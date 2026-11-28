@@ -1,8 +1,8 @@
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
-using Atomic.Drm;
+using Atomic.Desktop.Drm;
 
-namespace Atomic.Compositor.Greeter;
+namespace Atomic.Desktop.Compositor.Greeter;
 
 /// <summary>
 /// The --greeter entry point: Atomic as greetd's login screen.

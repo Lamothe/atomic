@@ -1,6 +1,6 @@
-using SmartHome.Models;
+using Atomic.SmartHome.Models;
 
-namespace SmartHome.Services;
+namespace Atomic.SmartHome.Services;
 
 public interface ISmartHomeService
 {

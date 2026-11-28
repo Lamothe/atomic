@@ -1,7 +1,7 @@
-using Atomic.Compositor;
+using Atomic.Desktop.Compositor;
 using Xunit;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The session-routing lines in the control state. The sudo askpass

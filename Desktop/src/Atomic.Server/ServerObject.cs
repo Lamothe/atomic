@@ -1,6 +1,6 @@
-using Atomic.Protocol;
+using Atomic.Desktop.Protocol;
 
-namespace Atomic.Server;
+namespace Atomic.Desktop.Server;
 
 /// <summary>An object living in a client session's object map.</summary>
 public sealed class ServerObject

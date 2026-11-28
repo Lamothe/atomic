@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Ordered desktop-file IDs from the user's machine-specific launcher list.</summary>
 internal static class PinnedConfiguration

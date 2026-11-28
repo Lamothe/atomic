@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
-using static Atomic.Compositor.DashboardWidgetChrome;
+using static Atomic.Desktop.Compositor.DashboardWidgetChrome;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal enum DashboardPage { Applications, Weather, Calendar, Notifications, Settings }
 

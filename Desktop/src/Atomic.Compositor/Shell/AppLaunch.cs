@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The exec/env launcher helper: argv straight to exec (no shell), with

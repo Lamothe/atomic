@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using Atomic.Server;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>A private Wayland display for GPU client diagnostics without a VT or DRM master.</summary>
 internal static class HeadlessDisplay

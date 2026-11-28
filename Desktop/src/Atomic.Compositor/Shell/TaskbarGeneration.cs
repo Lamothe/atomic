@@ -1,7 +1,7 @@
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal sealed record TaskbarGeneration(ITaskbarModule Module, ISettingsPanel Settings, AssemblyLoadContext? Context, string? BuildId = null)
 {
@@ -29,7 +29,7 @@ internal sealed record TaskbarGeneration(ITaskbarModule Module, ISettingsPanel S
             var bytes = File.ReadAllBytes(path);
             using var file = new MemoryStream(bytes, writable: false);
             var assembly = context.LoadFromStream(file);
-            var entry = assembly.GetType("Atomic.Taskbar.TaskbarImplementation", throwOnError: true)!;
+            var entry = assembly.GetType("Atomic.Desktop.Taskbar.TaskbarImplementation", throwOnError: true)!;
             var module = (ITaskbarModule)Activator.CreateInstance(entry)!;
             return new TaskbarGeneration(module, module.CreateSettings(systemActions, volume), context,
                 Convert.ToHexStringLower(SHA256.HashData(bytes)));

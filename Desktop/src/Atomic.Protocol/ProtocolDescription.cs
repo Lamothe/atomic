@@ -1,7 +1,7 @@
 using System.Xml;
 using System.Xml.Linq;
 
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// A parsed protocol definition (such as the core <c>wayland.xml</c>): the
@@ -14,12 +14,12 @@ public sealed class ProtocolDescription
     private static readonly Lazy<ProtocolDescription> XdgShellInstance = new(LoadXdgShell, LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly Lazy<ProtocolDescription> CombinedInstance = new(
         () => Combine(Core, XdgShell,
-            LoadResource("Atomic.Protocol.Resources.linux-dmabuf-v1.xml"),
-            LoadResource("Atomic.Protocol.Resources.linux-drm-syncobj-v1.xml"),
-            LoadResource("Atomic.Protocol.Resources.idle-inhibit-unstable-v1.xml"),
-            LoadResource("Atomic.Protocol.Resources.viewporter.xml"),
-            LoadResource("Atomic.Protocol.Resources.relative-pointer-unstable-v1.xml"),
-            LoadResource("Atomic.Protocol.Resources.pointer-constraints-unstable-v1.xml")),
+            LoadResource("Atomic.Desktop.Protocol.Resources.linux-dmabuf-v1.xml"),
+            LoadResource("Atomic.Desktop.Protocol.Resources.linux-drm-syncobj-v1.xml"),
+            LoadResource("Atomic.Desktop.Protocol.Resources.idle-inhibit-unstable-v1.xml"),
+            LoadResource("Atomic.Desktop.Protocol.Resources.viewporter.xml"),
+            LoadResource("Atomic.Desktop.Protocol.Resources.relative-pointer-unstable-v1.xml"),
+            LoadResource("Atomic.Desktop.Protocol.Resources.pointer-constraints-unstable-v1.xml")),
         LazyThreadSafetyMode.ExecutionAndPublication);
 
     private readonly Dictionary<string, InterfaceDescription> _interfacesByName;
@@ -96,12 +96,12 @@ public sealed class ProtocolDescription
 
     private static ProtocolDescription LoadCore()
     {
-        return LoadResource("Atomic.Protocol.Resources.wayland.xml");
+        return LoadResource("Atomic.Desktop.Protocol.Resources.wayland.xml");
     }
 
     private static ProtocolDescription LoadXdgShell()
     {
-        return LoadResource("Atomic.Protocol.Resources.xdg-shell.xml");
+        return LoadResource("Atomic.Desktop.Protocol.Resources.xdg-shell.xml");
     }
 
     private static ProtocolDescription LoadResource(string resourceName)

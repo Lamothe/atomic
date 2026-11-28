@@ -1,6 +1,6 @@
-using Atomic.Protocol;
+using Atomic.Desktop.Protocol;
 
-namespace Atomic.Server;
+namespace Atomic.Desktop.Server;
 
 /// <summary>Handles requests arriving at a server-side object.</summary>
 public interface IRequestHandler

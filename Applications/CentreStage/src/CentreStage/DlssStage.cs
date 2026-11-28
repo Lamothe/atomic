@@ -13,7 +13,7 @@
 // frame (Dlss5Pipeline.LabelFor).
 using Silk.NET.OpenGL;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 internal sealed class DlssStage : IDisposable
 {

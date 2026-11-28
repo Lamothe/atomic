@@ -1,4 +1,4 @@
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 /// <summary>
 /// Orders the triangles of an alpha-blended primitive back-to-front. Straight-alpha

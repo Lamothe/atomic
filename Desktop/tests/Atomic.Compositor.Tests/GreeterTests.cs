@@ -1,10 +1,10 @@
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
-using Atomic.Compositor.Greeter;
-using Atomic.Input;
+using Atomic.Desktop.Compositor.Greeter;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// greetd-ipc(7) framing. The protocol is length-prefixed, not

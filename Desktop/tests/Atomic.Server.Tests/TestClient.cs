@@ -1,8 +1,8 @@
 using System.Net.Sockets;
-using Atomic.Protocol;
-using Atomic.Transport;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Transport;
 
-namespace Atomic.Server.Tests;
+namespace Atomic.Desktop.Server.Tests;
 
 /// <summary>
 /// A minimal Wayland client for exercising the server end to end. Requests

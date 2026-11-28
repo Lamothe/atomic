@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal readonly record struct NotificationKey(uint Number, string? AppId = null, string? Token = null);
 internal sealed record NotificationRecord(string App, string Title, string Body, DateTimeOffset Time);

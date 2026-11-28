@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Bing's daily image for one day, before any pixels are involved.</summary>
 internal sealed record BingImage(string UrlBase, string Title, string Copyright, string StartDate);

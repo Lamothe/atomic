@@ -1,9 +1,9 @@
 using System.Runtime.InteropServices;
-using Atomic.Input;
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Input;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The Windows 11 style shell over a real socket: windows land above the
@@ -1062,7 +1062,7 @@ public class ShellTests
 
         public void ClickAt(int x, int y)
         {
-            if (y >= Scene.OutputSize.Height - Atomic.Compositor.Shell.BarHeight)
+            if (y >= Scene.OutputSize.Height - Atomic.Desktop.Compositor.Shell.BarHeight)
             {
                 RevealDock();
             }

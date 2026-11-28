@@ -3,10 +3,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using SmartHome.Models;
+using Atomic.SmartHome.Models;
 using Microsoft.Extensions.Options;
 
-namespace SmartHome.Services.Implementation;
+namespace Atomic.SmartHome.Services.Implementation;
 
 public class DirigeraHub : IDirigeraHub
 {

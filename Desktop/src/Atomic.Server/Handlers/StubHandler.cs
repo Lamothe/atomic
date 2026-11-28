@@ -1,6 +1,6 @@
-using Atomic.Protocol;
+using Atomic.Desktop.Protocol;
 
-namespace Atomic.Server.Handlers;
+namespace Atomic.Desktop.Server.Handlers;
 
 /// <summary>
 /// Generic handler for interfaces Atomic creates but does not yet implement:

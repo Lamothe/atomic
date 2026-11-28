@@ -1,7 +1,7 @@
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal readonly record struct ViewportSource(double X, double Y, double Width, double Height);
 

@@ -1,13 +1,13 @@
 #if ATOMIC_DASHBOARD_WIDGETS
-using Atomic.Compositor;
+using Atomic.Desktop.Compositor;
 
-namespace Atomic.DashboardWidgets;
+namespace Atomic.Desktop.DashboardWidgets;
 #elif ATOMIC_TASKBAR
-using Atomic.Compositor;
+using Atomic.Desktop.Compositor;
 
-namespace Atomic.Taskbar;
+namespace Atomic.Desktop.Taskbar;
 #else
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 #endif
 
 /// <summary>The summary row for a Quick Settings picker.</summary>

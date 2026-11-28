@@ -1,4 +1,4 @@
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// Raised when a peer sends malformed wire data or violates the protocol wire format.

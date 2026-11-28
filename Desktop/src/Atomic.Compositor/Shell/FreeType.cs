@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 // FreeType 2's C ABI, laid out exactly as x86_64 C lays it out. Only the
 // handful of fields Atomic reads are declared, at their real offsets — the

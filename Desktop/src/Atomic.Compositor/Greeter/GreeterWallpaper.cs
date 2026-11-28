@@ -1,6 +1,6 @@
 using StbImageSharp;
 
-namespace Atomic.Compositor.Greeter;
+namespace Atomic.Desktop.Compositor.Greeter;
 
 /// <summary>Decodes a locally installed wallpaper without a graphical session or a session bus.</summary>
 internal static class GreeterWallpaper

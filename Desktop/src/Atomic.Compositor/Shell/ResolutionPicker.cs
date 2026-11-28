@@ -1,6 +1,6 @@
-using Atomic.Drm;
+using Atomic.Desktop.Drm;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal sealed class ResolutionPicker(DrmOutput output)
 {

@@ -1,4 +1,4 @@
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// One protocol interface: its name, maximum version, and the requests and

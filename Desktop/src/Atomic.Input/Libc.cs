@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Input;
+namespace Atomic.Desktop.Input;
 
 /// <summary>The libc calls evdev interop needs.</summary>
 internal static partial class Libc

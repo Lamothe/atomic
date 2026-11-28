@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Shared paint inputs. The dashboard owns user state independently of a widget's loaded code.</summary>
 internal readonly record struct DashboardWidgetFrame(

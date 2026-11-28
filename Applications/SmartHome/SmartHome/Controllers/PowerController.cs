@@ -1,8 +1,8 @@
 using System.Text.Json;
-using SmartHome.Services;
+using Atomic.SmartHome.Services;
 using Microsoft.AspNetCore.Mvc;
 
-namespace SmartHome.Controllers;
+namespace Atomic.SmartHome.Controllers;
 
 [ApiController]
 [Route("api/capabilities/power")]

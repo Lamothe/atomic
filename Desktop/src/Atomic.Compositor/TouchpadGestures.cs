@@ -1,6 +1,6 @@
-using Atomic.Input;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Touchpad gestures over multitouch (protocol B) contacts — one fixed,

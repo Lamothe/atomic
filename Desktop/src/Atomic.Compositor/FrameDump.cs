@@ -1,7 +1,8 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
-using Atomic.Compositor;
+
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Writes raw scanout buffers to PPM (P6) files — the diagnostic ground

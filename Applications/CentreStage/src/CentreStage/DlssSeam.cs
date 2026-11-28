@@ -22,7 +22,7 @@ using System.Numerics;
 using Silk.NET.OpenGL;
 using StbImageWriteSharp;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 internal sealed class DlssSeam : IDisposable
 {
@@ -161,17 +161,17 @@ internal sealed class DlssSeam : IDisposable
     private long _demoFrame;
 
     /// <summary>Runs one control action (the side-panel buttons).</summary>
-    public void HandleAction(CentreStage.Core.DemoAction action)
+    public void HandleAction(Atomic.CentreStage.Core.DemoAction action)
     {
         switch (action)
         {
-            case CentreStage.Core.DemoAction.Enlarge:
+            case Atomic.CentreStage.Core.DemoAction.Enlarge:
                 Trigger();
                 break;
-            case CentreStage.Core.DemoAction.NextView:
+            case Atomic.CentreStage.Core.DemoAction.NextView:
                 ToggleAB();
                 break;
-            case CentreStage.Core.DemoAction.BackToLive:
+            case Atomic.CentreStage.Core.DemoAction.BackToLive:
                 BackToLive();
                 break;
         }
@@ -188,11 +188,11 @@ internal sealed class DlssSeam : IDisposable
     }
 
     /// <summary>Whether a control action can run right now (its sensitivity).</summary>
-    public bool ActionEnabled(CentreStage.Core.DemoAction action) => action switch
+    public bool ActionEnabled(Atomic.CentreStage.Core.DemoAction action) => action switch
     {
-        CentreStage.Core.DemoAction.Enlarge => _state is State.Idle or State.Failed,
-        CentreStage.Core.DemoAction.NextView => _state == State.Presenting,
-        CentreStage.Core.DemoAction.BackToLive => _state == State.Presenting,
+        Atomic.CentreStage.Core.DemoAction.Enlarge => _state is State.Idle or State.Failed,
+        Atomic.CentreStage.Core.DemoAction.NextView => _state == State.Presenting,
+        Atomic.CentreStage.Core.DemoAction.BackToLive => _state == State.Presenting,
         _ => false,
     };
 
@@ -200,11 +200,11 @@ internal sealed class DlssSeam : IDisposable
     /// The state's controls for the GTK side-panel (top to bottom): the seam
     /// supplies the wording and maps actions; a null action is display-only.
     /// </summary>
-    public IReadOnlyList<(CentreStage.Core.DemoAction? Action, string Text, bool Enabled)> Controls
+    public IReadOnlyList<(Atomic.CentreStage.Core.DemoAction? Action, string Text, bool Enabled)> Controls
     {
         get
         {
-            var controls = new List<(CentreStage.Core.DemoAction?, string, bool)>();
+            var controls = new List<(Atomic.CentreStage.Core.DemoAction?, string, bool)>();
             foreach (var (action, text) in Buttons)
             {
                 controls.Add((action, text, action is { } a && ActionEnabled(a)));
@@ -214,30 +214,30 @@ internal sealed class DlssSeam : IDisposable
     }
 
     /// <summary>The state's control wording (the side-panel buttons show it).</summary>
-    private static string ActionLabel(CentreStage.Core.DemoAction action) => action switch
+    private static string ActionLabel(Atomic.CentreStage.Core.DemoAction action) => action switch
     {
-        CentreStage.Core.DemoAction.Enlarge => "Enlarge this view  (F9)",
-        CentreStage.Core.DemoAction.NextView => "Next comparison view  (F10)",
+        Atomic.CentreStage.Core.DemoAction.Enlarge => "Enlarge this view  (F9)",
+        Atomic.CentreStage.Core.DemoAction.NextView => "Next comparison view  (F10)",
         _ => "Back to live view",
     };
 
     /// <summary>The visible controls for the current state (top to bottom).</summary>
-    private List<(CentreStage.Core.DemoAction? Action, string Text)> Buttons => _state switch
+    private List<(Atomic.CentreStage.Core.DemoAction? Action, string Text)> Buttons => _state switch
     {
         State.Processing => new() { (null, "Working… (this takes seconds)") },
         State.Presenting => new()
         {
-            (CentreStage.Core.DemoAction.NextView, ActionLabel(CentreStage.Core.DemoAction.NextView)),
-            (CentreStage.Core.DemoAction.BackToLive, ActionLabel(CentreStage.Core.DemoAction.BackToLive)),
+            (Atomic.CentreStage.Core.DemoAction.NextView, ActionLabel(Atomic.CentreStage.Core.DemoAction.NextView)),
+            (Atomic.CentreStage.Core.DemoAction.BackToLive, ActionLabel(Atomic.CentreStage.Core.DemoAction.BackToLive)),
         },
         // No pipeline means the seam is unavailable: a retry cannot help, so
         // no control is offered (the failure is in the status text) - the
         // same gate as the idle state below.
         State.Failed when _pipeline is not null
-            => new() { (CentreStage.Core.DemoAction.Enlarge, "Try again  (F9)") },
+            => new() { (Atomic.CentreStage.Core.DemoAction.Enlarge, "Try again  (F9)") },
         _ => _pipeline is null
             ? new()
-            : new() { (CentreStage.Core.DemoAction.Enlarge, ActionLabel(CentreStage.Core.DemoAction.Enlarge)) },
+            : new() { (Atomic.CentreStage.Core.DemoAction.Enlarge, ActionLabel(Atomic.CentreStage.Core.DemoAction.Enlarge)) },
     };
 
     public DlssSeam(GL gl, string? demoDir)

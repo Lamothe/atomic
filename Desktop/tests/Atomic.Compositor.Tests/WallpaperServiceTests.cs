@@ -1,9 +1,9 @@
 using System.Net;
 using System.Text;
-using Atomic.Compositor;
+using Atomic.Desktop.Compositor;
 using Xunit;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The wallpaper service: daily cache, download on miss, decode and hand

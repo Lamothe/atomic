@@ -1,8 +1,8 @@
-using Atomic.Server;
+using Atomic.Desktop.Server;
 
 using System.Runtime.InteropServices;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// A full-frame overlay drawn instead of the desktop scene: the greeter's
@@ -416,13 +416,13 @@ public sealed class Scene
         surface.Scene.Seat?.OnSurfaceHidden(surface, canSendLeave: false);
     }
 
-    internal void AddSubsurface(ClientSession session, Atomic.Server.ServerObject target, uint id, SurfaceHandler child, SurfaceHandler parent)
+    internal void AddSubsurface(ClientSession session, Atomic.Desktop.Server.ServerObject target, uint id, SurfaceHandler child, SurfaceHandler parent)
     {
         lock (_gate)
         {
             if (child.HasAnyRole && child.Subsurface is not { IsDefunct: true })
             {
-                throw new Atomic.Server.ProtocolErrorException(target.Id, 0, "surface already has a role");
+                throw new Atomic.Desktop.Server.ProtocolErrorException(target.Id, 0, "surface already has a role");
             }
 
             var parentDepth = 0;
@@ -430,7 +430,7 @@ public sealed class Scene
             {
                 if (ancestor == child)
                 {
-                    throw new Atomic.Server.ProtocolErrorException(target.Id, 1, "invalid subsurface parent");
+                    throw new Atomic.Desktop.Server.ProtocolErrorException(target.Id, 1, "invalid subsurface parent");
                 }
                 parentDepth++;
             }
@@ -443,7 +443,7 @@ public sealed class Scene
             {
                 if (item.Depth > MaxSubsurfaceDepth)
                 {
-                    throw new Atomic.Server.ProtocolErrorException(1, ClientSession.ErrorNoMemory, "subsurface depth limit exceeded");
+                    throw new Atomic.Desktop.Server.ProtocolErrorException(1, ClientSession.ErrorNoMemory, "subsurface depth limit exceeded");
                 }
                 foreach (var descendant in item.Surface.PendingChildren)
                 {
@@ -476,14 +476,14 @@ public sealed class Scene
         lock (_gate) { role.PendingPosition = position; }
     }
 
-    internal void RestackSubsurface(SubsurfaceHandler role, SurfaceHandler reference, bool above, Atomic.Server.ServerObject target)
+    internal void RestackSubsurface(SubsurfaceHandler role, SurfaceHandler reference, bool above, Atomic.Desktop.Server.ServerObject target)
     {
         lock (_gate)
         {
             var parent = role.Parent;
             if (parent is null || reference == role.Surface || !parent.PendingChildren.Contains(reference))
             {
-                throw new Atomic.Server.ProtocolErrorException(target.Id, 0, "not a parent or sibling");
+                throw new Atomic.Desktop.Server.ProtocolErrorException(target.Id, 0, "not a parent or sibling");
             }
 
             parent.PendingChildren.Remove(role.Surface);
@@ -560,7 +560,7 @@ public sealed class Scene
                 if (commitDepth > MaxSubsurfaceDepth)
                 {
                     Cancel();
-                    throw new Atomic.Server.ProtocolErrorException(1, ClientSession.ErrorNoMemory, "synchronized commit depth limit exceeded");
+                    throw new Atomic.Desktop.Server.ProtocolErrorException(1, ClientSession.ErrorNoMemory, "synchronized commit depth limit exceeded");
                 }
                 // Unbound surfaces are used by unit tests; group them by their tree.
                 var owner = (object?)surface.Session ?? surface.MainSurface;
@@ -586,7 +586,7 @@ public sealed class Scene
                 if (budget is null)
                 {
                     Cancel();
-                    throw new Atomic.Server.ProtocolErrorException(1, ClientSession.ErrorNoMemory, "synchronized commit cache limit exceeded");
+                    throw new Atomic.Desktop.Server.ProtocolErrorException(1, ClientSession.ErrorNoMemory, "synchronized commit cache limit exceeded");
                 }
                 void Release()
                 {
@@ -1465,7 +1465,7 @@ public sealed class Scene
             return false;
         }
 
-        var bandTop = ((height / scale) - Atomic.Compositor.Shell.BarHeight) * scale;
+        var bandTop = ((height / scale) - Atomic.Desktop.Compositor.Shell.BarHeight) * scale;
         if (shell.DockVisible && region.Y + region.H > bandTop)
         {
             return true;

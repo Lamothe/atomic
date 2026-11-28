@@ -1,7 +1,7 @@
-using Atomic.Compositor;
+using Atomic.Desktop.Compositor;
 using Xunit;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The SVG path reader: the grammar subset the shell's silhouettes use,

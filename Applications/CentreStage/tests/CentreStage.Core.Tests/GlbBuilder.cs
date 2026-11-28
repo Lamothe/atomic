@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 
-namespace CentreStage.Core.Tests;
+namespace Atomic.CentreStage.Core.Tests;
 
 /// <summary>Builds small GLB files in memory for parser tests.</summary>
 internal static class GlbBuilder

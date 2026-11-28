@@ -1,7 +1,7 @@
-using CentreStage.Core;
+using Atomic.CentreStage.Core;
 using Xunit;
 
-namespace CentreStage.Core.Tests;
+namespace Atomic.CentreStage.Core.Tests;
 
 public class AppearanceControlsTests
 {

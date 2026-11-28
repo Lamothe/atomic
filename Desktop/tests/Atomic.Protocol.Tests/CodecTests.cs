@@ -1,4 +1,4 @@
-namespace Atomic.Protocol.Tests;
+namespace Atomic.Desktop.Protocol.Tests;
 
 public class CodecTests
 {

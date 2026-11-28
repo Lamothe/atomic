@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.GpuProbe;
+namespace Atomic.Desktop.GpuProbe;
 
 /// <summary>libgbm: buffer allocation and dma-buf export on a render node.</summary>
 internal static unsafe class Gbm

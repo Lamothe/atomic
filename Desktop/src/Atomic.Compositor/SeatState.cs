@@ -1,8 +1,8 @@
 using System.Net.Sockets;
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The seat: device capabilities, the wl_seat/wl_keyboard/wl_pointer objects

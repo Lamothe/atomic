@@ -1,4 +1,4 @@
-namespace Atomic.Server;
+namespace Atomic.Desktop.Server;
 
 /// <summary>
 /// A protocol violation by the peer. The session reports it with a

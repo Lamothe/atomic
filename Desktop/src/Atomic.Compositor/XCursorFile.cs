@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// One image from an Xcursor file: the nominal size it was drawn for, the

@@ -1,4 +1,4 @@
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// Icon= name → file resolution against fixture directories: theme, size

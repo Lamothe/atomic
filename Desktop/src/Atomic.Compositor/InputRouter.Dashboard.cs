@@ -1,6 +1,6 @@
-using Atomic.Input;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal sealed partial class InputRouter
 {

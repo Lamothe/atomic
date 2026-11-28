@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using Atomic.Input;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The Alt+Tab window switcher: MRU order and wrapping, the panel's layout

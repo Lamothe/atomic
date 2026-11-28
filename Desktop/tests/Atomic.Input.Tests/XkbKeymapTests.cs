@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Atomic.Input.Tests;
+namespace Atomic.Desktop.Input.Tests;
 
 /// <summary>The one keymap: generated with xkbcommon, US QWERTY, XKB_V1.</summary>
 public class XkbKeymapTests

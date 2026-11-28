@@ -5,7 +5,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
-namespace AudioStudio.Backend;
+namespace Atomic.AudioStudio.Backend;
 
 internal sealed record CaptureSource(string Name, string Label, string[] Channels);
 internal sealed record CaptureRequest(string Source, int[] Channels, int MaxFrames);

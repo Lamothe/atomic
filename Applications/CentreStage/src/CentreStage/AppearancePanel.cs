@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Numerics;
-using CentreStage.Core;
+using Atomic.CentreStage.Core;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>A live, non-owning overlay; the host retains and disposes StatusOverlay.</summary>
 internal sealed class AppearancePanel

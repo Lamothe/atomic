@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Atomic.Compositor.Greeter;
+namespace Atomic.Desktop.Compositor.Greeter;
 
 /// <summary>
 /// The username the login screen fills in by itself, so signing in is just

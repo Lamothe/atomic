@@ -1,8 +1,8 @@
 using System.Net.Sockets;
-using Atomic.Protocol;
-using Atomic.Transport;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Transport;
 
-namespace Atomic.Server;
+namespace Atomic.Desktop.Server;
 
 /// <summary>
 /// The Atomic display server: listens on a Wayland socket and runs a

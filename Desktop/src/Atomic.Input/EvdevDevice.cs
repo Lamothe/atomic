@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Atomic.Input;
+namespace Atomic.Desktop.Input;
 
 /// <summary>
 /// One open <c>/dev/input/event*</c> node: identity, capabilities, exclusive

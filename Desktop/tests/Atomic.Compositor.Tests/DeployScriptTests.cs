@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>Tests deployment registration checks with an isolated fake publish.</summary>
 public sealed class DeployScriptTests : IDisposable

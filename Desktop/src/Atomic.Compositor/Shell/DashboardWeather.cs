@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal sealed class DashboardWeather(string? locationPath = null)
 {

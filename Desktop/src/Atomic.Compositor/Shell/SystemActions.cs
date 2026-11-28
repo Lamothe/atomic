@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>What the shell's three session actions do. Tests fake it.</summary>
 internal interface ISystemActions

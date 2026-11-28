@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using Atomic.Drm;
+using Atomic.Desktop.Drm;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Drives one output: two dumb buffers, software-rendered test pattern, and a

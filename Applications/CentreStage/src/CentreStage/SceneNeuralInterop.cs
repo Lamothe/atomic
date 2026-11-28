@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>Minimal P/Invoke wrapper for dlss5-linux/scene-train/host.h.</summary>
 internal static partial class SceneNeuralNative

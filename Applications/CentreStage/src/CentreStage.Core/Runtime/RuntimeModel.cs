@@ -1,7 +1,7 @@
 using System.Numerics;
-using CentreStage.Core.Schema;
+using Atomic.CentreStage.Core.Schema;
 
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 /// <summary>A texture reference as used by one material slot, with its UV transform.</summary>
 public sealed class TextureRef

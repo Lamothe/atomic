@@ -1,4 +1,4 @@
-namespace Atomic.Drm;
+namespace Atomic.Desktop.Drm;
 
 /// <summary>
 /// Pure selection rules for modes and CRTCs — opinionated defaults, no

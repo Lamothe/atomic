@@ -1,6 +1,6 @@
-using Katana.Core;
+using Atomic.Katana.Core;
 
-namespace Katana.Tests;
+namespace Atomic.Katana.Tests;
 
 internal static class EffectMetadataChecks
 {

@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace Atomic.Input;
+namespace Atomic.Desktop.Input;
 
 /// <summary>
 /// <c>struct input_event</c>: a timeval, then type/code/value. On x86_64 the

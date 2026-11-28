@@ -1,4 +1,4 @@
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// An argument type as it appears on the wire: a <see cref="ArgumentKind"/> plus nullability.

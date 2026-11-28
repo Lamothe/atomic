@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>Optional Linux FIFO for instance-scoped automation. The caller must
 /// create it in a private directory with mode 0600. Commands are applied on the

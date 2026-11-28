@@ -1,4 +1,4 @@
-namespace Katana.Web;
+namespace Atomic.Katana.Runtime;
 
 public sealed record ParameterChange(int? Value);
 public sealed record PresetName(string Name);

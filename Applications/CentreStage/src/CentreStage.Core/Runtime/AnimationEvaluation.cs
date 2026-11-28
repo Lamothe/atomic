@@ -1,4 +1,4 @@
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 /// <summary>
 /// Pure sampler evaluation: keyframe lookup plus the three glTF interpolation modes

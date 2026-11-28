@@ -1,7 +1,7 @@
 using Silk.NET.OpenGL;
 using StbImageWriteSharp;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>
 /// Framebuffer screenshot helper shared by the DLSS demo driver and the F12

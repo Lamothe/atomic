@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace HomeTheatre.Services;
+namespace Atomic.HomeTheatre.Services;
 
 public static class EpisodeTitleParser
 {

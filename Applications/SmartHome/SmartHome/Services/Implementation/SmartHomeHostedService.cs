@@ -1,4 +1,4 @@
-namespace SmartHome.Services.Implementation;
+namespace Atomic.SmartHome.Services.Implementation;
 
 public class SmartHomeHostedService(
     IDirigeraHub hub,

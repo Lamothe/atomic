@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using Atomic.Server;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// Opt-in real Firefox regression. This starts no display server on the seat:

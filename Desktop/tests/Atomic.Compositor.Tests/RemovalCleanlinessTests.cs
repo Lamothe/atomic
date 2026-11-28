@@ -1,4 +1,4 @@
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// Removal cleanliness: the menu-based launcher and its Super binding are

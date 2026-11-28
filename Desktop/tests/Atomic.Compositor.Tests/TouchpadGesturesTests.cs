@@ -1,6 +1,6 @@
-using Atomic.Input;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The touchpad gesture policy, pinned: tap-to-click by finger count, scroll

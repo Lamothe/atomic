@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using Atomic.Server;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 public class SmokeClientTests
 {

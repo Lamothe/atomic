@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using System.Text;
 
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>One decoded message: the target object, the opcode and its arguments.</summary>
 public readonly record struct DecodedMessage(uint ObjectId, ushort Opcode, ImmutableArray<WireArgument> Arguments);

@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Atomic.Drm;
+namespace Atomic.Desktop.Drm;
 
 /// <summary>A display mode (modeline) as the kernel reports it.</summary>
 public readonly record struct DrmMode(

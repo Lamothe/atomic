@@ -1,5 +1,7 @@
 using System.Text.Json;
-using SmartHome.Services;
+using Atomic.SmartHome.Services;
+
+namespace Atomic.SmartHome;
 
 internal static class SmartHomeCommand
 {

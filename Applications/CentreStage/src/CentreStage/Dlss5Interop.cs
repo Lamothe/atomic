@@ -14,7 +14,7 @@
 // processing with visible latency, never real-time upscaling.
 using System.Runtime.InteropServices;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 internal enum Dlss5Status
 {

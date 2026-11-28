@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Drm;
+namespace Atomic.Desktop.Drm;
 
 /// <summary>Constants and ioctl request encoding from the DRM UAPI.</summary>
 public static class DrmConstants

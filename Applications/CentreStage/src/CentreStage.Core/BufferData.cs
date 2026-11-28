@@ -1,6 +1,6 @@
-using CentreStage.Core.Schema;
+using Atomic.CentreStage.Core.Schema;
 
-namespace CentreStage.Core;
+namespace Atomic.CentreStage.Core;
 
 /// <summary>
 /// The glTF binary data model: buffers resolved to bytes, and accessors decoded from them.

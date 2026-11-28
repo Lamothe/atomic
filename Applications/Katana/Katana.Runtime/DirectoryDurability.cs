@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Katana.Web;
+namespace Atomic.Katana.Runtime;
 
 // On Linux, syncing file contents is not sufficient to persist a rename/delete.
 internal static class DirectoryDurability

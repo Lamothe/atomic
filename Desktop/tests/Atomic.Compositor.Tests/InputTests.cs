@@ -1,10 +1,10 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
-using Atomic.Input;
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Input;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The M6 input pipeline over a real socket: seat binding and the keymap,

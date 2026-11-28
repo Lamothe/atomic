@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Input;
+namespace Atomic.Desktop.Input;
 
 /// <summary>Constants and ioctl request encoding from the evdev UAPI.</summary>
 public static class InputConstants

@@ -1,7 +1,7 @@
-using CentreStage.Core;
+using Atomic.CentreStage.Core;
 using Silk.NET.OpenGL;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>Linear HDR opaque MRT, depth-aware separable diffuse diffusion, then display mapping.
 /// Transparent and transmissive surfaces are drawn afterwards by Renderer.</summary>

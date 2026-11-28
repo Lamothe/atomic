@@ -1,6 +1,6 @@
-using Atomic.Input;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The clock-anchored settings panel: output and microphone sliders, power

@@ -1,4 +1,4 @@
-namespace Katana.Core;
+namespace Atomic.Katana.Core;
 
 public sealed class KatanaDevice(IMidiTransport transport)
 {

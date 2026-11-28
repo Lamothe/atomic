@@ -1,10 +1,10 @@
 using System.Buffers.Binary;
 using System.Net.Sockets;
 using Microsoft.Win32.SafeHandles;
-using Atomic.Protocol;
-using Atomic.Transport;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Transport;
 
-namespace Atomic.SmokeClient;
+namespace Atomic.Desktop.SmokeClient;
 
 /// <summary>
 /// A tiny, dependency-free Wayland client for smoke-testing Atomic: opens a

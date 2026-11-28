@@ -3,7 +3,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Atomic.Drm.Tests;
+namespace Atomic.Desktop.Drm.Tests;
 
 /// <summary>
 /// Event parsing from crafted bytes, including hostile lengths, and the

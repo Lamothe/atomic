@@ -3,7 +3,7 @@ using System.Security;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>A single, unambiguous GNOME primary monitor and its requested mode.</summary>
 internal sealed record GnomePrimaryMonitor(string Connector, int Width, int Height, double Rate, bool Interlaced = false);

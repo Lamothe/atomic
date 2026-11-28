@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Atomic.Compositor.Greeter;
+namespace Atomic.Desktop.Compositor.Greeter;
 
 /// <summary>Which field typing edits.</summary>
 internal enum GreeterField

@@ -1,6 +1,6 @@
-using Atomic.Server;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Server.Tests;
+namespace Atomic.Desktop.Server.Tests;
 
 public class SocketNamingTests
 {

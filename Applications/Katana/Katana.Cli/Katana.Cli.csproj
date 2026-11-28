@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <PropertyGroup>
+    <RootNamespace>Atomic.Katana.Cli</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
   <ItemGroup><ProjectReference Include="../Katana.Core/Katana.Core.csproj" /></ItemGroup>
 </Project>

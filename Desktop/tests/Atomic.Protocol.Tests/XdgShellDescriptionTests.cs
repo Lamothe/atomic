@@ -1,6 +1,6 @@
-using Atomic.Protocol;
+using Atomic.Desktop.Protocol;
 
-namespace Atomic.Protocol.Tests;
+namespace Atomic.Desktop.Protocol.Tests;
 
 /// <summary>Pins the embedded xdg-shell definition to the protocol's wire reality.</summary>
 public class XdgShellDescriptionTests

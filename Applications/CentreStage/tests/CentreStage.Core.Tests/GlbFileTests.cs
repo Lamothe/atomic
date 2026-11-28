@@ -1,6 +1,6 @@
-using CentreStage.Core.Glb;
+using Atomic.CentreStage.Core.Glb;
 
-namespace CentreStage.Core.Tests;
+namespace Atomic.CentreStage.Core.Tests;
 
 public class GlbFileTests
 {

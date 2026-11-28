@@ -1,11 +1,11 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Drm.Tests;
+namespace Atomic.Desktop.Drm.Tests;
 
 /// <summary>
 /// Pins the native struct layouts to x86_64 kernel ABI values taken from
 /// include/uapi/drm/drm.h and drm_mode.h. A failure here invalidates every
-/// ioctl in Atomic.Drm.
+/// ioctl in Atomic.Desktop.Drm.
 /// </summary>
 public class DrmLayoutTests
 {

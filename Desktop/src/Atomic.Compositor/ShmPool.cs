@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Pixel formats Atomic accepts (the two it advertises on wl_shm).</summary>
 internal static class ShmFormats

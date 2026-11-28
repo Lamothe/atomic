@@ -1,4 +1,4 @@
-namespace Katana.Core;
+namespace Atomic.Katana.Core;
 
 public sealed record ListeningLevel(bool Available, bool Enabled, bool OutputPosition, int? Decibels)
 {

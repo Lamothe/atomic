@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Katana.Core;
+using Atomic.Katana.Core;
 
-namespace Katana.Web;
+namespace Atomic.Katana.Runtime;
 
 public sealed record PresetSummary(Guid Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 public sealed record PresetDocument(int Version, string Profile, string Identity, PresetSummary Summary, byte[] Patch);

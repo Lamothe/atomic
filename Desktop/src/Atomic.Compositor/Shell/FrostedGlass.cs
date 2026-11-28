@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Blurs the scene behind a rounded shell panel.</summary>
 internal sealed class FrostedGlass(bool tinted = true, bool lightFinish = false)

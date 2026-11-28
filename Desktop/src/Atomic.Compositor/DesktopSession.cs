@@ -1,7 +1,7 @@
-using Atomic.Drm;
-using Atomic.Server;
+using Atomic.Desktop.Drm;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>One output's display socket, windows, dock and seat state.</summary>
 internal sealed class DesktopSession : IDisposable

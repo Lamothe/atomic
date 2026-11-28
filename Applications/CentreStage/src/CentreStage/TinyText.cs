@@ -6,7 +6,7 @@
 // without the docs), so the composite cannot rely on filenames alone. Only
 // the characters the labels need are defined; anything else draws as a box.
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 internal static class TinyText
 {

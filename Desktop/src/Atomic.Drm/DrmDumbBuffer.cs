@@ -1,6 +1,6 @@
 using Microsoft.Win32.SafeHandles;
 
-namespace Atomic.Drm;
+namespace Atomic.Desktop.Drm;
 
 /// <summary>
 /// A GEM dumb buffer: allocated on the card, mmap'd for CPU rendering.

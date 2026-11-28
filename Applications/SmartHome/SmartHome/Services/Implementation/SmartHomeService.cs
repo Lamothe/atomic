@@ -1,6 +1,6 @@
-using SmartHome.Models;
+using Atomic.SmartHome.Models;
 
-namespace SmartHome.Services.Implementation;
+namespace Atomic.SmartHome.Services.Implementation;
 
 public class SmartHomeService(
     IDirigeraHub hub,

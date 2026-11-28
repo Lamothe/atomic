@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>A rectangle in logical pixels.</summary>
 internal readonly record struct Rect(int X, int Y, int W, int H)

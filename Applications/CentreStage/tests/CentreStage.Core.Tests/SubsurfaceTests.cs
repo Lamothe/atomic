@@ -1,6 +1,6 @@
-using CentreStage;
+using Atomic.CentreStage;
 
-namespace CentreStage.Core.Tests;
+namespace Atomic.CentreStage.Core.Tests;
 
 public class SubsurfaceTests
 {

@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>wl_shm error codes, as defined by the protocol.</summary>
 internal static class ShmErrors

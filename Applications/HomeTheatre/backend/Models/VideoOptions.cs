@@ -1,4 +1,4 @@
-namespace HomeTheatre.Models;
+namespace Atomic.HomeTheatre.Models;
 
 public sealed class VideoOptions
 {

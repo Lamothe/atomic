@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Atomic.Protocol;
+namespace Atomic.Desktop.Protocol;
 
 /// <summary>
 /// Signed 24.8 fixed-point number: the Wayland 'f' argument type

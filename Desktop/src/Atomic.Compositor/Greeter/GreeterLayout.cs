@@ -1,4 +1,4 @@
-namespace Atomic.Compositor.Greeter;
+namespace Atomic.Desktop.Compositor.Greeter;
 
 /// <summary>The centred login fields in logical pixels at the compositor's output scale.</summary>
 internal readonly record struct GreeterLayout(

@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Atomic.Pin;
+namespace Atomic.Desktop.Pin;
 
 /// <summary>
 /// The PIN file: one modular crypt hash, root-owned, mode 0600. The hash is

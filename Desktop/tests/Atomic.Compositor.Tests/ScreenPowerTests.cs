@@ -1,7 +1,7 @@
-using Atomic.Compositor;
-using Atomic.Input;
+using Atomic.Desktop.Compositor;
+using Atomic.Desktop.Input;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>
 /// The screen-blanking policy: idle blanks it, input wakes it, and the

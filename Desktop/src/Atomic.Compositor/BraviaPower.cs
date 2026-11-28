@@ -3,7 +3,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using System.Threading.Channels;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Drives one BRAVIA over Simple IP Control, independently of the render loop.</summary>
 internal sealed class BraviaPower : IDisposable

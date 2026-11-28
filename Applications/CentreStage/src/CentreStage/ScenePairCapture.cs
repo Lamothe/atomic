@@ -5,12 +5,12 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using CentreStage.Core;
+using Atomic.CentreStage.Core;
 using Silk.NET.Maths;
 using Silk.NET.OpenGL;
 using Silk.NET.Windowing;
 
-namespace CentreStage;
+namespace Atomic.CentreStage;
 
 /// <summary>Fixed, split-by-camera-and-lighting, same-extent scene capture.</summary>
 internal static class ScenePairCapture

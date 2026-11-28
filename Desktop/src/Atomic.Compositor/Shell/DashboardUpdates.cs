@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Checks the local package metadata for pending updates.</summary>
 internal sealed class DashboardUpdates(bool enabled = false)

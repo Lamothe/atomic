@@ -1,9 +1,9 @@
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
-using Atomic.Protocol;
+using Atomic.Desktop.Protocol;
 
-namespace Atomic.Transport;
+namespace Atomic.Desktop.Transport;
 
 /// <summary>
 /// A connected Wayland socket: sends and receives wire-format data together

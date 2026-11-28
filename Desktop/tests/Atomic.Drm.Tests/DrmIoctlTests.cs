@@ -1,4 +1,4 @@
-namespace Atomic.Drm.Tests;
+namespace Atomic.Desktop.Drm.Tests;
 
 /// <summary>
 /// Pins the ioctl request codes to values computed from the kernel headers:

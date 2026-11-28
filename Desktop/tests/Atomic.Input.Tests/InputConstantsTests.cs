@@ -1,4 +1,4 @@
-namespace Atomic.Input.Tests;
+namespace Atomic.Desktop.Input.Tests;
 
 /// <summary>
 /// Golden pins against include/uapi/linux/input-event-codes.h (kernel UAPI).

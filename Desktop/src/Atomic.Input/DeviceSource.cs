@@ -1,4 +1,4 @@
-namespace Atomic.Input;
+namespace Atomic.Desktop.Input;
 
 /// <summary>
 /// One open input device node, as the compositor's reader stack sees it.

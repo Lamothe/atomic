@@ -1,4 +1,4 @@
-namespace Atomic.Server;
+namespace Atomic.Desktop.Server;
 
 /// <summary>
 /// A global handler that sends its own post-bind events instead of the

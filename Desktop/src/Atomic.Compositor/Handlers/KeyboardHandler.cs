@@ -1,8 +1,8 @@
-using Atomic.Input;
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Input;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Handles <c>wl_keyboard</c>: hands the client the one keymap (US QWERTY,

@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// A parsed XDG desktop entry: only the keys the taskbar launchers need,

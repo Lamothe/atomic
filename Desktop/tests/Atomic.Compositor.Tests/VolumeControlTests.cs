@@ -1,4 +1,4 @@
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>The settings panel's PipeWire default nodes.</summary>
 public class VolumeControlTests

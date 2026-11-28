@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Starts the user portals for a VT session when no desktop has started them.</summary>
 internal sealed class PortalSession(string unit) : IDisposable

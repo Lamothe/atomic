@@ -1,9 +1,9 @@
 using System.Text;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
-using HomeTheatre.Models;
+using Atomic.HomeTheatre.Models;
 
-namespace HomeTheatre.Services;
+namespace Atomic.HomeTheatre.Services;
 
 public interface IPathResolver
 {

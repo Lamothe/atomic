@@ -1,7 +1,7 @@
-using HomeTheatre.Models;
+using Atomic.HomeTheatre.Models;
 using Microsoft.Extensions.Options;
 
-namespace HomeTheatre.Services.Implementation;
+namespace Atomic.HomeTheatre.Services.Implementation;
 
 public class TmdbService(
     IOptions<VideoOptions> options,

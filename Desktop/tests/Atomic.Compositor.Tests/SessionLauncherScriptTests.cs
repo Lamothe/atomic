@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 
-namespace Atomic.Compositor.Tests;
+namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>Checks the login launcher against stub executables, never a compositor.</summary>
 public sealed class SessionLauncherScriptTests : IDisposable

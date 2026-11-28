@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>A window button on the taskbar; minimised windows keep their button.</summary>
 internal sealed record BarTask(string Label, string AppId, SurfaceHandler Surface, bool Minimized = false);

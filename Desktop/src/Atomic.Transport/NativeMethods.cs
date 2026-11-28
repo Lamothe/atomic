@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Net.Sockets;
 
-namespace Atomic.Transport;
+namespace Atomic.Desktop.Transport;
 
 /// <summary>
 /// The libc surface Atomic needs for SCM_RIGHTS file-descriptor passing.

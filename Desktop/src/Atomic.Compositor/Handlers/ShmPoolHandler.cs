@@ -1,8 +1,8 @@
 using Microsoft.Win32.SafeHandles;
-using Atomic.Protocol;
-using Atomic.Server;
+using Atomic.Desktop.Protocol;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Handles <c>wl_shm_pool</c>: the pool's mapping and buffer creation.

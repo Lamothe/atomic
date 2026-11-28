@@ -1,4 +1,4 @@
-namespace Katana.Core;
+namespace Atomic.Katana.Core;
 
 // Preserve every byte in the original documented range, including parameters not exposed in the UI.
 // This is not a claim of complete coverage of all Artist firmware extensions.

@@ -1,6 +1,6 @@
-using Atomic.Server;
+using Atomic.Desktop.Server;
 
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 /// <summary>Routes the globals Atomic implements to their real handlers.</summary>
 internal sealed class CompositorHandlerFactory : IGlobalHandlerFactory

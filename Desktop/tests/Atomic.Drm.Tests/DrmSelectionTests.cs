@@ -1,4 +1,4 @@
-namespace Atomic.Drm.Tests;
+namespace Atomic.Desktop.Drm.Tests;
 
 public class DrmSelectionTests
 {

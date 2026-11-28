@@ -1,4 +1,4 @@
-namespace Atomic.Compositor;
+namespace Atomic.Desktop.Compositor;
 
 internal sealed record DashboardApp(string Id, string Name, string Icon)
 {

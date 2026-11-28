@@ -1,11 +1,11 @@
 using System.Globalization;
 #if ATOMIC_DASHBOARD_WIDGETS
-using Atomic.Compositor;
-using static Atomic.DashboardWidgets.DashboardWidgetChrome;
-namespace Atomic.DashboardWidgets;
+using Atomic.Desktop.Compositor;
+using static Atomic.Desktop.DashboardWidgets.DashboardWidgetChrome;
+namespace Atomic.Desktop.DashboardWidgets;
 #else
-using static Atomic.Compositor.DashboardWidgetChrome;
-namespace Atomic.Compositor;
+using static Atomic.Desktop.Compositor.DashboardWidgetChrome;
+namespace Atomic.Desktop.Compositor;
 #endif
 
 internal sealed class CalendarWidget : IDashboardWidget
