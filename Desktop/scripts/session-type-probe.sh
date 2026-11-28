@@ -5,10 +5,10 @@
 # Usage: session-type-probe.sh <wayland-display>
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit
-D=./build/driver/rosella-driver
+D=./build/driver/atomic-driver
 export DOTNET_ROOT="$HOME/.dotnet"
 WAYLAND_DISPLAY="${1:-wayland-1}"
-PROFILE=/tmp/rosella-session-type-probe
+PROFILE=/tmp/atomic-session-type-probe
 
 for pid in $(pgrep -f "$PROFILE"); do
     kill "$pid" 2>/dev/null

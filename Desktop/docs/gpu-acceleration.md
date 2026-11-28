@@ -1,6 +1,6 @@
 # GPU acceleration on Silver: what is actually possible
 
-Date: 1 November 2026. Written against Rosella at `main` (M7), Silver running
+Date: 1 November 2026. Written against Atomic at `main` (M7), Silver running
 Fedora 44, kernel 7.2.11-200.fc44.x86_64, Mesa 26.2.5.
 
 This is a feasibility study, not a design. The question was narrow: with the
@@ -17,14 +17,14 @@ simpledrm scans out — is accepted by `AddFB2`, but simpledrm still blits each
 frame into the firmware framebuffer in the kernel, so zero-copy is impossible
 and the remaining copy is unmeasured. Details and numbers below.
 
-All numbers in this document come from `tools/Rosella.GpuProbe` unless they
+All numbers in this document come from `tools/Atomic.GpuProbe` unless they
 are explicitly labelled otherwise. The 11 ms software baseline, the 74% CPU
 figure and the 56 flips/s are the pre-existing profile from the task brief, not
 re-measured here; they are consistent with each other (74% of a 17.9 ms frame
 is 13.2 ms of CPU per frame, of which ~11 ms is compositing and the rest is
 flip and loop overhead).
 
-Everything was measured on Silver by the probe, over SSH, with the live Rosella
+Everything was measured on Silver by the probe, over SSH, with the live Atomic
 session present. The final run (quoted below) was on an idle machine — load
 average 0.02 — so its numbers are not contended; earlier runs overlapped with
 the compositor burning about three quarters of a core and produced 30–40%
@@ -234,7 +234,7 @@ i915-rendered buffer today. Two caveats, both material:
    primary-plane `atomic_update` blits the framebuffer into
    `sdev->screen_base`, the firmware framebuffer, using `drm_fb_blit()`
    (`drivers/gpu/drm/tiny/simpledrm.c`; the modern form walks damage clips when
-   the compositor attaches them). Rosella's legacy `drmModePageFlip` supplies
+   the compositor attaches them). Atomic's legacy `drmModePageFlip` supplies
    no damage clips, so every flip would blit the full 20.7 MB in the kernel.
    One copy, done by the kernel, instead of a userspace copy — not zero copies.
    The cost of that blit is **not measured** and depends on how the kernel maps
@@ -245,7 +245,7 @@ The same mechanism explains a probe wrinkle worth recording: the probe can
 render straight into a linear GBM bo through an EGLImage, but Mesa's
 `gbm_bo_unmap` of that imported render target segfaults (on i915 *and*
 amdgpu), and a plain `mmap` of the dma-buf is write-combined, so reading a
-rendered frame back on the CPU costs 6–7 ms. A Rosella implementation must
+rendered frame back on the CPU costs 6–7 ms. A Atomic implementation must
 never read back such a buffer; it has to present it.
 
 ## 4. Can i915 be made to own the panel?
@@ -309,7 +309,7 @@ everything else below.
 Four independent reasons, each sufficient. (1) The installed driver is
 615.78.08, and Kepler support ended with the 470 branch; 615 cannot bind this
 GPU at all. (2) The only proprietary driver that supports GK107 is 470.256.02,
-which is EOL (September 2024) and, decisively for Rosella, has **no GBM and no
+which is EOL (September 2024) and, decisively for Atomic, has **no GBM and no
 `EGL_PLATFORM_GBM`** — GBM arrived with 495 — so a GBM/EGL compositor cannot
 use it even if it built. (3) It will not build cleanly against a 7.2 kernel
 without RPM Fusion's ongoing patches; the F44 package exists and RPM Fusion has
@@ -331,7 +331,7 @@ matter of tuning; it is the cost of moving 20.7 MB out of the GPU.
 
 **The one experiment worth doing next** is the one this investigation could
 not: prove or disprove the zero-copy-ish flip. It needs DRM master and one page
-flip of an imported i915 framebuffer on card0, on a spare VT or with Rosella
+flip of an imported i915 framebuffer on card0, on a spare VT or with Atomic
 stopped by you (not by me). Measure flip completion latency (the flip event
 timestamp) and check dmesg for atomic-check failures. If simpledrm accepts the
 flip and completes it in ~2–7 ms, the GPU path becomes attractive: the
@@ -343,7 +343,7 @@ Rough cost if that experiment succeeds — this is a real renderer, not a tweak:
 
 | Piece | Estimate |
 |---|---|
-| `src/Rosella.Gpu`: EGL/GBM/GLES P/Invoke, context and capability probing (the probe is most of the interop) | 4–5 days |
+| `src/Atomic.Gpu`: EGL/GBM/GLES P/Invoke, context and capability probing (the probe is most of the interop) | 4–5 days |
 | Scene → GPU: wallpaper, window quads, scale, alpha, damage scissor, cursor | 4–5 days |
 | Client `wl_shm` → GL textures, upload on commit, release/frame pacing, buffer-age equivalent | 4–5 days |
 | Present: GBM bo, dma-buf, `PRIME_FD_TO_HANDLE`, `AddFB2`, flip, fallback to the software path | 3–5 days |
@@ -353,7 +353,7 @@ Rough cost if that experiment succeeds — this is a real renderer, not a tweak:
 The fallback matters: the software path must stay, because a VM with
 virtio-gpu, or any machine where the GPU cannot present, still has to work.
 That also means the GPU path can land behind a capability check rather than a
-setting (Rosella has no settings surface).
+setting (Atomic has no settings surface).
 
 **The cheaper alternative, if the flip experiment fails:** attack the software
 blitter. 60% of samples are in the per-pixel loop and 11% in `memcpy`; the
@@ -388,23 +388,23 @@ while simpledrm owns the panel.
 
 ## The probe
 
-`tools/Rosella.GpuProbe` is a standalone console app (no package references,
+`tools/Atomic.GpuProbe` is a standalone console app (no package references,
 no project references) that does the measurements above. It is deliberately
-self-contained so it can run on a machine with no Rosella build and no
+self-contained so it can run on a machine with no Atomic build and no
 `dotnet` runtime installed: publish it self-contained on Mercury and copy the
 directory over.
 
 ```sh
 # on Mercury
-dotnet publish tools/Rosella.GpuProbe/Rosella.GpuProbe.csproj \
+dotnet publish tools/Atomic.GpuProbe/Atomic.GpuProbe.csproj \
   -c Release -r linux-x64 --self-contained true -o /tmp/gpuprobe
 rsync -a /tmp/gpuprobe/ silver:/tmp/gpuprobe/
 
 # on Silver, over SSH
-/tmp/gpuprobe/Rosella.GpuProbe                  # full run, ~60 s
-/tmp/gpuprobe/Rosella.GpuProbe --frames 20      # quicker, noisier
-/tmp/gpuprobe/Rosella.GpuProbe --vulkan-only    # ICD enumeration only
-/tmp/gpuprobe/Rosella.GpuProbe --skip-linear-target
+/tmp/gpuprobe/Atomic.GpuProbe                  # full run, ~60 s
+/tmp/gpuprobe/Atomic.GpuProbe --frames 20      # quicker, noisier
+/tmp/gpuprobe/Atomic.GpuProbe --vulkan-only    # ICD enumeration only
+/tmp/gpuprobe/Atomic.GpuProbe --skip-linear-target
 ```
 
 What it does, in order: enumerates the DRM nodes, connectors and modes from
@@ -436,7 +436,7 @@ the context was gone by the time the first GL object was created.
 Excerpt, but every block the body cites is included.
 
 ```
-Rosella GPU probe
+Atomic GPU probe
   when       : 2026-11-01 10:34:17 (local)
   kernel     : 7.2.11-200.fc44.x86_64
   loadavg    : 0.02 0.05 0.35 1/687 25315

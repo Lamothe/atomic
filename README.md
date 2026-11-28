@@ -12,4 +12,4 @@ This repository is the canonical source for the ATOMIC Desktop Environment and i
 | [Smart Home](Applications/SmartHome/README.md) | `Applications/SmartHome/` | IKEA Dirigera controls and automation |
 | [Katana](Applications/Katana/README.md) | `Applications/Katana/` | BOSS Katana Artist editor and preset library |
 
-The ATOMIC desktop launcher expects the checkout at `~/Projects/atomic`. Its installed session and portal identifiers use the existing `rosella` names for compatibility.
+The ATOMIC desktop launcher expects the checkout at `~/Projects/atomic`. Desktop builds and tests use `Desktop/Atomic.slnx`.

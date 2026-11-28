@@ -1,5 +1,7 @@
 # Login, PIN and the greeter
 
+This records the original Silver setup from November 2026. For the current ATOMIC-only greeter and Fedora installation steps, see [ATOMIC login](atomic-login.md).
+
 Date: 1 November 2026. Applied: greetd 0.10.3 replaced GDM as the display
 manager, and Rosella's own greeter draws the login screen at the compositor's
 scale, logging in with the PIN or the password (see "Applied on Silver" at the

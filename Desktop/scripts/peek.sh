@@ -1,5 +1,5 @@
 #!/bin/bash
-# peek.sh — capture the live Rosella frame and print it as classified
+# peek.sh — capture the live Atomic frame and print it as classified
 # ASCII so the screen can be inspected from a terminal (or over ssh).
 #
 #   HOST=silver scripts/peek.sh [cols] [rows] [crop WxH+X+Y]
@@ -22,20 +22,20 @@ if [ "$TARGET" = "local" ]; then
     # The [R] bracket keeps pgrep from matching this script's own command line.
     PID=$(pgrep -f '[R]osella\.Compositor$' | head -1 || true)
     if [ -z "$PID" ]; then
-        echo "peek: no Rosella.Compositor running locally" >&2
+        echo "peek: no Atomic.Compositor running locally" >&2
         exit 1
     fi
     kill -WINCH "$PID"
     sleep 1
-    cp /tmp/rosella-frame.ppm "$WORKDIR/frame.ppm"
+    cp /tmp/atomic-frame.ppm "$WORKDIR/frame.ppm"
 else
     PID=$(ssh "$TARGET" 'pgrep -f "[R]osella\\.Compositor$" | head -1' || true)
     if [ -z "$PID" ]; then
-        echo "peek: no Rosella.Compositor running on $TARGET" >&2
+        echo "peek: no Atomic.Compositor running on $TARGET" >&2
         exit 1
     fi
     ssh "$TARGET" "kill -WINCH $PID && sleep 1"
-    scp -q "$TARGET:/tmp/rosella-frame.ppm" "$WORKDIR/frame.ppm"
+    scp -q "$TARGET:/tmp/atomic-frame.ppm" "$WORKDIR/frame.ppm"
 fi
 
 GEOMETRY=$(head -c 24 "$WORKDIR/frame.ppm" | tr '\n' ' ')

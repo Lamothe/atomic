@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
+    <ProjectReference Include="../Atomic.Server/Atomic.Server.csproj" />
+    <ProjectReference Include="../Atomic.Drm/Atomic.Drm.csproj" />
+    <ProjectReference Include="../Atomic.Input/Atomic.Input.csproj" />
+    <ProjectReference Include="../Atomic.Control/Atomic.Control.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Atomic.Compositor.Tests" />
+    <InternalsVisibleTo Include="Atomic.Taskbar" />
+    <InternalsVisibleTo Include="Atomic.DashboardWidgets" />
+    <None Update="private-app-bus.conf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="atomic-portals.conf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

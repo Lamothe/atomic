@@ -1,4 +1,4 @@
-# Rosella architecture
+# Atomic architecture
 
 Goal: a heavily opinionated desktop environment with its own compositor /
 display server in C#/.NET 10, built to learn how this stack works. VM-first
@@ -9,20 +9,20 @@ something — and the DE logic is fully testable there).
 
 | Layer | Component | Who talks to it |
 |---|---|---|
-| Kernel | DRM/KMS (modesetting, page flips, scanout) | Rosella, via ioctl bindings |
-| Kernel | evdev (input devices: discovery, reads, grabs) | Rosella, via ioctl/read bindings |
-| Userspace | Mesa: GBM/EGL/GL or Vulkan (rendering) | Rosella.GpuProbe only; compositor is CPU |
-| Protocol | Wayland wire format (client ⇄ compositor IPC) | **Rosella implements both sides** |
-| Shell | taskbar, switcher, windows, greeter | Rosella (managed, in-process) |
+| Kernel | DRM/KMS (modesetting, page flips, scanout) | Atomic, via ioctl bindings |
+| Kernel | evdev (input devices: discovery, reads, grabs) | Atomic, via ioctl/read bindings |
+| Userspace | Mesa: GBM/EGL/GL or Vulkan (rendering) | Atomic.GpuProbe only; compositor is CPU |
+| Protocol | Wayland wire format (client ⇄ compositor IPC) | **Atomic implements both sides** |
+| Shell | taskbar, switcher, windows, greeter | Atomic (managed, in-process) |
 
 A key mental-model point: Wayland is *not* a driver API. It is the IPC between
 apps (clients) and the compositor. The compositor itself talks to drivers:
 DRM/KMS for putting pixels on the screen, and evdev for input — read
-directly, with libinput's gesture and key semantics written in Rosella.
-Rendering is CPU into DRM dumb buffers for now; `tools/Rosella.GpuProbe`
+directly, with libinput's gesture and key semantics written in Atomic.
+Rendering is CPU into DRM dumb buffers for now; `tools/Atomic.GpuProbe`
 measures what Mesa (GBM/EGL/Vulkan) would buy. Mutter and friends "just"
 implement the server side of that IPC and render the result — which is
-exactly what Rosella does too, in C#.
+exactly what Atomic does too, in C#.
 
 ## Wire-format facts the codec is built on
 
@@ -66,7 +66,7 @@ Verified against libwayland's marshalling code and the protocol docs:
 5. **Test in a VM, iterate nested.** Real seat/KMS testing happens in a VM
    (virtio-gpu, virtio-input). A nested/windowed development backend can come
    later for fast iteration; the DE logic itself is testable anywhere.
-6. **The field-report policies** (hardcoded, with no Rosella settings of
+6. **The field-report policies** (hardcoded, with no Atomic settings of
    their own — the pointer theme is the environment's): per-output
    integer DPI scaling chosen like mutter (`ScalePolicy`: 135 DPI target
    under 20″, 110 above; falls back to 2× for laptop-class panels whose
@@ -104,7 +104,7 @@ Verified against libwayland's marshalling code and the protocol docs:
   clients. Exit test passed: `wayland-info` (real libwayland) lists all six
   globals and parses every event (shm formats, seat, output geometry/mode).
 - **M3 — output**: ✅ DRM/KMS modesetting + scanout, run natively as a login
-  session (a VM remains an optional fallback). Rosella.Drm
+  session (a VM remains an optional fallback). Atomic.Drm
   pins every struct layout and ioctl code against the kernel UAPI with golden
   tests; `--probe` validated the whole interop surface against real drivers
   (amdgpu + nvidia-drm — both report `CAP_DUMB_BUFFER` and allocate dumb
@@ -187,7 +187,7 @@ Verified against libwayland's marshalling code and the protocol docs:
   window earns no frame callbacks and its commits do not repaint; its
   popups are dismissed, and one that commits anyway stays hidden until the
   window returns. Maximise and fullscreen requests are answered with a
-  configure that repeats the one state Rosella has — maximised to the work
+  configure that repeats the one state Atomic has — maximised to the work
   area — so no toolkit waits on one, though the window does not change;
   `wm_capabilities` advertises minimise alone. Shell text
   is a real font rasterised through FreeType — proportional and
@@ -223,9 +223,9 @@ Learned from libwayland and verified against real clients:
 ## The control socket
 
 The compositor serves a second socket beside the Wayland one —
-`$XDG_RUNTIME_DIR/rosella-control.sock` — so outside automation (the
+`$XDG_RUNTIME_DIR/atomic-control.sock` — so outside automation (the
 author's assistant over SSH) can see and drive the desktop without a
-human at the keyboard. `tools/Rosella.Driver` (`rosella-driver`) speaks it:
+human at the keyboard. `tools/Atomic.Driver` (`atomic-driver`) speaks it:
 
 - `frame <out.ppm>` — the composited screen, captured through the render
   loop's buffers (the same ground truth the SIGWINCH dump writes)

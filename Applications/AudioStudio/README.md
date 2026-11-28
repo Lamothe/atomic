@@ -26,7 +26,7 @@ Use the **speaker button** in the metronome button group to listen without playi
 
 ## Test PipeWire multitrack capture
 
-On Linux, the .NET recorder uses PipeWire’s `pw-dump` and `pw-record` commands. On the Rosella taskbar, open **Audio Studio**. Reopen the app if it was already running before the update.
+On Linux, the .NET recorder uses PipeWire’s `pw-dump` and `pw-record` commands. On the ATOMIC taskbar, open **Audio Studio**. Reopen the app if it was already running before the update.
 
 1. Add two tracks. Open **Recording input** and select **PipeWire multitrack capture**.
 2. Select **Scarlett 18i8 3rd Gen Multichannel**. Assign **Input 1 (AUX0)** to the first track and **Input 2 (AUX1)** to the second. These are stream channel labels. Use different signals on the two jacks to verify the physical mapping.

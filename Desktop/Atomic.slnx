@@ -1,0 +1,28 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Atomic.Compositor/Atomic.Compositor.csproj" />
+    <Project Path="src/Atomic.Control/Atomic.Control.csproj" />
+    <Project Path="src/Atomic.DashboardWidgets/Atomic.DashboardWidgets.csproj" />
+    <Project Path="src/Atomic.Drm/Atomic.Drm.csproj" />
+    <Project Path="src/Atomic.Input/Atomic.Input.csproj" />
+    <Project Path="src/Atomic.Protocol/Atomic.Protocol.csproj" />
+    <Project Path="src/Atomic.Server/Atomic.Server.csproj" />
+    <Project Path="src/Atomic.Taskbar/Atomic.Taskbar.csproj" />
+    <Project Path="src/Atomic.Transport/Atomic.Transport.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Atomic.Compositor.Tests/Atomic.Compositor.Tests.csproj" />
+    <Project Path="tests/Atomic.Control.Tests/Atomic.Control.Tests.csproj" />
+    <Project Path="tests/Atomic.Drm.Tests/Atomic.Drm.Tests.csproj" />
+    <Project Path="tests/Atomic.Input.Tests/Atomic.Input.Tests.csproj" />
+    <Project Path="tests/Atomic.Protocol.Tests/Atomic.Protocol.Tests.csproj" />
+    <Project Path="tests/Atomic.Server.Tests/Atomic.Server.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Atomic.CursorLab/Atomic.CursorLab.csproj" />
+    <Project Path="tools/Atomic.Driver/Atomic.Driver.csproj" />
+    <Project Path="tools/Atomic.GpuProbe/Atomic.GpuProbe.csproj" />
+    <Project Path="tools/Atomic.Pin/Atomic.Pin.csproj" />
+    <Project Path="tools/Atomic.SmokeClient/Atomic.SmokeClient.csproj" />
+  </Folder>
+</Solution>

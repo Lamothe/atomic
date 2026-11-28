@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export XDG_RUNTIME_DIR=/run/atomic-greeter
+if /usr/local/lib/atomic/Atomic.Compositor --greeter; then
+    exit 0
+fi
+
+exec /usr/bin/agreety -c /usr/local/bin/atomic-session

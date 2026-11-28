@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Probe: does Chrome open a window on the Rosella session when launched the
+# Probe: does Chrome open a window on the Atomic session when launched the
 # way the pinned launcher does? Usage: chrome-probe.sh [wayland-display]
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit
-D=./build/driver/rosella-driver
+D=./build/driver/atomic-driver
 export DOTNET_ROOT="$HOME/.dotnet"
 WAYLAND_DISPLAY="${1:-wayland-1}"
-PROFILE=/tmp/rosella-chrome-probe
+PROFILE=/tmp/atomic-chrome-probe
 
 # Kill any earlier probe instance (match on the profile path, which never
 # appears in *this* script's argv, so pgrep cannot match this shell).

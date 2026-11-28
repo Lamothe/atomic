@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DefineConstants>$(DefineConstants);ATOMIC_TASKBAR</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Atomic.Compositor/Atomic.Compositor.csproj" Condition="'$(AtomicHostDirectory)' == ''" />
+    <Reference Include="Atomic.Compositor;Atomic.Input" Condition="'$(AtomicHostDirectory)' != ''">
+      <HintPath>$(AtomicHostDirectory)/%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Compile Include="../Atomic.Compositor/Shell/TaskbarImplementation.cs" Link="TaskbarImplementation.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/Bar.cs" Link="Bar.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/TaskbarIcons.cs" Link="TaskbarIcons.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/SettingsPanel.cs" Link="SettingsPanel.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/AudioOutputPicker.cs" Link="AudioOutputPicker.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/SettingsSelector.cs" Link="SettingsSelector.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/ModulePicker.cs" Link="ModulePicker.cs" />
+  </ItemGroup>
+
+</Project>

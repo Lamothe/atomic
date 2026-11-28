@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DefineConstants>$(DefineConstants);ATOMIC_DASHBOARD_WIDGETS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Atomic.Compositor/Atomic.Compositor.csproj" Condition="'$(AtomicHostDirectory)' == ''" />
+    <Reference Include="Atomic.Compositor;Atomic.Input" Condition="'$(AtomicHostDirectory)' != ''">
+      <HintPath>$(AtomicHostDirectory)/%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Compile Include="../Atomic.Compositor/Shell/Dashboard*Widget.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/DashboardWidgetChrome.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/SettingsPanel.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/AudioOutputPicker.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/SettingsSelector.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/ModulePicker.cs" />
+  </ItemGroup>
+</Project>
