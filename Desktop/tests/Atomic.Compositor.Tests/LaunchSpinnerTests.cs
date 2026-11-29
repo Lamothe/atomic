@@ -224,7 +224,7 @@ public class LaunchSpinnerTests
         {
         }
 
-        public int? Launch(IReadOnlyList<string> argv)
+        public int? Launch(IReadOnlyList<string> argv, Action? exited = null)
         {
             Launches++;
             return LaunchPid;

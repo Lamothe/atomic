@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Atomic.Desktop.Compositor;
+using Atomic.Desktop.Compositor.Greeter;
 using Xunit;
 
 namespace Atomic.Desktop.Compositor.Tests;
@@ -92,6 +93,35 @@ public sealed class WallpaperServiceTests : IDisposable
         var pixels = new byte[8 * 8 * 4];
         Background.Render(pixels, 8, 8, 8 * 4);
         Assert.Equal(Background.ColourAt(0, 8), BitConverter.ToUInt32(pixels, 0));
+    }
+
+    [Fact]
+    public void Apply_PublishesTheDesktopImageForTheGreeter()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var directory = NewCacheDir();
+        try
+        {
+            var shared = Path.Combine(directory, "current-wallpaper.jpg");
+            var fallback = Fixture("icon.png");
+            var service = new WallpaperService(directory, 8, 8, () => { },
+                publishLoginWallpaper: path => GreeterWallpaper.Publish(path, shared));
+
+            Assert.NotNull(GreeterWallpaper.LoadCurrent(shared, fallback));
+            File.WriteAllText(shared, "incomplete wallpaper");
+            Assert.NotNull(GreeterWallpaper.LoadCurrent(shared, fallback));
+            Assert.True(service.Apply(fallback));
+            Assert.Equal(File.ReadAllBytes(fallback), File.ReadAllBytes(shared));
+            Assert.NotNull(GreeterWallpaper.LoadCurrent(shared, Path.Combine(directory, "missing.png")));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     public void Dispose() => Background.ClearWallpaper();

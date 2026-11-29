@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using static Atomic.Desktop.Compositor.DashboardWidgetChrome;
 
 namespace Atomic.Desktop.Compositor;
@@ -90,10 +91,10 @@ internal sealed class Dashboard
     private volatile int _firstRow;
     private volatile int _notificationOffset;
     private volatile int _keyboardIndex = -1;
-    private volatile DashboardPinMenu? _menu;
+    private volatile DashboardAppMenu? _menu;
     private volatile int _settingsScroll;
     private int _scrollRemainder;
-    private int _loading;
+    private readonly object _appLoadLock = new();
 
     internal Dashboard(Func<DashboardApp[]>? installed = null, DashboardWeather? weather = null, DashboardUpdates? updates = null)
     {
@@ -112,7 +113,8 @@ internal sealed class Dashboard
     internal bool IsOpen => _open;
     internal bool MenuOpen => _menu is not null;
     internal Rect MenuBounds => _menu?.Bounds ?? default;
-    internal bool HitMenu((int X, int Y) pointer) => _menu?.Bounds.Contains(pointer.X, pointer.Y) == true;
+    internal DashboardAppMenu? Menu { get => _menu; set => _menu = value; }
+    internal int HitMenu((int X, int Y) pointer) => _menu?.Hit(pointer.X, pointer.Y) ?? -1;
     internal DashboardPage Page => _page;
 
     internal void Open(DashboardPage page = DashboardPage.Applications)
@@ -128,22 +130,19 @@ internal sealed class Dashboard
         _open = true;
         Weather.Refresh();
         Updates.Refresh();
-        // Desktop entries can be installed or removed while the shell runs.
-        if (Interlocked.Exchange(ref _loading, 1) == 0)
+        RefreshApps();
+    }
+
+    internal void RefreshApps()
+    {
+        _ = Task.Run(() =>
         {
-            _ = Task.Run(() =>
+            lock (_appLoadLock)
             {
-                try
-                {
-                    _apps = _installed();
-                }
-                finally
-                {
-                    Volatile.Write(ref _loading, 0);
-                    Notify();
-                }
-            });
-        }
+                _apps = _installed();
+            }
+            Notify();
+        });
     }
 
     internal void Close()
@@ -233,23 +232,6 @@ internal sealed class Dashboard
     internal DashboardApp? SelectedApp => _apps is { } apps && _keyboardIndex >= 0 && _keyboardIndex < apps.Length
         ? apps[_keyboardIndex] : null;
 
-    internal void OpenMenu(DashboardLayout layout, int x, int y, DashboardApp app, bool pinned)
-    {
-        var column = layout.Applications;
-        var width = Math.Min(194, column.W - 12);
-        const int height = 43;
-        var left = Math.Clamp(x, column.X + 6, column.X + column.W - width - 6);
-        var top = Math.Clamp(y, column.Y + 6, column.Y + column.H - height - 6);
-        _menu = new(new(left, top, width, height), app.Id, pinned);
-    }
-
-    internal string? DismissMenu(int x, int y, bool activate)
-    {
-        var menu = _menu;
-        _menu = null;
-        return menu is { Pinned: false } && activate && menu.Bounds.Contains(x, y) ? menu.Id : null;
-    }
-
     internal string? WeatherLinkAt(DashboardLayout layout, int x, int y)
     {
         if (layout.Compact && Page != DashboardPage.Weather)
@@ -298,9 +280,17 @@ internal sealed class Dashboard
             {
                 _backdrop = GC.AllocateUninitializedArray<byte>(length);
             }
-            Background.Render(_backdrop, width, height, width * 4);
-            var glass = new FrostedGlass(tinted: false);
-            glass.BlurBackdrop(_backdrop, width, height, radius: 9 * scale, dimming: 102);
+            // A blurred backdrop has no fine detail to retain. Work below
+            // logical resolution so the first Dashboard frame is quick at 4K.
+            var factor = 2 * scale;
+            var smallWidth = (width + factor - 1) / factor;
+            var smallHeight = (height + factor - 1) / factor;
+            var samples = new uint[smallWidth * smallHeight];
+            Background.RenderReduced(samples, width, height, factor);
+            var small = MemoryMarshal.AsBytes(samples.AsSpan());
+            new FrostedGlass(tinted: false).BlurBackdrop(small, smallWidth, smallHeight, radius: 5, dimming: 102);
+            Blitter.Blit(_backdrop, width, height, width * 4, small, smallWidth, smallHeight, smallWidth * 4,
+                ShmFormats.Xrgb8888, 0, 0, width, height);
             _prepared = key;
         }
         Blitter.Copy(pixels, width, height, stride, _backdrop, width, height, 0, 0, damage);

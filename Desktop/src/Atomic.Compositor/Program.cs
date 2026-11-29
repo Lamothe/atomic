@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Atomic.Desktop.Control;
+using Atomic.Desktop.Compositor.Greeter;
 using Atomic.Desktop.Drm;
 using System.Net.Sockets;
 using Atomic.Desktop.Server;
@@ -251,7 +252,8 @@ internal static class Program
             primary.Output.Mode.HDisplay,
             primary.Output.Mode.VDisplay,
             Repaint,
-            secondarySize: secondary is { } second ? (second.Output.Mode.HDisplay, second.Output.Mode.VDisplay) : null);
+            secondarySize: secondary is { } second ? (second.Output.Mode.HDisplay, second.Output.Mode.VDisplay) : null,
+            publishLoginWallpaper: path => GreeterWallpaper.Publish(path));
         wallpaper.Start();
 
         using var sigwinch = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.Create(PosixSignal.SIGWINCH, context =>

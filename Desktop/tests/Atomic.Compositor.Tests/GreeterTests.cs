@@ -410,6 +410,58 @@ public class GreeterLayoutTests
         Assert.NotEqual(outside, centre);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Draw_PasswordFieldHasNoSeparateTopStripe(int scale)
+    {
+        var width = 800 * scale;
+        var height = 600 * scale;
+        var stride = width * 4;
+        var wallpaper = new IconImage([0xFF202020], 1, 1);
+        var screen = new GreeterScreen(new GreeterState("guest"), wallpaper);
+        var pixels = new byte[stride * height];
+        screen.Draw(pixels, width, height, stride, scale);
+
+        var field = GreeterLayout.Compute(width, height, scale).SecretField.Scaled(scale);
+        var x = field.X + field.W / 2;
+        var first = (int)(PixelAt(pixels, stride, x, field.Y) & 0xFF);
+        var below = (int)(PixelAt(pixels, stride, x, field.Y + scale) & 0xFF);
+        var backdrop = (int)(PixelAt(pixels, stride, x, field.Y - 1) & 0xFF);
+        Assert.True(first > backdrop);
+        Assert.InRange(first - below, 0, 2);
+    }
+
+    [Fact]
+    public void Draw_CaretBlinksAndRestartsAfterTyping()
+    {
+        const int width = 800, height = 600, stride = width * 4;
+        const uint caretColour = 0xFFE9ECF1;
+        var state = new GreeterState("guest");
+        long milliseconds = 0;
+        var screen = new GreeterScreen(state, milliseconds: () => milliseconds);
+        state.Dirty = screen.RestartCaretBlink;
+        var pixels = new byte[stride * height];
+        var field = GreeterLayout.Compute(width, height, 1).SecretField;
+
+        uint AtCaret()
+        {
+            screen.Draw(pixels, width, height, stride, 1);
+            return PixelAt(pixels, stride, field.X + 14, field.Y + field.H / 2);
+        }
+
+        Assert.Equal(caretColour, AtCaret());
+        milliseconds += GreeterScreen.CaretBlinkMilliseconds;
+        Assert.NotEqual(caretColour, AtCaret());
+        milliseconds += GreeterScreen.CaretBlinkMilliseconds;
+        Assert.Equal(caretColour, AtCaret());
+        milliseconds += GreeterScreen.CaretBlinkMilliseconds;
+        Assert.NotEqual(caretColour, AtCaret());
+        Assert.True(state.Type('x'));
+        Assert.True(state.Backspace());
+        Assert.Equal(caretColour, AtCaret());
+    }
+
     private static uint PixelAt(byte[] buffer, int stride, int x, int y) =>
         BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan((y * stride) + (x * 4)));
 

@@ -105,7 +105,7 @@ public class SettingsPanelTests
         // The production action wires Log Out to the same cancellation the
         // Super+Esc binding uses; the menu must reach it exactly once.
         var quit = 0;
-        var menu = CreatePanel(new FakeVolumeControl(), new SystemActions(() => quit++));
+        var menu = CreatePanel(new FakeVolumeControl(), new SystemActions(() => quit++, confirm: (_, _, _) => Task.FromResult(true)));
         menu.Toggle();
 
         var clock = new Rect(1700, 1020, 210, 36);

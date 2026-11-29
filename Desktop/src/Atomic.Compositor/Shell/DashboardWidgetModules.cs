@@ -10,6 +10,7 @@ internal sealed record DashboardWidgetGeneration(IDashboardWidget Widget, ISetti
 internal sealed class DashboardWidgetSet(DashboardWidgetGeneration[] widgets)
 {
     internal IDashboardWidget this[DashboardPage page] => Generation(page).Widget;
+    internal IDashboardInput Input => (IDashboardInput)this[DashboardPage.Applications];
     internal ISettingsPanel? Settings => Generation(DashboardPage.Settings).Settings;
     internal DashboardWidgetGeneration Generation(DashboardPage page) => widgets[(int)page];
 
@@ -29,7 +30,7 @@ internal sealed class DashboardWidgetModules
     private const string AssemblyName = "Atomic.DashboardWidgets";
     private const string WidgetNamespace = "Atomic.Desktop.DashboardWidgets";
     internal const string AssemblyFile = AssemblyName + ".dll";
-    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", "dashboard", "v2", AssemblyFile);
+    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", "dashboard", "v3", AssemblyFile);
 
     internal static IReadOnlyList<(DashboardPage Page, string Id, string Label)> Entries { get; } =
     [
@@ -146,6 +147,10 @@ internal sealed class DashboardWidgetModules
             var type = page == DashboardPage.Applications ? "AppsWidget" : page + "Widget";
             var entry = assembly.GetType(WidgetNamespace + "." + type, throwOnError: true)!;
             var implementation = (IDashboardWidget)Activator.CreateInstance(entry)!;
+            if (page == DashboardPage.Applications && implementation is not IDashboardInput)
+            {
+                throw new InvalidOperationException("The app grid module does not provide Dashboard input handling");
+            }
             var settings = page == DashboardPage.Settings
                 ? ((IDashboardSettingsWidget)implementation).CreateSettings(_actions!, _volume!) : null;
             return new DashboardWidgetGeneration(implementation, settings, context, build);

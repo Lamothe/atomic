@@ -1,6 +1,6 @@
 namespace Atomic.Desktop.Compositor;
 
-internal sealed record DashboardApp(string Id, string Name, string Icon)
+internal sealed record DashboardApp(string Id, string Name, string Icon, string? LauncherPath = null)
 {
     internal static DashboardApp[] Installed(IReadOnlyList<string> searchDirs)
     {
@@ -18,7 +18,7 @@ internal sealed record DashboardApp(string Id, string Name, string Icon)
                         DesktopEntry.ParseExec(entry.Exec) is { Length: > 0 })
                     {
                         var name = string.IsNullOrWhiteSpace(entry.Name) ? id[..^8] : entry.Name.Trim();
-                        apps.Add(new(id, name, entry.Icon));
+                        apps.Add(new(id, name, entry.Icon, path));
                     }
                 }
             }

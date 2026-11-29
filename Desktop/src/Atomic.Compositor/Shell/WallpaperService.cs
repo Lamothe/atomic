@@ -18,6 +18,7 @@ internal sealed class WallpaperService
     private readonly Action _changed;
     private readonly HttpClient _http;
     private readonly Action<string> _log;
+    private readonly Action<string>? _publishLoginWallpaper;
     private string? _appliedPath;
 
     internal WallpaperService(
@@ -27,11 +28,13 @@ internal sealed class WallpaperService
         Action changed,
         HttpClient? http = null,
         Action<string>? log = null,
-        (int Width, int Height)? secondarySize = null)
+        (int Width, int Height)? secondarySize = null,
+        Action<string>? publishLoginWallpaper = null)
     {
         _cacheDir = cacheDir;
         _sizes = secondarySize is { } other && other != (width, height) ? [(width, height), other] : [(width, height)];
         _changed = changed;
+        _publishLoginWallpaper = publishLoginWallpaper;
         _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         _log = log ?? (message => Console.Error.WriteLine($"atomic: wallpaper: {message}"));
     }
@@ -160,6 +163,14 @@ internal sealed class WallpaperService
             Background.SetWallpaper(scaled, width, height);
         }
         _changed();
+        try
+        {
+            _publishLoginWallpaper?.Invoke(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _log($"could not update the login wallpaper: {exception.Message}");
+        }
         return true;
     }
 }

@@ -285,6 +285,6 @@ public class ChromeProfileTests
         public SurfaceHandler? MostRecentMatching(IReadOnlyList<string> matchKeys) => null;
         public void RaiseAndFocus(SurfaceHandler surface, IReadOnlyList<int> heldKeys) { }
         public int Launches { get; private set; }
-        public int? Launch(IReadOnlyList<string> argv) { Launches++; return null; }
+        public int? Launch(IReadOnlyList<string> argv, Action? exited = null) { Launches++; return null; }
     }
 }

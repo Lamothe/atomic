@@ -2,7 +2,9 @@
 
 The ATOMIC compositor draws the login form directly over the blurred wallpaper. Fedora's `greetd` service authenticates through its packaged PAM configuration and launches ATOMIC. Press Enter to sign in or Tab to edit the username.
 
-The installer copies your chosen wallpaper to `/etc/atomic/login-wallpaper.jpg` for the dedicated greeter account. The greeter blurs the image locally and uses a gradient fallback when the image is unavailable.
+The desktop publishes its current wallpaper to `/var/cache/atomic/login-wallpaper.jpg`. The dedicated greeter account reads that image and blurs it for the login screen. The installer’s wallpaper at `/etc/atomic/login-wallpaper.jpg` remains the fallback.
+
+The login screen uses the connected monitor’s preferred mode and ATOMIC’s automatic scale. On a 3840×2160 panel, 2× scale gives the login controls the same proportions as on a 1920×1080 display.
 
 ## Fedora setup
 

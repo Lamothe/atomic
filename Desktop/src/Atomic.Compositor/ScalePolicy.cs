@@ -2,12 +2,9 @@ namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The output scale policy: how many physical pixels make one logical
-/// pixel on a given mode. Follows mutter's calculate_scale — target 135
-/// DPI for small screens, 110 for large ones — with two opinionated
-/// simplifications: integer scales only (no fractional scaling), and a
-/// resolution fallback for outputs that report no physical size (or the
-/// 96-DPI placeholder simpledrm fabricates when the firmware reports
-/// none).
+/// pixel on a given mode. Uses physical DPI when available, with a minimum
+/// scale of 2x for UHD so a large 4K panel has a 1080p-sized logical desktop.
+/// Outputs without reliable physical dimensions use the mode as a fallback.
 /// </summary>
 internal static class ScalePolicy
 {
@@ -22,9 +19,12 @@ internal static class ScalePolicy
     /// <summary>The integer scale for one mode and its physical size.</summary>
     internal static int For(int widthPx, int heightPx, uint mmWidth, uint mmHeight)
     {
+        var longSide = Math.Max(widthPx, heightPx);
+        var shortSide = Math.Min(widthPx, heightPx);
+        var minimum = Math.Clamp(Math.Min(longSide / 1920, shortSide / 1080), 1, 4);
         if (mmWidth == 0 || mmHeight == 0)
         {
-            return ForUnknownSize(widthPx, heightPx);
+            return Math.Max(minimum, ForUnknownSize(widthPx, heightPx));
         }
 
         var diagonalMm = Math.Sqrt((mmWidth * (double)mmWidth) + (mmHeight * (double)mmHeight));
@@ -39,12 +39,12 @@ internal static class ScalePolicy
         // math is the source of truth for real hardware).
         if (IsFabricatedSize(widthPx, heightPx, mmWidth, mmHeight))
         {
-            return ForUnknownSize(widthPx, heightPx);
+            return Math.Max(minimum, ForUnknownSize(widthPx, heightPx));
         }
 
         var targetDpi = diagonalInches < LargeScreenInches ? MobileTargetDpi : LargeTargetDpi;
         var perfectScale = physicalDpi / targetDpi;
-        return Math.Clamp((int)Math.Round(perfectScale, MidpointRounding.AwayFromZero), 1, 4);
+        return Math.Clamp((int)Math.Round(perfectScale, MidpointRounding.AwayFromZero), minimum, 4);
     }
 
     /// <summary>No usable physical size: laptop-class panels get 2x.</summary>

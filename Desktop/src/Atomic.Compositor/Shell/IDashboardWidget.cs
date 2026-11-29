@@ -7,9 +7,31 @@ internal readonly record struct DashboardWidgetFrame(
     NotificationRecord[] Notifications, int NotificationOffset, ISettingsPanel Settings, Rect SettingsPanel);
 
 internal readonly record struct DashboardAppsFrame(
-    DashboardApp[]? Items, int FirstRow, int SelectedIndex, DashboardPinMenu? Menu, Func<string, int, IconImage?> Icon);
+    DashboardApp[]? Items, int FirstRow, int SelectedIndex, DashboardAppMenu? Menu, Func<string, int, IconImage?> Icon);
 
-internal sealed record DashboardPinMenu(Rect Bounds, string Id, bool Pinned);
+internal sealed record DashboardMenuItem(string Label, Action? Activate);
+
+internal sealed record DashboardAppMenu(Rect Bounds, IReadOnlyList<DashboardMenuItem> Items)
+{
+    internal Rect Row(int index)
+    {
+        var height = Bounds.H / Items.Count;
+        return new Rect(Bounds.X, Bounds.Y + index * height, Bounds.W, height);
+    }
+
+    internal int Hit(int x, int y) => Bounds.Contains(x, y) ? (y - Bounds.Y) * Items.Count / Bounds.H : -1;
+}
+
+internal enum DashboardPressRoute { Dashboard, Settings, Taskbar }
+
+internal readonly record struct DashboardInputContext(
+    Shell Shell, DashboardLayout Layout, Action Close, Action<string> AddPin, Action<DashboardApp> LaunchApp);
+
+internal interface IDashboardInput
+{
+    DashboardPressRoute Press(DashboardInputContext input, int x, int y, int height, int button, Func<bool> overTaskbar);
+    void Key(DashboardInputContext input, ushort key, bool shiftDown);
+}
 
 internal interface IDashboardWidget
 {

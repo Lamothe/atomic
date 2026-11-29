@@ -7,7 +7,7 @@ using static Atomic.Desktop.Compositor.DashboardWidgetChrome;
 namespace Atomic.Desktop.Compositor;
 #endif
 
-internal sealed class AppsWidget : IDashboardWidget
+internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
 {
     private static void DrawAppName(Span<byte> pixels, int stride, int scale, string name, Rect box)
     {
@@ -80,13 +80,27 @@ internal sealed class AppsWidget : IDashboardWidget
         if (frame.Apps.Menu is { } menu)
         {
             var box = menu.Bounds;
-            var hovered = !menu.Pinned && pointer is { } mouse && box.Contains(mouse.X, mouse.Y);
             Chrome.FillRoundedRect(pixels, width, height, stride, box, 10, 0xFF67707D, scale);
             Chrome.FillRoundedRect(pixels, width, height, stride, new Rect(box.X + 1, box.Y + 1, box.W - 2, box.H - 2), 9,
-                hovered ? 0xFF414954 : 0xFF272B32, scale);
-            var text = ShellText.Fit(menu.Pinned ? "On taskbar" : "Add to taskbar", 15, box.W - 28);
-            ShellText.DrawText(pixels, width, height, stride, text, (box.X + 14) * scale,
-                ShellText.InkCenteredY(text, 15, box, scale), menu.Pinned ? Secondary : Text, 15, scale);
+                0xFF272B32, scale);
+            for (var index = 0; index < menu.Items.Count; index++)
+            {
+                var item = menu.Items[index];
+                DrawMenuRow(pixels, frame, menu.Row(index), item.Label, item.Activate is not null);
+            }
         }
+    }
+
+    private static void DrawMenuRow(Span<byte> pixels, in DashboardWidgetFrame frame, Rect row, string label, bool enabled)
+    {
+        var (width, height, stride, scale, damage, _, pointer, _, _, _, _, _, _, _) = frame;
+        if (enabled && pointer is { } mouse && row.Contains(mouse.X, mouse.Y))
+        {
+            Chrome.BlendRoundedRect(pixels, stride, new Rect(row.X + 2, row.Y + 2, row.W - 4, row.H - 4),
+                8, 0x25FFFFFFu, scale, damage);
+        }
+        var text = ShellText.Fit(label, 15, row.W - 28);
+        ShellText.DrawText(pixels, width, height, stride, text, (row.X + 14) * scale,
+            ShellText.InkCenteredY(text, 15, row, scale), enabled ? Text : Secondary, 15, scale);
     }
 }

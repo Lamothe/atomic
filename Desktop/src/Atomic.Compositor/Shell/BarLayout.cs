@@ -8,6 +8,19 @@ internal sealed record PinnedButton(Rect Rect, PinnedLauncher Launcher, bool Run
 
 internal sealed record BarLayout(Rect Bounds, Rect Clock, PinnedButton[] Pinned, (Rect Rect, BarTask Task)[] Tasks)
 {
+    internal BarLayout SlideDown(int offset)
+    {
+        if (offset == 0)
+        {
+            return this;
+        }
+
+        Rect Move(Rect rect) => rect with { Y = rect.Y + offset };
+        return new BarLayout(Move(Bounds), Move(Clock),
+            Pinned.Select(button => button with { Rect = Move(button.Rect) }).ToArray(),
+            Tasks.Select(button => (Move(button.Rect), button.Task)).ToArray());
+    }
+
     internal Rect HoverBounds((int X, int Y) pointer) => Clock.Contains(pointer.X, pointer.Y)
         ? Clock : HoveredIcon(pointer)?.Anchor ?? default;
 
@@ -35,21 +48,22 @@ internal sealed record BarLayout(Rect Bounds, Rect Clock, PinnedButton[] Pinned,
 internal readonly record struct DockLabel(string Text, Rect Bounds)
 {
     private const int Em = 14;
+    private const int Height = 28;
+    private const int Gap = 8;
+    internal const int SpaceAboveAnchor = Height + Gap;
 
     internal static DockLabel? Create(Rect anchor, string name, int outputWidth)
     {
         const int padding = 12;
         const int edge = 8;
-        const int height = 28;
-        const int gap = 8;
         var text = ShellText.Fit(name, Em, Math.Min(280, outputWidth - 2 * (padding + edge)));
-        if (text.Length == 0 || anchor.Y < height + gap)
+        if (text.Length == 0 || anchor.Y < SpaceAboveAnchor)
         {
             return null;
         }
         var width = ShellText.Measure(text, Em).Width + 2 * padding;
         var x = Math.Clamp(anchor.X + (anchor.W - width) / 2, edge, outputWidth - width - edge);
-        return new DockLabel(text, new Rect(x, anchor.Y - height - gap, width, height));
+        return new DockLabel(text, new Rect(x, anchor.Y - SpaceAboveAnchor, width, Height));
     }
 
     internal void Draw(Span<byte> pixels, int stride, int scale, in DamageRect damage)
@@ -67,7 +81,7 @@ internal readonly record struct DockLabel(string Text, Rect Bounds)
     }
 }
 
-internal sealed record DockPress(string? DesktopId, SurfaceHandler? Window, (int X, int Y) Origin, bool Dragging = false)
+internal sealed record DockPress(string? DesktopId, SurfaceHandler? Window, (int X, int Y) Origin, int LayoutY, bool Dragging = false)
 {
     internal static DockPress? At(BarLayout layout, (int X, int Y) point)
     {
@@ -75,14 +89,14 @@ internal sealed record DockPress(string? DesktopId, SurfaceHandler? Window, (int
         {
             if (pin.Rect.Contains(point.X, point.Y))
             {
-                return new DockPress(pin.Launcher.DesktopId, null, point);
+                return new DockPress(pin.Launcher.DesktopId, null, point, layout.Bounds.Y);
             }
         }
         foreach (var (rect, task) in layout.Tasks)
         {
             if (rect.Contains(point.X, point.Y))
             {
-                return new DockPress(null, task.Surface, point);
+                return new DockPress(null, task.Surface, point, layout.Bounds.Y);
             }
         }
         return null;

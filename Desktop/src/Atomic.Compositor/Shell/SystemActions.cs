@@ -15,35 +15,82 @@ internal interface ISystemActions
     void ShutDown();
 }
 
-/// <summary>
-/// The real system actions: log out is the compositor's graceful quit;
-/// restart and shut down are fire-and-forget systemctl spawns on the
-/// thread pool — the render and input threads never block on them, and a
-/// spawn failure is only logged.
-/// </summary>
-internal sealed class SystemActions(Action logOut) : ISystemActions
+/// <summary>Runs session actions only after the shell confirmation is accepted.</summary>
+internal sealed class SystemActions(
+    Action logOut, string? display = null,
+    Func<string, string, string, Task<bool>>? confirm = null, Action<string>? powerCommand = null) : ISystemActions
 {
-    public void LogOut() => logOut();
+    private static int _confirmationOpen;
 
-    public void Restart() => SpawnSystemctl("reboot");
+    public void LogOut() => _ = Request("Log Out?", "Your ATOMIC session will end.", "_Log Out", logOut);
 
-    public void ShutDown() => SpawnSystemctl("poweroff");
+    public void Restart() => _ = Request("Restart?", "The computer will restart.", "_Restart", () => RunPowerCommand("reboot"));
 
-    private static void SpawnSystemctl(string verb)
+    public void ShutDown() => _ = Request("Shut Down?", "The computer will turn off.", "_Shut Down", () => RunPowerCommand("poweroff"));
+
+    private async Task Request(string heading, string body, string label, Action action)
     {
+        if (Interlocked.CompareExchange(ref _confirmationOpen, 1, 0) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await (confirm ?? Confirm)(heading, body, label))
+            {
+                action();
+            }
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"system: {heading} {error.GetBaseException().Message}");
+        }
+        finally
+        {
+            Volatile.Write(ref _confirmationOpen, 0);
+        }
+    }
+
+    private async Task<bool> Confirm(string heading, string body, string label)
+    {
+        if (display is null)
+        {
+            return false;
+        }
+
+        var helper = Path.Combine(AppContext.BaseDirectory, "atomic-dialog.py");
+        var start = AppLaunch.CreateStartInfo(["/usr/bin/python3", "-I", helper, heading, body, label], display);
+        using var process = Process.Start(start);
+        if (process is null)
+        {
+            return false;
+        }
+
+        await process.WaitForExitAsync();
+        return process.ExitCode == 0;
+    }
+
+    private void RunPowerCommand(string verb)
+    {
+        if (powerCommand is not null)
+        {
+            powerCommand(verb);
+            return;
+        }
+
         _ = Task.Run(() =>
         {
             try
             {
-                var startInfo = new ProcessStartInfo { FileName = "systemctl", UseShellExecute = false };
-                startInfo.ArgumentList.Add(verb);
-                var process = Process.Start(startInfo);
+                var start = new ProcessStartInfo { FileName = "systemctl", UseShellExecute = false };
+                start.ArgumentList.Add(verb);
+                using var process = Process.Start(start);
                 Console.WriteLine($"system: systemctl {verb} pid {process?.Id.ToString() ?? "none"}");
-                process?.Dispose();
             }
-            catch (Exception exception)
+            catch (Exception error)
             {
-                Console.Error.WriteLine($"system: systemctl {verb} failed: {exception.Message}");
+                Console.Error.WriteLine($"system: systemctl {verb} failed: {error.Message}");
             }
         });
     }

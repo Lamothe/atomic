@@ -12,13 +12,16 @@ internal sealed class FrostedGlass(bool tinted = true, bool lightFinish = false)
     private uint[] _blurred = [];
     private DamageRect _area;
 
-    internal bool LightFinish => lightFinish;
+    private int _lightAmount;
+
+    internal bool LightFinish => lightFinish || _lightAmount >= 128;
 
     internal bool HasDamage => !_area.IsEmpty;
 
-    internal void Prepare(ReadOnlySpan<byte> backdrop, int width, int height, int stride, int radius, DamageRect area)
+    internal void Prepare(ReadOnlySpan<byte> backdrop, int width, int height, int stride, int radius, DamageRect area, int lightAmount = 0)
     {
         _area = area;
+        _lightAmount = lightAmount;
         if (area.IsEmpty)
         {
             return;
@@ -86,7 +89,16 @@ internal sealed class FrostedGlass(bool tinted = true, bool lightFinish = false)
             {
                 var average = Average(sums[x], kernelWidth);
                 var colour = tinted ? DarkTint(average) : Pack(average);
-                if (lightFinish) { Blitter.Blend(ref colour, 0x11111111); }
+                if (lightFinish)
+                {
+                    Blitter.Blend(ref colour, 0x11111111);
+                }
+                else if (lightAmount > 0)
+                {
+                    var light = Pack(average);
+                    Blitter.Blend(ref light, 0x11111111);
+                    colour = Blitter.MixOpaque(colour, light, (uint)lightAmount);
+                }
                 _blurred[(y * area.W) + x] = colour;
                 if (!lastRow)
                 {
@@ -202,7 +214,13 @@ internal sealed class FrostedGlass(bool tinted = true, bool lightFinish = false)
             var blue = Tint(colour & 0xFF, 132, 79);
             var green = Tint((colour >> 8) & 0xFF, 121, 79);
             var red = Tint((colour >> 16) & 0xFF, 112, 79);
-            line[pixel] = 0xFF000000u | (red << 16) | (green << 8) | blue;
+            var darkEdge = 0xFF000000u | (red << 16) | (green << 8) | blue;
+            if (_lightAmount > 0)
+            {
+                Blitter.Blend(ref colour, 0x0C0C0C0C);
+                darkEdge = Blitter.MixOpaque(darkEdge, colour, (uint)_lightAmount);
+            }
+            line[pixel] = darkEdge;
         }
     }
 }

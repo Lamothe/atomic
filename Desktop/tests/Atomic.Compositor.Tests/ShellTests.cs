@@ -64,6 +64,32 @@ public class ShellTests
     }
 
     [Fact]
+    public void Taskbar_ClickThatStartsDuringTheSlideActivatesTheVisibleButton()
+    {
+        using var harness = new Harness(animateShell: true);
+        var windows = new FakeWindowRegistry();
+        harness.Shell.Windows = windows;
+        harness.Shell.Pinned = [Pin("Example", ["example"])];
+        long now = 0;
+        harness.Scene.Now = () => now;
+        harness.RevealDock();
+        harness.RenderFrame();
+
+        now = 80;
+        harness.RenderFrame();
+        var button = Assert.Single(harness.Shell.LastBarLayout!.Pinned).Rect;
+        var y = Math.Min(button.Y + button.H / 2, harness.Scene.OutputSize.Height - 1);
+        harness.Router.PlaceCursor(button.X + button.W / 2, y);
+        harness.Press(InputConstants.ButtonLeft);
+
+        now = 160;
+        harness.RenderFrame();
+        harness.Release(InputConstants.ButtonLeft);
+
+        Assert.Equal(["example"], Assert.Single(windows.Launched));
+    }
+
+    [Fact]
     public void TaskButton_FocusesAndRaisesTheWindow()
     {
         using var harness = new Harness();
@@ -76,6 +102,32 @@ public class ShellTests
         harness.ClickAt(rect.X + (rect.W / 2), rect.Y + (rect.H / 2));
 
         Assert.Equal(surface, harness.Seat.KeyboardFocus);
+    }
+
+    [Fact]
+    public void AltTab_SwitchesBetweenWindowsWithTheSameAppIdAndTitle()
+    {
+        using var harness = new Harness();
+        harness.MapWindow(8, 11, 12, title: "New Tab", appId: "google-chrome");
+        harness.MapWindow(30, 31, 32, title: "New Tab", appId: "google-chrome");
+        var first = harness.MappedSurface(8);
+        var second = harness.MappedSurface(30);
+
+        harness.ClickAt(20, 20);
+        Assert.Same(second, harness.Seat.KeyboardFocus);
+
+        void Switch()
+        {
+            harness.Press(InputConstants.KeyLeftAlt);
+            harness.Press(InputConstants.KeyTab);
+            harness.Release(InputConstants.KeyTab);
+            harness.Release(InputConstants.KeyLeftAlt);
+        }
+
+        Switch();
+        Assert.Same(first, harness.Seat.KeyboardFocus);
+        Switch();
+        Assert.Same(second, harness.Seat.KeyboardFocus);
     }
 
     [Fact]
@@ -580,6 +632,85 @@ public class ShellTests
         Assert.False(harness.Shell.Dashboard.IsOpen);
     }
 
+    [Theory]
+    [InlineData(1920, 1080, false)]
+    [InlineData(1920, 1080, true)]
+    [InlineData(640, 340, false)]
+    public void Dashboard_ClickOnBackdropClosesEvenWithAppMenuOpen(int width, int height, bool openMenu)
+    {
+        var app = new DashboardApp("app.desktop", "App", "");
+        using var harness = new Harness(dashboard: new Dashboard(() => [app]));
+        harness.Scene.OutputSize = (width, height);
+        harness.Press(InputConstants.KeyLeftMeta);
+        harness.Release(InputConstants.KeyLeftMeta);
+        var dashboard = harness.Shell.Dashboard;
+        var layout = DashboardLayout.Create(width, height);
+
+        harness.ClickAt(layout.Applications.X + 2, layout.Applications.Y + 2);
+        Assert.True(dashboard.IsOpen);
+
+        if (openMenu)
+        {
+            var tile = layout.Tile(0);
+            CompositorSessionTests.WaitFor(() => dashboard.AppAt(layout, tile.X + 2, tile.Y + 2), item => item == app);
+            harness.Router.PlaceCursor(tile.X + 2, tile.Y + 2);
+            harness.Press(InputConstants.ButtonRight);
+            harness.Release(InputConstants.ButtonRight);
+            Assert.True(dashboard.MenuOpen);
+        }
+
+        var x = layout.Glass.X + 2;
+        var y = layout.Applications.Y + 2;
+        Assert.True(layout.Glass.Contains(x, y));
+        harness.ClickAt(x, y);
+
+        Assert.False(dashboard.IsOpen);
+        Assert.False(dashboard.MenuOpen);
+    }
+
+    [Fact]
+    public void Dashboard_ReloadAppGridReplacesInputAndKeepsTheDashboardOpen()
+    {
+        var app = new DashboardApp("app.desktop", "App", "");
+        var added = new List<string>();
+        using var harness = new Harness(dashboard: new Dashboard(() => [app]), savePinAddition: added.Add,
+            resolvePin: id => new PinnedLauncher(id, id, [id[..^8]], [id], null, null));
+        var shell = harness.Shell;
+        var dashboard = shell.Dashboard;
+        shell.ConfigureDashboardWidgets(Path.Combine(AppContext.BaseDirectory, DashboardWidgetModules.AssemblyFile));
+        harness.Press(InputConstants.KeyLeftMeta);
+        harness.Release(InputConstants.KeyLeftMeta);
+        var layout = DashboardLayout.Create(1920, 1080);
+        var tile = layout.Tile(0);
+        var x = tile.X + 10;
+        var y = tile.Y + 10;
+        CompositorSessionTests.WaitFor(() => dashboard.AppAt(layout, x, y), item => item == app);
+
+        void OpenAppMenu()
+        {
+            harness.Router.PlaceCursor(x, y);
+            harness.Press(InputConstants.ButtonRight);
+            harness.Release(InputConstants.ButtonRight);
+            Assert.True(dashboard.MenuOpen);
+        }
+
+        OpenAppMenu();
+        var input = dashboard.Widgets.Active.Input;
+        shell.ReloadDashboardWidgets(DashboardPage.Applications);
+        Assert.NotSame(input, dashboard.Widgets.Active.Input);
+        Assert.True(dashboard.IsOpen);
+        Assert.False(dashboard.MenuOpen);
+
+        OpenAppMenu();
+        var row = dashboard.Menu!.Row(0);
+        harness.ClickAt(row.X + 4, row.Y + 4);
+        Assert.Equal([app.Id], added);
+        harness.Press(InputConstants.KeyEsc);
+        harness.Release(InputConstants.KeyEsc);
+        Assert.False(dashboard.IsOpen);
+        dashboard.Widgets.Unload();
+    }
+
     [Fact]
     public void Dashboard_PowerActionsAlignWithApplicationsOutsideSettings()
     {
@@ -937,7 +1068,7 @@ public class ShellTests
         {
         }
 
-        public int? Launch(IReadOnlyList<string> argv) { Launched.Add([.. argv]); return null; }
+        public int? Launch(IReadOnlyList<string> argv, Action? exited = null) { Launched.Add([.. argv]); return null; }
     }
 
     private sealed class Harness : IDisposable
@@ -948,9 +1079,9 @@ public class ShellTests
         public Harness(SeatState? seat = null, string? taskbarPath = null, Func<PinnedLauncher[]>? resolvePinned = null,
             Action<string>? savePinRemoval = null, Func<string, PinnedLauncher?>? resolvePin = null,
             Func<string, string?>? findPinDesktopId = null, Action<string>? savePinAddition = null,
-            Action<string, string, bool>? savePinMove = null, Dashboard? dashboard = null)
+            Action<string, string, bool>? savePinMove = null, Dashboard? dashboard = null, bool animateShell = false)
         {
-            Scene = new Scene();
+            Scene = new Scene { AnimateShell = animateShell };
             Seat = seat ?? new SeatState { HasKeyboardDevice = true, HasPointerDevice = true };
             Actions = new FakeSystemActions();
             Shell = new Shell(Actions, taskbarPath: taskbarPath)

@@ -8,10 +8,11 @@ namespace Atomic.Desktop.Compositor.Greeter;
 /// </summary>
 internal sealed class GreeterScreen : ISceneOverlay
 {
+    internal const int CaretBlinkMilliseconds = 530;
+
     private const int FieldOpacity = 56;
+    private const int FocusedFieldOpacity = 64;
     private const int FieldHighlight = 15;
-    private const uint FieldEdge = 0x44FFFFFF;
-    private const uint FocusedFieldEdge = 0x88FFFFFF;
     private const uint TitleColour = 0xFFFFFFFF;
     private const uint TextColour = 0xFFE9ECF1;
     private const uint MutedColour = 0xFFD9E1EB;
@@ -31,14 +32,23 @@ internal sealed class GreeterScreen : ISceneOverlay
 
     private readonly GreeterState _state;
     private readonly IconImage? _wallpaper;
+    private readonly Func<long> _milliseconds;
+    private long _caretEpoch;
     private (int Width, int Height, int Scale) _backdropSize;
     private uint[]? _backdrop;
 
-    internal GreeterScreen(GreeterState state, IconImage? wallpaper = null)
+    internal GreeterScreen(GreeterState state, IconImage? wallpaper = null, Func<long>? milliseconds = null)
     {
         _state = state;
         _wallpaper = wallpaper;
+        _milliseconds = milliseconds ?? (() => Environment.TickCount64);
+        RestartCaretBlink();
     }
+
+    internal void RestartCaretBlink() => Interlocked.Exchange(ref _caretEpoch, _milliseconds());
+
+    private bool CaretVisible =>
+        Math.Max(0, _milliseconds() - Interlocked.Read(ref _caretEpoch)) / CaretBlinkMilliseconds % 2 == 0;
 
     /// <summary>The echo-off rendering of a secret: one bullet per character, capped.</summary>
     internal static string Mask(string secret) =>
@@ -67,7 +77,7 @@ internal sealed class GreeterScreen : ISceneOverlay
 
         DrawText(pixels, width, height, stride, layout.Title, "ATOMIC", TitleColour, TitleEm, scale, centred: true);
 
-        var editable = !snapshot.Busy || snapshot.AwaitingInput;
+        var showCaret = (!snapshot.Busy || snapshot.AwaitingInput) && CaretVisible;
         var usernameFocused = snapshot.Focus == GreeterField.Username;
         var secretFocused = snapshot.Focus == GreeterField.Secret;
 
@@ -83,7 +93,7 @@ internal sealed class GreeterScreen : ISceneOverlay
                 pixels, width, height, stride, layout.UsernameField, usernameFocused,
                 snapshot.Username.Length > 0 ? snapshot.Username : "Your username",
                 snapshot.Username.Length > 0 ? TextColour : PlaceholderColour,
-                editable && usernameFocused,
+                showCaret && usernameFocused,
                 snapshot.Username.Length == 0,
                 scale);
         }
@@ -94,7 +104,7 @@ internal sealed class GreeterScreen : ISceneOverlay
             pixels, width, height, stride, layout.SecretField, secretFocused,
             SecretText(snapshot),
             snapshot.Secret.Length > 0 ? TextColour : PlaceholderColour,
-            editable && secretFocused,
+            showCaret && secretFocused,
             snapshot.Secret.Length == 0,
             scale);
 
@@ -180,15 +190,13 @@ internal sealed class GreeterScreen : ISceneOverlay
         var bounds = field.ToDamage(scale);
         var visible = bounds.Intersect(damage);
         var fadeHeight = Math.Max(1, bounds.H - 1);
+        var baseOpacity = focused ? FocusedFieldOpacity : FieldOpacity;
         for (var y = visible.Y; y < visible.Y + visible.H; y++)
         {
-            var opacity = FieldOpacity + (FieldHighlight * (bounds.Y + fadeHeight - y) / fadeHeight);
+            var opacity = baseOpacity + (FieldHighlight * (bounds.Y + fadeHeight - y) / fadeHeight);
             var tint = ((uint)opacity << 24) | 0x00FFFFFF;
             Chrome.BlendRoundedRect(pixels, stride, field, radius, tint, scale, new DamageRect(visible.X, y, visible.W, 1));
         }
-        var edge = focused ? FocusedFieldEdge : FieldEdge;
-        var topEdge = new Rect(field.X + radius, field.Y, field.W - (radius * 2), 1);
-        Chrome.BlendRoundedRect(pixels, stride, topEdge, 0, edge, scale, damage);
 
         var inset = new Rect(field.X + FieldInset, field.Y, Math.Max(0, field.W - (2 * FieldInset)), field.H);
         var visibleText = Fit(text, ValueEm, inset.W);

@@ -22,6 +22,10 @@ internal sealed class Shell
 
     internal bool DockVisible => _dockRevealed || Dashboard.IsOpen || Settings.IsOpen || DockMenu is not null || TaskbarPress is not null;
 
+    // The layout and the slide offset are published from the scene's paint pass.
+    internal volatile int DockSlideOffset;
+    internal bool DockOnScreen => DockVisible || DockSlideOffset is > 0 and < BarHeight;
+
     internal volatile DockMenu? DockMenu;
     internal volatile DockPress? TaskbarPress;
 
@@ -143,6 +147,10 @@ internal sealed class Shell
         try
         {
             var result = Dashboard.Widgets.Reload(page);
+            if (page is null or DashboardPage.Applications)
+            {
+                Dashboard.Menu = null;
+            }
             Console.WriteLine($"atomic: {SocketName ?? "startup"}: {result}");
             return result;
         }
@@ -378,11 +386,11 @@ internal sealed class Shell
     internal BarLayout ComputeBarLayout(int width, int height, IReadOnlyList<BarTask> tasks)
     {
         var module = _taskbar.Module;
-        return module.ComputeLayout(width, height, module.ClockString(), OrderTasks(tasks), Pinned);
+        return module.ComputeLayout(width, height, module.ClockString(), OrderTasks(tasks), Pinned).SlideDown(DockSlideOffset);
     }
 
     internal DockLabel? HoverLabel(BarLayout layout, (int X, int Y)? pointer, int width) =>
-        DockVisible && DockMenu is null && TaskbarPress is null && !Switcher.IsOpen &&
+        DockVisible && DockSlideOffset == 0 && DockMenu is null && TaskbarPress is null && !Switcher.IsOpen &&
         pointer is { } point && layout.HoveredIcon(point) is { } icon
             ? DockLabel.Create(icon.Anchor, icon.Name, width) : null;
 

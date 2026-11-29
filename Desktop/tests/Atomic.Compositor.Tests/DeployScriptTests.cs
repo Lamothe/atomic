@@ -42,10 +42,13 @@ public sealed class DeployScriptTests : IDisposable
             Convert.ToHexString(SHA256.HashData(taskbarBytes)));
         WriteExecutable(Path.Combine(scripts, "publish-taskbar.sh"), System.Text.Encoding.UTF8.GetString(taskbarBytes));
         var dashboardBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "publish-dashboard.sh"));
-        Assert.Equal("D8D6C8DF9AA5053AB0FF7F7EF9A549CBD91969A28662368CA8C7CEB8894881A1",
+        Assert.Equal("F112673F3395EC21CEFFCA3B99FFC71E0DC929279E64940723DBDB533DAA23C0",
             Convert.ToHexString(SHA256.HashData(dashboardBytes)));
         WriteExecutable(Path.Combine(scripts, "publish-dashboard.sh"), System.Text.Encoding.UTF8.GetString(dashboardBytes));
         File.WriteAllText(Path.Combine(scripts, "atomic-dev.sh"), string.Empty);
+        var compositor = Directory.CreateDirectory(Path.Combine(_project, "src", "Atomic.Compositor"));
+        File.WriteAllText(Path.Combine(compositor.FullName, "atomic-dialog.py"), "dialog helper");
+        File.WriteAllText(Path.Combine(compositor.FullName, "atomic-uninstall.py"), "uninstall helper");
         WriteExecutable(_dotnet, """
             #!/usr/bin/env bash
             if [ "$1" = build ]; then
@@ -88,6 +91,8 @@ public sealed class DeployScriptTests : IDisposable
         Assert.Equal(0, result.ExitCode);
         Assert.True(File.Exists(DashboardWidgetModules.PublishedPath(publish)));
         Assert.False(File.Exists(TaskbarGeneration.PublishedPath(publish)));
+        Assert.Equal("dialog helper", File.ReadAllText(Path.Combine(publish, "atomic-dialog.py")));
+        Assert.Equal("uninstall helper", File.ReadAllText(Path.Combine(publish, "atomic-uninstall.py")));
         Assert.Equal("existing publish", File.ReadAllText(host));
     }
 

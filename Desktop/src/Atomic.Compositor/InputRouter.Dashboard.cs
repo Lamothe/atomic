@@ -97,126 +97,36 @@ internal sealed partial class InputRouter
         }
     }
 
-    // The dock keeps its existing hit testing and drag behavior.
+    private DashboardInputContext DashboardInput(Shell shell) => new(
+        shell, CurrentDashboardLayout(), () => CloseDashboard(shell),
+        id => UpdatePins(shell, "Could not add app to taskbar", other => shell.AddPin(id, other)),
+        app => LaunchDashboardApp(shell, app));
+
     private bool PressDashboard(Shell shell, int button)
     {
-        var dashboard = shell.Dashboard;
-        var layout = CurrentDashboardLayout();
-        var left = button == InputConstants.ButtonLeft;
-        if (dashboard.MenuOpen)
-        {
-            if (dashboard.DismissMenu(_cursorX, _cursorY, left) is { } id)
-            {
-                UpdatePins(shell, "Could not add app to taskbar", other => shell.AddPin(id, other));
-            }
-            _chromePressConsumedButtons.Add(button);
-            return true;
-        }
-
-        var panel = dashboard.SettingsPanel(layout, shell.Settings);
-        if ((!layout.Compact || dashboard.Page == DashboardPage.Settings) &&
-            ((Dashboard.SettingsViewport(layout).Contains(_cursorX, _cursorY) && panel.Contains(_cursorX, _cursorY))
-                || shell.Settings.IsDraggingSlider))
-        {
-            if (left)
-            {
-                shell.Settings.HandlePointer(_cursorX, _cursorY, panel, pressed: true);
-                if (!shell.Settings.IsOpen)
-                {
-                    CloseDashboard(shell);
-                }
-            }
-            _settingsPressConsumedButtons.Add(button);
-            return true;
-        }
-
+        var input = DashboardInput(shell);
         var (width, height) = _scene.OutputSize;
-        var bar = shell.LastBarLayout ?? shell.ComputeBarLayout(width, height, _scene.TaskWindows());
-        if (bar.Bounds.Contains(_cursorX, _cursorY))
+        var route = shell.Dashboard.Widgets.Active.Input.Press(input, _cursorX, _cursorY, height, button, () =>
         {
-            return false;
-        }
-
-        _chromePressConsumedButtons.Add(button);
-        if (left && DashboardPower.Hit(layout, height, (_cursorX, _cursorY)) is >= 0 and var power)
+            var bar = shell.LastBarLayout ?? shell.ComputeBarLayout(width, height, _scene.TaskWindows());
+            return bar.Bounds.Contains(_cursorX, _cursorY);
+        });
+        switch (route)
         {
-            CloseDashboard(shell);
-            shell.RunDashboardPowerAction(power);
-            return true;
+            case DashboardPressRoute.Taskbar:
+                return false;
+            case DashboardPressRoute.Settings:
+                _settingsPressConsumedButtons.Add(button);
+                break;
+            default:
+                _chromePressConsumedButtons.Add(button);
+                break;
         }
-        if (left && dashboard.TrySelectTab(layout, _cursorX, _cursorY))
-        {
-            return true;
-        }
-        if (left && dashboard.PressCalendar(layout, _cursorX, _cursorY))
-        {
-            return true;
-        }
-        if (dashboard.AppAt(layout, _cursorX, _cursorY) is { } app)
-        {
-            if (button == InputConstants.ButtonRight)
-            {
-                dashboard.OpenMenu(layout, _cursorX, _cursorY, app, shell.Pinned.Any(pin => pin.DesktopId == app.Id));
-            }
-            else if (left)
-            {
-                LaunchDashboardApp(shell, app);
-            }
-            return true;
-        }
-        if (left && dashboard.WeatherLinkAt(layout, _cursorX, _cursorY) is { } weatherLink)
-        {
-            CloseDashboard(shell);
-            shell.Windows?.Launch(["xdg-open", weatherLink]);
-            return true;
-        }
-        if (!layout.Glass.Contains(_cursorX, _cursorY))
-        {
-            CloseDashboard(shell);
-        }
-
         return true;
     }
 
-    private void HandleDashboardKey(Shell shell, ushort key)
-    {
-        var dashboard = shell.Dashboard;
-        var layout = CurrentDashboardLayout();
-        switch (key)
-        {
-            case InputConstants.KeyEsc:
-                if (dashboard.MenuOpen)
-                {
-                    dashboard.DismissMenu(0, 0, activate: false);
-                }
-                else if (layout.Compact && dashboard.Page != DashboardPage.Settings
-                    || !shell.Settings.HandleKey(key) || !shell.Settings.IsOpen)
-                {
-                    CloseDashboard(shell);
-                }
-                break;
-            case InputConstants.KeyUp:
-                dashboard.MoveSelection(layout, -layout.Columns);
-                break;
-            case InputConstants.KeyDown:
-                dashboard.MoveSelection(layout, layout.Columns);
-                break;
-            case InputConstants.KeyLeft:
-                dashboard.MoveSelection(layout, -1);
-                break;
-            case InputConstants.KeyRight:
-                dashboard.MoveSelection(layout, 1);
-                break;
-            case InputConstants.KeyEnter when (!layout.Compact || dashboard.Page == DashboardPage.Applications) &&
-                dashboard.SelectedApp is { } app:
-                LaunchDashboardApp(shell, app);
-                break;
-            case InputConstants.KeyTab when layout.Compact:
-                var step = ShiftDown ? DashboardLayout.TabCount - 1 : 1;
-                dashboard.SelectPage((DashboardPage)(((int)dashboard.Page + step) % DashboardLayout.TabCount));
-                break;
-        }
-    }
+    private void HandleDashboardKey(Shell shell, ushort key) =>
+        shell.Dashboard.Widgets.Active.Input.Key(DashboardInput(shell), key, ShiftDown);
 
     private void LaunchDashboardApp(Shell shell, DashboardApp app)
     {

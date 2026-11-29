@@ -116,9 +116,9 @@ internal sealed class Scanout : IDisposable
     }
 
     /// <summary>
-    /// Selects a single output for the greeter, using the saved GNOME primary when available.
+    /// Selects a connected output and its preferred mode for the greeter.
     /// </summary>
-    public static (DrmDevice Device, DrmOutput Output)? Detect()
+    internal static (DrmDevice Device, DrmOutput Output)? DetectGreeter()
     {
         var result = DetectDisplays(independentDesktops: false);
         return result is { } detection ? (detection.Device, detection.Outputs[0]) : null;
@@ -176,12 +176,7 @@ internal sealed class Scanout : IDisposable
                 }
             }
 
-            var configHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
-            if (string.IsNullOrEmpty(configHome) || !Path.IsPathFullyQualified(configHome))
-            {
-                configHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
-            }
-            var primary = ambiguous ? null : GnomeMonitorConfiguration.SelectFile(Path.Combine(configHome, "monitors.xml"), connected);
+            var primary = independentDesktops && !ambiguous ? ReadDesktopMonitorConfiguration(connected) : null;
             if (independentDesktops && TrySelectSonyDell(connected.Values, primary) is { } pair)
             {
                 selectedDevice = pair.Device;
@@ -202,7 +197,8 @@ internal sealed class Scanout : IDisposable
             if (fallback is { } result)
             {
                 selectedDevice = result.Device;
-                Console.Error.WriteLine($"atomic: no matching GNOME primary; using {GnomeConnectorName(result.Output.Connector)}, mode {result.Output.Mode.HDisplay}x{result.Output.Mode.VDisplay}@{result.Output.Mode.RefreshHz:F3}");
+                var modeSource = independentDesktops ? "no matching GNOME primary; using" : "greeter automatic mode for";
+                Console.Error.WriteLine($"atomic: {modeSource} {GnomeConnectorName(result.Output.Connector)}, mode {result.Output.Mode.HDisplay}x{result.Output.Mode.VDisplay}@{result.Output.Mode.RefreshHz:F3}");
             }
             return fallback is { } single ? (single.Device, [single.Output]) : null;
         }
@@ -216,6 +212,17 @@ internal sealed class Scanout : IDisposable
                 }
             }
         }
+    }
+
+    private static GnomePrimaryMonitor? ReadDesktopMonitorConfiguration(
+        IReadOnlyDictionary<string, (DrmDevice Device, DrmOutput? Output)> connected)
+    {
+        var configHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        if (string.IsNullOrEmpty(configHome) || !Path.IsPathFullyQualified(configHome))
+        {
+            configHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
+        }
+        return GnomeMonitorConfiguration.SelectFile(Path.Combine(configHome, "monitors.xml"), connected);
     }
 
     private static (DrmDevice Device, DrmOutput[] Outputs)? TrySelectSonyDell(
@@ -622,7 +629,8 @@ internal sealed class Scanout : IDisposable
         return TimeSpan.FromTicks(Math.Clamp(remaining, TimeSpan.FromMilliseconds(50).Ticks, TimeSpan.TicksPerMinute));
     }
 
-    private TimeSpan IdleWait() => IdleWait(DateTime.Now, _screenPower?.UntilIdle, _scene.UntilPointerShrinks, _scene.UntilSpinnerTick);
+    private TimeSpan IdleWait() => _scene.UntilShellTransitionTick ??
+        IdleWait(DateTime.Now, _screenPower?.UntilIdle, _scene.UntilPointerShrinks, _scene.UntilSpinnerTick);
 
     /// <summary>
     /// The awake idle bound: the next clock change, shortened to the blank

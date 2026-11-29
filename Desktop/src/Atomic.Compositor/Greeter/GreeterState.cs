@@ -59,6 +59,17 @@ internal sealed class GreeterState
     /// <summary>Called after every visible change; the render loop wakes on it.</summary>
     internal Action? Dirty { get; set; }
 
+    internal bool CanEdit
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return !_busy || _awaitingInput;
+            }
+        }
+    }
+
     /// <summary>Appends one character to the focused field. False when nothing changed.</summary>
     internal bool Type(char character)
     {

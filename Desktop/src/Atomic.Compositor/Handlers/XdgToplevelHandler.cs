@@ -37,9 +37,9 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     // The login prompt is a standalone GTK toplevel, with its own app ID.
     private bool IsKeyringPrompt => AppId is "gcr-prompter" or "org.gnome.keyring.SystemPrompter" or "org.gnome.keyring.PrivatePrompter";
 
-    // Zenity prompts often have no parent because another process launched them.
+    // Shell prompts can be standalone Wayland windows with their own app ID.
     private bool UsesNaturalSize => IsKeyringPrompt || (!_fullscreen &&
-        (_parent is { IsMapped: true } || AppId is "zenity" or "org.gnome.Zenity"));
+        (_parent is { IsMapped: true } || AppId is "zenity" or "org.gnome.Zenity" or "org.atomic.Uninstall" or "org.atomic.ShellDialog"));
 
     /// <summary>Whether the window holds keyboard focus (xdg state 4, activated).</summary>
     internal bool Activated { get; set; }

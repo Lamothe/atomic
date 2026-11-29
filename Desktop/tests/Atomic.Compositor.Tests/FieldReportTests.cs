@@ -19,7 +19,7 @@ public class FieldReportTests
     // --- DPI scaling: mutter's formula, per screen ----------------------
 
     [Fact]
-    public void ScalePolicy_FollowsTheMutterFormula()
+    public void ScalePolicy_UsesPhysicalDpiBelowUhd()
     {
         // A 15" laptop panel: ~220 physical DPI against the 135 small-screen
         // target → 2x. (macOS "looks like 1440x900"; GNOME 200%.)
@@ -28,12 +28,19 @@ public class FieldReportTests
         // A 34" ultrawide: ~110 physical DPI against the 110 large-screen
         // target → 1x. (This is exactly mercury's Dell.)
         Assert.Equal(1, ScalePolicy.For(3440, 1440, 797, 334));
+    }
 
-        // A 55" 4K TV: ~80 DPI → 1x.
-        Assert.Equal(1, ScalePolicy.For(3840, 2160, 1218, 685));
-
-        // A 27" 4K desktop panel: ~163 DPI → 1x (1.48 rounds to 1).
-        Assert.Equal(1, ScalePolicy.For(3840, 2160, 597, 336));
+    [Theory]
+    [InlineData(3840, 2160, 1220u, 680u, 2)] // Large 4K TV
+    [InlineData(3840, 2160, 597u, 336u, 2)] // 27-inch 4K monitor
+    [InlineData(2160, 3840, 336u, 597u, 2)] // Portrait UHD
+    [InlineData(3840, 2160, 0u, 0u, 2)]
+    [InlineData(3840, 2160, 275u, 155u, 3)] // Small, high-DPI 4K panel
+    [InlineData(7680, 4320, 1220u, 680u, 4)]
+    [InlineData(1920, 1080, 1220u, 680u, 1)]
+    public void ScalePolicy_KeepsUhdControlsReadable(int width, int height, uint mmWidth, uint mmHeight, int expected)
+    {
+        Assert.Equal(expected, ScalePolicy.For(width, height, mmWidth, mmHeight));
     }
 
     [Fact]

@@ -147,6 +147,8 @@ public class XdgShellTests
     [InlineData("gcr-prompter")]
     [InlineData("zenity")]
     [InlineData("org.gnome.Zenity")]
+    [InlineData("org.atomic.Uninstall")]
+    [InlineData("org.atomic.ShellDialog")]
     public void StandalonePrompt_UsesItsNaturalSizeAndCentersAfterGeometryChanges(string appId)
     {
         using var harness = new Harness();

@@ -28,13 +28,14 @@ internal sealed class DesktopSession : IDisposable
         Scene = new Scene
         {
             Scale = scale,
+            AnimateShell = true,
             OutputSize = (output.Mode.HDisplay / scale, output.Mode.VDisplay / scale),
         };
 
         var taskbarPath = TaskbarGeneration.PublishedPath(AppContext.BaseDirectory);
         PinnedLauncher[] ResolvePinned() => PinnedApps.Resolve(Bar.IconSize * scale, Display, secondary);
         _windows = new SceneWindowRegistry(Scene, Seat, Display);
-        Shell = new Shell(new SystemActions(quit), taskbarPath: taskbarPath)
+        Shell = new Shell(new SystemActions(quit, Display), taskbarPath: taskbarPath)
         {
             SocketName = Display,
             Windows = _windows,

@@ -60,7 +60,7 @@ internal static class AppLaunch
     /// Spawns the argv and reports the new process's pid, or null when
     /// nothing started (a missing app simply does not open).
     /// </summary>
-    internal static int? Spawn(IReadOnlyList<string> argv, string? socket = null, XWaylandSession? xWayland = null)
+    internal static int? Spawn(IReadOnlyList<string> argv, string? socket = null, XWaylandSession? xWayland = null, Action? exited = null)
     {
         try
         {
@@ -68,7 +68,14 @@ internal static class AppLaunch
             var process = Process.Start(startInfo);
             Console.WriteLine($"spawn: {startInfo.FileName} {string.Join(' ', startInfo.ArgumentList)} pid {process?.Id.ToString() ?? "none"}");
             var pid = process?.Id;
-            process?.Dispose();
+            if (process is not null && exited is not null)
+            {
+                _ = NotifyOnExit(process, exited);
+            }
+            else
+            {
+                process?.Dispose();
+            }
             return pid;
         }
         catch (Exception exception)
@@ -76,5 +83,14 @@ internal static class AppLaunch
             Console.WriteLine($"spawn: {string.Join(' ', argv)} failed: {exception.Message}");
             return null;
         }
+    }
+
+    private static async Task NotifyOnExit(Process process, Action exited)
+    {
+        using (process)
+        {
+            await process.WaitForExitAsync();
+        }
+        exited();
     }
 }

@@ -49,6 +49,20 @@ public sealed class Scene
     /// <summary>The pixels this frame has to repaint (guarded by <see cref="_gate"/>).</summary>
     private readonly DamageTracker _damage = new();
 
+    internal bool AnimateShell { get; init; }
+    private ShellTransition _dockSlide;
+    private ShellTransition _dashboardFade;
+    private const int DashboardOpenMilliseconds = 180;
+    private int _dashboardOpacity;
+    private long _lastTransitionTick;
+    private byte[] _dashboardLayer = [];
+    private bool _dashboardWasOpen;
+    private bool _dashboardLayerNeedsFrame;
+    private long _dashboardRevision;
+    private long _dashboardLayerRevision;
+    private long _lastDashboardPaint;
+    private (int Width, int Height, int Scale) _dashboardLayerSize;
+
     /// <summary>Scratch for the parts of a damage region no opaque window covers; render-loop only.</summary>
     private readonly RectList _uncovered = new();
     private readonly Dictionary<SurfaceHandler, int> _idleInhibitors = new();
@@ -306,6 +320,7 @@ public sealed class Scene
         ExpireSpinner();
         lock (_gate)
         {
+            AdvanceShellTransitions(width, height);
             if (Shell?.Screenshot.TakeDamage(width, height, destination) is { } screenshotDamage)
             {
                 return screenshotDamage;
@@ -313,7 +328,7 @@ public sealed class Scene
 
             var count = _damage.Take(width, height, destination);
             if (count == 0 || (count == 1 && destination[0] == DamageRect.For(width, height)) ||
-                Shell is not { DockVisible: true, LastBarLayout: { } layout } shell)
+                Shell is not { DockOnScreen: true, LastBarLayout: { } layout } shell)
             {
                 return count;
             }
@@ -708,8 +723,13 @@ public sealed class Scene
             _shell = value;
             if (value is not null)
             {
+                value.DockSlideOffset = AnimateShell ? Atomic.Desktop.Compositor.Shell.BarHeight : 0;
                 value.Settings.Dirty = MarkDirty;
-                value.Dashboard.Dirty = MarkDirty;
+                value.Dashboard.Dirty = () =>
+                {
+                    Interlocked.Increment(ref _dashboardRevision);
+                    MarkDirty();
+                };
                 value.Notifications.Dirty = MarkDirty;
                 value.Switcher.Dirty = MarkDirty;
                 // The spinner needs the scene's clock, its list of live app
@@ -795,7 +815,7 @@ public sealed class Scene
                     }
                     else if (_desktopActive && shell is not null)
                     {
-                        if (shell is { DockVisible: true, LastBarLayout: { } layout })
+                        if (shell is { DockOnScreen: true, LastBarLayout: { } layout })
                         {
                             var previousTile = layout.HoverBounds(previous);
                             var currentTile = layout.HoverBounds(value);
@@ -1099,6 +1119,10 @@ public sealed class Scene
     /// </summary>
     public void Render(Span<byte> pixels, int width, int height, int stride, long frame)
     {
+        lock (_gate)
+        {
+            AdvanceShellTransitions(width, height);
+        }
         RenderRegion(pixels, width, height, stride, frame, DamageRect.For(width, height));
     }
 
@@ -1108,6 +1132,55 @@ public sealed class Scene
     /// it bounds the scanout loop's idle sleep so the dots turn on time.
     /// </summary>
     internal TimeSpan? UntilSpinnerTick => Shell?.Spinner.UntilNextTick();
+
+    // Scanout waits for the page flip too. Subtract time spent rendering and
+    // waiting for vblank so a full sleep does not skip the next refresh.
+    internal TimeSpan? UntilShellTransitionTick =>
+        _dockSlide.InProgress || _dashboardFade.InProgress
+            ? TimeSpan.FromMilliseconds(Math.Clamp(12 - (Now() - _lastTransitionTick), 1, 12))
+            : null;
+
+    private void AdvanceShellTransitions(int width, int height)
+    {
+        if (!AnimateShell || Shell is not { } shell)
+        {
+            return;
+        }
+
+        const int dockDuration = 160;
+        const int dashboardCloseDuration = 150;
+        const int heightOfBar = Atomic.Desktop.Compositor.Shell.BarHeight;
+        var now = Now();
+        _lastTransitionTick = now;
+        var dock = _dockSlide.Advance(now, shell.DockVisible, dockDuration);
+        var dashboardOpen = shell.Dashboard.IsOpen;
+        if (dashboardOpen != _dashboardWasOpen)
+        {
+            _dashboardWasOpen = dashboardOpen;
+            _dashboardLayerNeedsFrame = dashboardOpen;
+        }
+        var dashboard = _dashboardFade.Advance(now, dashboardOpen, dashboardOpen ? DashboardOpenMilliseconds : dashboardCloseDuration);
+        var offset = (int)Math.Round((1 - dock) * heightOfBar);
+        var opacity = (int)Math.Round(dashboard * 256);
+        if (opacity != _dashboardOpacity)
+        {
+            _dashboardOpacity = opacity;
+            _damage.MarkFull();
+        }
+
+        if (offset != shell.DockSlideOffset)
+        {
+            shell.DockSlideOffset = offset;
+            if (offset == heightOfBar)
+            {
+                shell.LastBarLayout = null;
+            }
+
+            // Include the old position and the hover label above the dock.
+            var band = Math.Min(height, (heightOfBar + DockLabel.SpaceAboveAnchor) * Math.Max(1, Scale));
+            _damage.Add(new DamageRect(0, height - band, width, band));
+        }
+    }
 
     /// <summary>
     /// Repaints one damage region of a frame from scene content. Pixels
@@ -1142,32 +1215,90 @@ public sealed class Scene
             return new RenderCost(region.Area, 0, 0);
         }
 
-        var dashboard = Shell is { Dashboard.IsOpen: true } dashboardShell ? dashboardShell : null;
+        var shell = Shell;
+        var dashboard = shell?.Dashboard;
+        var dashboardOpen = dashboard?.IsOpen == true;
+        var dashboardWeight = dashboard is null ? 0 : AnimateShell ? _dashboardOpacity : dashboardOpen ? 256 : 0;
+        var dashboardSize = (width, height, scale);
+        if (AnimateShell && !dashboardOpen && _dashboardLayerSize != dashboardSize)
+        {
+            dashboardWeight = 0;
+        }
+
         var pointer = _desktopActive ? Cursor : ((int X, int Y)?)null;
-        var cost = dashboard is null
+        var cost = dashboardWeight < 256
             ? RenderWindows(pixels, width, height, stride, scale, region)
             : new RenderCost(region.Area, 0, 0);
-        dashboard?.Dashboard.Draw(pixels, width, height, stride, scale, region, dashboard.Settings,
-            pointer);
+        if (dashboard is not null && shell is not null)
+        {
+            if (AnimateShell)
+            {
+                var dashboardStride = width * 4;
+                var revision = Interlocked.Read(ref _dashboardRevision);
+                if (dashboardOpen && (_dashboardLayerNeedsFrame || _dashboardLayerSize != dashboardSize))
+                {
+                    if (_dashboardLayerSize != dashboardSize)
+                    {
+                        _dashboardLayer = GC.AllocateUninitializedArray<byte>(checked(dashboardStride * height));
+                        _dashboardLayerSize = dashboardSize;
+                    }
+                    _dashboardLayerNeedsFrame = false;
+                    dashboard.Draw(_dashboardLayer, width, height, dashboardStride, scale, DamageRect.For(width, height),
+                        shell.Settings, pointer);
+                    _dashboardLayerRevision = revision;
+                    _lastDashboardPaint = Now();
+                    if (dashboardWeight == 0)
+                    {
+                        // The first blur builds the cached backdrop. Start the
+                        // fade after it is ready so that work cannot eat its frames.
+                        _lastTransitionTick = Now();
+                        _dashboardFade = default;
+                        _dashboardFade.Advance(_lastTransitionTick, true, DashboardOpenMilliseconds);
+                    }
+                }
+                else if (dashboardOpen && (dashboardWeight == 256 ||
+                    (revision != _dashboardLayerRevision && Now() - _lastDashboardPaint >= 55)))
+                {
+                    dashboard.Draw(_dashboardLayer, width, height, dashboardStride, scale, region, shell.Settings, pointer);
+                    _dashboardLayerRevision = revision;
+                    _lastDashboardPaint = Now();
+                }
 
-        if (Shell is { } shell && NeedsChrome(region, scale, width, height, pointer))
+                if (dashboardWeight > 0)
+                {
+                    // Reuse the Dashboard between fade ticks, coalescing async
+                    // icon loads so their arrival does not force a redraw every tick.
+                    Blitter.Crossfade(pixels, stride, _dashboardLayer, dashboardStride, region, dashboardWeight);
+                }
+            }
+            else if (dashboardOpen)
+            {
+                dashboard.Draw(pixels, width, height, stride, scale, region, shell.Settings, pointer);
+            }
+        }
+
+        var dockOnScreen = shell is not null && (AnimateShell
+            ? shell.DockSlideOffset < Atomic.Desktop.Compositor.Shell.BarHeight
+            : shell.DockVisible);
+        if (shell is not null && NeedsChrome(region, scale, width, height, pointer, dockOnScreen))
         {
             var taskbar = shell.Taskbar;
             var clock = taskbar.Module.ClockString();
             var tasks = TaskWindows();
-            var layout = taskbar.Module.ComputeLayout(width / scale, height / scale, clock, shell.OrderTasks(tasks), shell.Pinned);
+            var layout = taskbar.Module.ComputeLayout(width / scale, height / scale, clock, shell.OrderTasks(tasks), shell.Pinned)
+                .SlideDown(shell.DockSlideOffset);
             var settingsPanel = shell.Settings;
-            var panel = settingsPanel.IsOpen && dashboard is null
+            var panel = settingsPanel.IsOpen && !dashboardOpen
                 ? settingsPanel.PanelRect(layout.Clock, width / scale, height / scale) : (Rect?)null;
-            var dockVisible = shell.DockVisible || panel.HasValue;
-            var dockGlass = dashboard is null ? shell.DockGlass : shell.DashboardDockGlass;
+            var dockVisible = dockOnScreen || panel.HasValue;
+            var dockGlass = dashboardWeight == 256 ? shell.DashboardDockGlass : shell.DockGlass;
 
             // Sample the freshly composited desktop, before either panel or
             // the pointer has been drawn. Clip blur work to the damaged area.
             if (dockVisible)
             {
                 var dockCost = PrepareGlass(dockGlass, pixels, width, height, stride, scale, layout.Bounds, region,
-                    dashboard?.Dashboard);
+                    dashboard, dashboardWeight);
                 cost = new RenderCost(cost.BackgroundPixels + dockCost.BackgroundPixels,
                     cost.SurfacePixels + dockCost.SurfacePixels, Math.Max(cost.Surfaces, dockCost.Surfaces));
             }
@@ -1181,9 +1312,9 @@ public sealed class Scene
             shell.Draw(taskbar, pixels, width / scale, height / scale, stride, scale, clock, tasks, layout,
                 dockVisible, dockGlass, panel, FocusedWindow, region, pointer);
         }
-        if (dashboard is null)
+        if (!dashboardOpen)
         {
-            Shell?.Notifications.Draw(pixels, width, height, stride, scale, region);
+            shell?.Notifications.Draw(pixels, width, height, stride, scale, region);
         }
 
         // The cursor: the client's cursor surface when the focused client set
@@ -1276,14 +1407,15 @@ public sealed class Scene
     private byte[] _glassBackdrop = [];
 
     private RenderCost PrepareGlass(FrostedGlass glass, ReadOnlySpan<byte> pixels,
-        int width, int height, int stride, int scale, Rect bounds, in DamageRect region, Dashboard? dashboard = null)
+        int width, int height, int stride, int scale, Rect bounds, in DamageRect region, Dashboard? dashboard = null, int dashboardWeight = 0)
     {
         var radius = FrostedGlass.BlurRadius * scale;
         var area = bounds.ToDamage(scale).Intersect(region);
         var sample = area.Inflate(radius).Intersect(DamageRect.For(width, height));
+        var lightAmount = dashboardWeight < 256 ? dashboardWeight : 0;
         if (sample.IsEmpty || region.Contains(sample))
         {
-            glass.Prepare(pixels, width, height, stride, radius, area);
+            glass.Prepare(pixels, width, height, stride, radius, area, lightAmount);
             return default;
         }
 
@@ -1295,11 +1427,21 @@ public sealed class Scene
             _glassBackdrop = GC.AllocateUninitializedArray<byte>(length);
         }
 
-        dashboard?.DrawBackdrop(_glassBackdrop, width, height, stride, scale, sample);
-        var cost = dashboard is null
+        var cost = dashboardWeight < 256
             ? RenderWindows(_glassBackdrop, width, height, stride, scale, sample)
             : new RenderCost(sample.Area, 0, 0);
-        glass.Prepare(_glassBackdrop, width, height, stride, radius, area);
+        if (dashboardWeight > 0 && dashboard is not null)
+        {
+            if (AnimateShell)
+            {
+                Blitter.Crossfade(_glassBackdrop, stride, _dashboardLayer, width * 4, sample, dashboardWeight);
+            }
+            else
+            {
+                dashboard.DrawBackdrop(_glassBackdrop, width, height, stride, scale, sample);
+            }
+        }
+        glass.Prepare(_glassBackdrop, width, height, stride, radius, area, lightAmount);
         return cost;
     }
 
@@ -1458,7 +1600,7 @@ public sealed class Scene
     /// <summary>
     /// Whether a region intersects the dock band or another open shell panel.
     /// </summary>
-    private bool NeedsChrome(in DamageRect region, int scale, int width, int height, (int X, int Y)? pointer)
+    private bool NeedsChrome(in DamageRect region, int scale, int width, int height, (int X, int Y)? pointer, bool dockOnScreen)
     {
         if (Shell is not { } shell)
         {
@@ -1466,7 +1608,7 @@ public sealed class Scene
         }
 
         var bandTop = ((height / scale) - Atomic.Desktop.Compositor.Shell.BarHeight) * scale;
-        if (shell.DockVisible && region.Y + region.H > bandTop)
+        if (dockOnScreen && region.Y + region.H > bandTop)
         {
             return true;
         }

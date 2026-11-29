@@ -30,7 +30,7 @@ internal static class GreeterApp
             return 1;
         }
 
-        var detection = Scanout.Detect();
+        var detection = Scanout.DetectGreeter();
         if (detection is null)
         {
             Console.Error.WriteLine("atomic: greeter: no usable connected output found");
@@ -39,9 +39,7 @@ internal static class GreeterApp
 
         var output = detection.Value.Output;
 
-        // The same one scale policy as a session: on silver's 2880x1800 panel
-        // this is 2, so the login card and its fields are drawn at 2x and the
-        // 8-pixel password field GDM produced cannot happen.
+        // The native mode and shared scale policy also work before any user signs in.
         var scale = ScalePolicy.For(
             output.Mode.HDisplay,
             output.Mode.VDisplay,
@@ -56,8 +54,22 @@ internal static class GreeterApp
 
         var defaultUser = GreeterUser.Default();
         var state = new GreeterState(defaultUser);
-        var screen = new GreeterScreen(state, GreeterWallpaper.Load(GreeterWallpaper.DefaultPath));
-        state.Dirty = scene.MarkDirty;
+        var screen = new GreeterScreen(state, GreeterWallpaper.LoadCurrent());
+        var screenPower = new ScreenPower();
+        using var caretTimer = new Timer(_ =>
+        {
+            if (state.CanEdit && !screenPower.IsBlanked)
+            {
+                scene.MarkDirty();
+            }
+        }, null, Timeout.Infinite, Timeout.Infinite);
+        state.Dirty = () =>
+        {
+            screen.RestartCaretBlink();
+            caretTimer.Change(GreeterScreen.CaretBlinkMilliseconds, GreeterScreen.CaretBlinkMilliseconds);
+            scene.MarkDirty();
+        };
+        state.Dirty();
         scene.Overlay = screen;
 
         GreetdConnection connection;
@@ -75,7 +87,6 @@ internal static class GreeterApp
         using var controller = new GreeterController(state, connection, cancellation.Cancel);
 
         var seat = new SeatState();
-        var screenPower = new ScreenPower();
         using var input = new InputThread(
             scene,
             seat,

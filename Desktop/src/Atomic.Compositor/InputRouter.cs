@@ -540,7 +540,7 @@ internal sealed partial class InputRouter
         {
             return true;
         }
-        if (!shell.DockVisible)
+        if (!shell.DockOnScreen)
         {
             return false;
         }
@@ -810,7 +810,7 @@ internal sealed partial class InputRouter
             var (outputWidth, outputHeight) = _scene.OutputSize;
             var layout = shell.LastBarLayout
                 ?? shell.ComputeBarLayout(outputWidth, outputHeight, _scene.TaskWindows());
-            if (shell.DockVisible && layout.Bounds.Contains(_cursorX, _cursorY))
+            if (shell.DockOnScreen && layout.Bounds.Contains(_cursorX, _cursorY))
             {
                 if (code == InputConstants.ButtonRight)
                 {
@@ -1322,7 +1322,7 @@ internal sealed partial class InputRouter
     {
         var (width, height) = _scene.OutputSize;
         var layout = shell.LastBarLayout ?? shell.ComputeBarLayout(width, height, _scene.TaskWindows());
-        var point = (_cursorX, _cursorY);
+        var point = (X: _cursorX, Y: _cursorY);
         shell.UpdateDockReveal(_cursorY, height);
         _scene.MarkDirty();
 
@@ -1343,7 +1343,10 @@ internal sealed partial class InputRouter
             return;
         }
 
-        if (DockPress.At(layout, point) is not { } released ||
+        // The dock may finish sliding during a click. Evaluate the release
+        // against the row that was under the pointer at the start of the press.
+        var releasePoint = (point.X, point.Y + layout.Bounds.Y - press.LayoutY);
+        if (DockPress.At(layout, releasePoint) is not { } released ||
             released.DesktopId != press.DesktopId || released.Window != press.Window)
         {
             return;

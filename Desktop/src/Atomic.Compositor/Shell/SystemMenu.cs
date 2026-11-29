@@ -4,8 +4,7 @@ namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The apple system menu: a small rounded panel above the apple button
-/// with exactly three items — Log Out, Restart, Shut Down — and no
-/// confirmation dialogs. It closes on Esc or a click outside. There is no
+/// with three session actions: Log Out, Restart, and Shut Down. It closes on Esc or a click outside. There is no
 /// keyboard navigation, by design.
 /// </summary>
 internal sealed class SystemMenu
@@ -60,7 +59,7 @@ internal sealed class SystemMenu
 
     /// <summary>
     /// Handles a click. True = consumed (inside the panel). A click on an
-    /// item runs its action and closes; a click outside closes without
+    /// item requests its action and closes; a click outside closes without
     /// acting.
     /// </summary>
     internal bool HandleClick(int x, int y, int outputWidth, int outputHeight)

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics.X86;
 using System.Runtime.InteropServices;
@@ -559,6 +560,61 @@ internal static class Blitter
         var green = ((source >> 8) & 0xFF) + ((((previous >> 8) & 0xFF) * inverse) / 255);
         var blue = (source & 0xFF) + (((previous & 0xFF) * inverse) / 255);
         destination = 0xFF000000u | ((uint)red << 16) | ((uint)green << 8) | (uint)blue;
+    }
+
+    /// <summary>Mixes opaque layers using a weight from 0 to 256.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static uint MixOpaque(uint background, uint foreground, uint weight)
+    {
+        const uint redBlue = 0x00FF00FF;
+        const uint green = 0x0000FF00;
+        var inverse = 256 - weight;
+        var rb = ((background & redBlue) * inverse + (foreground & redBlue) * weight) >> 8;
+        var g = ((background & green) * inverse + (foreground & green) * weight) >> 8;
+        return 0xFF000000 | (rb & redBlue) | (g & green);
+    }
+
+    internal static void Crossfade(Span<byte> destination, int stride, ReadOnlySpan<byte> foreground,
+        int foregroundStride, in DamageRect region, int weight)
+    {
+        var destinationPixels = MemoryMarshal.Cast<byte, uint>(destination);
+        var foregroundPixels = MemoryMarshal.Cast<byte, uint>(foreground);
+        var destinationPitch = stride / 4;
+        var foregroundPitch = foregroundStride / 4;
+        var amount = new Vector<uint>((uint)weight);
+        var inverse = new Vector<uint>((uint)(256 - weight));
+        var redBlue = new Vector<uint>(0x00FF00FF);
+        var green = new Vector<uint>(0x0000FF00);
+        var opaque = new Vector<uint>(0xFF000000);
+
+        for (var y = region.Y; y < region.Y + region.H; y++)
+        {
+            var target = destinationPixels.Slice(y * destinationPitch + region.X, region.W);
+            var source = foregroundPixels.Slice(y * foregroundPitch + region.X, region.W);
+            if (weight == 256)
+            {
+                source.CopyTo(target);
+                continue;
+            }
+
+            var x = 0;
+            if (Vector.IsHardwareAccelerated)
+            {
+                for (; x <= target.Length - Vector<uint>.Count; x += Vector<uint>.Count)
+                {
+                    var under = new Vector<uint>(target[x..]);
+                    var over = new Vector<uint>(source[x..]);
+                    var rb = ((under & redBlue) * inverse + (over & redBlue) * amount) >> 8;
+                    var g = ((under & green) * inverse + (over & green) * amount) >> 8;
+                    (opaque | (rb & redBlue) | (g & green)).CopyTo(target[x..]);
+                }
+            }
+
+            for (; x < target.Length; x++)
+            {
+                target[x] = MixOpaque(target[x], source[x], (uint)weight);
+            }
+        }
     }
 
     private static void BlendRow(Span<byte> target, int targetOffset, ReadOnlySpan<byte> row)

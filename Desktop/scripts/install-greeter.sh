@@ -25,6 +25,12 @@ if [ "${1:-}" = --install-published ]; then
     install -d -m 755 /etc/atomic
     install -m 755 "$root/scripts/atomic-greeter" /usr/local/bin/atomic-greeter
     install -m 644 "$wallpaper" /etc/atomic/login-wallpaper.jpg
+    install -d -m 755 -o root -g root /var/cache/atomic
+    login_image="$wallpaper"
+    if [ -f "$stage/current-wallpaper.jpg" ]; then
+        login_image="$stage/current-wallpaper.jpg"
+    fi
+    install -m 644 -o "$seat_user" -g root "$login_image" /var/cache/atomic/login-wallpaper.jpg
     install -m 644 "$stage/atomic-greeter.conf" /etc/tmpfiles.d/atomic-greeter.conf
     systemd-tmpfiles --create /etc/tmpfiles.d/atomic-greeter.conf
 
@@ -47,6 +53,7 @@ wallpaper="$(realpath "$1")"
 mkdir -p "$root/build"
 stage="$(mktemp -d "$root/build/greeter.XXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
+install -m 644 "$wallpaper" "$stage/login-wallpaper.jpg"
 
 dotnet publish "$root/src/Atomic.Compositor/Atomic.Compositor.csproj" \
     -c Release --self-contained -o "$stage/publish" --nologo -m:1
@@ -72,4 +79,4 @@ d /run/atomic-greeter 0700 atomic-greeter atomic-greeter -
 EOF
 
 printf '\nAdministrator authentication is needed to register the desktop and login screen.\n'
-sudo -- "$root/scripts/install-greeter.sh" --install-published "$stage" "$wallpaper" "$(id -un)"
+sudo -- "$root/scripts/install-greeter.sh" --install-published "$stage" "$stage/login-wallpaper.jpg" "$(id -un)"
