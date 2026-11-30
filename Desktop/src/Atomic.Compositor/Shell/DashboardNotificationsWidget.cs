@@ -28,7 +28,7 @@ internal sealed class NotificationsWidget : IDashboardWidget
         {
             var item = records[first + index];
             var y = panel.Y + 39 + index * Dashboard.NotificationRowHeight;
-            Label(pixels, stride, scale, item.Title, panel.X + 16, y + 1, 14, maximum: panel.W - 32);
+            Label(pixels, stride, scale, item.Title + "  ›", panel.X + 16, y + 1, 14, maximum: panel.W - 32);
             var detail = item.Body.Length > 0 ? item.Body : item.App;
             Label(pixels, stride, scale, detail, panel.X + 16, y + 22, 12, Secondary, panel.W - 36);
         }

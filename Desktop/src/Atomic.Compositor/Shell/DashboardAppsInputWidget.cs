@@ -78,6 +78,17 @@ internal sealed partial class AppsWidget
             input.Close();
             shell.Windows?.Launch(["xdg-open", weatherLink]);
         }
+        else if (left && dashboard.UpdateAt(layout, x, y))
+        {
+            if (shell.Windows?.Launch(["gnome-software", "--refresh-updates"]) is null)
+            {
+                shell.Notifications.Show(default, "ATOMIC", "Could not open updates", "GNOME Software is unavailable.", 6000);
+            }
+            else
+            {
+                input.Close();
+            }
+        }
         else if (outsideWidgets)
         {
             input.Close();

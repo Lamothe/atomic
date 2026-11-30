@@ -217,6 +217,17 @@ internal sealed class Dashboard
     internal Rect HoverTile(DashboardLayout layout, (int X, int Y) pointer) =>
         AppAt(layout, pointer.X, pointer.Y) is not null ? layout.Tile(layout.TileAt(pointer.X, pointer.Y)) : default;
 
+    internal bool UpdateAt(DashboardLayout layout, int x, int y)
+    {
+        if ((layout.Compact && Page != DashboardPage.Notifications) || !layout.Notifications.Contains(x, y))
+            return false;
+        var panel = layout.Notifications;
+        var visible = VisibleNotifications(panel);
+        var first = Math.Clamp(_notificationOffset, 0, Math.Max(0, Updates.Items.Count - visible));
+        var row = (y - panel.Y - 39) / NotificationRowHeight;
+        return y >= panel.Y + 39 && row >= 0 && row < visible && first + row < Updates.Items.Count;
+    }
+
     // Keep the hit testing in step with the two-line app label and update title drawing.
     internal (string Text, Rect Anchor)? TitleAt(DashboardLayout layout, (int X, int Y) point)
     {
