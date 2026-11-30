@@ -11,6 +11,10 @@ public static class InputConstants
     public const ushort EventRelative = 0x02;
     public const ushort EventAbsolute = 0x03;
 
+    // EV_SYN packet boundaries and queue overflow.
+    public const ushort SynReport = 0;
+    public const ushort SynDropped = 3;
+
     // REL_*
     public const ushort RelativeX = 0x00;
     public const ushort RelativeY = 0x01;

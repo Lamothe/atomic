@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Atomic.Katana.Web</RootNamespace>
   </PropertyGroup>
+  <ItemGroup><InternalsVisibleTo Include="Katana.Tests" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../Katana.Runtime/Katana.Runtime.csproj" /></ItemGroup>
   <ItemGroup>
     <Compile Remove="UI/**" />

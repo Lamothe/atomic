@@ -37,6 +37,14 @@ CENTRESTAGE_SCENE_LIBRARY="$PWD/src/CentreStage/runtimes/linux-x64/native/libsce
   dotnet run --project src/CentreStage -- <snapshot.glb> --face-neural-demo <trusted-face-model.pt>
 ```
 
+### Frozen splat scenes
+
+Choose a binary SHARP Gaussian `.ply` in the launcher's file picker, or run
+`./linux/run-centrestage.sh /path/to/scene.ply` from the Centre Stage directory.
+The scene opens at the source camera. Use **WASD** to move, **Q/E** to move down
+or up, left-drag to look, **Shift** to move faster and **R** to return to the
+source camera. `--capture out.png` saves the starting view.
+
 The native inference ABI is built and packaged by `linux/build-scene-host.sh` (or point `CENTRESTAGE_SCENE_LIBRARY` at a built `libscene_host.so`).
 
 `--scene-neural-demo` opens a separate opt-in application view over the same trusted snapshot. Centre Stage draws the locked test-000 view and light twice at 256×256 — once with the full scene shader (the reference) and once with the reduced-fidelity shader (the cheap frame) — and only the cheap frame goes to the locally trained `scene-train` CPU model. The window shows three panels (reference, cheap, neural) with each variant's PSNR against the reference, plus a magnified crop of the head and torso so the change is visible. F10 swaps the cheap and neural panels, Esc closes. The startup log prints the host path, the host's own transform label and the measured PSNRs.

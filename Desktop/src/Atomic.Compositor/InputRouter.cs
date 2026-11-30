@@ -244,6 +244,85 @@ internal sealed partial class InputRouter
         }
     }
 
+    internal bool IsDataDragActive => _seat.Drag.IsActive;
+
+    internal void ReleaseLostInput(IReadOnlyList<ushort> keys, bool resetTouchpad)
+    {
+        if (keys.Count == 0 && !resetTouchpad)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            var shiftWasDown = ShiftDown;
+            var keyboardChanged = false;
+            foreach (var code in keys)
+            {
+                if (code is >= InputConstants.ButtonLeft and <= InputConstants.ButtonMiddle)
+                {
+                    _gestures.NotePhysicalButton(code, pressed: false, timeMs: 0);
+                    ReleaseLostButton(code);
+                }
+                else if (code < 0x100)
+                {
+                    keyboardChanged |= _pressedKeys.Remove(code);
+                    keyboardChanged |= _consumedKeys.Remove(code);
+                }
+            }
+
+            if (keyboardChanged)
+            {
+                _superTap = false;
+                _shell?.Switcher.Cancel();
+                (_lastDepressed, _lastLocked) = ModifierMasks();
+                _seat.Drag.SetModifiers(ShiftDown, CtrlDown);
+                _seat.ResyncKeyboard(_pressedKeys, _lastDepressed, _lastLocked);
+                if (shiftWasDown && !ShiftDown)
+                {
+                    _greeterKey?.Invoke(InputConstants.KeyLeftShift, InputConstants.KeyReleased);
+                }
+            }
+
+            if (resetTouchpad)
+            {
+                if (_gestures.HasTapDrag)
+                {
+                    ReleaseLostButton(InputConstants.ButtonLeft);
+                }
+                _gestures.Reset(recoveringTouchDevice: true);
+            }
+            _scene.MarkDirty();
+        }
+    }
+
+    private void ReleaseLostButton(ushort code)
+    {
+        _heldButtons.Remove(code);
+        var dragCancelled = _seat.CancelDragForButton(code);
+        if (dragCancelled)
+        {
+            InputDiagnostics.Record("A Wayland drag was cancelled after its pointer button was lost.");
+        }
+        if (_buttonPressTargets.Remove(code, out var target) && !dragCancelled && !target.Gone)
+        {
+            // Balance an ordinary press. An active Wayland data drag was
+            // cancelled above so this recovery cannot commit its drop.
+            _seat.SendButton(target, code, pressed: false, time: 0);
+            _seat.SendPointerFrame(target);
+        }
+        if (_settingsPressConsumedButtons.Remove(code))
+        {
+            _shell?.Settings.PointerReleased();
+        }
+        if (code == InputConstants.ButtonLeft && _shell is { TaskbarPress: not null } shell)
+        {
+            shell.TaskbarPress = null;
+        }
+        _chromePressConsumedButtons.Remove(code);
+        _shake.Reset();
+    }
+
     /// <summary>Processes one evdev event (thread-safe; called by device readers).</summary>
     internal void ProcessEvent(InputEvent e)
     {
@@ -756,6 +835,12 @@ internal sealed partial class InputRouter
             {
                 UpdatePins(menuShell, "Could not pin app to taskbar", other => menuShell.AddPin(addPinId, other));
             }
+            else if (code == InputConstants.ButtonLeft && menu.HitQuit(_cursorX, _cursorY))
+            {
+                if (menu.QuitArgv is { } quitArgv) menuShell.Windows?.Launch(quitArgv);
+                else foreach (var window in menu.CloseWindows)
+                    if (window.Scene == _scene && window.IsMapped && !window.Gone) window.XdgRole?.Close();
+            }
             else if (code == InputConstants.ButtonLeft && menu.HitClose(_cursorX, _cursorY))
             {
                 foreach (var window in menu.CloseWindows)
@@ -841,17 +926,29 @@ internal sealed partial class InputRouter
         // surface is dropped (no client may see a release without a press).
         if (pressed)
         {
-            var target = dragTarget;
-            _seat.SetPointerFocus(target, LocalX(target), LocalY(target));
-            if (target is not null)
+            if (dragTarget is null)
             {
-                _buttonPressTargets[code] = target;
-                _scene.Raise(target);
+                _seat.SetPointerFocus(null, 0, 0);
+                return;
+            }
 
-                if (TryGetPressFocusTarget(target, out var pressFocus))
-                {
-                    _seat.SetKeyboardFocus(pressFocus, _pressedKeys);
-                }
+            var target = dragTarget;
+            // XWayland routes input within the X display using screen coordinates, but
+            // it synthesizes releases on Wayland pointer enter. Anchor the press on
+            // the toplevel so tearing down its menu cannot force a mid-drag enter.
+            if (target is { IsXWayland: true } popup &&
+                popup.MainSurface.XdgRole is { PopupRole: not null, RootToplevelSurface: { IsInputVisible: true } window } &&
+                window.Session == popup.Session)
+            {
+                target = window;
+            }
+            _seat.SetPointerFocus(target, LocalX(target), LocalY(target));
+            _buttonPressTargets[code] = target;
+            _scene.Raise(dragTarget);
+
+            if (TryGetPressFocusTarget(dragTarget, out var pressFocus))
+            {
+                _seat.SetKeyboardFocus(pressFocus, _pressedKeys);
             }
         }
         else if (_buttonPressTargets.Remove(code, out var pressedTarget))
@@ -1206,6 +1303,12 @@ internal sealed partial class InputRouter
         _ => null,
     };
 
+    private static string[]? QuitActionFor(string desktopId)
+    {
+        var path = DesktopLocator.FindDesktopFile([desktopId], DesktopLocator.DefaultSearchDirs());
+        return path is null ? null : DesktopEntry.QuitAction(path);
+    }
+
     private void OpenDockMenu(Shell shell, BarLayout layout, int outputWidth)
     {
         if (shell.CanReloadTaskbar && layout.Clock.Contains(_cursorX, _cursorY))
@@ -1226,7 +1329,8 @@ internal sealed partial class InputRouter
                 PinnedMatch.Matches(task.AppId, pin.Launcher.MatchKeys))?.Surface;
             var startupId = shell.StartupApps is null ? null : pin.Launcher.DesktopId;
             shell.DockMenu = DockMenu.Create(pin.Rect, outputWidth, windows, remote, startupId,
-                startupId is not null && shell.StartupApps!.Contains(startupId), removePinId: pin.Launcher.DesktopId);
+                startupId is not null && shell.StartupApps!.Contains(startupId), removePinId: pin.Launcher.DesktopId,
+                quitArgv: QuitActionFor(pin.Launcher.DesktopId), canQuit: windows.Length > 0);
             _scene.MarkDirty();
             return;
         }
@@ -1242,7 +1346,12 @@ internal sealed partial class InputRouter
                 {
                     pinId = null;
                 }
-                shell.DockMenu = DockMenu.Create(rect, outputWidth, [task.Surface], remote, addPinId: pinId);
+                var quitId = shell.FindPinDesktopId(task.AppId);
+                var appWindows = string.IsNullOrEmpty(task.AppId) ? [task.Surface] : _scene.TaskWindows()
+                    .Where(candidate => string.Equals(candidate.AppId, task.AppId, StringComparison.OrdinalIgnoreCase))
+                    .Select(candidate => candidate.Surface).ToArray();
+                shell.DockMenu = DockMenu.Create(rect, outputWidth, appWindows, remote, addPinId: pinId,
+                    quitArgv: quitId is null ? null : QuitActionFor(quitId), canQuit: true);
                 _scene.MarkDirty();
                 return;
             }
@@ -1397,8 +1506,7 @@ internal sealed partial class InputRouter
     private bool ShiftDown => _pressedKeys.Contains(InputConstants.KeyLeftShift) || _pressedKeys.Contains(InputConstants.KeyRightShift);
 
 
-    /// <summary>Sends wl_keyboard.modifiers when the mask changed.</summary>
-    private void SendModifiers(SurfaceHandler? target)
+    private (int Depressed, int Locked) ModifierMasks()
     {
         var depressed = 0;
         if (ShiftDown)
@@ -1429,6 +1537,13 @@ internal sealed partial class InputRouter
             locked |= 1 << 4;
         }
 
+        return (depressed, locked);
+    }
+
+    /// <summary>Sends wl_keyboard.modifiers when the mask changed.</summary>
+    private void SendModifiers(SurfaceHandler? target)
+    {
+        var (depressed, locked) = ModifierMasks();
         if (depressed == _lastDepressed && locked == _lastLocked)
         {
             return;

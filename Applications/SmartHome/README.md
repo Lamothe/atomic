@@ -30,3 +30,29 @@ Configuration lives in `~/.config/smart-home/settings.json`. Set `Dirigera.Ip` t
 Prefer device IDs from `list` where names overlap. Each job file contains an array of objects with `deviceName`, `action` and optional `brightness`. `check` resolves targets without changing device state. `run` applies absolute settings and returns a nonzero status if any action fails.
 
 The migrated cron lines are in `~/.config/smart-home/crontab`. Add them to the existing crontab without replacing unrelated jobs, then disable the corresponding Atomic rules to avoid duplicate runs. The job files include the disabled Wakeup Lights rule, which has no schedule.
+
+## Automations
+
+The desktop app can run automations while it is open, including when its window is
+closed to the system tray. Use the tray icon to reopen Smart Home or quit it. Your
+existing start-at-login setting launches it hidden at login. Normal launches and the
+tray icon open the window. You can also launch it hidden with
+`./bin/smart-home-desktop --start-hidden`; automations do not run when
+Smart Home is quit or the user session is unavailable.
+
+In **Automations**, add a rule, choose a local time and weekdays or a D-Bus signal,
+then add one or more actions and save. For Katana's connection signal use path
+`/com/atomic/Katana`, interface `com.atomic.Katana`, and member `Connected` (the
+D-Bus form defaults to these values). Signals are matched on the session bus by
+these three fields; any process on that bus can emit a matching signal. The app
+uses `dbus-monitor`, which must be installed. Signals received while Smart Home is
+not running are missed. A scheduled rule is checked during its scheduled minute;
+missed times are not replayed. Times use the computer's local timezone. Clock
+changes and restarting within the scheduled minute can cause a run to be missed or
+repeated. Actions are executed in order, and a failed action does not prevent the
+remaining actions from being attempted. The editor shows the most recent result
+since startup after it is reloaded.
+
+Rules are stored in `~/.config/smart-home/automations.json`. Existing cron jobs
+remain in place and are not imported or disabled; remove a corresponding cron entry
+when you have configured and verified its replacement to avoid running both.

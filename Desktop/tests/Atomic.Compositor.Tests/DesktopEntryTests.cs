@@ -8,6 +8,20 @@ namespace Atomic.Desktop.Compositor.Tests;
 public class DesktopEntryTests
 {
     [Fact]
+    public void QuitAction_UsesOnlyAdvertisedQuitOrExitAction()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "[Desktop Entry]\nActions=New;Exit;\n[Desktop Action New]\nExec=app --new\n[Desktop Action Exit]\nExec=app --quit\n");
+            Assert.Equal(new[] { "app", "--quit" }, DesktopEntry.QuitAction(path));
+            File.WriteAllText(path, "[Desktop Entry]\nActions=New;\n[Desktop Action Exit]\nExec=app --quit\n");
+            Assert.Null(DesktopEntry.QuitAction(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Parse_ReadsTheDesktopEntryKeys()
     {
         var entry = DesktopEntry.Parse(

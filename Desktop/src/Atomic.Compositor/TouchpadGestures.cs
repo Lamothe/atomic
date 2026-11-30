@@ -120,14 +120,16 @@ internal sealed class TouchpadGestures
         }
     }
 
-    /// <summary>VT switch: every held or pending gesture is abandoned.</summary>
-    internal void Reset()
+    internal bool HasTapDrag => _dragging;
+
+    /// <summary>Discards pending touch gestures. On a device recovery the router already balanced the drag.</summary>
+    internal void Reset(bool recoveringTouchDevice = false)
     {
-        if (_dragging)
+        if (_dragging && !recoveringTouchDevice)
         {
-            _dragging = false;
             _button(InputConstants.ButtonLeft, false, 0);
         }
+        _dragging = false;
 
         _fingers.Clear();
         _maxFingers = 0;
@@ -137,7 +139,10 @@ internal sealed class TouchpadGestures
         _consumed = false;
         _inert = false;
         _dragPending = false;
-        _heldPhysical.Clear();
+        if (!recoveringTouchDevice)
+        {
+            _heldPhysical.Clear();
+        }
         _dragSlot = -1;
         _dragArmed = false;
         _scrollCarryX = 0;

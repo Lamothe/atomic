@@ -120,6 +120,34 @@ internal sealed record DesktopEntry(string Id, string Name, string Exec, string 
         return new DesktopEntry(id, name, exec, icon, startupWmClass, noDisplay, hidden, desktopNames);
     }
 
+    // Applications can advertise a graceful quit command using a desktop action.
+    internal static string[]? QuitAction(string path)
+    {
+        try
+        {
+            var lines = File.ReadAllLines(path);
+            var group = "";
+            string? actions = null;
+            var commands = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in lines)
+            {
+                var line = raw.Trim();
+                if (line.StartsWith('[') && line.EndsWith(']')) { group = line[1..^1]; continue; }
+                var separator = line.IndexOf('=');
+                if (separator <= 0) continue;
+                var key = line[..separator]; var value = line[(separator + 1)..];
+                if (group == "Desktop Entry" && key == "Actions") actions ??= value;
+                if (group.StartsWith("Desktop Action ", StringComparison.Ordinal) && key == "Exec")
+                    commands.TryAdd(group[15..], value);
+            }
+            foreach (var action in (actions ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+                if ((action.Equals("quit", StringComparison.OrdinalIgnoreCase) || action.Equals("exit", StringComparison.OrdinalIgnoreCase)) && commands.TryGetValue(action, out var command))
+                    return ParseExec(command);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        return null;
+    }
+
     /// <summary>
     /// Turns an Exec value into an argv, GLib style: words split on
     /// whitespace outside quotes, single quotes are literal, and inside

@@ -439,20 +439,22 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
 {
     private const int RowHeight = 36;
     internal bool ReloadTaskbar { get; init; }
+    internal string[]? QuitArgv { get; init; }
+    internal bool CanQuit { get; init; }
 
     internal static DockMenu CreateTaskbarMenu(Rect clock, int outputWidth) =>
         Create(clock, outputWidth, []) with { ReloadTaskbar = true };
 
     internal static DockMenu Create(Rect anchor, int outputWidth, SurfaceHandler[] windows, SurfaceHandler? moveWindow = null,
-        string? startupId = null, bool startsAtLogin = false, string? removePinId = null, string? addPinId = null)
+        string? startupId = null, bool startsAtLogin = false, string? removePinId = null, string? addPinId = null, string[]? quitArgv = null, bool canQuit = false)
     {
         var width = Math.Min(startupId is not null ? 200 : moveWindow is not null || removePinId is not null || addPinId is not null ? 180 : 144, outputWidth);
         var rows = (moveWindow is null ? 0 : 1) + (windows.Length == 0 ? 0 : 1) +
-            (startupId is null ? 0 : 1) + (removePinId is null && addPinId is null ? 0 : 1);
+            (startupId is null ? 0 : 1) + (removePinId is null && addPinId is null ? 0 : 1) + (quitArgv is null && !canQuit ? 0 : 1);
         var height = RowHeight * Math.Max(1, rows);
         var x = Math.Clamp(anchor.X + (anchor.W - width) / 2, 0, outputWidth - width);
         return new DockMenu(new Rect(x, Math.Max(0, anchor.Y - height - 14), width, height), windows, moveWindow, startupId,
-            startsAtLogin, removePinId, addPinId);
+            startsAtLogin, removePinId, addPinId) { QuitArgv = quitArgv, CanQuit = canQuit || quitArgv is not null };
     }
 
     internal bool HitMove(int x, int y) => MoveWindow is not null && Row(0).Contains(x, y);
@@ -463,11 +465,14 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
 
     internal bool HitStartup(int x, int y) => StartupId is not null && Row(StartupRow).Contains(x, y);
 
-    private Rect PinRow => Row(StartupRow + (StartupId is null ? 0 : 1));
+    private Rect PinRow => Row(StartupRow + (StartupId is null ? 0 : 1) + (CanQuit ? 1 : 0));
 
     internal bool HitRemovePin(int x, int y) => RemovePinId is not null && PinRow.Contains(x, y);
 
     internal bool HitAddPin(int x, int y) => AddPinId is not null && PinRow.Contains(x, y);
+
+    private Rect QuitRow => Row(StartupRow + (StartupId is null ? 0 : 1));
+    internal bool HitQuit(int x, int y) => CanQuit && QuitRow.Contains(x, y);
 
     internal Rect HoverBounds((int X, int Y) pointer) => Bounds.Contains(pointer.X, pointer.Y)
         ? Row((pointer.Y - Bounds.Y) / RowHeight) : default;
@@ -503,6 +508,10 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
                 PowerIcons.Draw(pixels, clipW, clipH, stride, PowerGlyph.Check,
                     row.X + row.W - 16, row.Y + row.H / 2, 0xFF7BB7FF, scale, 16);
             }
+        }
+        if (CanQuit)
+        {
+            DrawRow(pixels, stride, scale, QuitRow, "Quit", pointer);
         }
         if (RemovePinId is not null)
         {

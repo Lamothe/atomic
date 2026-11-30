@@ -17,6 +17,8 @@ internal sealed class DragAndDrop
     private Drag? _drag;
     private uint _modifierAction;
 
+    internal bool IsActive => Volatile.Read(ref _drag) is not null;
+
     internal SurfaceHandler? Icon => Volatile.Read(ref _drag)?.Icon;
 
     internal void AddDevice(ClientSession session, ServerObject device)
@@ -48,7 +50,9 @@ internal sealed class DragAndDrop
                 return false;
             }
 
-            _drag = new Drag(session, origin, icon, source, source?.TakeContent());
+            // Menus can close once a drag starts. The source window and data source own the drag lifetime.
+            var originWindow = origin.XdgRole?.RootToplevelSurface ?? origin.MainSurface;
+            _drag = new Drag(session, originWindow, icon, source, source?.TakeContent());
             return true;
         }
     }
@@ -84,6 +88,7 @@ internal sealed class DragAndDrop
             {
                 if (drag.Target!.Session!.TrySendEvent(device, "drop"))
                 {
+                    InputDiagnostics.Record("Wayland drag dropped.");
                     if (drag.Offer is { } accepted)
                     {
                         accepted.Dropped = true;
@@ -121,6 +126,7 @@ internal sealed class DragAndDrop
         {
             if (_drag is { } drag && drag.Source == source)
             {
+                InputDiagnostics.Record("Wayland drag ended when the client destroyed its data source.");
                 icon = drag.Icon;
                 Leave(drag);
                 _drag = null;
@@ -138,8 +144,9 @@ internal sealed class DragAndDrop
                 return;
             }
 
-            if (drag.Origin == surface || drag.Origin.MainSurface == surface)
+            if (drag.OriginWindow == surface)
             {
+                InputDiagnostics.Record("Wayland drag ended when the source window closed or hid.");
                 CancelLocked(drag);
             }
             else if (drag.Target == surface || drag.Target?.MainSurface == surface)
@@ -353,7 +360,7 @@ internal sealed class DragAndDrop
         }
     }
 
-    private sealed record Drag(ClientSession Session, SurfaceHandler Origin, SurfaceHandler? Icon,
+    private sealed record Drag(ClientSession Session, SurfaceHandler OriginWindow, SurfaceHandler? Icon,
         ClipboardSource? Source, ClipboardContent? Content)
     {
         internal SurfaceHandler? Target;

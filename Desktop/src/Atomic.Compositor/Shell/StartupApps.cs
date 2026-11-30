@@ -70,7 +70,7 @@ internal sealed class StartupApps(string path)
         {
             if (ids.Remove(pin.DesktopId))
             {
-                pin.Click(windows);
+                pin.Click(windows, atLogin: true);
             }
         }
     }

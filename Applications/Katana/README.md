@@ -1,5 +1,18 @@
 # Katana Artist local editor
 
+## D-Bus events
+
+After each successful amp connection, the web/desktop backend emits a signal on the
+user session bus at object path `/com/atomic/Katana`, interface `com.atomic.Katana`,
+member `Connected`. When a previously connected amp is lost, Katana emits `Disconnected` on the same path and interface. Both have no arguments. Failed connections do not emit it; an
+explicit reconnect emits `Disconnected` followed by `Connected`. Disconnects are detected when Katana next checks or communicates with the amp. Closing Katana normally also emits `Disconnected` if it was connected; an abrupt process termination cannot guarantee delivery. The signal is transient and is sent from a
+short-lived D-Bus connection, so listeners should match the path and interface
+rather than a well-known sender name. Sending requires `dbus-send` and a session
+bus; if either is unavailable, the connection still succeeds and a warning is logged.
+
+To observe it, run `dbus-monitor --session "type='signal',interface='com.atomic.Katana',member='Connected'"`
+before connecting the amp.
+
 Katana includes an Electron desktop app, a browser editor, and a CLI.
 
 A local-first .NET 10 + Vue/TypeScript editor for an **original-generation BOSS Katana Artist** on Linux. USB MIDI uses ALSA directly; there is no cloud service or browser MIDI dependency.

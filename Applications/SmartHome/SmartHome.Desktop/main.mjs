@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, protocol, session, Tray, Menu } from 'electron';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -18,6 +18,8 @@ protocol.registerSchemesAsPrivileged([{
 
 let backend;
 let mainWindow;
+let tray;
+let exiting = false;
 let quitting = false;
 
 function startBackend(token) {
@@ -75,14 +77,18 @@ async function launch() {
       if (value !== null) headers.set(name, value);
     }
     try {
-      return await fetch(address + url.pathname + url.search, {
+      const response = await fetch(address + url.pathname + url.search, {
         method: request.method,
         body: request.body,
         headers,
         duplex: 'half',
         redirect: 'error',
+        cache: 'no-store',
         signal: request.signal,
       });
+      const responseHeaders = new Headers(response.headers);
+      responseHeaders.set('Cache-Control', 'no-store');
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers: responseHeaders });
     } catch (error) {
       if (!request.signal.aborted) console.error('Smart Home backend request failed', error);
       return new Response(null, { status: 503 });
@@ -94,6 +100,7 @@ async function launch() {
 
   mainWindow = new BrowserWindow({
     title: 'Smart Home',
+    show: process.env.ATOMIC_START_AT_LOGIN !== '1' && !process.argv.includes('--start-hidden'),
     icon: join(directory, 'smart-home.png'),
     width: 1240,
     height: 900,
@@ -106,22 +113,36 @@ async function launch() {
     } : {}),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  tray = new Tray(join(directory, 'smart-home.png'));
+  tray.setToolTip('Smart Home');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open Smart Home', click: () => mainWindow.show() },
+    { label: 'Quit', click: () => { exiting = true; app.quit(); } },
+  ]));
+  tray.on('click', () => mainWindow.show());
+  mainWindow.on('close', event => { if (!exiting) { event.preventDefault(); mainWindow.hide(); } });
   mainWindow.removeMenu();
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-frame-navigate', event => event.preventDefault());
   await mainWindow.loadURL(origin + '/');
 }
 
-if (!app.requestSingleInstanceLock()) {
+const startHidden = process.env.ATOMIC_START_AT_LOGIN === '1' || process.argv.includes('--start-hidden');
+
+if (!app.requestSingleInstanceLock({ startHidden })) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv, _workingDirectory, data) => {
+    if (argv.includes('--quit')) { exiting = true; app.quit(); return; }
+    if (data.startHidden || argv.includes('--start-hidden')) return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
     mainWindow.focus();
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', event => {
+    exiting = true;
     if (!backend?.pid || backend.exitCode !== null || backend.signalCode !== null) return;
     event.preventDefault();
     if (quitting) return;
@@ -130,7 +151,8 @@ if (!app.requestSingleInstanceLock()) {
     backend.stdin.end();
     void exited.then(() => app.quit());
   });
-  app.whenReady().then(launch).catch(error => {
+  if (process.argv.includes('--quit')) { exiting = true; app.quit(); }
+  else app.whenReady().then(launch).catch(error => {
     dialog.showErrorBox('Smart Home could not start', error.message);
     app.quit();
   });

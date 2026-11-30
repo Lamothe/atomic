@@ -59,6 +59,7 @@ internal sealed class SystemActions(
             return false;
         }
 
+        InputDiagnostics.Record($"Shell requested a confirmation dialog for {label.TrimStart('_')}.");
         var helper = Path.Combine(AppContext.BaseDirectory, "atomic-dialog.py");
         var start = AppLaunch.CreateStartInfo(["/usr/bin/python3", "-I", helper, heading, body, label], display);
         using var process = Process.Start(start);

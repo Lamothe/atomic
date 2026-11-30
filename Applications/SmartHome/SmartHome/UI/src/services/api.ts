@@ -31,6 +31,8 @@ export const apiSend = async (
       const errBody = await res.json();
       if (errBody && typeof errBody.error === "string") {
         detail = errBody.error;
+      } else if (errBody?.errors && typeof errBody.errors === "object") {
+        detail = Object.values(errBody.errors).flat().join(" ");
       } else if (errBody?.data && typeof errBody.data.error === "string") {
         detail = errBody.data.error;
       }

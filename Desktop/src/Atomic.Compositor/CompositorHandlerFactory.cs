@@ -57,7 +57,7 @@ internal sealed class CompositorHandlerFactory : IGlobalHandlerFactory
     {
         return interfaceName switch
         {
-            "wl_compositor" => new CompositorHandler(_scene),
+            "wl_compositor" => new CompositorHandler(_scene, _includeXwaylandProtocols),
             "wl_subcompositor" => new SubcompositorHandler(),
             "wl_shm" => new ShmHandler(),
             "wl_seat" => new SeatHandler(_seat),

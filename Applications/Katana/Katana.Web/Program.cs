@@ -35,7 +35,9 @@ internal static class Program
         });
         builder.Services.AddSingleton(new PresetStore(builder.Configuration["Katana:PresetDirectory"]
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Katana", "presets")));
-        builder.Services.AddSingleton(provider => new DeviceSession(builder.Configuration["Katana:MidiPort"] ?? "hw:KATANA,0,0", provider.GetRequiredService<PresetStore>()));
+        builder.Services.AddSingleton<ConnectedSignal>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<ConnectedSignal>());
+        builder.Services.AddSingleton(provider => new DeviceSession(builder.Configuration["Katana:MidiPort"] ?? "hw:KATANA,0,0", provider.GetRequiredService<PresetStore>(), connectionChanged: provider.GetRequiredService<ConnectedSignal>().Publish));
         var app = builder.Build();
 
         app.Use(async (context, next) =>

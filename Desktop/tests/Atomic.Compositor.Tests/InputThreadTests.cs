@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Atomic.Desktop.Input;
 
 namespace Atomic.Desktop.Compositor.Tests;
@@ -14,6 +15,11 @@ public sealed class InputThreadTests
     private sealed class FakeDevice(string name) : IInputDevice
     {
         public string Name { get; } = name;
+
+        private readonly BlockingCollection<(InputEvent Event, TaskCompletionSource Processed)> _events = new();
+        private TaskCompletionSource? _previous;
+        public TaskCompletionSource Removed { get; } = new();
+        public IReadOnlySet<ushort> PressedKeys { get; set; } = new HashSet<ushort>();
 
         public int Grabs { get; private set; }
 
@@ -45,10 +51,40 @@ public sealed class InputThreadTests
             Ungrabs++;
         }
 
-        public InputEvent ReadEvent() => throw new NotSupportedException("tests never start readers");
+        public InputEvent ReadEvent()
+        {
+            _previous?.TrySetResult();
+            try
+            {
+                var (input, processed) = _events.Take();
+                _previous = processed;
+                return input;
+            }
+            catch (InvalidOperationException)
+            {
+                throw new IOException("simulated disconnect");
+            }
+        }
+
+        public IReadOnlySet<ushort> ReadPressedKeys() => PressedKeys;
+
+        public Task Send(ushort type, ushort code, int value = 0)
+        {
+            var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _events.Add((new InputEvent(0, 0, type, code, value), processed));
+            return processed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        public Task Press(ushort code) => Send(InputConstants.EventKey, code, InputConstants.KeyPressed);
+
+        public Task Release(ushort code) => Send(InputConstants.EventKey, code, InputConstants.KeyReleased);
+
+        public void Disconnect() => _events.CompleteAdding();
 
         public void Dispose()
         {
+            Disconnect();
+            Removed.TrySetResult();
         }
     }
 
@@ -75,13 +111,88 @@ public sealed class InputThreadTests
             return device;
         }
 
-        public IReadOnlyList<string> EnumeratePaths() => [.. _devices.Keys];
+        public IReadOnlyList<string> EnumeratePaths() => [.. _devices.Where(item => !item.Value.Removed.Task.IsCompleted).Select(item => item.Key)];
 
         public IInputDevice? TryOpen(string path) => _devices.GetValueOrDefault(path);
 
         public bool IsKeyboard(IInputDevice device) => _keyboards.Contains(device.Name);
 
         public bool IsPointer(IInputDevice device) => _pointers.Contains(device.Name);
+    }
+
+    [Fact]
+    public async Task HeldModifier_OwnershipSurvivesMultipleKeyboardsAndClearsOnRemoval()
+    {
+        var source = new FakeSource();
+        var first = source.Add("event0", keyboard: true, pointer: false);
+        var second = source.Add("event1", keyboard: true, pointer: false);
+        var switches = new List<int>();
+        using var input = new InputThread(new Scene(), new SeatState(), () => { }, switchVt: switches.Add, source: source);
+        input.Discover();
+        input.Start();
+
+        await first.Press(InputConstants.KeyLeftAlt);
+        await second.Press(InputConstants.KeyLeftAlt);
+        await second.Release(InputConstants.KeyLeftAlt);
+        await second.Press(InputConstants.KeyLeftCtrl);
+        await second.Press(InputConstants.KeyF1);
+        await second.Release(InputConstants.KeyF1);
+        Assert.Equal([1], switches);
+
+        first.Disconnect();
+        await first.Removed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await second.Press(InputConstants.KeyF1);
+        Assert.Equal([1], switches);
+    }
+
+    [Fact]
+    public async Task QueueOverrun_DiscardsPartialPacketAndDoesNotInventPresses()
+    {
+        var source = new FakeSource();
+        var keyboard = source.Add("event0", keyboard: true, pointer: false);
+        var events = new List<(ushort Code, int Value)>();
+        using var input = new InputThread(new Scene(), new SeatState(), () => { }, source: source,
+            greeterKey: (code, value) => events.Add((code, value)));
+        input.Discover();
+        input.Start();
+
+        await keyboard.Press(InputConstants.KeyLeftShift);
+        await keyboard.Send(InputConstants.EventSyn, InputConstants.SynDropped);
+        await keyboard.Press(InputConstants.KeyA);
+        keyboard.PressedKeys = new HashSet<ushort> { InputConstants.KeyA };
+        await keyboard.Send(InputConstants.EventSyn, InputConstants.SynReport);
+        await keyboard.Press(InputConstants.KeyA);
+        await keyboard.Send(InputConstants.EventKey, InputConstants.KeyA, InputConstants.KeyRepeated);
+        await keyboard.Release(InputConstants.KeyA);
+        await keyboard.Press(InputConstants.KeyA);
+        await keyboard.Release(InputConstants.KeyA);
+
+        Assert.Equal([
+            (InputConstants.KeyLeftShift, InputConstants.KeyPressed),
+            (InputConstants.KeyLeftShift, InputConstants.KeyReleased),
+            (InputConstants.KeyA, InputConstants.KeyPressed),
+            (InputConstants.KeyA, InputConstants.KeyReleased),
+        ], events);
+    }
+
+    [Fact]
+    public async Task PhysicalDragRelease_IsRecordedWithoutAWaylandDataDrag()
+    {
+        var source = new FakeSource();
+        var mouse = source.Add("drag diagnostic mouse", keyboard: false, pointer: true);
+        using var input = new InputThread(new Scene(), new SeatState(), () => { }, source: source);
+        input.Discover();
+        input.Start();
+
+        const string message = "Left button released after pointer motion from drag diagnostic mouse.";
+        await mouse.Press(InputConstants.ButtonLeft);
+        await mouse.Release(InputConstants.ButtonLeft);
+        Assert.DoesNotContain(InputDiagnostics.Snapshot(), line => line.EndsWith(message, StringComparison.Ordinal));
+
+        await mouse.Press(InputConstants.ButtonLeft);
+        await mouse.Send(InputConstants.EventRelative, InputConstants.RelativeX, 20);
+        await mouse.Release(InputConstants.ButtonLeft);
+        Assert.Contains(InputDiagnostics.Snapshot(), line => line.EndsWith(message, StringComparison.Ordinal));
     }
 
     [Fact]

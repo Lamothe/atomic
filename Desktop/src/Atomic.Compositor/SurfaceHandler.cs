@@ -87,6 +87,8 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         _scene = scene;
     }
 
+    internal bool IsXWayland { get; init; }
+
     internal Scene HomeScene { get; }
 
     internal Scene Scene

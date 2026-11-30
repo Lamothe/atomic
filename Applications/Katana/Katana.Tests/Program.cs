@@ -1,5 +1,8 @@
 using Atomic.Katana.Core;
 using Atomic.Katana.Runtime;
+using Atomic.Katana.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Atomic.Katana.Tests;
 
@@ -415,6 +418,37 @@ internal static class Program
                 Check(state.Values["gain"] == 0 && fake.RecallCount == 3, "applying to active Panel replaces live edits without recalling twice");
                 Check(fake.Slots.All(stored => stored.All(value => value == 23)), "Panel selection, edits and preset apply leave every stored sound intact");
             }
+            var published = new List<bool>();
+            using (var fake = new PatchTransport())
+            {
+                ConnectedSignal? publisher = null;
+                using var provider = new ServiceCollection()
+                    .AddSingleton(new DeviceSession("fake", store, _ => fake, state => publisher!.Publish(state)))
+                    .BuildServiceProvider();
+                publisher = new ConnectedSignal(NullLogger<ConnectedSignal>.Instance, provider, state =>
+                {
+                    published.Add(state);
+                    return Task.CompletedTask;
+                });
+                publisher.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
+                provider.GetRequiredService<DeviceSession>().Connect();
+                publisher.StopAsync(CancellationToken.None).GetAwaiter().GetResult();
+                Check(published.SequenceEqual([true, false]), "shutdown drains connected and disconnected signals in order");
+                publisher.Dispose();
+            }
+            var transitions = new List<bool>();
+            using (var fake = new PatchTransport())
+            using (var session = new DeviceSession("fake", store, _ => fake, transitions.Add))
+            {
+                session.Connect();
+                Check(transitions.SequenceEqual([true]), "successful connect reports one connection transition");
+                fake.CorruptResponse = true;
+                Reject(() => session.Set("gain", 19), "malformed response disconnects transition test");
+                Check(transitions.SequenceEqual([true, false]), "connection failure reports one disconnection transition");
+                session.CheckConnection();
+                Check(transitions.SequenceEqual([true, false]), "repeated disconnected checks do not report another transition");
+            }
+            Check(transitions.SequenceEqual([true, false]), "disposing an already disconnected session does not report another transition");
             using (var fake = new PatchTransport())
             using (var session = new DeviceSession("fake", store, _ => fake))
             {

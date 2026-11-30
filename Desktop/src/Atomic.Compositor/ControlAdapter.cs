@@ -83,6 +83,11 @@ internal sealed class ControlAdapter : IControlTarget
 
         lines.Add("surfaces:");
         lines.AddRange(desktop.Scene.DescribeSurfaces().Select(line => "  " + line));
+        if (InputDiagnostics.Snapshot() is { Length: > 0 } recent)
+        {
+            lines.Add("recent input diagnostics:");
+            lines.AddRange(recent.Select(line => "  " + line));
+        }
         return string.Join('\n', lines) + "\n";
     }
 
@@ -96,9 +101,18 @@ internal sealed class ControlAdapter : IControlTarget
 
     public void WarpCursor(int x, int y) => _input().Router.PlaceCursor(x, y);
 
-    public void Button(ushort code, int value) => InjectKey(code, value);
+    public void Button(ushort code, int value)
+    {
+        InputDiagnostics.Record("Control socket requested a pointer button event.");
+        InjectKey(code, value);
+    }
 
-    public void Key(ushort code, int value) => InjectKey(code, value);
+
+    public void Key(ushort code, int value)
+    {
+        InputDiagnostics.Record("Control socket requested a keyboard event.");
+        InjectKey(code, value);
+    }
 
     private void InjectKey(ushort code, int value)
     {

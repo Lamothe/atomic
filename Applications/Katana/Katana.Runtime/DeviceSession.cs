@@ -8,7 +8,7 @@ public sealed record DeviceConnection(bool Connected);
 public sealed record DeviceState(bool Connected, string? Identity, Dictionary<string, int> Values, string? PatchName, int? Slot, ListeningLevel? ListeningLevel = null, UsbAudioLevels? UsbAudioLevels = null);
 
 // Every HTTP operation holds one lock through complete read/write verification and disk capture.
-public sealed class DeviceSession(string port, PresetStore presets, Func<string, IMidiTransport>? transportFactory = null) : IDisposable
+public sealed class DeviceSession(string port, PresetStore presets, Func<string, IMidiTransport>? transportFactory = null, Action<bool>? connectionChanged = null) : IDisposable
 {
     private readonly object gate = new();
     private IMidiTransport? transport;
@@ -17,6 +17,7 @@ public sealed class DeviceSession(string port, PresetStore presets, Func<string,
     private bool listeningLevelUnavailable;
     private bool usbAudioUnavailable;
     private bool passiveSlotUnavailable;
+    private bool connected;
 
     public DeviceState Connect(CancellationToken cancellationToken = default)
     {
@@ -29,7 +30,10 @@ public sealed class DeviceSession(string port, PresetStore presets, Func<string,
                 transport = transportFactory is null ? new AlsaMidiTransport(port) : transportFactory(port);
                 device = new KatanaDevice(transport);
                 identity = Convert.ToHexStringLower(device.Identify());
-                return State();
+                var state = State();
+                connected = true;
+                connectionChanged?.Invoke(true);
+                return state;
             }
             catch
             {
@@ -352,6 +356,11 @@ public sealed class DeviceSession(string port, PresetStore presets, Func<string,
         listeningLevelUnavailable = false;
         usbAudioUnavailable = false;
         passiveSlotUnavailable = false;
+        if (connected)
+        {
+            connected = false;
+            connectionChanged?.Invoke(false);
+        }
     }
     public void Dispose()
     {

@@ -6,15 +6,8 @@ namespace Atomic.Desktop.Compositor;
 /// <summary>
 /// Handles <c>wl_compositor</c>: creates surfaces and regions.
 /// </summary>
-internal sealed class CompositorHandler : IRequestHandler
+internal sealed class CompositorHandler(Scene scene, bool isXWayland = false) : IRequestHandler
 {
-    private readonly Scene _scene;
-
-    public CompositorHandler(Scene scene)
-    {
-        _scene = scene;
-    }
-
     public void HandleRequest(ClientSession session, ServerObject target, DecodedMessage request)
     {
         var description = HandlerSupport.Require(target, request);
@@ -22,10 +15,10 @@ internal sealed class CompositorHandler : IRequestHandler
         {
             case "create_surface":
             {
-                var handler = new SurfaceHandler(_scene);
+                var handler = new SurfaceHandler(scene) { IsXWayland = isXWayland };
                 var created = HandlerSupport.CreateChild(session, target, "wl_surface", handler, request.Arguments[0].AsNewId());
                 handler.Bind(session, created);
-                _scene.Register(handler);
+                scene.Register(handler);
                 break;
             }
 

@@ -74,6 +74,9 @@ internal static class Program
         builder.Services.Configure<CastOptions>(builder.Configuration.GetSection("Cast"));
         builder.Services.AddSingleton<ICastService, CastService>();
         builder.Services.AddHostedService<SmartHomeHostedService>();
+        builder.Services.AddSingleton<AutomationStore>();
+        builder.Services.AddSingleton<AutomationEngine>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<AutomationEngine>());
         builder.Services.AddControllers();
         await using var app = builder.Build();
         app.Use(async (context, next) =>

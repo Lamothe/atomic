@@ -323,7 +323,7 @@ public class PinnedAppsTests
             var registry = new FakeWindowRegistry();
             Assert.True(loaded.Contains(chrome.DesktopId));
             loaded.Launch([chrome, editor, chrome], registry);
-            Assert.Equal(["browser", "--wayland"], Assert.Single(registry.Launched));
+            Assert.Equal(["/usr/bin/env", "ATOMIC_START_AT_LOGIN=1", "browser", "--wayland"], Assert.Single(registry.Launched));
 
             loaded.Toggle(chrome.DesktopId);
             registry.Launched.Clear();

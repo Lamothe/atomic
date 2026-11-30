@@ -1,7 +1,10 @@
 <template>
   <div class="smart-home">
     <header class="page-header">
-      <h1 class="page-title">Smart Home</h1>
+      <div class="brand">
+        <img class="brand-logo" src="../assets/smart-home.png" alt="" />
+        <h1 class="page-title">Smart Home</h1>
+      </div>
       <button
         class="btn"
         :disabled="loading"
@@ -17,6 +20,10 @@
     >
       {{ error }}
     </div>
+
+    <div class="home-columns">
+      <section class="rooms-column" aria-labelledby="rooms-heading">
+        <h2 id="rooms-heading">Rooms &amp; devices</h2>
 
     <!-- Pairing UI -->
     <div
@@ -237,13 +244,15 @@
         </div>
       </div>
     </div>
-
-
+      </section>
+      <Automations :devices="devices" />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from "vue";
+import Automations from "./Automations.vue";
 import {
   type DeviceDto,
   type LightStatusDto,
@@ -296,9 +305,9 @@ const toggleRoomCollapse = (room: string) => {
   collapsedRooms.value[room] = isRoomExpanded(room);
 };
 
-const isRoomExpanded = (room: string) => collapsedRooms.value[room] !== true;
+const isRoomExpanded = (room: string) => collapsedRooms.value[room] === false;
 
-const isDeviceExpanded = (id: string) => collapsedDevices.value[id] !== true;
+const isDeviceExpanded = (id: string) => collapsedDevices.value[id] === false;
 
 const toggleDeviceExpand = (id: string) => {
   collapsedDevices.value[id] = isDeviceExpanded(id);
@@ -549,6 +558,41 @@ const onDialogKeydown = (e: KeyboardEvent) => {
 <style scoped>
 .smart-home {
   padding: 24px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.brand-logo {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+}
+.brand .page-title {
+  font-size: 23px;
+  letter-spacing: .025em;
+}
+.rooms-column > h2 {
+  margin: 0 0 12px;
+}
+.home-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.rooms-column {
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .home-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
 }
 
 /* Pairing */

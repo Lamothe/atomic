@@ -14,6 +14,8 @@ public interface IInputDevice : IDisposable
     void Ungrab();
 
     InputEvent ReadEvent();
+
+    IReadOnlySet<ushort> ReadPressedKeys();
 }
 
 /// <summary>Where input devices come from; the tests supply fakes.</summary>

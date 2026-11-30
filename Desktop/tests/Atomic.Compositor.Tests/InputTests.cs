@@ -94,9 +94,10 @@ public class InputTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DragAndDrop_TransfersOnReleaseUnlessCancelled(bool cancel)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void DragAndDrop_TransfersOnReleaseUnlessCancelled(bool cancel, bool lostButton)
     {
         using var harness = new Harness();
         harness.BindXdg();
@@ -120,9 +121,16 @@ public class InputTests
         var motion = harness.Client.ReadUntil(25, "motion");
         var surface = Assert.Single(harness.Scene.Surfaces, candidate => candidate.Id == 8);
         Assert.Equal(surface.LocalX(140) << 8, motion.Arguments[1].AsFixed().RawValue);
-        if (cancel)
+        if (cancel || lostButton)
         {
-            harness.Router.ProcessEvent(KeyAt(900, InputConstants.KeyEsc, pressed: true));
+            if (lostButton)
+            {
+                harness.Router.ReleaseLostInput([InputConstants.ButtonLeft], resetTouchpad: false);
+            }
+            else
+            {
+                harness.Router.ProcessEvent(KeyAt(900, InputConstants.KeyEsc, pressed: true));
+            }
             harness.Client.ReadUntil(26, "cancelled");
             harness.Router.ProcessEvent(KeyAt(1000, InputConstants.ButtonLeft, pressed: false));
             Assert.DoesNotContain((25u, "drop"), harness.CollectUntilRoundTrip());
@@ -152,6 +160,76 @@ public class InputTests
 
         harness.Client.SendRequest(offer, "wl_data_offer", "finish");
         harness.Client.ReadUntil(26, "dnd_finished");
+    }
+
+    [Fact]
+    public void DragAndDrop_ContinuesWhenTheSourceMenuCloses()
+    {
+        using var harness = new Harness();
+        harness.BindXdg();
+        harness.MapWindow(8, 11, 12);
+        harness.BindDragSource();
+        var client = harness.Client;
+        var popup = harness.MapPopup(11);
+
+        harness.ClickAt(popup.Visible.X + 8, popup.Visible.Y + 8);
+        var press = client.ReadUntil(22, "button").Arguments[0];
+        client.SendRequest(26, "wl_data_source", "set_actions", WireArgument.UInt32(3));
+        client.SendRequest(25, "wl_data_device", "start_drag", WireArgument.Object(26),
+            WireArgument.Object(15), WireArgument.Object(0), press);
+        var firstOffer = client.ReadUntil(25, "data_offer").Arguments[0].AsNewId();
+        client.RegisterObject(firstOffer, "wl_data_offer");
+        Assert.Equal(15u, client.ReadUntil(25, "enter").Arguments[1].AsObject());
+
+        client.SendRequest(17, "xdg_popup", "destroy");
+        var afterClose = harness.CollectUntilRoundTrip();
+        Assert.DoesNotContain((26u, "cancelled"), afterClose);
+        Assert.DoesNotContain((25u, "drop"), afterClose);
+        Assert.True(harness.Seat.Drag.IsActive);
+
+        harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventRelative, InputConstants.RelativeX, 100));
+        var nextOffer = client.ReadUntil(25, "data_offer").Arguments[0].AsNewId();
+        client.RegisterObject(nextOffer, "wl_data_offer");
+        var enter = client.ReadUntil(25, "enter");
+        Assert.Equal(8u, enter.Arguments[1].AsObject());
+        client.SendRequest(nextOffer, "wl_data_offer", "accept", enter.Arguments[0], WireArgument.String("text/uri-list"));
+        client.SendRequest(nextOffer, "wl_data_offer", "set_actions", WireArgument.UInt32(3), WireArgument.UInt32(2));
+        harness.RoundTrip();
+        Assert.True(harness.Seat.Drag.IsActive);
+
+        harness.Router.ProcessEvent(KeyAt(1000, InputConstants.ButtonLeft, pressed: false));
+        client.ReadUntil(25, "drop");
+    }
+
+    [Fact]
+    public void XWaylandPopupPressKeepsPointerFocusWhenThePopupCloses()
+    {
+        using var harness = new Harness(xwayland: true);
+        var client = harness.Client;
+        harness.BindXdg();
+        harness.MapWindow(8, 11, 12);
+        harness.BindDragSource();
+        var popup = harness.MapPopup(11);
+        harness.Router.PlaceCursor(popup.Visible.X + 7, popup.Visible.Y + 8);
+        var nudge = new InputEvent(0, 0, InputConstants.EventRelative, InputConstants.RelativeX, 1);
+        harness.Router.ProcessEvent(nudge);
+        Assert.Equal(15u, client.ReadUntil(22, "enter").Arguments[1].AsObject());
+
+        harness.Router.ProcessEvent(KeyAt(100, InputConstants.ButtonLeft, pressed: true));
+        Assert.Equal(8u, client.ReadUntil(22, "enter").Arguments[1].AsObject());
+        var press = client.ReadUntil(22, "button");
+        Assert.Equal(1u, press.Arguments[3].AsUInt32());
+
+        client.SendRequest(17, "xdg_popup", "destroy");
+        harness.RoundTrip();
+        harness.Router.ProcessEvent(nudge);
+        var motion = harness.CollectUntilRoundTrip();
+        Assert.Contains((22u, "motion"), motion);
+        Assert.DoesNotContain(motion, e => e.ObjectId == 22 && e.EventName is "enter" or "leave" or "button");
+
+        harness.Router.ProcessEvent(KeyAt(1400, InputConstants.ButtonLeft, pressed: false));
+        var release = client.ReadUntil(22, "button");
+        Assert.Equal(0u, release.Arguments[3].AsUInt32());
     }
 
     [Fact]
@@ -294,6 +372,31 @@ public class InputTests
         harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyA, InputConstants.KeyReleased));
         var released = harness.Client.ReadUntil(21, "key");
         Assert.Equal(0u, released.Arguments[3].AsUInt32());
+    }
+
+    [Fact]
+    public void LostAlt_ResyncsTheClientWithoutSendingAnAltTap()
+    {
+        using var harness = new Harness();
+        harness.BindXdg();
+        harness.MapWindow(8, 11, 12);
+        harness.Client.SendRequest(20, "wl_seat", "get_keyboard", WireArgument.NewId(21));
+        harness.Client.RegisterObject(21, "wl_keyboard");
+        harness.RoundTrip();
+        harness.ClickAt(950, 530);
+        harness.Client.ReadUntil(21, "enter");
+        harness.Client.ReadUntil(21, "modifiers");
+        harness.Router.ProcessEvent(KeyAt(100, InputConstants.KeyLeftAlt, pressed: true));
+        harness.Client.ReadUntil(21, "key");
+        harness.Client.ReadUntil(21, "modifiers");
+
+        harness.Router.ReleaseLostInput([InputConstants.KeyLeftAlt], resetTouchpad: false);
+        var events = harness.CollectUntilRoundTrip();
+        Assert.DoesNotContain((21u, "key"), events);
+        Assert.Contains((21u, "leave"), events);
+        Assert.Contains((21u, "enter"), events);
+        Assert.Contains((21u, "modifiers"), events);
+        Assert.Empty(harness.Seat.HeldKeys);
     }
 
     [Fact]
@@ -929,13 +1032,13 @@ public class InputTests
         private readonly DisplayServer _server;
         private readonly string _poolFile;
 
-        public Harness(uint seatVersion = 7, Shell? shell = null)
+        public Harness(uint seatVersion = 7, Shell? shell = null, bool xwayland = false)
         {
             Scene = new Scene();
             Seat = new SeatState { HasKeyboardDevice = true, HasPointerDevice = true };
             Router = new InputRouter(Scene, Seat, () => Quit = true, shell, switchVt: vt => VtSwitches.Add(vt));
             var socketPath = Path.Combine(Path.GetTempPath(), $"atomic-test-{Guid.NewGuid():N}");
-            var factory = new CompositorHandlerFactory(Scene, Seat);
+            var factory = new CompositorHandlerFactory(Scene, Seat, includeXwaylandProtocols: xwayland);
             _server = new DisplayServer(socketPath, factory.Globals, factory);
             _server.Start();
             Client = new TestClient(_server.SocketPath);
@@ -998,6 +1101,28 @@ public class InputTests
             CompositorSessionTests.WaitFor(
                 () => Scene.Surfaces.FirstOrDefault(s => s.Id == surfaceId),
                 value => value is { IsMapped: true });
+        }
+
+        public SurfaceHandler MapPopup(uint parentXdgSurfaceId)
+        {
+            Client.SendRequest(10, "xdg_wm_base", "create_positioner", WireArgument.NewId(14));
+            Client.RegisterObject(14, "xdg_positioner");
+            Client.SendRequest(14, "xdg_positioner", "set_size", WireArgument.Int32(64), WireArgument.Int32(64));
+            Client.SendRequest(14, "xdg_positioner", "set_anchor_rect",
+                WireArgument.Int32(4), WireArgument.Int32(4), WireArgument.Int32(4), WireArgument.Int32(4));
+            Client.SendRequest(4, "wl_compositor", "create_surface", WireArgument.NewId(15));
+            Client.RegisterObject(15, "wl_surface");
+            Client.SendRequest(10, "xdg_wm_base", "get_xdg_surface", WireArgument.NewId(16), WireArgument.Object(15));
+            Client.RegisterObject(16, "xdg_surface");
+            Client.SendRequest(16, "xdg_surface", "get_popup", WireArgument.NewId(17), WireArgument.Object(parentXdgSurfaceId), WireArgument.Object(14));
+            Client.RegisterObject(17, "xdg_popup");
+            Client.SendRequest(15, "wl_surface", "commit");
+            var configure = Client.ReadUntil(16, "configure");
+            Client.SendRequest(16, "xdg_surface", "ack_configure", configure.Arguments[0]);
+            Client.SendRequest(15, "wl_surface", "attach", WireArgument.Object(7), WireArgument.Int32(0), WireArgument.Int32(0));
+            Client.SendRequest(15, "wl_surface", "commit");
+            return CompositorSessionTests.WaitFor(() => Scene.Surfaces.FirstOrDefault(surface => surface.Id == 15),
+                surface => surface is { IsMapped: true })!;
         }
 
         /// <summary>Moves the cursor to the point and clicks there.</summary>

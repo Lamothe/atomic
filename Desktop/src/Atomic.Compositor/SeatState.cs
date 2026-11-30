@@ -512,6 +512,27 @@ internal sealed partial class SeatState
         }
     }
 
+    /// <summary>Refreshes a client's keyboard state without replaying a lost key as a tap.</summary>
+    internal void ResyncKeyboard(IReadOnlyCollection<int> heldKeys, int depressed, int locked)
+    {
+        lock (_gate)
+        {
+            _heldKeys.Clear();
+            _heldKeys.UnionWith(heldKeys);
+            _depressed = depressed;
+            _locked = locked;
+            if (_keyboardFocus is { Gone: false } focus)
+            {
+                foreach (var (session, keyboard) in Of(_keyboards, focus))
+                {
+                    TrySend(session, keyboard, "leave", WireArgument.UInt32(session.NextSerial()), WireArgument.Object(focus.Id));
+                    SendEnter(session, keyboard, focus);
+                    SendModifiersOn(session, keyboard);
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// Sends wl_keyboard.modifiers to the focus surface's keyboards. The
     /// mask is tracked even unfocused (so a click while Shift is held sends
@@ -678,6 +699,22 @@ internal sealed partial class SeatState
                 }
             }
 
+            return true;
+        }
+    }
+
+    internal bool CancelDragForButton(int button)
+    {
+        lock (_gate)
+        {
+            _pointerPresses.Remove(button);
+            if (_dragButton != button)
+            {
+                return false;
+            }
+
+            _dragButton = null;
+            Drag.Cancel();
             return true;
         }
     }

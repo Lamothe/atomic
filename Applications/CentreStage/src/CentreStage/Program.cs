@@ -87,6 +87,20 @@ internal static class Program
             return;
         }
 
+        if (!inspect && Path.GetExtension(path).Equals(".ply", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                SplatScene.Run(path, capture);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or ArgumentException)
+            {
+                Console.Error.WriteLine($"error: failed to open splat '{path}': {ex.Message}");
+                Environment.ExitCode = 2;
+            }
+            return;
+        }
+
         // Inspect and capture are CLI tools: load synchronously. The interactive viewer
         // loads on a background thread so the window opens immediately with status.
         if (inspect || capture is not null)
@@ -195,7 +209,7 @@ internal static class Program
 
     private static void PrintUsage()
     {
-        Console.WriteLine("usage: CentreStage <model.glb|model.gltf> [--inspect]");
+        Console.WriteLine("usage: CentreStage <model.glb|model.gltf> [--inspect]\n       CentreStage <scene.ply> [--capture out.png]");
         Console.WriteLine("       CentreStage --inspect <model.glb>");
         Console.WriteLine("       CentreStage <snapshot.glb> --scene-pairs <new-directory>");
         Console.WriteLine("       CentreStage <snapshot.glb> --scene-face-pairs <new-directory>");
@@ -235,7 +249,7 @@ internal static class Program
             };
             psi.ArgumentList.Add("--file-selection");
             psi.ArgumentList.Add("--title=Open a glTF model");
-            psi.ArgumentList.Add("--file-filter=glTF models | *.glb *.gltf *.GLB *.GLTF");
+            psi.ArgumentList.Add("--file-filter=glTF models and Gaussian splats | *.glb *.gltf *.GLB *.GLTF *.ply *.PLY");
             psi.ArgumentList.Add("--file-filter=All files | *");
 
             using var proc = Process.Start(psi);

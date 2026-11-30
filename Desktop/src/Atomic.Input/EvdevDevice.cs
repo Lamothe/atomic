@@ -133,6 +133,41 @@ public sealed class EvdevDevice : IInputDevice
         }
     }
 
+    /// <summary>Current kernel key and button state after an evdev queue overrun.</summary>
+    public unsafe IReadOnlySet<ushort> ReadPressedKeys()
+    {
+        HashSet<ushort> pressed = [];
+        if (!HasEventType(InputConstants.EventKey))
+        {
+            return pressed;
+        }
+
+        const int bitmapSize = 96; // (KEY_MAX + 1) / 8
+        Span<byte> bits = stackalloc byte[bitmapSize];
+        bits.Clear();
+        fixed (byte* pointer = bits)
+        {
+            var request = InputConstants.Read('E', 0x18, bitmapSize); // EVIOCGKEY
+            while (Libc.ioctl(_fd, request, (nint)pointer) < 0)
+            {
+                var errno = Marshal.GetLastPInvokeError();
+                if (errno != 4 /* EINTR */)
+                {
+                    throw new IOException($"EVIOCGKEY failed on '{Name}' with errno {errno}", errno);
+                }
+            }
+        }
+
+        for (ushort code = 0; code < bitmapSize * 8; code++)
+        {
+            if ((bits[code / 8] & (1 << (code % 8))) != 0)
+            {
+                pressed.Add(code);
+            }
+        }
+        return pressed;
+    }
+
     public unsafe void Dispose()
     {
         if (_disposed)

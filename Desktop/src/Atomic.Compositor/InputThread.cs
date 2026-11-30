@@ -16,6 +16,8 @@ namespace Atomic.Desktop.Compositor;
 /// </summary>
 internal sealed class InputThread : IDisposable
 {
+    private const int DragMotionThreshold = 12;
+
     private sealed class DeviceEntry(IInputDevice device, string path, bool isKeyboard, bool isPointer)
     {
         public IInputDevice Device { get; } = device;
@@ -27,7 +29,14 @@ internal sealed class InputThread : IDisposable
         public bool IsPointer { get; } = isPointer;
 
         /// <summary>Whether the exclusive grab is held. Guarded by the device gate.</summary>
-        public bool Grabbed { get; set; }
+        public volatile bool Grabbed;
+
+        // These fields are only read or changed under the input gate.
+        public readonly HashSet<ushort> Pressed = [];
+        public readonly HashSet<ushort> Suppressed = [];
+        public int Generation;
+        public bool Resynchronizing;
+        public bool HasTouchEvents;
     }
 
     private readonly object _devicesGate = new();
@@ -37,6 +46,10 @@ internal sealed class InputThread : IDisposable
     private readonly InputRouter? _secondaryRouter;
     private volatile InputRouter _activeRouter;
     private readonly HashSet<ushort> _held = new();
+    private readonly Dictionary<ushort, int> _deviceHolds = new();
+    private int _inputGeneration;
+    private (DeviceEntry Device, ushort Code)? _bareAlt;
+    private int _leftButtonMotion;
     private readonly HashSet<ushort> _untilRelease = new();
     private readonly IDeviceSource _source;
     private readonly List<DeviceEntry> _devices = new();
@@ -145,6 +158,9 @@ internal sealed class InputThread : IDisposable
             _activeRouter.ResetInputState();
             _held.Clear();
             _untilRelease.Clear();
+            _deviceHolds.Clear();
+            _inputGeneration++;
+            _bareAlt = null;
         }
         lock (_devicesGate)
         {
@@ -496,6 +512,181 @@ internal sealed class InputThread : IDisposable
         }
     }
 
+    private void ProcessDeviceEvent(DeviceEntry entry, InputEvent input)
+    {
+        lock (_inputGate)
+        {
+            if (_disposed || !entry.Grabbed || _activeRouter.Suspended)
+            {
+                return;
+            }
+            ResetDeviceGeneration(entry);
+
+            if (input is { Type: InputConstants.EventSyn, Code: InputConstants.SynDropped })
+            {
+                entry.Resynchronizing = true;
+                _bareAlt = null;
+                InputDiagnostics.Record($"Input queue overrun on {entry.Device.Name} ({entry.Path}).");
+                return;
+            }
+            if (entry.Resynchronizing)
+            {
+                if (input is { Type: InputConstants.EventSyn, Code: InputConstants.SynReport })
+                {
+                    var pressed = entry.Device.ReadPressedKeys();
+                    // Keep forwarded presses that still exist. A key newly
+                    // found down must be released and pressed again before
+                    // it can generate any event or shortcut.
+                    ReleaseMissingInput(entry, pressed);
+                    entry.Suppressed.Clear();
+                    entry.Suppressed.UnionWith(pressed);
+                    entry.Suppressed.ExceptWith(entry.Pressed);
+                    entry.Resynchronizing = false;
+                }
+                return;
+            }
+
+            if (input.Type == InputConstants.EventKey)
+            {
+                if (!AcceptDeviceKey(entry, input.Code, input.Value))
+                {
+                    return;
+                }
+                DiagnoseDeviceKey(entry, input);
+            }
+            else if (input is { Type: InputConstants.EventRelative, Code: InputConstants.RelativeX or InputConstants.RelativeY } &&
+                _deviceHolds.ContainsKey(InputConstants.ButtonLeft))
+            {
+                _leftButtonMotion = (int)Math.Min(DragMotionThreshold, _leftButtonMotion + Math.Abs((long)input.Value));
+            }
+            else if (input is { Type: InputConstants.EventAbsolute,
+                Code: InputConstants.AbsMtSlot or InputConstants.AbsMtTrackingId or InputConstants.AbsMtPositionX or InputConstants.AbsMtPositionY })
+            {
+                entry.HasTouchEvents = true;
+            }
+
+            ProcessEvent(input);
+        }
+    }
+
+    private void DiagnoseDeviceKey(DeviceEntry entry, InputEvent input)
+    {
+        if (input.Value == InputConstants.KeyPressed)
+        {
+            _bareAlt = _deviceHolds.Count == 1 && input.Code is InputConstants.KeyLeftAlt or InputConstants.KeyRightAlt
+                ? (entry, input.Code) : null;
+            if (input.Code == InputConstants.ButtonLeft)
+            {
+                _leftButtonMotion = 0;
+            }
+        }
+        else if (input.Value == InputConstants.KeyReleased)
+        {
+            if (_bareAlt is { } tap && tap.Code == input.Code)
+            {
+                InputDiagnostics.Record($"Standalone Alt tap from {tap.Device.Device.Name}.");
+                _bareAlt = null;
+            }
+            if (input.Code == InputConstants.ButtonLeft)
+            {
+                if (_activeRouter.IsDataDragActive)
+                {
+                    InputDiagnostics.Record($"Left button released during a Wayland drag from {entry.Device.Name}.");
+                }
+                else if (_leftButtonMotion == DragMotionThreshold)
+                {
+                    // An X11 app can run its own drag without a Wayland data-device drag.
+                    InputDiagnostics.Record($"Left button released after pointer motion from {entry.Device.Name}.");
+                }
+            }
+        }
+    }
+
+    private void ResetDeviceGeneration(DeviceEntry entry)
+    {
+        if (entry.Generation == _inputGeneration)
+        {
+            return;
+        }
+
+        entry.Generation = _inputGeneration;
+        entry.Pressed.Clear();
+        entry.Suppressed.Clear();
+        entry.Resynchronizing = false;
+    }
+
+    private bool AcceptDeviceKey(DeviceEntry entry, ushort code, int value)
+    {
+        if (entry.Suppressed.Contains(code))
+        {
+            if (value == InputConstants.KeyReleased)
+            {
+                entry.Suppressed.Remove(code);
+            }
+            return false;
+        }
+
+        switch (value)
+        {
+            case InputConstants.KeyPressed:
+                if (!entry.Pressed.Add(code))
+                {
+                    return false;
+                }
+                var owners = _deviceHolds.GetValueOrDefault(code) + 1;
+                _deviceHolds[code] = owners;
+                return owners == 1;
+
+            case InputConstants.KeyReleased:
+                return entry.Pressed.Remove(code) && RemoveKeyOwner(code);
+
+            case InputConstants.KeyRepeated:
+                return code < 0x100 && entry.Pressed.Contains(code) && _deviceHolds.GetValueOrDefault(code) == 1;
+
+            default:
+                return false;
+        }
+    }
+
+    private bool RemoveKeyOwner(ushort code)
+    {
+        if (_deviceHolds[code] == 1)
+        {
+            _deviceHolds.Remove(code);
+            return true;
+        }
+
+        _deviceHolds[code]--;
+        return false;
+    }
+
+    private void ReleaseMissingInput(DeviceEntry entry, IReadOnlySet<ushort>? pressed)
+    {
+        var lost = new List<ushort>();
+        foreach (var code in entry.Pressed.ToArray())
+        {
+            if (pressed?.Contains(code) == true)
+            {
+                continue;
+            }
+            entry.Pressed.Remove(code);
+            if (RemoveKeyOwner(code))
+            {
+                _held.Remove(code);
+                if (!_untilRelease.Remove(code))
+                {
+                    lost.Add(code);
+                }
+            }
+        }
+
+        if (_bareAlt?.Device == entry)
+        {
+            _bareAlt = null;
+        }
+        _activeRouter.ReleaseLostInput(lost, entry.HasTouchEvents);
+    }
+
     /// <summary>An unplugged device leaves the seat (and may change capabilities).</summary>
     private void RemoveDevice(DeviceEntry entry)
     {
@@ -529,6 +720,16 @@ internal sealed class InputThread : IDisposable
             }
         }
 
+        lock (_inputGate)
+        {
+            ResetDeviceGeneration(entry);
+            var hadInput = entry.Pressed.Count > 0 || entry.HasTouchEvents;
+            ReleaseMissingInput(entry, pressed: null);
+            if (hadInput)
+            {
+                InputDiagnostics.Record($"Recovered held input after {entry.Device.Name} ({entry.Path}) was removed.");
+            }
+        }
         entry.Device.Dispose();
         if (capabilitiesChanged)
         {
@@ -548,7 +749,7 @@ internal sealed class InputThread : IDisposable
                 var e = entry.Device.ReadEvent();
                 try
                 {
-                    ProcessEvent(e);
+                    ProcessDeviceEvent(entry, e);
                 }
                 catch (SocketException)
                 {
