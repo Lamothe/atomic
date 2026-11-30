@@ -95,6 +95,9 @@ internal sealed class Dashboard
     private volatile int _settingsScroll;
     private int _scrollRemainder;
     private readonly object _appLoadLock = new();
+    private (string Text, Rect Anchor)? _hoverTitle;
+    private int _hoverGeneration;
+    private long _hoverStarted;
 
     internal Dashboard(Func<DashboardApp[]>? installed = null, DashboardWeather? weather = null, DashboardUpdates? updates = null)
     {
@@ -148,6 +151,8 @@ internal sealed class Dashboard
     internal void Close()
     {
         _open = false;
+        _hoverTitle = null;
+        Interlocked.Increment(ref _hoverGeneration);
         _menu = null;
     }
 
@@ -211,6 +216,72 @@ internal sealed class Dashboard
 
     internal Rect HoverTile(DashboardLayout layout, (int X, int Y) pointer) =>
         AppAt(layout, pointer.X, pointer.Y) is not null ? layout.Tile(layout.TileAt(pointer.X, pointer.Y)) : default;
+
+    // Keep the hit testing in step with the two-line app label and update title drawing.
+    internal (string Text, Rect Anchor)? TitleAt(DashboardLayout layout, (int X, int Y) point)
+    {
+        if (_menu is not null) return null;
+        if (AppAt(layout, point.X, point.Y) is { } app)
+        {
+            var tile = layout.Tile(layout.TileAt(point.X, point.Y));
+            var width = tile.W - 10;
+            var name = app.Name;
+            if (ShellText.Measure(name, 14).Width <= width) return null;
+            for (var split = name.LastIndexOf(' '); split > 0; split = name.LastIndexOf(' ', split - 1))
+            {
+                if (ShellText.Measure(name[..split], 14).Width <= width)
+                    return ShellText.Measure(name[(split + 1)..], 14).Width > width ? (name, tile) : null;
+            }
+            return (name, tile);
+        }
+        if ((!layout.Compact || Page == DashboardPage.Notifications) && layout.Notifications.Contains(point.X, point.Y))
+        {
+            var panel = layout.Notifications;
+            var visible = VisibleNotifications(panel);
+            var records = Updates.Items;
+            var first = Math.Clamp(_notificationOffset, 0, Math.Max(0, records.Count - visible));
+            var row = (point.Y - panel.Y - 39) / NotificationRowHeight;
+            if (point.Y >= panel.Y + 39 && row >= 0 && row < visible && first + row < records.Count)
+            {
+                var anchor = new Rect(panel.X + 16, panel.Y + 39 + row * NotificationRowHeight, panel.W - 32, 20);
+                var title = records[first + row].Title;
+                if (anchor.Contains(point.X, point.Y) && ShellText.Measure(title, 14).Width > anchor.W)
+                    return (title, anchor);
+            }
+        }
+        return null;
+    }
+
+    internal void UpdateTitleHover(DashboardLayout layout, (int X, int Y) point)
+    {
+        var title = TitleAt(layout, point);
+        if (_hoverTitle == title) return;
+        _hoverTitle = title;
+        _hoverStarted = Environment.TickCount64;
+        var generation = Interlocked.Increment(ref _hoverGeneration);
+        Dirty?.Invoke();
+        if (title is null) return;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(650);
+            if (_open && Volatile.Read(ref _hoverGeneration) == generation) Dirty?.Invoke();
+        });
+    }
+
+    private void DrawTitlePopup(Span<byte> pixels, int stride, int scale, in DamageRect damage,
+        DashboardLayout layout, (int X, int Y)? pointer)
+    {
+        if (pointer is not { } point || _hoverTitle is not { } title || TitleAt(layout, point) != title ||
+            Environment.TickCount64 - _hoverStarted < 650) return;
+        var outputWidth = stride / 4 / scale;
+        var outputHeight = pixels.Length / stride / scale;
+        const int padding = 12;
+        var text = ShellText.Fit(title.Text, 14, Math.Max(0, outputWidth - 2 * (padding + 8)));
+        var width = ShellText.Measure(text, 14).Width + 2 * padding;
+        var x = Math.Clamp(title.Anchor.X + (title.Anchor.W - width) / 2, 8, Math.Max(8, outputWidth - width - 8));
+        var y = title.Anchor.Y >= 36 ? title.Anchor.Y - 36 : Math.Min(outputHeight - 28, title.Anchor.Y + title.Anchor.H + 8);
+        new DockLabel(text, new Rect(x, y, width, 28)).Draw(pixels, stride, scale, damage);
+    }
 
     internal void MoveSelection(DashboardLayout layout, int amount)
     {
@@ -348,6 +419,7 @@ internal sealed class Dashboard
         {
             Paint(active, DashboardPage.Settings, layout.Settings, pixels, frame, page);
         }
+        DrawTitlePopup(pixels, stride, scale, damage, layout, pointer);
     }
 
     private static void Paint(DashboardWidgetSet active, DashboardPage widget, Rect bounds, Span<byte> pixels,

@@ -50,6 +50,7 @@ internal sealed partial class InputRouter
     {
         var dashboard = shell.Dashboard;
         var layout = CurrentDashboardLayout();
+        dashboard.UpdateTitleHover(layout, current);
         var scale = _scene.Scale;
         var height = _scene.OutputSize.Height;
         var oldPower = DashboardPower.Hit(layout, height, previous);
