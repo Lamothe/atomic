@@ -10,12 +10,23 @@ internal sealed class PortalSession(string unit) : IDisposable
 
     internal static PortalSession? Start(string display)
     {
+        Environment.SetEnvironmentVariable("GTK_THEME", null);
+        Environment.SetEnvironmentVariable("ADW_DEBUG_COLOR_SCHEME", null);
         var active = Run("systemctl", "--user", "is-active", "--quiet", "graphical-session.target").Ok;
         if (active && !Run("systemctl", "--user", "show-environment").Output.Split('\n')
             .Contains("XDG_SESSION_DESKTOP=atomic", StringComparer.Ordinal))
         {
             return null;
         }
+
+        // These settings are shared with other desktop sessions for this user.
+        // The GTK portal reads the same preference to advertise color-scheme.
+        foreach (var (key, value) in new[] { ("color-scheme", "prefer-dark"), ("gtk-theme", "Adwaita") })
+        {
+            if (!Run("gsettings", "set", "org.gnome.desktop.interface", key, value).Ok)
+                Console.Error.WriteLine($"atomic: could not set desktop {key}");
+        }
+        Run("systemctl", "--user", "unset-environment", "GTK_THEME", "ADW_DEBUG_COLOR_SCHEME");
 
         var installed = InstallConfiguration();
 
@@ -28,6 +39,10 @@ internal sealed class PortalSession(string unit) : IDisposable
         }
 
         EnsureSecretService();
+
+        // A previously running GTK backend may have inherited the old override.
+        if (ServiceHasThemeOverride("xdg-desktop-portal-gtk.service"))
+            Run("systemctl", "--user", "try-restart", "xdg-desktop-portal-gtk.service");
 
         // An existing portal keeps the desktop and preferences it started with.
         // Refresh it before accepting launch clicks, including on older login wrappers.
@@ -92,6 +107,22 @@ internal sealed class PortalSession(string unit) : IDisposable
         {
             // The portal may have exited during the lookup. try-restart leaves an inactive unit alone.
             return true;
+        }
+    }
+
+    private static bool ServiceHasThemeOverride(string unit)
+    {
+        var process = Run("systemctl", "--user", "show", "--property=MainPID", "--value", unit);
+        if (!process.Ok || !int.TryParse(process.Output.Trim(), out var pid) || pid <= 0) return false;
+        try
+        {
+            return File.ReadAllText($"/proc/{pid}/environ").Split('\0')
+                .Any(value => value.StartsWith("GTK_THEME=", StringComparison.Ordinal) ||
+                              value.StartsWith("ADW_DEBUG_COLOR_SCHEME=", StringComparison.Ordinal));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

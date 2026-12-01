@@ -19,7 +19,7 @@ internal sealed class NotificationsWidget : IDashboardWidget
         var records = frame.Notifications;
         if (records.Length == 0)
         {
-            Label(pixels, stride, scale, "No updates found in cache", panel.X + 16, panel.Y + 49, 13, Secondary, panel.W - 32);
+            Label(pixels, stride, scale, "No updates found", panel.X + 16, panel.Y + 49, 13, Secondary, panel.W - 32);
             return;
         }
 

@@ -581,16 +581,39 @@ internal sealed class SettingsPanel : ISettingsPanel
         ShellText.DrawText(pixels, clipW, clipH, stride, percentText,
             (panel.X + panel.W - PanelPad - percentWidth) * scale, textY * scale, palette.Secondary, SliderLabelEm, scale);
 
-        Chrome.FillRoundedRect(pixels, clipW, clipH, stride, track, 3, palette.Track, scale);
+        DrawSliderShape(pixels, clipW, clipH, stride, track, palette.Track, scale);
         var fillWidth = (track.W * Math.Clamp(percent, 0, 100)) / 100;
         if (fillWidth > 0)
         {
-            Chrome.FillRoundedRect(pixels, clipW, clipH, stride, new Rect(track.X, track.Y, fillWidth, track.H),
-                3, muted ? palette.Secondary : palette.Accent, scale);
+            DrawSliderShape(pixels, clipW, clipH, stride, new Rect(track.X, track.Y, fillWidth, track.H),
+                muted ? palette.Secondary : Chrome.AccentBlue, scale);
         }
 
         var thumbX = track.X + (track.W * Math.Clamp(percent, 0, 100) / 100);
-        Chrome.FillRoundedRect(pixels, clipW, clipH, stride, new Rect(thumbX - 6, track.Y - 3, 12, 12), 6, palette.Text, scale);
+        DrawSliderShape(pixels, clipW, clipH, stride, new Rect(thumbX - 6, centreY - 6, 12, 12), palette.Text, scale);
+    }
+
+    private static void DrawSliderShape(Span<byte> pixels, int width, int height, int stride,
+        Rect rect, uint colour, int scale)
+    {
+        var destination = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(pixels);
+        var pitch = stride / 4;
+        var left = rect.X * scale;
+        var top = rect.Y * scale;
+        var right = (rect.X + rect.W) * scale;
+        var bottom = (rect.Y + rect.H) * scale;
+        var radius = Math.Min(rect.W, rect.H) * scale / 2.0;
+        for (var y = Math.Max(0, top); y < Math.Min(height, bottom); y++)
+        for (var x = Math.Max(0, left); x < Math.Min(width, right); x++)
+        {
+            var dx = Math.Max(0, Math.Abs(x + 0.5 - (left + right) / 2.0) - (right - left) / 2.0 + radius);
+            var dy = Math.Max(0, Math.Abs(y + 0.5 - (top + bottom) / 2.0) - (bottom - top) / 2.0 + radius);
+            var coverage = Math.Clamp(radius + 0.5 - Math.Sqrt(dx * dx + dy * dy), 0, 1);
+            var alpha = (uint)Math.Round((colour >> 24) * coverage);
+            uint Channel(int shift) => (((colour >> shift) & 255) * alpha + 127) / 255;
+            var source = (alpha << 24) | (Channel(16) << 16) | (Channel(8) << 8) | Channel(0);
+            Blitter.Blend(ref destination[y * pitch + x], source);
+        }
     }
 
     private bool TryStartDrag(Rect panel, AudioEndpoint endpoint, int x, int y)

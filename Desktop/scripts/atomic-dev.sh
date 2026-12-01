@@ -20,6 +20,7 @@ BIN="$ROOT/build/atomic/Atomic.Compositor"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export XDG_CURRENT_DESKTOP=ATOMIC
 export XDG_SESSION_TYPE=wayland
+unset GTK_THEME ADW_DEBUG_COLOR_SCHEME
 
 prepare_log() {
     # Cap the log so months of appends do not grow without bound.

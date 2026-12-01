@@ -100,6 +100,10 @@ async function launch() {
     minWidth: 700,
     minHeight: 560,
     backgroundColor: '#141414',
+    ...(process.platform === 'linux' ? {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#141619', symbolColor: '#e9e7e2', height: 32 },
+    } : {}),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   mainWindow.removeMenu();

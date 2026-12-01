@@ -154,8 +154,9 @@ for standby and wake with `gnome-bravia-screensaver.config` in
 
 Tap Super or click the taskbar clock to open or close the dashboard. Launch
 apps from the scrollable grid or right-click one and choose **Add to taskbar**.
-The dashboard includes a monthly calendar, system settings, and pending DNF
-and Flatpak updates from cached package metadata. Select an update to open GNOME
+The dashboard includes a monthly calendar and system settings, shows pending DNF
+updates, and previews Flatpak app updates without installing them. Fedora system updates
+use cached package metadata. Select an update to open GNOME
 Software, refresh the available updates, and review and install them. Display settings show the
 resolution and refresh rate for each mode. Mode changes apply on the next
 login. The taskbar stays visible, with power buttons in the dashboard footer.

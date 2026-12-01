@@ -44,11 +44,7 @@ internal sealed class WeatherWidget : IDashboardWidget
     {
         var link = Dashboard.WeatherLink(card, right);
         var hovered = frame.Pointer is { } mouse && link.Contains(mouse.X, mouse.Y);
-        if (hovered)
-        {
-            Chrome.BlendRoundedRect(pixels, frame.Stride, link, 6, 0x1FFFFFFF, frame.Scale, frame.Damage);
-        }
         var x = right ? link.X + Math.Max(0, link.W - ShellText.Measure(text, 12).Width) : link.X;
-        Label(pixels, frame.Stride, frame.Scale, text, x, link.Y + 3, 12, hovered ? Text : Accent, link.W);
+        Label(pixels, frame.Stride, frame.Scale, text, x, link.Y + 3, 12, hovered ? Text : Secondary, link.W);
     }
 }

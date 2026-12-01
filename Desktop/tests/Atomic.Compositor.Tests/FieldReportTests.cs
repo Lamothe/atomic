@@ -57,16 +57,16 @@ public class FieldReportTests
         Assert.Equal(1, ScalePolicy.For(1920, 1080, 0, 0));
     }
 
-    // --- Dark mode: every launched app inherits it ----------------------
+    // --- Apps use their own styles and the desktop appearance preference ---
 
     [Fact]
-    public void LaunchedApps_AreDark()
+    public void LaunchedApps_DoNotForceATheme()
     {
         var startInfo = AppLaunch.CreateStartInfo(["mousepad"], "wayland-1");
 
         Assert.Equal("wayland-1", startInfo.Environment["WAYLAND_DISPLAY"]);
-        Assert.Equal("Adwaita:dark", startInfo.Environment["GTK_THEME"]);
-        Assert.Equal("prefer-dark", startInfo.Environment["ADW_DEBUG_COLOR_SCHEME"]);
+        Assert.False(startInfo.Environment.ContainsKey("GTK_THEME"));
+        Assert.False(startInfo.Environment.ContainsKey("ADW_DEBUG_COLOR_SCHEME"));
     }
 
     [Theory]
@@ -79,7 +79,7 @@ public class FieldReportTests
             : ["nautilus"]);
 
         Assert.False(startInfo.Environment.ContainsKey("GTK_THEME"));
-        Assert.Equal("prefer-dark", startInfo.Environment["ADW_DEBUG_COLOR_SCHEME"]);
+        Assert.False(startInfo.Environment.ContainsKey("ADW_DEBUG_COLOR_SCHEME"));
     }
 
     // --- Session type: toolkits must pick Wayland, not a missing X11 ---

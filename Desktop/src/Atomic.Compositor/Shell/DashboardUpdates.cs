@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Atomic.Desktop.Compositor;
 
-/// <summary>Checks the local package metadata for pending updates.</summary>
+/// <summary>Checks package metadata and previews Flatpak updates.</summary>
 internal sealed class DashboardUpdates(bool enabled = false)
 {
     private readonly object _gate = new();
@@ -33,11 +33,10 @@ internal sealed class DashboardUpdates(bool enabled = false)
     private async Task LoadAsync()
     {
         var rpm = QueryAsync("dnf5", ["-C", "check-upgrade", "--json"], updatesExitCode: 100);
-        var user = QueryAsync("flatpak", ["remote-ls", "--cached", "--updates", "--app", "--columns=application", "--user"]);
-        var system = QueryAsync("flatpak", ["remote-ls", "--cached", "--updates", "--app", "--columns=application", "--system"]);
-        var output = await Task.WhenAll(rpm, user, system);
+        var flatpak = QueryAsync("/usr/bin/python3", ["-I", Path.Combine(AppContext.BaseDirectory, "atomic-flatpak-updates.py")], timeoutSeconds: 30);
+        var output = await Task.WhenAll(rpm, flatpak);
         var packages = ParseDnf(output[0]);
-        var apps = ParseFlatpak(output[1]).Concat(ParseFlatpak(output[2])).Distinct(StringComparer.Ordinal).ToArray();
+        var apps = ParseFlatpak(output[1]).Distinct(StringComparer.Ordinal).ToArray();
         var now = DateTimeOffset.Now;
         var items = new List<NotificationRecord>();
         if (packages.Length != 0)
@@ -45,7 +44,11 @@ internal sealed class DashboardUpdates(bool enabled = false)
             items.Add(new("Fedora", packages.Length == 1 ? "1 system update available" : $"{packages.Length} system updates available",
                 Examples(packages), now));
         }
-        if (apps.Length != 0)
+        if (output[1] is null)
+        {
+            items.Add(new("Flatpak", "Could not check app updates", "Open Software to check for updates", now));
+        }
+        else if (apps.Length != 0)
         {
             items.Add(new("Flatpak", apps.Length == 1 ? "1 app update available" : $"{apps.Length} app updates available",
                 Examples(apps.Select(id => id.Split('.')[^1]).ToArray()), now));
@@ -54,7 +57,7 @@ internal sealed class DashboardUpdates(bool enabled = false)
         Dirty?.Invoke();
     }
 
-    private static async Task<string?> QueryAsync(string executable, string[] arguments, int? updatesExitCode = null)
+    private static async Task<string?> QueryAsync(string executable, string[] arguments, int? updatesExitCode = null, int timeoutSeconds = 4)
     {
         var launch = new ProcessStartInfo(executable)
         {
@@ -69,7 +72,7 @@ internal sealed class DashboardUpdates(bool enabled = false)
         {
             using var process = Process.Start(launch);
             if (process is null) { return null; }
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
             try
             {
                 var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);

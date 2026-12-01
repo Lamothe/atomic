@@ -4,9 +4,7 @@ namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The exec/env launcher helper: argv straight to exec (no shell), with
-/// the spawn environment every launched app inherits — its Wayland socket
-/// and dark mode, always (GTK3 reads GTK_THEME, GTK4/libadwaita reads the
-/// debug colour-scheme override). There is no setting.
+/// the spawn environment every launched app inherits, including its Wayland socket.
 /// </summary>
 internal static class AppLaunch
 {
@@ -36,23 +34,9 @@ internal static class AppLaunch
             startInfo.ArgumentList.Add(argv[i]);
         }
 
-        var executable = Path.GetFileName(argv[0]);
-        if (executable == "dbus-run-session")
-        {
-            executable = Path.GetFileName(argv.Skip(1).SkipWhile(argument => argument != "--").Skip(1).FirstOrDefault());
-        }
-
-        if (executable == "nautilus")
-        {
-            // The GTK theme override replaces libadwaita's stylesheet.
-            // Nautilus needs that stylesheet to align its two header bars.
-            startInfo.Environment.Remove("GTK_THEME");
-        }
-        else
-        {
-            startInfo.Environment["GTK_THEME"] = "Adwaita:dark";
-        }
-        startInfo.Environment["ADW_DEBUG_COLOR_SCHEME"] = "prefer-dark";
+        // A theme override can replace an app's own libadwaita stylesheet.
+        startInfo.Environment.Remove("GTK_THEME");
+        startInfo.Environment.Remove("ADW_DEBUG_COLOR_SCHEME");
         return startInfo;
     }
 
