@@ -23,10 +23,12 @@ install -Dm644 desktop/atomic-slicer.desktop "${XDG_DATA_HOME:-$HOME/.local/shar
 
 1. Choose **Add STL** or drag one or more files onto the window. STL coordinates are interpreted as millimetres. The app preserves a model's original orientation when it already has a flat base and fits the printer.
 2. Use **Auto-fit** to arrange the parts. It can turn parts by 90° around Z while keeping the same face down. Select a part to rotate it manually or use **Find flat base** to choose a broad flat face. Auto-fit uses rectangular footprints with 4 mm between parts.
-3. Check the perspective 3D view or the orthographic Top view, choose PLA or PETG, then set the layer height and infill. The stock profile uses the 220 × 220 × 300 mm build volume, a 0.4 mm nozzle, and 1.75 mm filament. The layout reserves the left edge for a purge line. The engine prints all parts together with supports disabled.
+3. Check the perspective 3D view or the orthographic **Top** and **Bottom** views. Drag to orbit below the plate and inspect the parts from underneath. Choose PLA or PETG, then set the layer height and infill. The stock profile uses the 220 × 220 × 300 mm build volume, a 0.4 mm nozzle, and 1.75 mm filament. The engine prints all parts together with supports disabled.
 4. Choose **Export G-code** and save the file. Copy it to the printer's card and start the print from the printer.
 
 The default preset is PLA at 200 °C with a 60 °C bed, 0.20 mm layers, and 20% infill. The stock bed is manually levelled.
+
+The printer primes the nozzle with two strokes along the reserved left edge before printing. At the end it lowers the bed by up to 5 mm and parks the nozzle at X0 Y0. Prints with less than 1 mm of Z travel remaining finish with the nozzle in place.
 
 Run `npm test` for layout and CuraEngine integration checks and `npm run build` for type checking and bundling.
 

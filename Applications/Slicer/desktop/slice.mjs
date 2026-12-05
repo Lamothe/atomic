@@ -9,6 +9,7 @@ import { layerHeights, machine, materials, maxTriangles } from '../machine.mjs';
 
 const printerDefinition = 'creality_ender5.def.json';
 const definitions = resolve(process.env.CURA_DEFINITIONS || '/usr/share/cura/resources/definitions');
+const endMarker = ';ATOMIC_END_MOVES';
 
 export function sliceSettings({ material, layerHeight, infill }) {
   if (!Object.hasOwn(materials, material) || !layerHeights.includes(layerHeight) ||
@@ -23,10 +24,11 @@ export function sliceSettings({ material, layerHeight, infill }) {
     'G21', 'G90', 'M82', 'M220 S100', 'M221 S100', 'M107',
     `M140 S${preset.bed}`, 'M104 S150', 'G28',
     'G0 Z5 F600', `M190 S${preset.bed}`, `M109 S${preset.nozzle}`,
-    'G92 E0', 'G0 X3 Y15 F4200', `G1 Z${firstLayer} F600`,
-    'G1 Y115 E4.2 F1000', 'G92 E0', 'G0 Z2 F600',
+    ';Prime nozzle along the left edge',
+    'G92 E0', 'G0 X3 Y20 F4200', 'G1 Z0.28 F600',
+    'G1 Y200 E14 F1200', 'G0 X3.6 F2000', 'G1 Y20 E28 F1200',
+    'G92 E0', 'G0 Z2 F600',
   ];
-  const end = ['M104 S0', 'M140 S0', 'M107', 'M84 X Y E'];
 
   // CuraEngine reads defaults but does not evaluate Cura's setting expressions.
   return {
@@ -39,7 +41,7 @@ export function sliceSettings({ material, layerHeight, infill }) {
     machine_gcode_flavor: 'RepRap (Marlin/Sprinter)',
     machine_heated_bed: true,
     machine_start_gcode: start.join('\n'),
-    machine_end_gcode: end.join('\n'),
+    machine_end_gcode: endMarker,
     material_print_temp_prepend: false,
     material_bed_temp_prepend: false,
     material_diameter: machine.filament,
@@ -194,6 +196,7 @@ async function verifyGcode(path, partCount, signal) {
   let model;
   let layers = 0;
   let elapsed = 0;
+  let printZ = 0;
   const limits = { X: machine.width, Y: machine.depth, Z: machine.height };
   const input = createReadStream(path, { signal });
   const lines = createInterface({ input, crlfDelay: Infinity });
@@ -210,7 +213,9 @@ async function verifyGcode(path, partCount, signal) {
       for (const [, axis, raw] of line.matchAll(/\s([XYZ])(-?\d+(?:\.\d+)?)/g)) {
         const position = Number(raw);
         if (position < 0 || position > limits[axis]) throw new Error('A generated move falls outside the build volume.');
-        if (axis !== 'Z') xy = true;
+        if (axis === 'Z') {
+          if (layers) printZ = Math.max(printZ, position);
+        } else xy = true;
       }
       if (model && xy && /^G1\s/.test(line) && /\sE-?\d/.test(line)) produced.add(model);
     }
@@ -218,16 +223,37 @@ async function verifyGcode(path, partCount, signal) {
   if (produced.size !== partCount || !layers) {
     throw new Error('At least one part produced no toolpaths. Check that each STL is a solid with printable wall thickness.');
   }
-  return { layers, elapsed };
+  return { layers, elapsed, printZ };
 }
 
-async function stageGcode(source, destination, { elapsed }, signal) {
+function endMoves(printZ) {
+  const parkZ = Math.min(machine.height, printZ + 5);
+  const commands = ['M104 S0', 'M140 S0', 'M107'];
+  if (parkZ - printZ >= 1) {
+    commands.push(';Lower the bed, then park at the XY origin',
+      'G90', `G0 Z${parkZ.toFixed(3)} F600`, 'G0 X0 Y0 F4200');
+  } else {
+    commands.push(';XY park skipped: less than 1 mm of Z travel remains');
+  }
+  commands.push('M400', 'M84 X Y E');
+  return commands.join('\n');
+}
+
+async function stageGcode(source, destination, { elapsed, printZ }, signal) {
   // CuraEngine's standalone CLI leaves its provisional time and bounds in the header.
   const input = await open(source, 'r');
   const prefix = Buffer.alloc(8192);
   let bytesRead;
+  let endOffset;
   try {
     ({ bytesRead } = await input.read(prefix));
+    const { size } = await input.stat();
+    const trailer = Buffer.alloc(Math.min(size, 4096));
+    const trailerOffset = size - trailer.length;
+    const { bytesRead: trailerBytes } = await input.read(trailer, 0, trailer.length, trailerOffset);
+    const markerOffset = trailer.subarray(0, trailerBytes).indexOf(endMarker);
+    if (markerOffset < 0) throw new Error('CuraEngine did not write the end-of-print marker.');
+    endOffset = trailerOffset + markerOffset;
   } finally {
     await input.close();
   }
@@ -237,10 +263,11 @@ async function stageGcode(source, destination, { elapsed }, signal) {
   const metadata = prefix.subarray(0, firstCommand).toString('utf8').split(/\r?\n/)
     .filter(line => line.startsWith(';FLAVOR:') || line.startsWith(';Layer height:'));
   if (Number.isFinite(elapsed) && elapsed > 0) metadata.push(`;TIME:${Math.round(elapsed)}`);
-  const body = createReadStream(source, { start: firstCommand, signal });
   await pipeline(async function* () {
     yield metadata.join('\n') + '\n\n';
-    yield* body;
+    yield* createReadStream(source, { start: firstCommand, end: endOffset - 1, signal });
+    yield endMoves(printZ);
+    yield* createReadStream(source, { start: endOffset + endMarker.length, signal });
   }, createWriteStream(destination, { flags: 'wx' }), { signal });
 }
 

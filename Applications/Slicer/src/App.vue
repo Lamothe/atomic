@@ -4,7 +4,7 @@ import appIcon from '../desktop/atomic-slicer.png';
 import { defaultSettings, layerHeights, machine, materials, maxStlBytes, maxTriangles } from '../machine.mjs';
 import { createPart, findBase, printVertices, resetPart, rotatePart, type Axis, type Part } from './model.ts';
 import { autoFit, plateIssues } from './layout.ts';
-import { createViewport } from './viewport.ts';
+import { createViewport, type View } from './viewport.ts';
 
 const parts = shallowRef<Part[]>([]);
 const selectedId = ref<number | null>(null);
@@ -17,7 +17,7 @@ const validSettings = computed(() => Number.isInteger(settings.infill) && settin
 const canExport = computed(() => parts.value.length > 0 && !issues.value.size && validSettings.value && !busy.value);
 const axes: Axis[] = ['X', 'Y', 'Z'];
 const step = ref(15);
-const viewMode = ref<'perspective' | 'top'>('perspective');
+const viewMode = ref<View>('perspective');
 const showVolume = ref(false);
 const fileInput = ref<HTMLInputElement>();
 const viewportHost = ref<HTMLElement>();
@@ -127,7 +127,7 @@ function remove(id: number) {
   setMessage();
 }
 
-function setView(next: 'perspective' | 'top') {
+function setView(next: View) {
   viewMode.value = next;
   viewport?.setView(next);
 }
@@ -282,6 +282,8 @@ onBeforeUnmount(() => {
                 :aria-pressed="viewMode === 'perspective'" @click="setView('perspective')">3D</button>
               <button title="Orthographic top view" :class="{ active: viewMode === 'top' }"
                 :aria-pressed="viewMode === 'top'" @click="setView('top')">Top</button>
+              <button title="Orthographic underside view" :class="{ active: viewMode === 'bottom' }"
+                :aria-pressed="viewMode === 'bottom'" @click="setView('bottom')">Bottom</button>
             </div>
             <button class="icon-button view-icon" title="Frame build plate" aria-label="Frame build plate" @click="viewport?.frame()">
               <span class="material-symbols-outlined" aria-hidden="true">center_focus_weak</span>

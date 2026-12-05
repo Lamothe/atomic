@@ -5,7 +5,7 @@ export const machine = Object.freeze({
   height: 300,
   nozzle: 0.4,
   filament: 1.75,
-  // The left strip is reserved for the purge line at X3.
+  // The left strip is reserved for the purge lines at X3 and X3.6.
   plate: Object.freeze({ left: 6, right: 218, front: 2, back: 218, gap: 4 }),
 });
 

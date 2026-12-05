@@ -87,7 +87,7 @@ else
 fi
 trap 'rm -rf -- "$work"' EXIT
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
-"$repo/scripts/build-suite.sh" "$work/tree"
+"$repo/scripts/build-suite.sh" "$work/tree" 8<&-
 
 if [[ -n "$stage" ]]; then
     mv -T -- "$work/tree" "$stage"

@@ -11,13 +11,14 @@ import { partOffset, type Part } from './model.ts';
 const { width, depth, height, plate } = machine;
 const threeQuarter = new Vector3(0.89, -1.22, 1.03).normalize();
 const top = new Vector3(0, -0.0001, 1).normalize();
+const bottom = new Vector3(0, -0.0001, -1).normalize();
 const center = new Vector3(width / 2, depth / 2, 0);
 const up = new Vector3(0, 0, 1);
 const cameraRight = new Vector3().crossVectors(up, threeQuarter).normalize();
 const cameraUp = new Vector3().crossVectors(threeQuarter, cameraRight);
 const fieldOfView = 44;
 const halfFovTangent = Math.tan(fieldOfView * Math.PI / 360);
-type View = 'perspective' | 'top';
+export type View = 'perspective' | 'top' | 'bottom';
 
 function perspectiveDistance(box: Box3, target: Vector3) {
   const corner = new Vector3();
@@ -77,7 +78,9 @@ function buildBed() {
   const surface = new Mesh(new PlaneGeometry(width, depth), new MeshBasicMaterial({ color: '#1c2731' }));
   surface.position.copy(center);
   surface.position.z = -0.08;
-  bed.add(block, surface);
+  const solid = new Group();
+  solid.add(block, surface);
+  bed.add(solid);
 
   const minor: number[][] = [];
   const major: number[][] = [];
@@ -117,7 +120,7 @@ function buildBed() {
     label('Y', '#81c9a4', -7, 23, 0),
     label('Z', '#78ace2', -7, -7, 30),
   );
-  return bed;
+  return { bed, solid };
 }
 
 function buildVolume() {
@@ -147,7 +150,6 @@ export function createViewport(host: HTMLElement, select: (id: number | null) =>
   controls.maxDistance = 1600;
   controls.minZoom = 0.25;
   controls.maxZoom = 8;
-  controls.maxPolarAngle = Math.PI / 2 - 0.015;
   controls.zoomSpeed = 0.85;
   controls.panSpeed = 0.9;
   controls.rotateSpeed = 0.65;
@@ -159,12 +161,17 @@ export function createViewport(host: HTMLElement, select: (id: number | null) =>
   key.position.set(-80, -120, 280);
   const fill = new DirectionalLight('#a7d0ff', 0.75);
   fill.position.set(250, 230, 120);
-  scene.add(buildBed(), volume, partsGroup, key, fill, new HemisphereLight('#dbeaff', '#637489', 1.35));
+  const { bed, solid } = buildBed();
+  scene.add(bed, volume, partsGroup, key, fill, new HemisphereLight('#dbeaff', '#637489', 1.35));
 
   let view: View = 'perspective';
   const target = center.clone();
   let topFrameSize = 150;
-  const render = () => renderer.render(scene, camera);
+  const render = () => {
+    // Keep the grid visible from below while exposing the bottoms of the parts.
+    solid.visible = camera.position.z >= 0;
+    renderer.render(scene, camera);
+  };
 
   function resize() {
     const w = host.clientWidth;
@@ -206,7 +213,7 @@ export function createViewport(host: HTMLElement, select: (id: number | null) =>
     if (view === 'perspective') {
       camera.position.copy(target).addScaledVector(threeQuarter, perspectiveDistance(box, target));
     } else {
-      camera.position.copy(target).addScaledVector(top, 620);
+      camera.position.copy(target).addScaledVector(view === 'top' ? top : bottom, 620);
     }
     camera.zoom = 1;
     controls.update();

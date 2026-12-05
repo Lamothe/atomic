@@ -30,6 +30,10 @@ test('exports two parts at the previewed coordinates with bounded stock Marlin G
     assert.match(code, /^M109 S200$/m);
     assert.match(code, /^M104 S0$/m);
     assert.match(code, /^M140 S0$/m);
+    const start = code.slice(0, code.indexOf(';LAYER:0'));
+    assert.match(start, /M109 S200\n;Prime nozzle along the left edge\nG92 E0\nG0 X3 Y20 F4200\nG1 Z0\.28 F600\nG1 Y200 E14 F1200\nG0 X3\.6 F2000\nG1 Y20 E28 F1200\nG92 E0/);
+    assert.match(code.slice(code.lastIndexOf(';TIME_ELAPSED:')), /G90\nG0 Z10\.000 F600\nG0 X0 Y0 F4200\nM400\nM84 X Y E/);
+    assert.doesNotMatch(code, /;ATOMIC_END_MOVES/);
 
     const expected = [[40, 60, 50, 70], [140, 155, 150, 170]];
     const seen = new Set<number>();
@@ -80,6 +84,23 @@ test('the draft layer height stays inside the full 300 mm build volume', {
     assert.match(code, /^M109 S235$/m);
     assert.match(code, /^M190 S75$/m);
     assert.doesNotMatch(code, /;TYPE:FILL/);
+    assert.doesNotMatch(code, /^G0 X0 Y0\b/m);
+    assert.match(code, /^;XY park skipped: less than 1 mm of Z travel remains$/m);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('parks near the height limit with only the available Z clearance', {
+  skip: !engineAvailable && 'Install CuraEngine to exercise G-code generation',
+}, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'atomic-slicer-test-'));
+  try {
+    const output = join(dir, 'near-limit.gcode');
+    await slicePlate({ meshes: [box(15, 15, 298, 80, 80)], settings, output });
+    const code = await readFile(output, 'utf8');
+    const end = code.slice(code.lastIndexOf(';TIME_ELAPSED:'));
+    assert.match(end, /G0 Z300\.000 F600\nG0 X0 Y0 F4200\nM400\nM84 X Y E/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

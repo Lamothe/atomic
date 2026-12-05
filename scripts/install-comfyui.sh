@@ -15,6 +15,9 @@ fi
 
 if [[ ! -f "$managed/.atomic-setup-complete" ]]; then
     printf '\nSetting up ComfyUI with CPU support\n'
+    if ! uv python find 3.12 >/dev/null 2>&1; then
+        uv python install 3.12
+    fi
     uv venv --allow-existing --python 3.12 "$managed/.venv"
     uv pip install --python "$managed/.venv/bin/python" \
         --index https://download.pytorch.org/whl/cpu --requirements "$managed/requirements.txt"
