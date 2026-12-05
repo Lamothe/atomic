@@ -74,7 +74,52 @@ internal static class Bar
     }
 
     /// <summary>The clock, GNOME style: month, day, then the time.</summary>
-    internal static string ClockString() => FormatClock(DateTime.Now);
+    internal static string ClockString()
+    {
+        var clock = FormatClock(DateTime.Now);
+        var battery = GetBatteryLabel();
+        return battery.Length == 0 ? clock : $"{battery}  ·  {clock}";
+    }
+
+    private static readonly object BatteryGate = new();
+    private static long _nextBatteryRead;
+    private static string _batteryLabel = "";
+
+    private static string GetBatteryLabel()
+    {
+        lock (BatteryGate)
+        {
+            var now = Environment.TickCount64;
+            if (now < _nextBatteryRead)
+            {
+                return _batteryLabel;
+            }
+
+            _nextBatteryRead = now + 15_000;
+            _batteryLabel = "";
+            try
+            {
+                foreach (var supply in Directory.EnumerateDirectories("/sys/class/power_supply", "BAT*"))
+                {
+                    if (!int.TryParse(File.ReadAllText(Path.Combine(supply, "capacity")), out var percentage)
+                        || percentage is < 0 or > 100)
+                    {
+                        continue;
+                    }
+
+                    var charging = File.ReadAllText(Path.Combine(supply, "status")).Trim() == "Charging";
+                    _batteryLabel = $"Battery {percentage}%{(charging ? " +" : "")}";
+                    break;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // A battery can disappear while the power-supply directory is being read.
+            }
+
+            return _batteryLabel;
+        }
+    }
 
     /// <summary>The clock's face, split out so tests can pin it.</summary>
     internal static string FormatClock(DateTime moment) =>

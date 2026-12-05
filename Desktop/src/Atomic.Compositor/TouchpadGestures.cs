@@ -120,6 +120,8 @@ internal sealed class TouchpadGestures
         }
     }
 
+    internal bool HasTwoFingerContact => _fingers.Count == 2 && !_inert;
+
     internal bool HasTapDrag => _dragging;
 
     /// <summary>Discards pending touch gestures. On a device recovery the router already balanced the drag.</summary>

@@ -52,6 +52,7 @@ internal sealed partial class InputRouter
     // Touchpad gestures own the multitouch slot state (tap-to-click, scroll,
     // tap-drag); the router supplies the pointer, axis and button plumbing.
     private readonly TouchpadGestures _gestures;
+    private bool _touchpadRightHeld;
     private bool _numLocked;
     private int _lastDepressed = -1;
     private int _lastLocked = -1;
@@ -205,6 +206,7 @@ internal sealed partial class InputRouter
             // Gestures first: a tap-drag's release must route through the
             // still-set press target before the fields below are cleared.
             _gestures.Reset();
+            _touchpadRightHeld = false;
             foreach (var (button, target) in _buttonPressTargets)
             {
                 if (!target.Gone)
@@ -265,8 +267,9 @@ internal sealed partial class InputRouter
         {
             var shiftWasDown = ShiftDown;
             var keyboardChanged = false;
-            foreach (var code in keys)
+            foreach (var key in keys)
             {
+                var code = resetTouchpad ? TouchpadButton(key, pressed: false) : key;
                 if (code is >= InputConstants.ButtonLeft and <= InputConstants.ButtonMiddle)
                 {
                     _gestures.NotePhysicalButton(code, pressed: false, timeMs: 0);
@@ -304,6 +307,25 @@ internal sealed partial class InputRouter
         }
     }
 
+    private ushort TouchpadButton(ushort code, bool pressed)
+    {
+        if (code != InputConstants.ButtonLeft)
+        {
+            return code;
+        }
+
+        if (pressed)
+        {
+            _touchpadRightHeld = _gestures.HasTwoFingerContact;
+        }
+        var mapped = _touchpadRightHeld ? InputConstants.ButtonRight : code;
+        if (!pressed)
+        {
+            _touchpadRightHeld = false;
+        }
+        return mapped;
+    }
+
     private void ReleaseLostButton(ushort code)
     {
         _heldButtons.Remove(code);
@@ -336,7 +358,7 @@ internal sealed partial class InputRouter
     }
 
     /// <summary>Processes one evdev event (thread-safe; called by device readers).</summary>
-    internal void ProcessEvent(InputEvent e)
+    internal void ProcessEvent(InputEvent e, bool touchpad = false)
     {
         if (Suspended)
         {
@@ -394,8 +416,10 @@ internal sealed partial class InputRouter
                     or InputConstants.ButtonMiddle:
                     // The hardware button beats any pending tap: a physical
                     // click during a touch must never double as one.
-                    _gestures.NotePhysicalButton(e.Code, e.Value != InputConstants.KeyReleased, e.TimeMs);
-                    HandleButton(e.Code, e.Value != InputConstants.KeyReleased, e.TimeMs);
+                    var pressed = e.Value != InputConstants.KeyReleased;
+                    var button = touchpad ? TouchpadButton(e.Code, pressed) : e.Code;
+                    _gestures.NotePhysicalButton(button, pressed, e.TimeMs);
+                    HandleButton(button, pressed, e.TimeMs);
                     _scene.MarkDirty();
                     break;
 
