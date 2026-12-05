@@ -2,8 +2,16 @@
 set -eu
 
 repo="$HOME/Projects/ComfyUI"
+managed=0
+service=comfyui.service
+if [[ ! -x "$repo/.venv/bin/python" || ! -x "$repo/comfyui.sh" ]]; then
+    repo="${XDG_DATA_HOME:-$HOME/.local/share}/atomic/comfyui"
+    managed=1
+    service=atomic-comfyui.service
+fi
 python="$repo/.venv/bin/python"
 uv="$HOME/.local/bin/uv"
+if [[ ! -x "$uv" ]]; then uv=uv; fi
 url=http://127.0.0.1:8188
 state="${XDG_STATE_HOME:-$HOME/.local/state}/comfyui-launcher"
 mkdir -p "$state"
@@ -28,6 +36,10 @@ open_browser() {
     gio open "$url/" 9>&- || notify "Could not open the browser. Open $url/ manually."
 }
 
+if [[ ! -x "$python" ]]; then
+    notify 'Run the ATOMIC installer to set up ComfyUI.'
+    exit 1
+fi
 cd "$repo"
 if ready 2>/dev/null; then
     open_browser
@@ -35,8 +47,8 @@ if ready 2>/dev/null; then
 fi
 
 # An existing service might still be starting up.
-if ! systemctl --user is-active --quiet comfyui.service; then
-    if [[ ${1:-update} != --skip-update ]]; then
+if ! systemctl --user is-active --quiet "$service"; then
+    if (( !managed )) && [[ ${1:-update} != --skip-update ]]; then
         notify 'Checking for updates and syncing Python dependencies…'
         if ! GIT_TERMINAL_PROMPT=0 timeout 90 git fetch --no-tags origin master ||
            ! git merge --ff-only --no-autostash FETCH_HEAD; then
@@ -66,7 +78,11 @@ PY
     fi
 
     notify 'Starting ComfyUI…'
-    if ! ./comfyui.sh start 9>&-; then
+    if (( managed )); then
+        systemd-run --user --unit="$service" --collect --working-directory="$repo" \
+            -- "$python" main.py --cpu --listen 127.0.0.1 9>&- ||
+            { notify "Could not start ComfyUI. Details in $log"; exit 1; }
+    elif ! ./comfyui.sh start 9>&-; then
         notify "Could not start ComfyUI. Details in $log"
         exit 1
     fi
@@ -78,12 +94,12 @@ while (( SECONDS < deadline )); do
         open_browser
         exit 0
     fi
-    if ! systemctl --user is-active --quiet comfyui.service; then
+    if ! systemctl --user is-active --quiet "$service"; then
         break
     fi
     sleep 1
 done
 
-journalctl --user -u comfyui.service -n 60 --no-pager || true
+journalctl --user -u "$service" -n 60 --no-pager || true
 notify "ComfyUI did not become ready. Details in $log"
 exit 1

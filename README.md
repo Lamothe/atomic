@@ -2,16 +2,38 @@
 
 This repository is the canonical source for the ATOMIC Desktop Environment and its applications. Each project has its own build and run instructions.
 
+## Install from Fedora Server
+
+On an x86-64 Fedora Server machine with network access, sign in with the regular account that will use ATOMIC. Install Git if needed, clone this repository using your GitHub access, and run the installer from the checkout.
+
+```sh
+sudo dnf install git-core openssh-clients
+git clone git@github.com:Lamothe/atomic.git
+cd atomic
+./install.sh --enable-greeter
+```
+
+Reboot when the installer finishes to sign in through the ATOMIC greeter. Use `./install.sh` to install or rebuild the suite while keeping the current boot target and login manager. Use `./install.sh --stage /tmp/atomic-stage` to build a standalone install tree with the prerequisites already available.
+
+The installer builds the current checkout as your user, including local changes, and switches the installed launchers to the completed build under `/usr/local/lib/atomic-suite`. It provisions .NET 10, Node.js 24, the Fedora desktop prerequisites, and Slicer's CuraEngine with its printer definitions. Home Theatre uses FFmpeg with H.264 encoding from RPM Fusion Free if the system is missing that encoder. Its installed profile reads `settings.local.json` from `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/home-theatre`.
+
+ComfyUI uses an existing configured installation in `~/Projects/ComfyUI` when present. Otherwise the installer provisions a CPU environment under `${XDG_DATA_HOME:-$HOME/.local/share}/atomic/comfyui`. Add your model files and workflows there.
+
+The greeter uses Fedora's `greetd` and PAM. **Ctrl+Alt+Esc** opens the text login from the greeter. From a virtual console or SSH, `sudo systemctl set-default multi-user.target` restores text boot on the next restart. See [ATOMIC login](Desktop/docs/atomic-login.md) for recovery if you already use GDM.
+
+## Projects
+
 | Project | Source | Purpose |
 | --- | --- | --- |
 | [ATOMIC Desktop](Desktop/README.md) | `Desktop/` | Wayland desktop environment and compositor |
 | [Audio Studio](Applications/AudioStudio/README.md) | `Applications/AudioStudio/` | Audio recording and editing |
 | [Home Theatre](Applications/HomeTheatre/README.md) | `Applications/HomeTheatre/` | Movie and TV playback |
+| [ATOMIC Slicer](Applications/Slicer/README.md) | `Applications/Slicer/` | STL layout and G-code export for the Creality Ender-5 Pro |
 | [Centre Stage](Applications/CentreStage/README.md) | `Applications/CentreStage/` | 3D model viewing and rendering |
 | [ComfyUI Launcher](Applications/ComfyUILauncher/README.md) | `Applications/ComfyUILauncher/` | Starts ComfyUI and opens it in a browser |
 | [Smart Home](Applications/SmartHome/README.md) | `Applications/SmartHome/` | IKEA Dirigera controls and automation |
 | [Katana](Applications/Katana/README.md) | `Applications/Katana/` | BOSS Katana Artist editor and preset library |
 
-The ATOMIC desktop launcher expects the checkout at `~/Projects/atomic`. Desktop builds and tests use `Desktop/Atomic.slnx`.
+The development launcher expects the checkout at `~/Projects/atomic`. Desktop builds and tests use `Desktop/Atomic.slnx`.
 
 First-party .NET namespaces use `Atomic.Desktop` for the desktop and `Atomic.<App>` for each application, with subnamespaces such as `Atomic.Desktop.Compositor` and `Atomic.Katana.Core`.

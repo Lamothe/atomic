@@ -19,7 +19,9 @@ internal static class Program
             ?? throw new InvalidOperationException("The renderer path is required.");
 
         var builder = WebApplication.CreateBuilder(args);
-        builder.Configuration.AddJsonFile("settings.local.json", optional: true);
+        var localConfig = Environment.GetEnvironmentVariable("HOME_THEATRE_CONFIG_DIR")
+            ?? builder.Environment.ContentRootPath;
+        builder.Configuration.AddJsonFile(Path.Combine(localConfig, "settings.local.json"), optional: true);
         builder.Configuration.AddEnvironmentVariables("HOME_THEATRE_");
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
         builder.Services.Configure<VideoOptions>(builder.Configuration.GetSection("Video"));
@@ -55,7 +57,7 @@ internal static class Program
 
         IResult ReadHistory(string filename)
         {
-            var path = Path.Combine(app.Environment.ContentRootPath, filename);
+            var path = Path.Combine(localConfig, filename);
             return File.Exists(path) ? Results.File(path, "application/json") : Results.NoContent();
         }
 

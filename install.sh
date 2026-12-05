@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 022
+
+repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+stage=
+enable_greeter=0
+
+while (($#)); do
+    case "$1" in
+        --enable-greeter) enable_greeter=1 ;;
+        --stage)
+            [[ $# -ge 2 && -n "$2" ]] || { printf 'Pass a directory to --stage.\n' >&2; exit 2; }
+            stage="$(realpath -m -- "$2")"
+            shift ;;
+        -h|--help)
+            cat <<'HELP'
+Usage: ./install.sh [--enable-greeter | --stage DIRECTORY]
+
+Build and install ATOMIC Desktop, the greeter, and the full app suite on Fedora.
+  --enable-greeter  Select the ATOMIC greeter and graphical target for the next boot.
+  --stage DIR       Build an install tree in a new directory using existing tools.
+HELP
+            exit 0 ;;
+        *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+if [[ $(id -u) == 0 ]]; then
+    printf 'Run this as the user who will sign in to ATOMIC. The installer calls sudo as needed.\n' >&2
+    exit 1
+fi
+if [[ -n "$stage" && $enable_greeter == 1 ]]; then
+    printf 'Choose either --stage or --enable-greeter.\n' >&2
+    exit 2
+fi
+if [[ -n "$stage" && ( -e "$stage" || -L "$stage" ) ]]; then
+    printf 'Choose a new staging directory: %s\n' "$stage" >&2
+    exit 2
+fi
+
+# shellcheck source=/dev/null
+source /etc/os-release
+if [[ "$ID" != fedora ]]; then
+    printf 'The ATOMIC installer targets Fedora Linux.\n' >&2
+    exit 1
+fi
+
+exec 8<"$repo"
+flock -n 8 || { printf 'ATOMIC is already building from this checkout.\n' >&2; exit 1; }
+
+if [[ -z "$stage" ]]; then
+    printf '\nInstalling Fedora prerequisites\n'
+    sudo dnf install -y \
+        dotnet-sdk-10.0 nodejs24 nodejs24-npm git-core curl ca-certificates uv cpio \
+        greetd dbus-tools gtk3 python3-gobject libnotify mesa-dri-drivers mesa-libEGL libglvnd-gles mesa-libgbm \
+        at-spi2-core atk cups-libs alsa-lib libXrandr libXcomposite libXdamage nss \
+        google-noto-sans-fonts google-noto-sans-mono-fonts adwaita-icon-theme \
+        xorg-x11-server-Xwayland xwayland-satellite \
+        pipewire pipewire-pulseaudio pipewire-utils wireplumber pulseaudio-utils \
+        xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam zenity ptyxis nautilus \
+        CuraEngine desktop-file-utils
+    if ! ffmpeg -hide_banner -h encoder=libx264 2>/dev/null | grep -q '^Encoder libx264 '; then
+        printf '\nInstalling FFmpeg with H.264 encoding from RPM Fusion Free for Home Theatre\n'
+        if ! rpm -q rpmfusion-free-release >/dev/null; then
+            sudo dnf install "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$VERSION_ID.noarch.rpm"
+        fi
+        if rpm -q ffmpeg-free >/dev/null; then
+            sudo dnf swap ffmpeg-free ffmpeg --allowerasing
+        else
+            sudo dnf install -y ffmpeg
+        fi
+    fi
+    sudo dnf install -y firefox
+fi
+
+dotnet --list-sdks | awk '$1 ~ /^10\./ { found=1 } END { exit !found }' ||
+    { printf 'The .NET 10 SDK is required.\n' >&2; exit 1; }
+[[ "$(node --version)" == v24.* ]] || { printf 'Node.js 24 is required.\n' >&2; exit 1; }
+
+if [[ -n "$stage" ]]; then
+    mkdir -p -- "$(dirname -- "$stage")"
+    work="$(mktemp -d "$(dirname -- "$stage")/.atomic-build-XXXXXXXX")"
+else
+    work="$(mktemp -d "${TMPDIR:-/tmp}/atomic-build-XXXXXXXX")"
+fi
+trap 'rm -rf -- "$work"' EXIT
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
+"$repo/scripts/build-suite.sh" "$work/tree"
+
+if [[ -n "$stage" ]]; then
+    mv -T -- "$work/tree" "$stage"
+    printf '\nATOMIC build staged in %s\n' "$stage"
+else
+    "$repo/scripts/install-comfyui.sh"
+    home_theatre_config="${HOME_THEATRE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/atomic/home-theatre}"
+    for file in settings.local.json history.local.json history.mercury.local.json; do
+        if [[ -f "$repo/Applications/HomeTheatre/$file" && ! -e "$home_theatre_config/$file" && ! -L "$home_theatre_config/$file" ]]; then
+            mkdir -p -m 700 -- "$home_theatre_config"
+            install -m 600 "$repo/Applications/HomeTheatre/$file" "$home_theatre_config/$file"
+        fi
+    done
+    sudo -- "$repo/scripts/install-system.sh" "$work/tree" "$(id -un)" "$enable_greeter"
+fi

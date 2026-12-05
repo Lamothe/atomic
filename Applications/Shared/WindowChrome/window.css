@@ -1,0 +1,65 @@
+:root {
+  --atomic-titlebar-height: env(titlebar-area-height, 0px);
+}
+
+:root.atomic-client-window {
+  --atomic-titlebar-height: var(--atomic-control-height);
+}
+
+:root:has(:fullscreen) {
+  --atomic-titlebar-height: 0px;
+}
+
+body {
+  /* Reserve the window controls' space even when an app stylesheet resets body padding. */
+  padding-top: var(--atomic-titlebar-height) !important;
+}
+
+:root:not(.atomic-client-window) body::before {
+  content: "";
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, 0px);
+  height: var(--atomic-titlebar-height);
+  app-region: drag;
+}
+
+.atomic-window-controls {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: 1000;
+  display: flex;
+  justify-content: flex-end;
+  height: var(--atomic-titlebar-height);
+  background: var(--atomic-control-background);
+  color: var(--atomic-control-color);
+  app-region: drag;
+}
+
+:root:has(:fullscreen) .atomic-window-controls {
+  display: none;
+}
+
+.atomic-window-controls button {
+  appearance: none;
+  width: 36px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: 20px system-ui, sans-serif;
+  cursor: default;
+  app-region: no-drag;
+}
+
+.atomic-window-controls button:hover {
+  background: color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.atomic-window-controls button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}

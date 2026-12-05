@@ -2,7 +2,7 @@
 set -euo pipefail
 
 export XDG_RUNTIME_DIR=/run/atomic-greeter
-if /usr/local/lib/atomic/Atomic.Compositor --greeter; then
+if "${ATOMIC_COMPOSITOR_PATH:-/usr/local/lib/atomic/Atomic.Compositor}" --greeter; then
     exit 0
 fi
 

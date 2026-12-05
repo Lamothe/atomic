@@ -1,0 +1,158 @@
+/*
+ * ATOMIC Swarm theme. Iris is the missing note between Home Theatre's ice
+ * blue, Audio Studio's sea glass and Katana's amber: cool enough to belong to
+ * the desktop, warm enough to read as a transfer in motion.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* Accent + focus */
+  --swarm-accent: #b49cff;
+  --swarm-accent-bright: #c9b6ff;
+  --swarm-accent-ink: #1d1433;
+  --swarm-accent-soft: #b49cff1a;
+  --swarm-accent-edge: #b49cff59;
+  --focus-ring: #b49cff;
+
+  /* Surfaces: a plum-tinted charcoal, distinct from the other apps' greys */
+  --bg: #14111d;
+  --bg-raised: #1d1929;
+  --surface-card: #191624;
+  --surface-hover: #242034;
+  --surface-input: #211d2f;
+  --surface-overlay: #272239;
+
+  /* Text */
+  --text: #e5e0f0;
+  --text-strong: #f7f4ff;
+  --text-secondary: #c2bcd3;
+  --text-muted: #948da9;
+
+  /* Lines */
+  --border: #332d46;
+  --border-strong: #4a4263;
+
+  /* Status */
+  --success: #8ddab5;
+  --warning: #f0c887;
+  --danger-bg: #3d1a2a;
+  --danger-text: #ffb3c6;
+  --danger-border: #793349;
+
+  /* Shape + type */
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --font-body: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Scrollbars */
+  --scrollbar-track: #191624;
+  --scrollbar-thumb: #4a4263;
+  --scrollbar-thumb-hover: #6a5d8c;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #app { height: 100%; margin: 0; }
+
+body {
+  font-family: var(--font-body);
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+
+
+button, input, select, textarea { font: inherit; }
+
+button { cursor: pointer; }
+
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 7px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-input);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--swarm-accent-edge); }
+.btn:disabled { opacity: 0.42; cursor: default; }
+.btn .material-symbols-outlined { font-size: 19px; }
+
+.btn-primary {
+  background: var(--swarm-accent);
+  border-color: var(--swarm-accent);
+  color: var(--swarm-accent-ink);
+  font-weight: 700;
+}
+
+.btn-primary:hover:not(:disabled) { background: var(--swarm-accent-bright); border-color: var(--swarm-accent-bright); }
+
+.btn-quiet { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.btn-quiet:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-strong); }
+
+.btn-danger { color: var(--danger-text); border-color: var(--danger-border); background: var(--danger-bg); }
+.btn-danger:hover:not(:disabled) { background: #4d2034; border-color: #a84966; }
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.icon-button:hover { background: var(--surface-hover); color: var(--text-strong); }
+.icon-button .material-symbols-outlined { font-size: 20px; }
+
+input, select, textarea {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-input);
+  color: var(--text-strong);
+  padding: 8px 10px;
+  min-height: 34px;
+}
+
+input::placeholder, textarea::placeholder { color: var(--text-muted); }
+
+.error { color: var(--danger-text); }
+.hint { color: var(--text-muted); font-size: 12px; }
+.status { color: var(--text-secondary); font-size: 12px; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border: 2px solid var(--scrollbar-track); border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+
+dialog {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-overlay);
+  color: var(--text);
+  box-shadow: 0 24px 70px #0009;
+  padding: 0;
+}
+
+dialog::backdrop { background: #08060dcc; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

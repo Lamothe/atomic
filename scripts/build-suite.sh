@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+tree="$1"
+release="$tree/release"
+applications="$repo/Applications"
+system="$tree/system"
+install_root=/usr/local/lib/atomic-suite/current
+
+mkdir -p "$release/Applications/Shared" "$release/bin" "$release/session" "$system/applications"
+cp -a "$applications/Shared/WindowChrome" "$release/Applications/Shared/"
+
+printf '\nBuilding ATOMIC Desktop and the greeter\n'
+dotnet publish "$repo/Desktop/src/Atomic.Compositor/Atomic.Compositor.csproj" \
+    -c Release --self-contained -o "$release/session" --nologo -m:1
+for module in taskbar dashboard; do
+    "$repo/Desktop/scripts/publish-$module.sh" "$release/session"
+done
+if [[ -x "$repo/Desktop/scripts/publish-window-chrome.sh" ]]; then
+    "$repo/Desktop/scripts/publish-window-chrome.sh" "$release/session"
+fi
+test -x "$release/session/Atomic.Compositor"
+test -f "$release/session/libcoreclr.so"
+dotnet publish "$repo/Desktop/tools/Atomic.Driver/Atomic.Driver.csproj" \
+    -c Release --self-contained -o "$release/driver" --nologo -m:1
+test -x "$release/driver/atomic-driver"
+install -m 755 "$repo/Desktop/scripts/"{atomic-session,atomic-greeter} "$release/session/"
+install -m 755 "$repo/Desktop/scripts/atomic-askpass" "$system/atomic-askpass"
+install -m 644 "$repo/Desktop/scripts/atomic.desktop" "$system/atomic.desktop"
+
+# All Electron apps currently lock the same runtime. Stage one copy for the suite.
+electron_dir="$applications/Slicer/node_modules/electron/dist"
+electron_version="$(node -p 'require(process.argv[1]).packages["node_modules/electron"].version' "$applications/Slicer/package-lock.json")"
+if [[ -x "$electron_dir/electron" && "$(cat "$electron_dir/version")" == "$electron_version" ]]; then
+    cp -a "$electron_dir" "$release/electron"
+fi
+
+install_js() {
+    ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm --prefix "$applications/$1" ci --include=dev --no-audit --no-fund --prefer-offline
+}
+
+register_launcher() {
+    local id="$1" label="$2" icon="$3" argv="${4:-}" mime="${5:-}"
+    cat > "$system/applications/$id.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=$label
+Exec=$install_root/bin/$id${argv:+ $argv}
+TryExec=$install_root/bin/$id
+Icon=$install_root/Applications/$icon
+Terminal=false
+StartupWMClass=$id
+ENTRY
+    if [[ -n "$mime" ]]; then
+        printf 'MimeType=%s\n' "$mime" >> "$system/applications/$id.desktop"
+    fi
+    desktop-file-validate "$system/applications/$id.desktop"
+}
+
+build_electron_app() {
+    local app="$1" id="$2" label="$3" icon="$4" backend="${5:-}"
+    local src="$applications/$app" dst="$release/Applications/$1" locked
+    printf '\nBuilding %s\n' "$label"
+    locked="$(node -p 'require(process.argv[1]).packages["node_modules/electron"].version' "$src/package-lock.json")"
+    [[ "$locked" == "$electron_version" ]] || { printf '%s needs Electron %s.\n' "$label" "$locked" >&2; return 1; }
+    install_js "$app"
+    if [[ "$app" == Slicer && ! -x "$release/electron/electron" ]]; then
+        env -u ELECTRON_SKIP_BINARY_DOWNLOAD npm --prefix "$src" run setup:electron
+        test -x "$electron_dir/electron"
+        cp -a "$electron_dir" "$release/electron"
+    fi
+    npm --prefix "$src" run build
+    mkdir -p "$dst"
+    cp -a "$src/"{package.json,dist} "$dst/"
+    if [[ -d "$src/desktop" ]]; then
+        cp -a "$src/desktop" "$dst/"
+    else
+        cp -a "$src/main.mjs" "$src/$icon" "$dst/"
+    fi
+    if [[ -n "$backend" ]]; then
+        test -f "$src/backend/bin/Release/net10.0/$backend.dll"
+        mkdir -p "$dst/backend/bin/Release"
+        cp -a "$src/backend/bin/Release/net10.0" "$dst/backend/bin/Release/"
+    fi
+    if [[ "$app" == Slicer ]]; then
+        install -m 644 "$src/machine.mjs" "$dst/machine.mjs"
+    fi
+
+    cat > "$release/bin/$id" <<LAUNCH
+#!/usr/bin/env bash
+set -euo pipefail
+root="\$(cd -- "\$(dirname -- "\${BASH_SOURCE[0]}")/.." && pwd -P)"
+flags=(--class=$id)
+if [[ -n "\${WAYLAND_DISPLAY:-}" ]]; then flags+=(--ozone-platform=wayland); fi
+LAUNCH
+    if [[ "$app" == Slicer ]]; then
+        cat >> "$release/bin/$id" <<'LAUNCH'
+export CURA_DEFINITIONS="${CURA_DEFINITIONS:-$root/Applications/Slicer/cura/definitions}"
+LAUNCH
+    fi
+    if [[ "$app" == HomeTheatre ]]; then
+        cat >> "$release/bin/$id" <<'LAUNCH'
+export HOME_THEATRE_CONFIG_DIR="${HOME_THEATRE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/atomic/home-theatre}"
+LAUNCH
+    fi
+    printf 'exec "$root/electron/electron" "${flags[@]}" "$root/Applications/%s" "$@"\n' "$app" >> "$release/bin/$id"
+    chmod 755 "$release/bin/$id"
+
+    if [[ "$id" == swarm ]]; then
+        register_launcher "$id" "$label" "$app/$icon" '%U' 'application/x-bittorrent;x-scheme-handler/magnet;'
+    else
+        register_launcher "$id" "$label" "$app/$icon"
+    fi
+}
+
+build_electron_app Slicer atomic-slicer 'ATOMIC Slicer' desktop/atomic-slicer.png
+"$repo/scripts/install-slicer-profile.sh" "$release/Applications/Slicer/cura"
+build_electron_app AudioStudio audio-studio 'Audio Studio' desktop/audio-studio.png AudioStudio.Backend
+build_electron_app HomeTheatre home-theatre 'Home Theatre' desktop/home-theatre.png HomeTheatre.Backend
+build_electron_app Swarm swarm Swarm desktop/swarm.png Swarm.Backend
+install_js Katana/Katana.Web/UI
+build_electron_app Katana/Katana.Desktop katana Katana katana.png
+install_js SmartHome/SmartHome/UI
+build_electron_app SmartHome/SmartHome.Desktop smart-home 'Smart Home' smart-home.png
+
+printf '\nBuilding Centre Stage\n'
+centre="$release/Applications/CentreStage"
+dotnet publish "$applications/CentreStage/src/CentreStage/CentreStage.csproj" \
+    -c Release --self-contained -o "$centre" --nologo -m:1
+test -x "$centre/CentreStage"
+install -m 755 "$applications/CentreStage/linux/run-centrestage.sh" "$centre/"
+install -m 644 "$applications/CentreStage/linux/centrestage.svg" "$centre/"
+cat > "$release/bin/centrestage" <<'LAUNCH'
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+exec "$root/Applications/CentreStage/run-centrestage.sh" "$@"
+LAUNCH
+chmod 755 "$release/bin/centrestage"
+register_launcher centrestage 'Centre Stage' CentreStage/centrestage.svg '%F' 'model/gltf-binary;model/gltf+json;'
+
+printf '\nStaging the ComfyUI launcher\n'
+mkdir -p "$release/Applications/ComfyUILauncher"
+install -m 755 "$applications/ComfyUILauncher/launch.sh" "$release/Applications/ComfyUILauncher/"
+install -m 644 "$applications/ComfyUILauncher/comfyui.png" "$release/Applications/ComfyUILauncher/"
+cat > "$release/bin/comfyui-launcher" <<'LAUNCH'
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+exec "$root/Applications/ComfyUILauncher/launch.sh" "$@"
+LAUNCH
+chmod 755 "$release/bin/comfyui-launcher"
+register_launcher comfyui-launcher ComfyUI ComfyUILauncher/comfyui.png
