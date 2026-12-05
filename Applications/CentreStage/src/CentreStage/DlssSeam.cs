@@ -926,7 +926,7 @@ internal sealed class DlssSeam : IDisposable
             labelBlock.AppendLine($"  {l}");
         }
         var report = $"""
-            Centre Stage x dlss5-linux native host - unattended demo run
+            ATOMIC 3D Viewer x dlss5-linux native host - unattended demo run
             date (local): {DateTime.Now:dd/MM/yyyy HH:mm:ss}
             window framebuffer: {width}x{height}
             capture geometry: {_captureW}x{_captureH} -> {_pipeline?.OutputWidth}x{_pipeline?.OutputHeight} presented

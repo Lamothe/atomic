@@ -1,6 +1,6 @@
-# Swarm
+# ATOMIC Downloader
 
-Swarm is an Atomic desktop BitTorrent client. Its Electron and Vue interface uses an iris accent, with a local C# backend powered by MonoTorrent.
+ATOMIC Downloader is the ATOMIC desktop BitTorrent client. Its Electron and Vue interface uses an iris accent, with a local C# backend powered by MonoTorrent.
 
 ## Run
 

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using static Atomic.Desktop.Compositor.DashboardWidgetChrome;
 
 namespace Atomic.Desktop.Compositor;
@@ -9,7 +10,7 @@ internal enum DashboardPage { Applications, Weather, Calendar, Notifications, Se
 internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, Rect Weather, Rect Calendar,
     Rect Notifications, Rect Settings, Rect Tabs)
 {
-    private const int GridPadding = 8;
+    internal const int GridPadding = 8;
     private const int MinimumGridRowHeight = 102;
     internal const int TabCount = 5;
     internal const int WeatherCardHeight = 180;
@@ -18,9 +19,8 @@ internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, R
     internal int Columns => Math.Max(1, (Applications.W - 2 * GridPadding - 12) / 108);
     internal int Rows => Math.Max(0, (Applications.H - 2 * GridPadding) / MinimumGridRowHeight);
     internal int PageSize => Columns * Rows;
-    internal int MaximumFirstRow(int count) => Math.Max(0, (count + Columns - 1) / Columns - Rows);
     private int ColumnWidth => (Applications.W - 2 * GridPadding - 12) / Columns;
-    private int RowHeight => Rows == 0 ? MinimumGridRowHeight : (Applications.H - 2 * GridPadding) / Rows;
+    internal int RowHeight => Rows == 0 ? MinimumGridRowHeight : (Applications.H - 2 * GridPadding) / Rows;
     internal Rect Tile(int index) => new(Applications.X + GridPadding + index % Columns * ColumnWidth,
         Applications.Y + GridPadding + index / Columns * RowHeight, ColumnWidth - 6, RowHeight - 6);
     internal int TileAt(int x, int y)
@@ -85,8 +85,12 @@ internal sealed class Dashboard
     private (int Width, int Height, int Scale, long Wallpaper)? _prepared;
     private readonly ConcurrentDictionary<(string Icon, int Size), Lazy<Task<IconImage?>>> _icons = [];
     private readonly SemaphoreSlim _iconLoads = new(4);
-    private volatile DashboardApp[]? _apps;
+    private readonly string _appSectionsPath;
+    private volatile DashboardAppCatalog _appCatalog = new(null, []);
+    private volatile DashboardAppGrid? _appGrid;
     private volatile bool _open;
+    // A negative value reserves the modal slot while the helper starts.
+    private int _dialogProcess;
     private volatile DashboardPage _page;
     private volatile int _firstRow;
     private volatile int _notificationOffset;
@@ -99,10 +103,12 @@ internal sealed class Dashboard
     private int _hoverGeneration;
     private long _hoverStarted;
 
-    internal Dashboard(Func<DashboardApp[]>? installed = null, DashboardWeather? weather = null, DashboardUpdates? updates = null)
+    internal Dashboard(Func<DashboardApp[]>? installed = null, DashboardWeather? weather = null, DashboardUpdates? updates = null,
+        string? appSectionsPath = null)
     {
         _icon = Icon;
         _installed = installed ?? (() => DashboardApp.Installed(DesktopLocator.DefaultSearchDirs()));
+        _appSectionsPath = appSectionsPath ?? DashboardAppSections.DefaultPath();
         Weather = weather ?? new DashboardWeather();
         Weather.Dirty = Notify;
         Updates = updates ?? new DashboardUpdates();
@@ -114,11 +120,20 @@ internal sealed class Dashboard
     internal DashboardUpdates Updates { get; }
     internal Action? Dirty { get; set; }
     internal bool IsOpen => _open;
+    internal int DialogProcess => Volatile.Read(ref _dialogProcess);
+    internal bool TryBeginDialog() => Interlocked.CompareExchange(ref _dialogProcess, -1, 0) == 0;
+    internal void SetDialogProcess(int pid)
+    {
+        Volatile.Write(ref _dialogProcess, pid);
+        Notify();
+    }
+
     internal bool MenuOpen => _menu is not null;
     internal Rect MenuBounds => _menu?.Bounds ?? default;
     internal DashboardAppMenu? Menu { get => _menu; set => _menu = value; }
     internal int HitMenu((int X, int Y) pointer) => _menu?.Hit(pointer.X, pointer.Y) ?? -1;
     internal DashboardPage Page => _page;
+    internal IReadOnlyList<DashboardAppSection> AppSections => _appCatalog.Sections;
 
     internal void Open(DashboardPage page = DashboardPage.Applications)
     {
@@ -142,11 +157,72 @@ internal sealed class Dashboard
         {
             lock (_appLoadLock)
             {
-                _apps = _installed();
+                var sections = _appCatalog.Sections;
+                try
+                {
+                    sections = DashboardAppSections.Read(_appSectionsPath);
+                }
+                catch (Exception error) when (IsAppSectionError(error))
+                {
+                    Console.Error.WriteLine($"dashboard: cannot load app sections: {error.Message}");
+                }
+                _appCatalog = new(_installed(), sections);
             }
             Notify();
         });
     }
+
+    internal static bool IsAppSectionError(Exception error) =>
+        error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException;
+
+    internal void MoveAppToSection(string appId, string? name, bool create = false) =>
+        EditAppSections(sections => DashboardAppSections.Move(sections, appId, name, create));
+
+    internal void RenameAppSection(string currentName, string newName) =>
+        EditAppSections(sections => DashboardAppSections.Rename(sections, currentName, newName));
+
+    internal void MoveAppSection(string name, int direction) => EditAppSections(sections =>
+    {
+        var index = Array.FindIndex(sections, section => section.Name == name);
+        var destination = index + direction;
+        if (index < 0 || destination < 0 || destination >= sections.Length)
+        {
+            return sections;
+        }
+        var reordered = sections.ToArray();
+        (reordered[index], reordered[destination]) = (sections[destination], sections[index]);
+        return reordered;
+    });
+
+    internal void RemoveAppSection(string name) =>
+        EditAppSections(sections => [.. sections.Where(section => section.Name != name)]);
+
+    private void EditAppSections(Func<DashboardAppSection[], DashboardAppSection[]> edit)
+    {
+        lock (_appLoadLock)
+        {
+            var sections = DashboardAppSections.Read(_appSectionsPath);
+            var updated = edit(sections);
+            if (ReferenceEquals(updated, sections))
+            {
+                return;
+            }
+            DashboardAppSections.Save(_appSectionsPath, updated);
+            _keyboardIndex = -1;
+            _appCatalog = _appCatalog with { Sections = updated };
+        }
+        Notify();
+    }
+
+    private DashboardAppGrid AppGrid(DashboardLayout layout)
+    {
+        var catalog = _appCatalog;
+        var grid = _appGrid;
+        return grid is not null && ReferenceEquals(grid.Catalog, catalog) && grid.Layout == layout
+            ? grid : _appGrid = new(layout, catalog);
+    }
+
+    private int FirstAppRow(DashboardAppGrid grid) => Math.Clamp(_firstRow, 0, grid.MaximumFirstRow);
 
     internal void Close()
     {
@@ -196,26 +272,38 @@ internal sealed class Dashboard
         var previous = _firstRow;
         var menuWasOpen = _menu is not null;
         var hadSelection = _keyboardIndex >= 0;
-        _firstRow = Math.Clamp(previous + rows, 0, layout.MaximumFirstRow(_apps?.Length ?? 0));
+        var grid = AppGrid(layout);
+        _firstRow = Math.Clamp(FirstAppRow(grid) + rows, 0, grid.MaximumFirstRow);
         _menu = null;
         _keyboardIndex = -1;
         return _firstRow != previous || menuWasOpen || hadSelection;
     }
 
-    internal DashboardApp? AppAt(DashboardLayout layout, int x, int y)
+    private (DashboardApp App, Rect Bounds)? HitApp(DashboardLayout layout, int x, int y)
     {
-        if ((layout.Compact && Page != DashboardPage.Applications) || _apps is not { } apps ||
-            layout.TileAt(x, y) is not (>= 0 and var tile))
+        if ((layout.Compact && Page != DashboardPage.Applications) || !layout.Applications.Contains(x, y))
         {
             return null;
         }
 
-        var index = Math.Clamp(_firstRow, 0, layout.MaximumFirstRow(apps.Length)) * layout.Columns + tile;
-        return index < apps.Length ? apps[index] : null;
+        var grid = AppGrid(layout);
+        return grid.HitApp(FirstAppRow(grid), x, y);
+    }
+
+    internal DashboardApp? AppAt(DashboardLayout layout, int x, int y) => HitApp(layout, x, y)?.App;
+
+    internal (string Section, Rect Bounds)? AppSectionAt(DashboardLayout layout, int x, int y)
+    {
+        if ((layout.Compact && Page != DashboardPage.Applications) || !layout.Applications.Contains(x, y))
+        {
+            return null;
+        }
+        var grid = AppGrid(layout);
+        return grid.HitSection(FirstAppRow(grid), x, y);
     }
 
     internal Rect HoverTile(DashboardLayout layout, (int X, int Y) pointer) =>
-        AppAt(layout, pointer.X, pointer.Y) is not null ? layout.Tile(layout.TileAt(pointer.X, pointer.Y)) : default;
+        HitApp(layout, pointer.X, pointer.Y)?.Bounds ?? default;
 
     internal bool UpdateAt(DashboardLayout layout, int x, int y)
     {
@@ -232,9 +320,9 @@ internal sealed class Dashboard
     internal (string Text, Rect Anchor)? TitleAt(DashboardLayout layout, (int X, int Y) point)
     {
         if (_menu is not null) return null;
-        if (AppAt(layout, point.X, point.Y) is { } app)
+        if (HitApp(layout, point.X, point.Y) is { } hit)
         {
-            var tile = layout.Tile(layout.TileAt(point.X, point.Y));
+            var (app, tile) = hit;
             var width = tile.W - 10;
             var name = app.Name;
             if (ShellText.Measure(name, 14).Width <= width) return null;
@@ -294,25 +382,25 @@ internal sealed class Dashboard
         new DockLabel(text, new Rect(x, y, width, 28)).Draw(pixels, stride, scale, damage);
     }
 
-    internal void MoveSelection(DashboardLayout layout, int amount)
+    internal void MoveSelection(DashboardLayout layout, int horizontal, int vertical)
     {
-        if (_apps is not { Length: > 0 } apps || layout.PageSize == 0 ||
-            (layout.Compact && Page != DashboardPage.Applications))
+        if (layout.Compact && Page != DashboardPage.Applications)
         {
             return;
         }
 
         _menu = null;
-        _keyboardIndex = _keyboardIndex < 0
-            ? Math.Min(_firstRow * layout.Columns, apps.Length - 1)
-            : Math.Clamp(_keyboardIndex + amount, 0, apps.Length - 1);
-        var selectedRow = _keyboardIndex / layout.Columns;
-        _firstRow = Math.Clamp(_firstRow, Math.Max(0, selectedRow - layout.Rows + 1),
-            Math.Min(selectedRow, layout.MaximumFirstRow(apps.Length)));
+        var grid = AppGrid(layout);
+        var first = FirstAppRow(grid);
+        var selected = grid.MoveSelection(_keyboardIndex, first, horizontal, vertical);
+        _keyboardIndex = selected;
+        if (selected >= 0)
+        {
+            _firstRow = grid.Reveal(first, selected);
+        }
     }
 
-    internal DashboardApp? SelectedApp => _apps is { } apps && _keyboardIndex >= 0 && _keyboardIndex < apps.Length
-        ? apps[_keyboardIndex] : null;
+    internal DashboardApp? SelectedApp(DashboardLayout layout) => AppGrid(layout).AppAt(_keyboardIndex);
 
     internal string? WeatherLinkAt(DashboardLayout layout, int x, int y)
     {
@@ -415,8 +503,9 @@ internal sealed class Dashboard
         }
         var active = Widgets.Active;
         settings = active.Settings ?? settings;
+        var appGrid = AppGrid(layout);
         var frame = new DashboardWidgetFrame(width, height, stride, scale, damage, layout, pointer,
-            new(_apps, _firstRow, _keyboardIndex, _menu, _icon), Weather.View, Calendar, [],
+            new(appGrid, FirstAppRow(appGrid), _keyboardIndex, _menu, _icon), Weather.View, Calendar, [],
             _notificationOffset, settings, SettingsPanel(layout, settings));
         Paint(active, DashboardPage.Applications, layout.Applications, pixels, frame, page);
         Paint(active, DashboardPage.Weather, layout.Weather, pixels, frame, page);

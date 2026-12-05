@@ -7,10 +7,11 @@ internal sealed record TaskbarGeneration(ITaskbarModule Module, ISettingsPanel S
 {
     internal const string AssemblyFile = "Atomic.Taskbar.dll";
     internal string BuildLabel => BuildId is { } id ? $"Build {id[..12]}" : "Built-in";
+    internal IVolumePopupRenderer VolumePopupRenderer { get; } = Module.CreateVolumePopupRenderer() ?? new VolumePopupRenderer();
 
     // Keep the previous contract's module available to a compositor that
     // is still running while a full release is published for its next login.
-    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", "v4", AssemblyFile);
+    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", "v5", AssemblyFile);
 
     internal static string InstalledBuild(string path)
     {

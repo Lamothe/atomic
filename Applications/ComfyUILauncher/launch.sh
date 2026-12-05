@@ -23,7 +23,7 @@ printf '\n%s ComfyUI %s\n' "$(date -Is)" "${1:-update}"
 
 notify() {
     printf '%s\n' "$1"
-    notify-send -a ComfyUI 'ComfyUI' "$1" 9>&- || true
+    notify-send -a 'ATOMIC ComfyUI Launcher' 'ATOMIC ComfyUI Launcher' "$1" 9>&- || true
 }
 
 ready() {

@@ -163,6 +163,11 @@ internal sealed class GtkViewerHost : IDisposable
         _top = gtk_window_new(0);
         _header = gtk_header_bar_new();
         gtk_header_bar_set_show_close_button(_header, 1);
+        if (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP")?.Split(':').Contains("ATOMIC") == true ||
+            Environment.GetEnvironmentVariable("ATOMIC_SERVER_DECORATIONS") == "1")
+        {
+            gtk_header_bar_set_decoration_layout(_header, ":minimize,close");
+        }
         gtk_window_set_titlebar(_top, _header);
         SetTitle(title);
         var size = _window.Size;
@@ -515,6 +520,7 @@ internal sealed class GtkViewerHost : IDisposable
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern void gtk_window_unfullscreen(nint window);
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern nint gtk_header_bar_new();
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern void gtk_header_bar_set_title(nint bar, [MarshalAs(UnmanagedType.LPUTF8Str)] string title);
+    [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern void gtk_header_bar_set_decoration_layout(nint bar, [MarshalAs(UnmanagedType.LPUTF8Str)] string layout);
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern void gtk_header_bar_set_show_close_button(nint bar, int show);
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern void gtk_header_bar_pack_end(nint bar, nint child);
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern nint gtk_button_new_from_icon_name([MarshalAs(UnmanagedType.LPUTF8Str)] string name, int size);

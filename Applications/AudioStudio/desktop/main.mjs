@@ -1,4 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, session } from 'electron';
+import { app, dialog, ipcMain, protocol, session } from 'electron';
+import { keepAppProfile } from '../../Shared/profile.mjs';
+import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -8,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 const scheme = 'studio';
 const origin = 'studio://app';
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
+keepAppProfile('Audio Studio');
 protocol.registerSchemesAsPrivileged([{
   scheme,
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
@@ -48,7 +51,7 @@ function startBackend(token) {
       clearTimeout(timer);
       const failure = new Error(`The .NET backend exited (${signal ?? code}).`);
       if (!ready) reject(failure);
-      else if (!quitting) dialog.showErrorBox('Audio Studio storage unavailable', failure.message + ' Restart Audio Studio to reconnect.');
+      else if (!quitting) dialog.showErrorBox('ATOMIC Studio storage unavailable', failure.message + ' Restart ATOMIC Studio to reconnect.');
     });
     lines.on('line', line => {
       const match = /^AUDIO_STUDIO_READY (http:\/\/127\.0\.0\.1:\d+)$/.exec(line);
@@ -64,17 +67,13 @@ function startBackend(token) {
 }
 
 function createWindow() {
-  const window = new BrowserWindow({
-    title: 'Audio Studio',
+  const window = createAppWindow({
+    title: app.getName(),
     width: 1440,
     height: 900,
     minWidth: 780,
     minHeight: 580,
     backgroundColor: '#121212',
-    ...(process.platform === 'linux' ? {
-      titleBarStyle: 'hidden',
-      titleBarOverlay: { color: '#121212', symbolColor: '#e0e0e0', height: 32 },
-    } : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(root, 'desktop/preload.cjs'),
@@ -83,7 +82,7 @@ function createWindow() {
       nodeIntegration: false,
       backgroundThrottling: false,
     },
-  });
+  }, { origin, symbolColor: '#e0e0e0' });
   window.removeMenu();
   mainWindow = window;
   let closePending = false;
@@ -141,7 +140,7 @@ async function launch() {
         signal: request.signal,
       });
     } catch (error) {
-      console.error('Audio Studio backend request failed', error);
+      console.error('ATOMIC Studio backend request failed', error);
       return new Response(null, { status: 503 });
     }
   });
@@ -182,7 +181,7 @@ if (!app.requestSingleInstanceLock()) {
     backend?.stdin.end();
   });
   app.whenReady().then(launch).catch(error => {
-    dialog.showErrorBox('Audio Studio could not start', error.message);
+    dialog.showErrorBox('ATOMIC Studio could not start', error.message);
     app.quit();
   });
 }

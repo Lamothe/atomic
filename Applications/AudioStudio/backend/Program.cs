@@ -13,7 +13,7 @@ internal static class Program
     {
         const string owner = "desktop";
         var token = Environment.GetEnvironmentVariable("AUDIO_STUDIO_TOKEN")
-            ?? throw new InvalidOperationException("Start the backend through the Audio Studio desktop app.");
+            ?? throw new InvalidOperationException("Start the backend through the ATOMIC Studio desktop app.");
         var tokenBytes = Encoding.UTF8.GetBytes(token);
         var stateDirectory = Environment.GetEnvironmentVariable("AUDIO_STUDIO_STATE")
             ?? throw new InvalidOperationException("No project directory was supplied.");
@@ -57,7 +57,7 @@ internal static class Program
                 };
                 if (status == 500)
                 {
-                    app.Logger.LogError(error, "Audio Studio request failed");
+                    app.Logger.LogError(error, "ATOMIC Studio request failed");
                 }
                 context.Response.StatusCode = status;
                 if (error is CaptureException) await context.Response.WriteAsJsonAsync(new { message = error.Message });
@@ -70,6 +70,19 @@ internal static class Program
 
         var api = app.MapGroup("/api/audio-studio");
         api.MapGet("/capture/sources", (NativeCapture capture, CancellationToken ct) => capture.SourcesAsync(ct));
+        api.MapGet("/capture/mixer", (CancellationToken ct) => CaptureMixer.ReadAsync(ct));
+        api.MapPut("/capture/mixer/route", async (CaptureRoute route, CancellationToken ct) =>
+        {
+            await CaptureMixer.SetRouteAsync(route, ct);
+            return Results.NoContent();
+        });
+        api.MapPut("/capture/mixer/gain", async (CaptureGain gain, CancellationToken ct) =>
+        {
+            await CaptureMixer.SetGainAsync(gain, ct);
+            return Results.NoContent();
+        });
+        api.MapGet("/capture/monitor", (string source, int rate, NativeCapture capture, HttpContext context) =>
+            capture.MonitorAsync(source, rate, context.Response, context.RequestAborted));
         api.MapPost("/capture", async (CaptureRequest request, NativeCapture capture, CancellationToken ct) =>
             Results.Ok(new { id = await capture.StartAsync(owner, request, ct) }));
         api.MapGet("/capture/{id:guid}", (Guid id, NativeCapture capture) => Results.Ok(new { finished = capture.IsFinished(id) }));

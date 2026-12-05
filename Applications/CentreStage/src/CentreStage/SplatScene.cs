@@ -17,7 +17,7 @@ internal static class SplatScene
         var windowOptions = WindowOptions.Default with
         {
             Size = new Vector2D<int>(1280, (int)MathF.Round(1280 / aspect)),
-            Title = $"Centre Stage • {Path.GetFileName(path)} • WASD move · drag look · R reset",
+            Title = $"{Program.AppName} • {Path.GetFileName(path)} • WASD move · drag look · R reset",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core,
                 ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
             IsVisible = capture is null,

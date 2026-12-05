@@ -1,4 +1,6 @@
-import { app, BrowserWindow, dialog, protocol, session } from "electron";
+import { app, dialog, protocol, session } from "electron";
+import { keepAppProfile } from '../../Shared/profile.mjs';
+import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
@@ -13,7 +15,7 @@ let backend;
 let window;
 let quitting = false;
 
-app.setName("Home Theatre");
+keepAppProfile('Home Theatre');
 protocol.registerSchemesAsPrivileged([{
   scheme,
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
@@ -46,7 +48,7 @@ function startBackend(token) {
       const error = new Error(`The .NET backend exited (${signal ?? code}).`);
       if (!ready) reject(error);
       else if (!quitting) {
-        dialog.showErrorBox("Home Theatre backend stopped", error.message);
+        dialog.showErrorBox("ATOMIC Videos backend stopped", error.message);
         app.quit();
       }
     });
@@ -85,7 +87,7 @@ async function launch() {
         signal: request.signal,
       });
     } catch (error) {
-      if (!request.signal.aborted) console.error("Home Theatre backend request failed", error);
+      if (!request.signal.aborted) console.error("ATOMIC Videos backend request failed", error);
       return new Response(null, { status: 503 });
     }
   });
@@ -97,21 +99,17 @@ async function launch() {
     canEnterFullscreen(contents, permission, details.isMainFrame, details.requestingUrl ?? requestingOrigin));
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
     callback(canEnterFullscreen(contents, permission, details.isMainFrame, details.requestingUrl)));
-  window = new BrowserWindow({
-    title: "Home Theatre",
+  window = createAppWindow({
+    title: app.getName(),
     icon: join(root, "desktop/home-theatre.png"),
     width: 1440,
     height: 900,
     minWidth: 640,
     minHeight: 480,
     backgroundColor: chromeBackground,
-    ...(process.platform === 'linux' ? {
-      titleBarStyle: 'hidden',
-      titleBarOverlay: { color: chromeBackground, symbolColor: '#eef4fc', height: 32 },
-    } : {}),
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
-  });
+  }, { origin, symbolColor: '#eef4fc', reload: true });
   window.removeMenu();
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", event => event.preventDefault());
@@ -133,7 +131,7 @@ if (!app.requestSingleInstanceLock()) {
     backend?.stdin.end();
   });
   app.whenReady().then(launch).catch(error => {
-    dialog.showErrorBox("Home Theatre could not start", error.message);
+    dialog.showErrorBox("ATOMIC Videos could not start", error.message);
     app.quit();
   });
 }

@@ -14,7 +14,7 @@ stage="$(mktemp -d "$publish/.taskbar-XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 "${DOTNET:-dotnet}" build "$root/src/Atomic.Taskbar/Atomic.Taskbar.csproj" \
     -c Release -o "$stage" -p:AtomicHostDirectory="$publish" --nologo
-module_dir="$publish/modules/v4"
+module_dir="$publish/modules/v5"
 mkdir -p "$module_dir"
 mv -f "$stage/Atomic.Taskbar.dll" "$module_dir/Atomic.Taskbar.dll"
 echo "Published the taskbar module to $module_dir"

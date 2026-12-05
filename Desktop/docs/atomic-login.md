@@ -6,6 +6,8 @@ The desktop publishes its current wallpaper to `/var/cache/atomic/login-wallpape
 
 The login screen uses the connected monitor’s preferred mode and ATOMIC’s automatic scale. On a 3840×2160 panel, 2× scale gives the login controls the same proportions as on a 1920×1080 display.
 
+Input handover events from the desktop and greeter are recorded in the system journal, including device grabs, release failures, and retries. Inspect the current boot with `journalctl -b -t atomic-input-handover` (administrator access may be needed). The log contains device names and paths, not keystrokes or passwords.
+
 ## Fedora setup
 
 From the `Desktop/` directory, pass a local wallpaper to the installer.

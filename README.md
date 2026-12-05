@@ -15,7 +15,7 @@ cd atomic
 
 Reboot when the installer finishes to sign in through the ATOMIC greeter. Use `./install.sh` to install or rebuild the suite while keeping the current boot target and login manager. Use `./install.sh --stage /tmp/atomic-stage` to build a standalone install tree with the prerequisites already available.
 
-The installer builds the current checkout as your user, including local changes, and switches the installed launchers to the completed build under `/usr/local/lib/atomic-suite`. It provisions .NET 10, Node.js 24, the Fedora desktop prerequisites, and Slicer's CuraEngine with its printer definitions. Home Theatre uses FFmpeg with H.264 encoding from RPM Fusion Free if the system is missing that encoder. Its installed profile reads `settings.local.json` from `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/home-theatre`.
+The installer builds the current checkout as your user, including local changes, and switches the installed launchers to the completed build under `/usr/local/lib/atomic-suite`. It provisions .NET 10, Node.js 24, the Fedora desktop prerequisites, and Slicer's CuraEngine with its printer definitions. ATOMIC Videos uses FFmpeg with H.264 encoding from RPM Fusion Free if the system is missing that encoder. Its installed profile reads `settings.local.json` from `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/home-theatre`.
 
 ComfyUI uses an existing configured installation in `~/Projects/ComfyUI` when present. Otherwise the installer provisions a CPU environment under `${XDG_DATA_HOME:-$HOME/.local/share}/atomic/comfyui`. Add your model files and workflows there.
 
@@ -26,14 +26,17 @@ The greeter uses Fedora's `greetd` and PAM. **Ctrl+Alt+Esc** opens the text logi
 | Project | Source | Purpose |
 | --- | --- | --- |
 | [ATOMIC Desktop](Desktop/README.md) | `Desktop/` | Wayland desktop environment and compositor |
-| [Audio Studio](Applications/AudioStudio/README.md) | `Applications/AudioStudio/` | Audio recording and editing |
-| [Home Theatre](Applications/HomeTheatre/README.md) | `Applications/HomeTheatre/` | Movie and TV playback |
+| [ATOMIC Downloader](Applications/Swarm/README.md) | `Applications/Swarm/` | BitTorrent downloads and transfers |
+| [ATOMIC Studio](Applications/AudioStudio/README.md) | `Applications/AudioStudio/` | Audio recording and editing |
+| [ATOMIC Videos](Applications/HomeTheatre/README.md) | `Applications/HomeTheatre/` | Movie and TV playback |
 | [ATOMIC Slicer](Applications/Slicer/README.md) | `Applications/Slicer/` | STL layout and G-code export for the Creality Ender-5 Pro |
-| [Centre Stage](Applications/CentreStage/README.md) | `Applications/CentreStage/` | 3D model viewing and rendering |
-| [ComfyUI Launcher](Applications/ComfyUILauncher/README.md) | `Applications/ComfyUILauncher/` | Starts ComfyUI and opens it in a browser |
-| [Smart Home](Applications/SmartHome/README.md) | `Applications/SmartHome/` | IKEA Dirigera controls and automation |
-| [Katana](Applications/Katana/README.md) | `Applications/Katana/` | BOSS Katana Artist editor and preset library |
+| [ATOMIC 3D Viewer](Applications/CentreStage/README.md) | `Applications/CentreStage/` | 3D model viewing and rendering |
+| [ATOMIC ComfyUI Launcher](Applications/ComfyUILauncher/README.md) | `Applications/ComfyUILauncher/` | Starts ComfyUI and opens it in a browser |
+| [ATOMIC Home](Applications/SmartHome/README.md) | `Applications/SmartHome/` | IKEA Dirigera controls and automation |
+| [ATOMIC Katana](Applications/Katana/README.md) | `Applications/Katana/` | BOSS Katana Artist editor and preset library |
 
 The development launcher expects the checkout at `~/Projects/atomic`. Desktop builds and tests use `Desktop/Atomic.slnx`.
 
 First-party .NET namespaces use `Atomic.Desktop` for the desktop and `Atomic.<App>` for each application, with subnamespaces such as `Atomic.Desktop.Compositor` and `Atomic.Katana.Core`.
+
+The Electron apps share [window chrome](Applications/Shared/WindowChrome/window.mjs). Each app supplies its colours and window settings. On ATOMIC, the library draws minimise and close controls in the app canvas. ATOMIC 3D Viewer uses the same control layout in its GTK header. ATOMIC ComfyUI Launcher opens in the user's browser and uses that browser's window controls.

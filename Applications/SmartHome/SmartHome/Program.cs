@@ -63,7 +63,7 @@ internal static class Program
         var token = Environment.GetEnvironmentVariable("SMART_HOME_DESKTOP_TOKEN");
         if (token?.Length != 64)
         {
-            Console.Error.WriteLine("Start the backend through Smart Home Desktop.");
+            Console.Error.WriteLine("Start the backend through ATOMIC Home.");
             return 2;
         }
         var expectedToken = Encoding.UTF8.GetBytes(token);

@@ -56,3 +56,33 @@ export const captureFinished = async (id: string): Promise<boolean> =>
   ((await (await request(`capture/${id}`)).json()) as { finished: boolean }).finished;
 export const stopCapture = async (id: string): Promise<CaptureTake> =>
   (await request(`capture/${id}/stop`, { method: 'POST' })).json();
+
+export interface CaptureInput {
+  name: string;
+  label: string;
+  activePort: string | null;
+  ports: { name: string; label: string }[];
+  percent: number | null;
+}
+
+export interface CaptureMixerState { defaultSource: string; inputs: CaptureInput[] }
+
+export const readCaptureMixer = async (): Promise<CaptureMixerState> => (await request('capture/mixer')).json();
+function changeCaptureMixer(path: string, body: object): Promise<Response> {
+  return request(`capture/mixer/${path}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+export const setCaptureGain = (source: string, percent: number): Promise<Response> =>
+  changeCaptureMixer('gain', { source, percent });
+export const setCaptureRoute = (source: string, port: string | null, makeDefault: boolean): Promise<Response> =>
+  changeCaptureMixer('route', { source, port, makeDefault });
+
+export async function streamMonitor(source: string, rate: number, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  const query = new URLSearchParams({ source, rate: String(rate) });
+  const response = await request(`capture/monitor?${query}`, { signal });
+  if (!response.body) throw new Error('No live audio stream was returned.');
+  return response.body;
+}

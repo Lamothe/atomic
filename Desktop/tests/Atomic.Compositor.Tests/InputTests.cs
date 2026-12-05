@@ -418,8 +418,10 @@ public class InputTests
         Assert.Equal(0u, modifiers.Arguments[3].AsUInt32());
     }
 
-    [Fact]
-    public void AltF4_SendsCloseToTheFocusedWindow()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AltF4_SendsCloseToTheFocusedWindow(bool focusPopup)
     {
         using var harness = new Harness();
         harness.BindXdg();
@@ -427,8 +429,16 @@ public class InputTests
         harness.Client.SendRequest(20, "wl_seat", "get_keyboard", WireArgument.NewId(21));
         harness.Client.RegisterObject(21, "wl_keyboard");
         harness.RoundTrip();
-        harness.ClickAt(950, 530);
-        harness.Client.ReadUntil(21, "enter");
+        if (focusPopup)
+        {
+            var popup = harness.MapPopup(11);
+            harness.Seat.SetKeyboardFocus(popup, []);
+        }
+        else
+        {
+            harness.ClickAt(950, 530);
+        }
+        Assert.Equal(focusPopup ? 15u : 8u, harness.Client.ReadUntil(21, "enter").Arguments[1].AsObject());
 
         harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyLeftAlt, InputConstants.KeyPressed));
         harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyF4, InputConstants.KeyPressed));

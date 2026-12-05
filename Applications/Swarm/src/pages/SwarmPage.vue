@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import swarmMark from '../assets/swarm.png';
+import downloaderIcon from '../../desktop/swarm.png';
 import { api } from '../services/api';
 import {
   formatBytes,
@@ -71,7 +71,7 @@ async function refresh(): Promise<void> {
   }
   catch (error)
   {
-    showNotice(error instanceof Error ? error.message : 'Could not reach the Swarm backend.', true);
+    showNotice(error instanceof Error ? error.message : 'Could not reach the ATOMIC Downloader backend.', true);
   }
 }
 
@@ -297,7 +297,7 @@ async function saveSettings(): Promise<void> {
       uploadLimit: Math.round((settingsDraft.value.uploadLimit ?? 0) * 1024),
     });
     settingsDialog.value?.close();
-    showNotice('Swarm settings saved.');
+    showNotice('ATOMIC Downloader settings saved.');
   }
   catch (error)
   {
@@ -349,9 +349,9 @@ onUnmounted(() => {
   <div class="swarm-app">
     <header class="app-header">
       <div class="brand">
-        <img class="brand-mark" :src="swarmMark" alt="">
+        <img class="brand-mark" :src="downloaderIcon" alt="">
         <div>
-          <h1>Swarm</h1>
+          <h1>ATOMIC Downloader</h1>
           <p>Peer-to-peer transfers</p>
         </div>
       </div>
@@ -555,7 +555,7 @@ onUnmounted(() => {
 
     <dialog ref="settingsDialog" aria-labelledby="settings-title">
       <form method="dialog" class="dialog-form" @submit.prevent="saveSettings">
-        <h2 id="settings-title">Swarm settings</h2>
+        <h2 id="settings-title">ATOMIC Downloader settings</h2>
         <label class="field">Download folder
           <input v-model="settingsDraft.downloadDirectory" type="text" spellcheck="false">
         </label>
@@ -582,7 +582,7 @@ onUnmounted(() => {
     <dialog ref="removeDialog" aria-labelledby="remove-title">
       <form method="dialog" class="dialog-form" @submit.prevent="removeSelected">
         <h2 id="remove-title">Remove this transfer?</h2>
-        <p class="hint">The torrent itself is always removed from Swarm.</p>
+        <p class="hint">The torrent itself is always removed from ATOMIC Downloader.</p>
         <label class="check"><input v-model="removeData" type="checkbox"> Also delete downloaded files from disk</label>
         <div class="dialog-actions">
           <button class="btn" type="button" @click="removeDialog?.close()">Cancel</button>
@@ -603,7 +603,7 @@ onUnmounted(() => {
   padding: 14px 18px 12px; border-bottom: 1px solid var(--border); background: var(--bg-raised);
 }
 .brand { display: flex; align-items: center; gap: 12px; }
-.brand-mark { width: 42px; height: 42px; border-radius: 11px; border: 1px solid var(--swarm-accent-edge); }
+.brand-mark { width: 42px; height: 42px; flex: none; }
 .brand h1 { margin: 0; font-size: 20px; letter-spacing: .01em; color: var(--text-strong); }
 .brand p { margin: 2px 0 0; font-size: 11px; color: var(--text-muted); letter-spacing: .06em; text-transform: uppercase; }
 .live-rates { display: flex; gap: 8px; margin-left: auto; }

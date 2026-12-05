@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launch Centre Stage on X11/XWayland when a display is available.
+# Launch ATOMIC 3D Viewer on X11/XWayland when a display is available.
 #
 # Under native Wayland the compositor ignores placement hints and decides at
 # map time where the window lives and which monitor a double-click maximise

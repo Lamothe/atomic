@@ -31,53 +31,41 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
 
     public void Draw(Span<byte> pixels, in DashboardWidgetFrame frame)
     {
-        var (width, height, stride, scale, damage, layout, pointer, _, _, _, _, _, _, _) = frame;
-        var grid = layout.Applications;
-        DrawGlass(pixels, stride, scale, grid, damage);
-        var apps = frame.Apps.Items;
-        if (apps is null || apps.Length == 0)
+        var (width, height, stride, scale, damage, layout, _, state, _, _, _, _, _, _) = frame;
+        var panel = layout.Applications;
+        var grid = state.Grid;
+        DrawGlass(pixels, stride, scale, panel, damage);
+        var apps = grid.Catalog.Apps;
+        if (apps is null || (apps.Length == 0 && grid.Catalog.Sections.Length == 0))
         {
             Label(pixels, stride, scale, apps is null ? "Loading apps…" : "No apps found",
-                grid.X + 18, grid.Y + 18, 15);
+                panel.X + 18, panel.Y + 18, 15);
             return;
         }
 
-        var firstRow = Math.Clamp(frame.Apps.FirstRow, 0, layout.MaximumFirstRow(apps.Length));
-        var first = firstRow * layout.Columns;
-        var count = Math.Min(layout.PageSize, apps.Length - first);
-        for (var index = 0; index < count; index++)
+        var first = state.FirstRow;
+        foreach (var row in grid.VisibleRows(first))
         {
-            var tile = layout.Tile(index);
-            if (!damage.Intersects(tile.ToDamage(scale)))
+            if (grid.Heading(row, first) is { } heading && damage.Intersects(heading.Bounds.ToDamage(scale)))
             {
-                continue;
+                DrawSectionHeading(pixels, frame, heading.Title, heading.Section is not null, heading.Bounds);
             }
-            var app = apps[first + index];
-            var hover = pointer is { } mouse && tile.Contains(mouse.X, mouse.Y);
-            if (hover || first + index == frame.Apps.SelectedIndex)
+            var rowApps = grid.AppsInRow(row);
+            for (var column = 0; column < rowApps.Length; column++)
             {
-                Chrome.BlendRoundedRect(pixels, stride, tile, 13, hover ? 0x12FFFFFFu : 0x25FFFFFFu, scale, damage);
+                var tile = grid.Tile(row, column, first);
+                if (damage.Intersects(tile.ToDamage(scale)))
+                {
+                    DrawAppTile(pixels, frame, rowApps[column], tile, grid.AppIndex(row, column) == state.SelectedIndex);
+                }
             }
-
-            const int iconSize = 47;
-            var contentTop = tile.Y + (tile.H - 96) / 2;
-            var icon = new Rect(tile.X + (tile.W - iconSize) / 2, contentTop + 10, iconSize, iconSize);
-            if (frame.Apps.Icon(app.Icon, iconSize * scale) is { } art)
-            {
-                art.Draw(pixels, width, height, stride, icon.Scaled(scale));
-            }
-            else
-            {
-                Chrome.FillRoundedRect(pixels, width, height, stride, icon, 11, 0xFF344759, scale);
-                CenteredLabel(pixels, stride, scale, char.ToUpperInvariant(app.Name[0]).ToString(), icon, 20, Accent);
-            }
-            DrawAppName(pixels, stride, scale, app.Name, new Rect(tile.X + 5, contentTop + 61, tile.W - 10, 35));
         }
 
-        var track = new Rect(grid.X + grid.W - 9, grid.Y + 8, 4, grid.H - 16);
-        DrawScrollBar(pixels, stride, scale, damage, track, layout.Rows, layout.MaximumFirstRow(apps.Length) + layout.Rows, firstRow);
+        var track = new Rect(panel.X + panel.W - 9, panel.Y + 8, 4, grid.ViewportHeight);
+        DrawScrollBar(pixels, stride, scale, damage, track, grid.ViewportHeight,
+            grid.ViewportHeight + grid.ScrollOffset(grid.MaximumFirstRow), grid.ScrollOffset(first));
 
-        if (frame.Apps.Menu is { } menu)
+        if (state.Menu is { } menu)
         {
             var box = menu.Bounds;
             Chrome.FillRoundedRect(pixels, width, height, stride, box, 10, 0xFF67707D, scale);
@@ -89,6 +77,54 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
                 DrawMenuRow(pixels, frame, menu.Row(index), item.Label, item.Activate is not null);
             }
         }
+    }
+
+    private static void DrawSectionHeading(Span<byte> pixels, in DashboardWidgetFrame frame, string title, bool editable, Rect bounds)
+    {
+        const int em = 14;
+        var titleWidth = Math.Max(0, bounds.W - (editable ? 56 : 20));
+        var text = ShellText.Fit(title, em, titleWidth);
+        var width = ShellText.Measure(text, em).Width;
+        var lineStart = bounds.X + 18 + width;
+        var lineEnd = bounds.X + bounds.W - (editable ? 34 : 6);
+        var line = new Rect(lineStart, bounds.Y + bounds.H / 2, Math.Max(0, lineEnd - lineStart), 1);
+        Chrome.BlendRoundedRect(pixels, frame.Stride, line, 0, 0x42FFFFFF, frame.Scale, frame.Damage);
+        CenteredLabel(pixels, frame.Stride, frame.Scale, text, bounds with { X = bounds.X + 7, W = width }, em, Secondary);
+        if (editable)
+        {
+            var button = DashboardAppGrid.HeadingMenuButton(bounds);
+            Chrome.BlendRoundedRect(pixels, frame.Stride, button, 7, 0x12FFFFFF, frame.Scale, frame.Damage);
+            for (var offset = -5; offset <= 5; offset += 5)
+            {
+                var dot = new Rect(button.X + button.W / 2 + offset - 1, button.Y + button.H / 2 - 1, 3, 3);
+                Chrome.BlendRoundedRect(pixels, frame.Stride, dot, 1, 0xD4FFFFFF, frame.Scale, frame.Damage);
+            }
+        }
+    }
+
+    private static void DrawAppTile(Span<byte> pixels, in DashboardWidgetFrame frame, DashboardApp app, Rect tile, bool selected)
+    {
+        var (width, height, stride, scale, damage, _, pointer, state, _, _, _, _, _, _) = frame;
+        var hover = pointer is { } mouse && tile.Contains(mouse.X, mouse.Y);
+        if (hover || selected)
+        {
+            Chrome.BlendRoundedRect(pixels, stride, tile, 13, hover ? 0x12FFFFFFu : 0x25FFFFFFu, scale, damage);
+        }
+
+        var iconSize = Math.Min(47, tile.H - 44);
+        var contentTop = tile.Y + Math.Max(0, (tile.H - iconSize - 49) / 2);
+        var iconTop = contentTop + Math.Min(10, tile.H - iconSize - 39);
+        var icon = new Rect(tile.X + (tile.W - iconSize) / 2, iconTop, iconSize, iconSize);
+        if (state.Icon(app.Icon, iconSize * scale) is { } art)
+        {
+            art.Draw(pixels, width, height, stride, icon.Scaled(scale));
+        }
+        else
+        {
+            Chrome.FillRoundedRect(pixels, width, height, stride, icon, 11, 0xFF344759, scale);
+            CenteredLabel(pixels, stride, scale, char.ToUpperInvariant(app.Name[0]).ToString(), icon, 20, Accent);
+        }
+        DrawAppName(pixels, stride, scale, app.Name, new Rect(tile.X + 5, iconTop + iconSize + 4, tile.W - 10, 35));
     }
 
     private static void DrawMenuRow(Span<byte> pixels, in DashboardWidgetFrame frame, Rect row, string label, bool enabled)

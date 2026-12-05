@@ -14,10 +14,10 @@ internal static class Program
     {
         var token = Environment.GetEnvironmentVariable("SWARM_TOKEN");
         if (token is null || token.Length < 32)
-            throw new InvalidOperationException("Launch the backend through Swarm Desktop.");
+            throw new InvalidOperationException("Launch the backend through ATOMIC Downloader.");
         var tokenBytes = Encoding.UTF8.GetBytes(token);
         var stateDirectory = Environment.GetEnvironmentVariable("SWARM_STATE")
-            ?? throw new InvalidOperationException("No Swarm state directory was supplied.");
+            ?? throw new InvalidOperationException("No ATOMIC Downloader state directory was supplied.");
         var rendererDirectory = Environment.GetEnvironmentVariable("SWARM_RENDERER")
             ?? throw new InvalidOperationException("No renderer directory was supplied.");
 
@@ -58,7 +58,7 @@ internal static class Program
                     _ => StatusCodes.Status500InternalServerError
                 };
                 if (status == StatusCodes.Status500InternalServerError)
-                    app.Logger.LogError(error, "Swarm request failed");
+                    app.Logger.LogError(error, "ATOMIC Downloader request failed");
                 await Results.Json(new { error = error.Message }, statusCode: status).ExecuteAsync(context);
             }
         });

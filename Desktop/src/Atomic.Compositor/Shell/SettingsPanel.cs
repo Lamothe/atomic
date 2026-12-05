@@ -30,6 +30,8 @@ internal sealed class SettingsPanel : ISettingsPanel
     private const int ActionHeight = 56;
     private const int LabelEm = 12;
     private const int SliderLabelEm = 13;
+    private const int ReloadFeedbackMilliseconds = 450;
+    private const int ReopenedModules = -2;
 
     private static readonly (string Label, PowerGlyph Glyph)[] Actions =
     [
@@ -46,7 +48,7 @@ internal sealed class SettingsPanel : ISettingsPanel
     private readonly AudioLevel[] _levels = [new(50, false), new(50, false)];
     private readonly long[] _levelGenerations = new long[SliderCount];
     private AudioEndpoint? _dragging;
-    private readonly Queue<(AudioEndpoint Endpoint, VolumeShortcut Shortcut)> _volumeShortcuts = new();
+    private readonly Queue<(AudioEndpoint Endpoint, VolumeShortcut Shortcut, Action<AudioLevel>? ShowLevel)> _volumeShortcuts = new();
     private bool _processingVolumeShortcuts;
 
     public ResolutionPicker? Resolution { get; set; }
@@ -55,6 +57,8 @@ internal sealed class SettingsPanel : ISettingsPanel
     public TaskbarModuleControls? Modules { get; set; }
 
     private volatile bool _modulesOpen;
+    private volatile int _pressedReload = -1;
+    private ReloadFeedback? _reloadFeedback;
     public bool ModulesOpen => _modulesOpen;
 
     internal SettingsPanel(ISystemActions systemActions, IVolumeControl volume, bool fillWidth = false)
@@ -119,7 +123,9 @@ internal sealed class SettingsPanel : ISettingsPanel
         }
     }
 
-    public void HandleVolumeKey(ushort code, int value)
+    public void HandleVolumeKey(ushort code, int value) => HandleVolumeKey(code, value, null);
+
+    public void HandleVolumeKey(ushort code, int value, Action<AudioLevel>? showLevel)
     {
         if (value == InputConstants.KeyReleased || (code == InputConstants.KeyMute && value != InputConstants.KeyPressed))
         {
@@ -133,10 +139,11 @@ internal sealed class SettingsPanel : ISettingsPanel
             _ => VolumeShortcut.ToggleMute,
         };
 
-        QueueVolumeShortcut(AudioEndpoint.Output, shortcut, value == InputConstants.KeyRepeated);
+        QueueVolumeShortcut(AudioEndpoint.Output, shortcut, value == InputConstants.KeyRepeated, showLevel);
     }
 
-    private void QueueVolumeShortcut(AudioEndpoint endpoint, VolumeShortcut shortcut, bool repeat = false)
+    private void QueueVolumeShortcut(AudioEndpoint endpoint, VolumeShortcut shortcut, bool repeat = false,
+        Action<AudioLevel>? showLevel = null)
     {
         lock (_volumeGate)
         {
@@ -146,7 +153,7 @@ internal sealed class SettingsPanel : ISettingsPanel
                 return;
             }
 
-            _volumeShortcuts.Enqueue((endpoint, shortcut));
+            _volumeShortcuts.Enqueue((endpoint, shortcut, showLevel));
             if (_processingVolumeShortcuts)
             {
                 return;
@@ -162,7 +169,7 @@ internal sealed class SettingsPanel : ISettingsPanel
     {
         while (true)
         {
-            (AudioEndpoint Endpoint, VolumeShortcut Shortcut) command;
+            (AudioEndpoint Endpoint, VolumeShortcut Shortcut, Action<AudioLevel>? ShowLevel) command;
             int index;
             long generation;
             lock (_volumeGate)
@@ -192,6 +199,7 @@ internal sealed class SettingsPanel : ISettingsPanel
                 _levelGenerations[index]++;
             }
 
+            command.ShowLevel?.Invoke(level);
             if (IsOpen)
             {
                 Dirty?.Invoke();
@@ -224,7 +232,7 @@ internal sealed class SettingsPanel : ISettingsPanel
     public void Close()
     {
         IsOpen = false;
-        _modulesOpen = false;
+        CloseModules();
         _outputs.SetActive(false);
         if (Resolution is { } resolution) { resolution.IsOpen = false; }
         lock (_volumeGate)
@@ -240,6 +248,16 @@ internal sealed class SettingsPanel : ISettingsPanel
             Toggle();
         }
         _modulesOpen = true;
+        // A settings module can reload itself and reopen this view on a new
+        // panel instance. The next paint identifies the button under the pointer.
+        ShowReloadFeedback(ReopenedModules);
+    }
+
+    private void CloseModules()
+    {
+        _modulesOpen = false;
+        _pressedReload = -1;
+        Volatile.Write(ref _reloadFeedback, null);
     }
 
     public bool HandleKey(ushort key)
@@ -248,7 +266,7 @@ internal sealed class SettingsPanel : ISettingsPanel
         {
             if (_modulesOpen)
             {
-                _modulesOpen = false;
+                CloseModules();
             }
             else if (Resolution is { IsOpen: true } resolution)
             {
@@ -352,17 +370,23 @@ internal sealed class SettingsPanel : ISettingsPanel
         {
             if (pressed && ModulePicker.Back(panel).Contains(x, y))
             {
-                _modulesOpen = false;
+                CloseModules();
                 Dirty?.Invoke();
             }
-            else if (pressed)
+            else if (pressed && ModulePicker.HitReload(panel, x, y, modules.Choices.Count) is var index && index >= 0)
             {
-                for (var index = 0; index < modules.Choices.Count; index++)
+                Volatile.Write(ref _reloadFeedback, null);
+                _pressedReload = index;
+                Dirty?.Invoke();
+                try
                 {
-                    if (ModulePicker.ReloadButton(panel, index).Contains(x, y))
+                    modules.Choices[index].Reload();
+                }
+                finally
+                {
+                    if (_modulesOpen)
                     {
-                        modules.Choices[index].Reload();
-                        break;
+                        ShowReloadFeedback(index);
                     }
                 }
             }
@@ -390,7 +414,7 @@ internal sealed class SettingsPanel : ISettingsPanel
         if (pressed && Modules is not null && ModulesRow(panel, Resolution is not null).Contains(x, y))
         {
             PointerReleased();
-            OpenModules();
+            _modulesOpen = true;
             Dirty?.Invoke();
             return true;
         }
@@ -441,6 +465,34 @@ internal sealed class SettingsPanel : ISettingsPanel
         {
             _dragging = null;
         }
+
+        if (_pressedReload >= 0)
+        {
+            _pressedReload = -1;
+            Dirty?.Invoke();
+        }
+    }
+
+    private void ShowReloadFeedback(int index)
+    {
+        var feedback = new ReloadFeedback(index);
+        Volatile.Write(ref _reloadFeedback, feedback);
+        Dirty?.Invoke();
+        _ = ClearReloadFeedbackAfterDelay(feedback);
+    }
+
+    private async Task ClearReloadFeedbackAfterDelay(ReloadFeedback feedback)
+    {
+        await Task.Delay(ReloadFeedbackMilliseconds).ConfigureAwait(false);
+        if (Interlocked.CompareExchange(ref _reloadFeedback, null, feedback) == feedback)
+        {
+            Dirty?.Invoke();
+        }
+    }
+
+    private sealed class ReloadFeedback(int index)
+    {
+        internal int Index = index;
     }
 
     public void PointerMoved(int x, Rect clock, int outputWidth, int outputHeight)
@@ -488,7 +540,14 @@ internal sealed class SettingsPanel : ISettingsPanel
         var clipH = pixels.Length / stride;
         if (_modulesOpen && Modules is { } modules)
         {
-            ModulePicker.Draw(pixels, clipW, clipH, stride, scale, panel, pointer, modules, palette);
+            var feedback = Volatile.Read(ref _reloadFeedback);
+            if (feedback is not null && Volatile.Read(ref feedback.Index) == ReopenedModules)
+            {
+                var hovered = pointer is { } point ? ModulePicker.HitReload(panel, point.X, point.Y, modules.Choices.Count) : -1;
+                Interlocked.CompareExchange(ref feedback.Index, hovered, ReopenedModules);
+            }
+            var completed = feedback is null ? -1 : Volatile.Read(ref feedback.Index);
+            ModulePicker.Draw(pixels, clipW, clipH, stride, scale, panel, pointer, modules, palette, _pressedReload, completed);
             return;
         }
 
@@ -593,7 +652,7 @@ internal sealed class SettingsPanel : ISettingsPanel
         DrawSliderShape(pixels, clipW, clipH, stride, new Rect(thumbX - 6, centreY - 6, 12, 12), palette.Text, scale);
     }
 
-    private static void DrawSliderShape(Span<byte> pixels, int width, int height, int stride,
+    internal static void DrawSliderShape(Span<byte> pixels, int width, int height, int stride,
         Rect rect, uint colour, int scale)
     {
         var destination = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(pixels);

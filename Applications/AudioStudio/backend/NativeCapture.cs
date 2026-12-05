@@ -69,10 +69,59 @@ internal sealed class NativeCapture(AudioStudioStore store, IHostApplicationLife
         return [.. sources.OrderBy(source => source.Label, StringComparer.OrdinalIgnoreCase)];
     }
 
+    public async Task MonitorAsync(string name, int rate, HttpResponse response, CancellationToken ct)
+    {
+        if (rate is < 8000 or > 192000) throw new CaptureException("The playback sample rate is unsupported.");
+        var source = await FindSourceAsync(name, ct);
+        using var process = StartRecorder(source, rate);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.ApplicationStopping);
+        var stream = process.StandardOutput.BaseStream;
+        var errors = process.StandardError.ReadToEndAsync(stopping.Token);
+        var stride = source.Channels.Length * 2;
+        var buffer = new byte[Math.Max(1, rate / 100) * stride];
+        try
+        {
+            int count;
+            using (var startup = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token))
+            {
+                startup.CancelAfter(TimeSpan.FromSeconds(6));
+                try { count = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, startup.Token); }
+                catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
+                { throw new CaptureException("No audio arrived from the monitor input."); }
+            }
+
+            if (count == 0)
+            {
+                var diagnostic = (await errors).Trim();
+                throw new CaptureException(diagnostic.Length == 0 ? "No audio arrived from the monitor input." : diagnostic);
+            }
+
+            response.ContentType = "application/octet-stream";
+            while (count > 0)
+            {
+                await response.Body.WriteAsync(buffer.AsMemory(0, count), stopping.Token);
+                await response.Body.FlushAsync(stopping.Token);
+                count = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, stopping.Token);
+            }
+        }
+        finally { Kill(process); }
+    }
+
+    private async Task<CaptureSource> FindSourceAsync(string name, CancellationToken ct) =>
+        (await SourcesAsync(ct)).FirstOrDefault(source => source.Name == name)
+            ?? throw new CaptureException("The selected PipeWire input is unavailable. Refresh the input list.");
+
+    private static Process StartRecorder(CaptureSource source, int sampleRate) => Launch("pw-record", [
+        "--raw", "--format", "s16", "--rate", Number(sampleRate),
+        "--channels", Number(source.Channels.Length), "--channel-map", string.Join(',', source.Channels),
+        "--target", source.Name, "--latency", "20ms",
+        "--properties", "{\"node.dont-fallback\":true,\"node.dont-reconnect\":true,\"stream.dont-remix\":true}",
+        "-"
+    ]);
+
     public async Task<Guid> StartAsync(string userId, CaptureRequest request, CancellationToken cancellationToken)
     {
-        var source = (await SourcesAsync(cancellationToken)).FirstOrDefault(source => source.Name == request.Source)
-            ?? throw new CaptureException("The selected PipeWire input is unavailable. Refresh the input list.");
+        var source = await FindSourceAsync(request.Source, cancellationToken);
         if (request.Channels is not { Length: > 0 and <= 64 } || request.Channels.Distinct().Count() != request.Channels.Length
             || request.Channels.Any(channel => channel < 0 || channel >= source.Channels.Length))
             throw new CaptureException("Choose a different available input channel for each armed track.");
@@ -86,13 +135,7 @@ internal sealed class NativeCapture(AudioStudioStore store, IHostApplicationLife
             if (current is { Completion.IsCompleted: false })
                 throw new CaptureException("A PipeWire recording is already active.");
 
-            var process = Launch("pw-record", [
-                "--raw", "--format", "s16", "--rate", Number(SampleRate),
-                "--channels", Number(source.Channels.Length), "--channel-map", string.Join(',', source.Channels),
-                "--target", source.Name, "--latency", "20ms",
-                "--properties", "{\"node.dont-fallback\":true,\"node.dont-reconnect\":true,\"stream.dont-remix\":true}",
-                "-"
-            ]);
+            var process = StartRecorder(source, SampleRate);
             session = new Session(process);
             session.Completion = CaptureAsync(userId, session, source.Channels.Length, request);
             current = session;
@@ -258,17 +301,17 @@ internal sealed class NativeCapture(AudioStudioStore store, IHostApplicationLife
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
     private static string? Text(JsonElement props, string key) => props.TryGetProperty(key, out var value) ? value.ToString() : null;
 
-    private static Process Launch(string program, string[] arguments)
+    internal static Process Launch(string program, string[] arguments)
     {
         var start = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         // Electron's private API token is only needed by the .NET host.
         start.Environment.Remove("AUDIO_STUDIO_TOKEN");
         try { return Process.Start(start) ?? throw new CaptureException($"Could not start {program}."); }
-        catch (Win32Exception) { throw new CaptureException($"Could not start {program}. Install the PipeWire command-line tools."); }
+        catch (Win32Exception) { throw new CaptureException($"Could not start {program}. Check that {program} is installed."); }
     }
 
-    private static void Kill(Process process)
+    internal static void Kill(Process process)
     {
         if (!process.HasExited)
         {

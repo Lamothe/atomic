@@ -1,4 +1,5 @@
 import { app, dialog, ipcMain, protocol, session, shell } from 'electron';
+import { keepAppProfile } from '../../Shared/profile.mjs';
 import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -19,7 +20,7 @@ let backend;
 let window;
 let quitting = false;
 
-app.setName('Swarm');
+keepAppProfile('Swarm');
 protocol.registerSchemesAsPrivileged([{
   scheme,
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
@@ -52,7 +53,7 @@ function startBackend(token) {
       const error = new Error(`The .NET backend exited (${signal ?? code}).`);
       if (!ready) reject(error);
       else if (!quitting) {
-        dialog.showErrorBox('Swarm backend stopped', `${error.message} Restart Swarm to continue transferring.`);
+        dialog.showErrorBox('ATOMIC Downloader backend stopped', `${error.message} Restart ATOMIC Downloader to continue transferring.`);
         app.quit();
       }
     });
@@ -102,7 +103,7 @@ function deliverSources(sources) {
 
 async function createWindow() {
   window = createAppWindow({
-    title: 'Swarm',
+    title: app.getName(),
     icon: join(root, 'desktop/swarm.png'),
     width: 1440,
     height: 900,
@@ -147,7 +148,7 @@ async function launch() {
         signal: request.signal,
       });
     } catch (error) {
-      if (!request.signal.aborted) console.error('Swarm backend request failed', error);
+      if (!request.signal.aborted) console.error('ATOMIC Downloader backend request failed', error);
       return new Response(null, { status: 503 });
     }
   });
@@ -189,7 +190,7 @@ if (!app.requestSingleInstanceLock()) {
     backend?.stdin.end();
   });
   app.whenReady().then(launch).catch(error => {
-    dialog.showErrorBox('Swarm could not start', error.message);
+    dialog.showErrorBox('ATOMIC Downloader could not start', error.message);
     app.quit();
   });
 }

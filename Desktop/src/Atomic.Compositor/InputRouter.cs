@@ -7,7 +7,7 @@ namespace Atomic.Desktop.Compositor;
 /// The input policy, and deliberately the only policy there is: the cursor
 /// moves and hit-tests windows, a click focuses and raises, keys go to the
 /// keyboard focus, and the keybindings are fixed: Alt+F4 closes the focused
-/// window, Alt+Tab switches windows, Super opens the dashboard and Super+Esc quits. On the
+/// window, Alt+Tab switches windows, Super+arrows tile windows, Super opens the dashboard and Super+Esc quits. On the
 /// touchpad, one finger moves the pointer, a quick tap clicks (left, right or
 /// middle by finger count), two or more fingers scroll and a tap then a quick
 /// second touch drags; a physical click always beats a pending tap. Anything
@@ -32,6 +32,7 @@ internal sealed partial class InputRouter
     /// <summary>Button codes pressed over the shell chrome and consumed there.</summary>
     private readonly HashSet<int> _chromePressConsumedButtons = new();
     private readonly HashSet<int> _settingsPressConsumedButtons = new();
+    private (SurfaceHandler Surface, TitleBarAction Action)? _titleBarPress;
 
     /// <summary>
     /// Where each button's press landed (the implicit grab, lite): its
@@ -96,6 +97,11 @@ internal sealed partial class InputRouter
     {
         lock (_gate)
         {
+            var dialogProcess = _scene.DashboardDialogProcess;
+            if (dialogProcess != 0 && !Scene.IsDashboardDialog(surface, dialogProcess))
+            {
+                return;
+            }
             if (!Suspended && surface.Scene == _scene && surface.IsInputVisible && surface.XdgRole?.Toplevel is not null)
             {
                 if (!_desktopActive)
@@ -105,7 +111,7 @@ internal sealed partial class InputRouter
                 }
 
                 _scene.DismissPopupGrabs();
-                _seat.SetKeyboardFocus(surface, _pressedKeys);
+                _scene.RaiseAndFocus(surface, _seat, _pressedKeys);
             }
         }
     }
@@ -127,7 +133,7 @@ internal sealed partial class InputRouter
                     ? remembered : _scene.TopmostVisible();
                 _desktopFocus = null;
                 _seat.SetKeyboardFocus(focus, _pressedKeys);
-                var pointer = PointerOverShell() ? null : _scene.HitTest(_cursorX, _cursorY);
+                var pointer = PointerWindow(_scene.DashboardDialogProcess, out _);
                 _seat.SetPointerFocus(pointer, LocalX(pointer), LocalY(pointer));
                 if (pointer is not null)
                 {
@@ -217,10 +223,12 @@ internal sealed partial class InputRouter
             _consumedKeys.Clear();
             _chromePressConsumedButtons.Clear();
             _settingsPressConsumedButtons.Clear();
+            _titleBarPress = null;
             _shell?.Settings.PointerReleased();
             if (_shell is { Dashboard.IsOpen: true } dashboardShell)
             {
                 dashboardShell.Dashboard.Close();
+                _dashboardReturnFocus = null;
                 dashboardShell.Settings.InDashboard = false;
                 dashboardShell.Settings.Close();
                 _scene.MarkDirty();
@@ -315,9 +323,13 @@ internal sealed partial class InputRouter
         {
             _shell?.Settings.PointerReleased();
         }
-        if (code == InputConstants.ButtonLeft && _shell is { TaskbarPress: not null } shell)
+        if (code == InputConstants.ButtonLeft)
         {
-            shell.TaskbarPress = null;
+            _titleBarPress = null;
+            if (_shell is { TaskbarPress: not null } shell)
+            {
+                shell.TaskbarPress = null;
+            }
         }
         _chromePressConsumedButtons.Remove(code);
         _shake.Reset();
@@ -389,7 +401,12 @@ internal sealed partial class InputRouter
 
                 case InputConstants.EventKey when _shell is { } shell && e.Code is
                     InputConstants.KeyVolumeUp or InputConstants.KeyVolumeDown or InputConstants.KeyMute:
-                    shell.Settings.HandleVolumeKey(e.Code, e.Value);
+                    if (e.Value == InputConstants.KeyPressed ||
+                        (e.Value == InputConstants.KeyRepeated && e.Code != InputConstants.KeyMute))
+                    {
+                        shell.VolumePopup.ShowPending();
+                        shell.Settings.HandleVolumeKey(e.Code, e.Value, shell.VolumePopup.Show);
+                    }
                     break;
 
                 case InputConstants.EventKey when e.Code >= 0x100:
@@ -528,7 +545,9 @@ internal sealed partial class InputRouter
         var (outputWidth, outputHeight) = _scene.OutputSize;
         var current = (X: Math.Clamp(_cursorX + moveX, 0, Math.Max(0, outputWidth - 1)),
             Y: Math.Clamp(_cursorY + moveY, 0, Math.Max(0, outputHeight - 1)));
-        var capture = _seat.ConstrainPointer(_scene, previous, ref current, out var locked);
+        var dialogProcess = _scene.DashboardDialogProcess;
+        var locked = false;
+        var capture = dialogProcess == 0 ? _seat.ConstrainPointer(_scene, previous, ref current, out locked) : null;
         if (locked && capture is not null)
         {
             _seat.SendRelativeMotion(capture, (double)dx / scale, (double)dy / scale);
@@ -557,7 +576,7 @@ internal sealed partial class InputRouter
             return;
         }
 
-        if (_shell is { Dashboard.IsOpen: true } dashboardShell)
+        if (dialogProcess == 0 && _shell is { Dashboard.IsOpen: true } dashboardShell)
         {
             MoveOverDashboard(dashboardShell, previous, current);
             return;
@@ -566,12 +585,12 @@ internal sealed partial class InputRouter
         // Shake to find the pointer: a few fast strokes grow it for a
         // moment. Never while dragging — swiping a selection back and forth
         // is not a search for the cursor.
-        if (_heldButtons.Count == 0 && _shake.Add(moveX, moveY, time))
+        if (dialogProcess == 0 && _heldButtons.Count == 0 && _shake.Add(moveX, moveY, time))
         {
             _scene.MagnifyCursor();
         }
 
-        if (_shell is { Settings.IsOpen: true } settingsShell)
+        if (dialogProcess == 0 && _shell is { Settings.IsOpen: true } settingsShell)
         {
             var settingsLayout = settingsShell.LastBarLayout
                 ?? settingsShell.ComputeBarLayout(outputWidth, outputHeight, _scene.TaskWindows());
@@ -585,7 +604,7 @@ internal sealed partial class InputRouter
             }
         }
 
-        var hovered = capture ?? (PointerOverShell() ? null : _scene.HitTest(_cursorX, _cursorY));
+        var hovered = capture ?? PointerWindow(dialogProcess, out _);
         if (_seat.RouteDragMotion(hovered, LocalX(hovered), LocalY(hovered), time))
         {
             return;
@@ -593,7 +612,8 @@ internal sealed partial class InputRouter
 
         // Until a client starts a data drag, pointer motion stays with the
         // surface that received the original press, even across its edge.
-        var target = _buttonPressTargets.Values.FirstOrDefault(surface => surface.IsInputVisible) ?? hovered;
+        var target = _buttonPressTargets.Values.FirstOrDefault(surface => surface.IsInputVisible &&
+            (dialogProcess == 0 || Scene.IsDashboardDialog(surface, dialogProcess))) ?? hovered;
         _seat.SetPointerFocus(target, LocalX(target), LocalY(target));
         if (target is not null)
         {
@@ -615,7 +635,7 @@ internal sealed partial class InputRouter
         }
 
         var (width, height) = _scene.OutputSize;
-        if (shell.Notifications.Hit(width, _cursorX, _cursorY))
+        if (shell.Notifications.Hit(width, _cursorX, _cursorY) || shell.DockMenu?.Bounds.Contains(_cursorX, _cursorY) == true)
         {
             return true;
         }
@@ -627,7 +647,6 @@ internal sealed partial class InputRouter
         var layout = shell.LastBarLayout
             ?? shell.ComputeBarLayout(width, height, _scene.TaskWindows());
         return layout.Bounds.Contains(_cursorX, _cursorY)
-            || shell.DockMenu?.Bounds.Contains(_cursorX, _cursorY) == true
             || (shell.Settings.IsOpen && shell.Settings.PanelRect(layout.Clock, width, height).Contains(_cursorX, _cursorY));
     }
 
@@ -671,7 +690,16 @@ internal sealed partial class InputRouter
             _heldButtons.Remove(code);
         }
 
-        var dragTarget = _seat.CapturedPointer(_scene) ?? (PointerOverShell() ? null : _scene.HitTest(_cursorX, _cursorY));
+        var titleBarPress = _titleBarPress;
+        if (code == InputConstants.ButtonLeft)
+        {
+            _titleBarPress = null;
+        }
+
+        var dialogProcess = _scene.DashboardDialogProcess;
+        SurfaceHandler? titleBarOwner = null;
+        var capture = dialogProcess == 0 ? _seat.CapturedPointer(_scene) : null;
+        var dragTarget = capture ?? PointerWindow(dialogProcess, out titleBarOwner);
         if (_seat.RouteDragButton(code, pressed, dragTarget, LocalX(dragTarget), LocalY(dragTarget)))
         {
             if (!pressed)
@@ -732,6 +760,11 @@ internal sealed partial class InputRouter
 
             if (_chromePressConsumedButtons.Remove(code))
             {
+                if (code == InputConstants.ButtonLeft && titleBarPress is { } titlePress && titlePress.Surface == titleBarOwner)
+                {
+                    _scene.ActivateTitleBarAction(titlePress.Surface, titlePress.Action, _cursorX, _cursorY);
+                }
+
                 return;
             }
         }
@@ -745,18 +778,19 @@ internal sealed partial class InputRouter
         // An explicit xdg_popup grab takes precedence over shell chrome.
         // Owner surfaces remain interactive; outside presses dismiss the grab
         // and are consumed rather than leaking to an unrelated client.
-        if (_shell?.Dashboard.IsOpen != true && _scene.TopmostPopupGrab is { } grabbedPopup)
+        if ((_shell?.Dashboard.IsOpen != true || dialogProcess != 0) && _scene.TopmostPopupGrab is { } grabbedPopup &&
+            (dialogProcess == 0 || Scene.IsDashboardDialog(grabbedPopup.Surface, dialogProcess)))
         {
             if (pressed)
             {
-                var target = _scene.HitTest(_cursorX, _cursorY);
+                var target = _scene.HitTest(_cursorX, _cursorY, out _, dialogProcess);
                 if (target is null)
                 {
                     _scene.DismissPopupGrabs();
                     _chromePressConsumedButtons.Add(code);
                     if (_scene.TopmostPopupGrab is null)
                     {
-                        var hit = _scene.HitTest(_cursorX, _cursorY);
+                        var hit = _scene.HitTest(_cursorX, _cursorY, out _, dialogProcess);
                         if (hit is null)
                         {
                             _seat.SetKeyboardFocus(null, _pressedKeys);
@@ -793,8 +827,13 @@ internal sealed partial class InputRouter
             return;
         }
 
-        if (pressed && _shell is { Dashboard.IsOpen: false } noticeShell &&
-            noticeShell.Notifications.Hit(_scene.OutputSize.Width, _cursorX, _cursorY, dismiss: code == InputConstants.ButtonLeft))
+        if (dialogProcess != 0)
+        {
+            ForwardClientButton(code, pressed, time, dragTarget, titleBarOwner);
+            return;
+        }
+
+        if (pressed && _shell is { } noticeShell && PressNotification(noticeShell, code))
         {
             _chromePressConsumedButtons.Add(code);
             return;
@@ -819,6 +858,12 @@ internal sealed partial class InputRouter
                 menu.MoveWindow is { } windowToMove && _scene.TryMoveWindowHere(windowToMove))
             {
                 FocusNewWindow(windowToMove);
+            }
+            else if (code == InputConstants.ButtonLeft && menu.TileWindow is { } windowToTile &&
+                menu.HitTileChoice(_cursorX, _cursorY) is { } side && _scene.DockWindow(windowToTile, side))
+            {
+                _scene.Raise(windowToTile);
+                FocusNewWindow(windowToTile);
             }
             else if (code == InputConstants.ButtonLeft && menu.HitStartup(_cursorX, _cursorY) &&
                 menu.StartupId is { } startupId)
@@ -919,6 +964,27 @@ internal sealed partial class InputRouter
             }
         }
 
+        ForwardClientButton(code, pressed, time, dragTarget, titleBarOwner);
+    }
+
+    private void ForwardClientButton(int code, bool pressed, uint time, SurfaceHandler? dragTarget, SurfaceHandler? titleBarOwner)
+    {
+        if (pressed && titleBarOwner is not null)
+        {
+            _chromePressConsumedButtons.Add(code);
+            _seat.SetPointerFocus(null, 0, 0);
+            if (code == InputConstants.ButtonLeft)
+            {
+                _scene.RaiseAndFocus(titleBarOwner, _seat, _pressedKeys);
+                if (WindowChrome.Hit(titleBarOwner, _cursorX, _cursorY) is { } action)
+                {
+                    _titleBarPress = (titleBarOwner, action);
+                }
+            }
+
+            return;
+        }
+
         // The window under the cursor is authoritative for a press (click-to-
         // focus, raise on press). Its release is owed back to the surface
         // that received the press — an implicit grab, lite — wherever the
@@ -948,7 +1014,7 @@ internal sealed partial class InputRouter
 
             if (TryGetPressFocusTarget(dragTarget, out var pressFocus))
             {
-                _seat.SetKeyboardFocus(pressFocus, _pressedKeys);
+                _seat.SetKeyboardFocus(pressFocus is null ? null : _scene.FrontmostDialog(pressFocus) ?? pressFocus, _pressedKeys);
             }
         }
         else if (_buttonPressTargets.Remove(code, out var pressedTarget))
@@ -1059,6 +1125,12 @@ internal sealed partial class InputRouter
             return;
         }
 
+        if (_scene.DashboardDialogProcess is not 0 and var dialogProcess)
+        {
+            HandleDashboardDialogKey(e, pressed, dialogProcess);
+            return;
+        }
+
         if (pressed && e.Code == InputConstants.KeyEsc && _seat.Drag.Cancel())
         {
             _consumedKeys.Add(e.Code);
@@ -1130,6 +1202,15 @@ internal sealed partial class InputRouter
             return;
         }
 
+        ForwardKey(e, pressed, _seat.KeyboardFocus);
+        if (toggleDashboard && _shell is { Screenshot.IsSelecting: false } shell)
+        {
+            ToggleDashboard(shell);
+        }
+    }
+
+    private void ForwardKey(InputEvent e, bool pressed, SurfaceHandler? focus)
+    {
         if (pressed)
         {
             _pressedKeys.Add(e.Code);
@@ -1144,21 +1225,16 @@ internal sealed partial class InputRouter
             _numLocked = !_numLocked;
         }
 
-        if (_seat.KeyboardFocus is { } focus)
+        if (focus is not null)
         {
             _seat.SendKey(focus, e.Code, pressed, e.TimeMs);
         }
 
         // The mask is tracked even unfocused; sent when there is a focus.
-        SendModifiers(_seat.KeyboardFocus);
-        if (toggleDashboard && _shell is { Screenshot.IsSelecting: false } shell)
-        {
-            ToggleDashboard(shell);
-        }
+        SendModifiers(focus);
     }
 
-    /// <summary>The fixed keybindings. True = the key is consumed outright.</summary>
-    private bool TryHandleBinding(int code)
+    private bool TrySwitchVt(int code)
     {
         // Ctrl+Alt+Fn switches VT — the kernel's own handling never fires
         // because this session owns the input devices exclusively, so the
@@ -1166,6 +1242,16 @@ internal sealed partial class InputRouter
         if (CtrlDown && AltDown && VtForKey(code) is { } vt && _switchVt is { } switchVt)
         {
             switchVt(vt);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>The fixed keybindings. True = the key is consumed outright.</summary>
+    private bool TryHandleBinding(int code)
+    {
+        if (TrySwitchVt(code))
+        {
             return true;
         }
 
@@ -1197,7 +1283,7 @@ internal sealed partial class InputRouter
 
         if (code == InputConstants.KeyF4 && AltDown && _shell?.Dashboard.IsOpen != true)
         {
-            _seat.KeyboardFocus?.XdgRole?.Close();
+            _seat.KeyboardFocus?.XdgRole?.RootToplevelSurface?.XdgRole?.Close();
             return true;
         }
 
@@ -1205,6 +1291,14 @@ internal sealed partial class InputRouter
         {
             _quit();
             return true;
+        }
+
+        if (code is InputConstants.KeyLeft or InputConstants.KeyRight && SuperDown && !AltDown && !CtrlDown && !ShiftDown &&
+            _shell is { Dashboard.IsOpen: false, Screenshot.IsSelecting: false } && !_seat.Drag.IsActive &&
+            _seat.KeyboardFocus?.XdgRole?.RootToplevelSurface is { } window)
+        {
+            var side = code == InputConstants.KeyLeft ? WindowDock.Left : WindowDock.Right;
+            return _scene.DockWindow(window, side, toggle: true);
         }
 
         return false;
@@ -1330,7 +1424,8 @@ internal sealed partial class InputRouter
             var startupId = shell.StartupApps is null ? null : pin.Launcher.DesktopId;
             shell.DockMenu = DockMenu.Create(pin.Rect, outputWidth, windows, remote, startupId,
                 startupId is not null && shell.StartupApps!.Contains(startupId), removePinId: pin.Launcher.DesktopId,
-                quitArgv: QuitActionFor(pin.Launcher.DesktopId), canQuit: windows.Length > 0);
+                quitArgv: QuitActionFor(pin.Launcher.DesktopId), canQuit: windows.Length > 0,
+                tileWindow: windows.LastOrDefault(CanTileFromDock));
             _scene.MarkDirty();
             return;
         }
@@ -1351,11 +1446,34 @@ internal sealed partial class InputRouter
                     .Where(candidate => string.Equals(candidate.AppId, task.AppId, StringComparison.OrdinalIgnoreCase))
                     .Select(candidate => candidate.Surface).ToArray();
                 shell.DockMenu = DockMenu.Create(rect, outputWidth, appWindows, remote, addPinId: pinId,
-                    quitArgv: quitId is null ? null : QuitActionFor(quitId), canQuit: true);
+                    quitArgv: quitId is null ? null : QuitActionFor(quitId), canQuit: true,
+                    tileWindow: CanTileFromDock(task.Surface) ? task.Surface : null);
                 _scene.MarkDirty();
                 return;
             }
         }
+    }
+
+    private static bool CanTileFromDock(SurfaceHandler surface) =>
+        surface.IsInputVisible && surface.XdgRole?.Toplevel is { CanDock: true };
+
+    private bool PressNotification(Shell shell, int code)
+    {
+        var width = _scene.OutputSize.Width;
+        var inDashboard = shell.Dashboard.IsOpen;
+        if (code != InputConstants.ButtonLeft)
+        {
+            return shell.Notifications.Hit(width, _cursorX, _cursorY, inDashboard);
+        }
+        if (!shell.Notifications.Click(width, _cursorX, _cursorY, inDashboard, out var source))
+        {
+            return false;
+        }
+        if (source is { } sender && _scene.PresentNotificationWindow(sender, _seat, [.. _pressedKeys]) && inDashboard)
+        {
+            CloseDashboard(shell);
+        }
+        return true;
     }
 
     internal string ReloadTaskbar()
@@ -1386,6 +1504,10 @@ internal sealed partial class InputRouter
         lock (_gate)
         {
             var shell = _shell ?? throw new InvalidOperationException("Modules are unavailable");
+            if (module == WindowChromeModules.Id)
+            {
+                return shell.ReloadWindowChrome();
+            }
             if (module == "dashboard")
             {
                 return shell.ReloadDashboardWidgets(null);
@@ -1468,9 +1590,7 @@ internal sealed partial class InputRouter
         if (released.Window is { IsMapped: true, Gone: false } target && target.Scene == _scene)
         {
             // A minimized window comes back before it takes keyboard focus.
-            _scene.Restore(target);
-            _scene.Raise(target);
-            _seat.SetKeyboardFocus(target, _pressedKeys);
+            _scene.RaiseAndFocus(target, _seat, _pressedKeys);
         }
         else if (released.DesktopId is { } id && shell.Windows is { } windows &&
             shell.Pinned.FirstOrDefault(pin => pin.DesktopId == id) is { } launcher &&
@@ -1557,7 +1677,8 @@ internal sealed partial class InputRouter
 
     private void SendAxis(int axis, int value, uint time)
     {
-        if (_shell is { Dashboard.IsOpen: true, Screenshot.IsSelecting: false } shell)
+        var dialogProcess = _scene.DashboardDialogProcess;
+        if (dialogProcess == 0 && _shell is { Dashboard.IsOpen: true, Screenshot.IsSelecting: false } shell)
         {
             var layout = CurrentDashboardLayout();
             if (axis == 0 && shell.Dashboard.Scroll(layout, _cursorX, _cursorY, value))
@@ -1575,7 +1696,8 @@ internal sealed partial class InputRouter
             return;
         }
 
-        if (_shell?.Screenshot.IsSelecting != true && !PointerOverShell() && _seat.PointerFocus is { } target)
+        if (_shell?.Screenshot.IsSelecting != true && _seat.PointerFocus is { } target &&
+            (dialogProcess == 0 ? !PointerOverShell() : Scene.IsDashboardDialog(target, dialogProcess)))
         {
             _seat.SendAxis(target, axis, value, time);
             _seat.SendPointerFrame(target);
@@ -1596,7 +1718,9 @@ internal sealed partial class InputRouter
 
         // Scrolling needs a focus too, and the cursor may never have moved
         // (a first gesture can be a scroll): hit-test here like motion does.
-        var target = _seat.CapturedPointer(_scene) ?? (PointerOverShell() ? null : _scene.HitTest(_cursorX, _cursorY));
+        var dialogProcess = _scene.DashboardDialogProcess;
+        var capture = dialogProcess == 0 ? _seat.CapturedPointer(_scene) : null;
+        var target = capture ?? PointerWindow(dialogProcess, out _);
         _seat.SetPointerFocus(target, LocalX(target), LocalY(target));
 
         if (dy != 0)

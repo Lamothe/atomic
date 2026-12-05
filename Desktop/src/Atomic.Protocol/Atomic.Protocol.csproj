@@ -11,6 +11,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources/wayland.xml" />
     <EmbeddedResource Include="Resources/xdg-shell.xml" />
+    <EmbeddedResource Include="Resources/xdg-activation-v1.xml" />
+    <EmbeddedResource Include="Resources/xdg-decoration-unstable-v1.xml" />
     <EmbeddedResource Include="Resources/linux-dmabuf-v1.xml" />
     <EmbeddedResource Include="Resources/linux-drm-syncobj-v1.xml" />
     <EmbeddedResource Include="Resources/idle-inhibit-unstable-v1.xml" />

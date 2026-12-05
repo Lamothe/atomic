@@ -4,6 +4,8 @@ namespace Atomic.Desktop.Compositor;
 
 internal sealed partial class InputRouter
 {
+    private SurfaceHandler? _dashboardReturnFocus;
+
     private DashboardLayout CurrentDashboardLayout() => DashboardLayout.Create(_scene.OutputSize.Width, _scene.OutputSize.Height);
 
     private void ToggleDashboard(Shell shell, DashboardPage page = DashboardPage.Applications)
@@ -21,6 +23,7 @@ internal sealed partial class InputRouter
         shell.Settings.Close();
         shell.Settings.InDashboard = true;
         shell.Settings.Toggle();
+        _dashboardReturnFocus = _seat.KeyboardFocus;
         shell.Dashboard.Open(page);
         var previous = _seat.PointerFocus;
         _seat.SetPointerFocus(null, 0, 0);
@@ -36,6 +39,12 @@ internal sealed partial class InputRouter
         shell.Dashboard.Close();
         shell.Settings.Close();
         shell.Settings.InDashboard = false;
+        if (_seat.KeyboardFocus is null &&
+            _dashboardReturnFocus is { IsInputVisible: true } previousFocus && previousFocus.Scene == _scene)
+        {
+            _seat.SetKeyboardFocus(previousFocus, _pressedKeys);
+        }
+        _dashboardReturnFocus = null;
         shell.UpdateDockReveal(_cursorY, _scene.OutputSize.Height);
         var target = PointerOverShell() ? null : _scene.HitTest(_cursorX, _cursorY);
         _seat.SetPointerFocus(target, LocalX(target), LocalY(target));
@@ -128,6 +137,40 @@ internal sealed partial class InputRouter
 
     private void HandleDashboardKey(Shell shell, ushort key) =>
         shell.Dashboard.Widgets.Active.Input.Key(DashboardInput(shell), key, ShiftDown);
+
+    private void HandleDashboardDialogKey(InputEvent input, bool pressed, int process)
+    {
+        _superTap = false;
+        if (pressed && TrySwitchVt(input.Code))
+        {
+            _consumedKeys.Add(input.Code);
+            return;
+        }
+        if (pressed && input.Code == InputConstants.KeyF4 && AltDown)
+        {
+            _scene.DashboardDialogWindow(process)?.XdgRole?.Close();
+            _consumedKeys.Add(input.Code);
+            return;
+        }
+
+        var target = _seat.KeyboardFocus;
+        if (target is not { IsInputVisible: true } || !Scene.IsDashboardDialog(target, process))
+        {
+            target = _scene.DashboardDialogWindow(process);
+            if (target is not null)
+            {
+                _seat.SetKeyboardFocus(target, _pressedKeys);
+            }
+        }
+        ForwardKey(input, pressed, target);
+    }
+
+    private SurfaceHandler? PointerWindow(int dialogProcess, out SurfaceHandler? titleBarOwner)
+    {
+        titleBarOwner = null;
+        return dialogProcess == 0 && PointerOverShell() ? null :
+            _scene.HitTest(_cursorX, _cursorY, out titleBarOwner, dialogProcess);
+    }
 
     private void LaunchDashboardApp(Shell shell, DashboardApp app)
     {

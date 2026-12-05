@@ -7,11 +7,9 @@ namespace Atomic.Desktop.Compositor;
 internal static class PinnedApps
 {
     /// <summary>The bar's pinned apps, desktop-file candidates and launch arguments.</summary>
-    // Chrome uses Wayland when the XWayland bridge is unavailable. Resolve its
-    // profile at launch, since other sessions can open Chrome at any time.
     internal static readonly (string Name, string[] DesktopIds, string[] Arguments)[] Table =
     [
-        ("Google Chrome", ["google-chrome.desktop", "google-chrome-stable.desktop", "com.google.Chrome.desktop"], ["--ozone-platform=wayland"]),
+        ("Google Chrome", ["google-chrome.desktop", "google-chrome-stable.desktop", "com.google.Chrome.desktop"], []),
         ("Firefox", ["org.mozilla.firefox.desktop", "firefox.desktop"], []),
         ("Terminal", ["org.gnome.Ptyxis.desktop", "org.gnome.Console.desktop", "gnome-terminal.desktop", "org.gnome.Terminal.desktop"], []),
         ("Files", ["org.gnome.Nautilus.desktop", "nautilus.desktop"], []),

@@ -77,7 +77,7 @@ internal static class FaceNeuralDemo
         var options = WindowOptions.Default with
         {
             Size = new Vector2D<int>(1400, 1100),
-            Title = "Centre Stage — face close-up: full render vs scene-trained neural output",
+            Title = $"{Program.AppName} — face close-up: full render vs scene-trained neural output",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core,
                 ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
             VSync = true,
@@ -508,7 +508,7 @@ internal static class FaceNeuralDemo
                     }
                 }
 
-                overlay.DrawTextAt(width, height, "Face close-up: Centre Stage render vs trained neural output",
+                overlay.DrawTextAt(width, height, $"Face close-up: {Program.AppName} render vs trained neural output",
                     margin, 16f, 23f, new Vector4(1f, 0.86f, 0.38f, 1f));
                 overlay.DrawTextAt(width, height,
                     $"One locked, held-out face view rendered twice at {size}x{size}: full shader and reduced shader. " +

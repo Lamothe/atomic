@@ -450,6 +450,68 @@ public class DamageTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Scene_DockIconsRepaintTogetherWhileHoverMoves(int scale)
+    {
+        const int width = 640, height = 400;
+        var icon = new IconImage([0xFFFFFFFFu], 1, 1);
+        var shell = new Shell
+        {
+            Pinned =
+            [
+                new("First", "first.desktop", ["first"], ["first"], null, icon),
+                new("Second", "second.desktop", ["second"], ["second"], null, icon),
+            ],
+        };
+        var scene = new Scene { OutputSize = (width, height), Scale = scale, Shell = shell };
+        // Drive the animation through cursor damage without the timer's full repaints.
+        shell.Settings.Dirty = null;
+        long now = 1000;
+        Assert.IsType<TaskbarImplementation>(shell.Taskbar.Module).Now = () => now;
+        scene.Cursor = (0, height - 1);
+        var outputWidth = width * scale;
+        var outputHeight = height * scale;
+        var stride = outputWidth * 4;
+        Frame(scene, outputWidth, outputHeight);
+        var layout = shell.LastBarLayout!;
+        var first = layout.Pinned[0].Rect;
+        var second = layout.Pinned[1].Rect;
+        var y = second.Y + second.H / 2;
+
+        scene.Cursor = (first.X + first.W / 2, y);
+        Frame(scene, outputWidth, outputHeight);
+        now += 140;
+        Frame(scene, outputWidth, outputHeight);
+
+        scene.Cursor = (second.X + second.W - 2, y);
+        var displayed = Frame(scene, outputWidth, outputHeight);
+        var composite = (byte[])displayed.Clone();
+        Span<DamageRect> damage = stackalloc DamageRect[DamageTracker.Capacity];
+        scene.TakeDamage(outputWidth, outputHeight, damage);
+
+        // Small motion within the second tile while the first is still shrinking.
+        now += 70;
+        scene.Cursor = (second.X + second.W - 1, y);
+        var count = scene.TakeDamage(outputWidth, outputHeight, damage);
+        Assert.DoesNotContain(DamageRect.For(outputWidth, outputHeight), damage[..count].ToArray());
+        foreach (var region in damage[..count])
+        {
+            scene.RenderRegion(composite, outputWidth, outputHeight, stride, frame: 1, region);
+            Blitter.CopyToScanout(displayed, outputWidth, outputHeight, stride, composite, region, allowStreamingStores: false);
+        }
+
+        var expected = Frame(scene, outputWidth, outputHeight);
+        var dock = layout.Bounds.ToDamage(scale);
+        for (var row = dock.Y; row < dock.Y + dock.H; row++)
+        {
+            var offset = row * stride + dock.X * 4;
+            Assert.True(displayed.AsSpan(offset, dock.W * 4).SequenceEqual(expected.AsSpan(offset, dock.W * 4)),
+                $"Animated dock differs from a full repaint on scanline {row}");
+        }
+    }
+
+    [Theory]
     [InlineData(1, false)]
     [InlineData(2, false)]
     [InlineData(1, true)]

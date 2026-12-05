@@ -1,4 +1,6 @@
-import { app, BrowserWindow, dialog, protocol, session } from 'electron';
+import { app, dialog, protocol, session } from 'electron';
+import { keepAppProfile } from '../../Shared/profile.mjs';
+import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -11,6 +13,7 @@ const backendPath = join(directory, 'dist', 'backend');
 const scheme = 'katana';
 const origin = 'katana://editor';
 
+keepAppProfile('Katana');
 protocol.registerSchemesAsPrivileged([{
   scheme,
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
@@ -32,17 +35,17 @@ function startBackend(token) {
 
   return new Promise((resolve, reject) => {
     let started = false;
-    const timeout = setTimeout(() => reject(new Error('The Katana backend did not report a listening address.')), 15_000);
+    const timeout = setTimeout(() => reject(new Error('The ATOMIC Katana backend did not report a listening address.')), 15_000);
     backend.on('error', error => {
       clearTimeout(timeout);
       reject(error);
     });
     backend.on('exit', (code, signal) => {
       clearTimeout(timeout);
-      const error = new Error(`The Katana backend exited (${signal ?? code}).`);
+      const error = new Error(`The ATOMIC Katana backend exited (${signal ?? code}).`);
       if (!started) reject(error);
       else if (!quitting) {
-        dialog.showErrorBox('Katana backend disconnected', error.message);
+        dialog.showErrorBox('ATOMIC Katana backend disconnected', error.message);
         app.quit();
       }
     });
@@ -84,28 +87,30 @@ async function launch() {
         signal: request.signal,
       });
     } catch (error) {
-      if (!request.signal.aborted) console.error('Katana backend request failed', error);
+      if (!request.signal.aborted) console.error('ATOMIC Katana backend request failed', error);
       return new Response(null, { status: 503 });
     }
   });
 
-  session.defaultSession.setPermissionCheckHandler(() => false);
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) =>
+    contents === mainWindow?.webContents && permission === 'media' && details.isMainFrame &&
+    (requestingOrigin === origin || requestingOrigin === origin + '/') && details.mediaType === 'audio');
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    callback(contents === mainWindow?.webContents && permission === 'media' && details.isMainFrame &&
+      details.requestingUrl.startsWith(origin + '/') &&
+      details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio');
+  });
 
-  mainWindow = new BrowserWindow({
-    title: 'Katana',
+  mainWindow = createAppWindow({
+    title: app.getName(),
     icon: join(directory, 'katana.png'),
     width: 1240,
     height: 900,
     minWidth: 700,
     minHeight: 560,
     backgroundColor: '#141414',
-    ...(process.platform === 'linux' ? {
-      titleBarStyle: 'hidden',
-      titleBarOverlay: { color: '#141619', symbolColor: '#e9e7e2', height: 32 },
-    } : {}),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
-  });
+  }, { origin, symbolColor: '#e9e7e2', color: '#141619' });
   mainWindow.removeMenu();
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-frame-navigate', event => event.preventDefault());
@@ -131,7 +136,7 @@ if (!app.requestSingleInstanceLock()) {
     void exited.then(() => app.quit());
   });
   app.whenReady().then(launch).catch(error => {
-    dialog.showErrorBox('Katana could not start', error.message);
+    dialog.showErrorBox('ATOMIC Katana could not start', error.message);
     app.quit();
   });
 }

@@ -17,6 +17,7 @@ internal static class GreeterApp
 {
     internal static int Run()
     {
+        InputHandoverLog.Write("greeter", "startup began");
         var socketPath = Environment.GetEnvironmentVariable("GREETD_SOCK");
         if (string.IsNullOrEmpty(socketPath))
         {

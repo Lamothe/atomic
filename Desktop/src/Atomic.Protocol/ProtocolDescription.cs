@@ -14,6 +14,8 @@ public sealed class ProtocolDescription
     private static readonly Lazy<ProtocolDescription> XdgShellInstance = new(LoadXdgShell, LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly Lazy<ProtocolDescription> CombinedInstance = new(
         () => Combine(Core, XdgShell,
+            LoadResource("Atomic.Desktop.Protocol.Resources.xdg-activation-v1.xml"),
+            LoadResource("Atomic.Desktop.Protocol.Resources.xdg-decoration-unstable-v1.xml"),
             LoadResource("Atomic.Desktop.Protocol.Resources.linux-dmabuf-v1.xml"),
             LoadResource("Atomic.Desktop.Protocol.Resources.linux-drm-syncobj-v1.xml"),
             LoadResource("Atomic.Desktop.Protocol.Resources.idle-inhibit-unstable-v1.xml"),

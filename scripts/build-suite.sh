@@ -10,6 +10,7 @@ install_root=/usr/local/lib/atomic-suite/current
 
 mkdir -p "$release/Applications/Shared" "$release/bin" "$release/session" "$system/applications"
 cp -a "$applications/Shared/WindowChrome" "$release/Applications/Shared/"
+install -m 644 "$applications/Shared/profile.mjs" "$release/Applications/Shared/"
 
 printf '\nBuilding ATOMIC Desktop and the greeter\n'
 dotnet publish "$repo/Desktop/src/Atomic.Compositor/Atomic.Compositor.csproj" \
@@ -59,8 +60,9 @@ ENTRY
 }
 
 build_electron_app() {
-    local app="$1" id="$2" label="$3" icon="$4" backend="${5:-}"
-    local src="$applications/$app" dst="$release/Applications/$1" locked
+    local app="$1" id="$2" icon="$3" backend="${4:-}"
+    local src="$applications/$app" dst="$release/Applications/$1" label locked
+    label="$(node -p 'require(process.argv[1]).productName' "$src/package.json")"
     printf '\nBuilding %s\n' "$label"
     locked="$(node -p 'require(process.argv[1]).packages["node_modules/electron"].version' "$src/package-lock.json")"
     [[ "$locked" == "$electron_version" ]] || { printf '%s needs Electron %s.\n' "$label" "$locked" >&2; return 1; }
@@ -114,17 +116,17 @@ LAUNCH
     fi
 }
 
-build_electron_app Slicer atomic-slicer 'ATOMIC Slicer' desktop/atomic-slicer.png
+build_electron_app Slicer atomic-slicer desktop/atomic-slicer.png
 "$repo/scripts/install-slicer-profile.sh" "$release/Applications/Slicer/cura"
-build_electron_app AudioStudio audio-studio 'Audio Studio' desktop/audio-studio.png AudioStudio.Backend
-build_electron_app HomeTheatre home-theatre 'Home Theatre' desktop/home-theatre.png HomeTheatre.Backend
-build_electron_app Swarm swarm Swarm desktop/swarm.png Swarm.Backend
+build_electron_app AudioStudio audio-studio desktop/audio-studio.png AudioStudio.Backend
+build_electron_app HomeTheatre home-theatre desktop/home-theatre.png HomeTheatre.Backend
+build_electron_app Swarm swarm desktop/swarm.png Swarm.Backend
 install_js Katana/Katana.Web/UI
-build_electron_app Katana/Katana.Desktop katana Katana katana.png
+build_electron_app Katana/Katana.Desktop katana katana.png
 install_js SmartHome/SmartHome/UI
-build_electron_app SmartHome/SmartHome.Desktop smart-home 'Smart Home' smart-home.png
+build_electron_app SmartHome/SmartHome.Desktop smart-home smart-home.png
 
-printf '\nBuilding Centre Stage\n'
+printf '\nBuilding ATOMIC 3D Viewer\n'
 centre="$release/Applications/CentreStage"
 dotnet publish "$applications/CentreStage/src/CentreStage/CentreStage.csproj" \
     -c Release --self-contained -o "$centre" --nologo -m:1
@@ -138,9 +140,9 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/CentreStage/run-centrestage.sh" "$@"
 LAUNCH
 chmod 755 "$release/bin/centrestage"
-register_launcher centrestage 'Centre Stage' CentreStage/centrestage.svg '%F' 'model/gltf-binary;model/gltf+json;'
+register_launcher centrestage 'ATOMIC 3D Viewer' CentreStage/centrestage.svg '%F' 'model/gltf-binary;model/gltf+json;'
 
-printf '\nStaging the ComfyUI launcher\n'
+printf '\nStaging ATOMIC ComfyUI Launcher\n'
 mkdir -p "$release/Applications/ComfyUILauncher"
 install -m 755 "$applications/ComfyUILauncher/launch.sh" "$release/Applications/ComfyUILauncher/"
 install -m 644 "$applications/ComfyUILauncher/comfyui.png" "$release/Applications/ComfyUILauncher/"
@@ -151,4 +153,4 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/ComfyUILauncher/launch.sh" "$@"
 LAUNCH
 chmod 755 "$release/bin/comfyui-launcher"
-register_launcher comfyui-launcher ComfyUI ComfyUILauncher/comfyui.png
+register_launcher comfyui-launcher 'ATOMIC ComfyUI Launcher' ComfyUILauncher/comfyui.png

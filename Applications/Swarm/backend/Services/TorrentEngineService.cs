@@ -122,7 +122,7 @@ public sealed class TorrentEngineService : IAsyncDisposable
             string id;
             if (MagnetLink.TryParse(request.Source, out var magnet))
             {
-                if (_engine.Contains(magnet.InfoHashes)) throw new InvalidOperationException("That magnet is already in Swarm.");
+                if (_engine.Contains(magnet.InfoHashes)) throw new InvalidOperationException("That magnet is already in ATOMIC Downloader.");
                 id = magnet.InfoHashes.V1OrV2.ToHex();
                 await AddFromSourceAsync(magnet, request.Source, directory, id,
                     DateTimeOffset.UtcNow, null, start: true);
@@ -131,7 +131,7 @@ public sealed class TorrentEngineService : IAsyncDisposable
             {
                 var path = ResolveMetadataPath(request.Source);
                 var torrent = await Torrent.LoadAsync(path);
-                if (_engine.Contains(torrent)) throw new InvalidOperationException("That torrent is already in Swarm.");
+                if (_engine.Contains(torrent)) throw new InvalidOperationException("That torrent is already in ATOMIC Downloader.");
                 id = torrent.InfoHashes.V1OrV2.ToHex();
                 var stored = Path.Combine(_stateDirectory, "torrents", id + ".torrent");
                 Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
@@ -464,7 +464,7 @@ public sealed class TorrentEngineService : IAsyncDisposable
     private TorrentManager? Find(string id) => _engine.Torrents.FirstOrDefault(manager => Identifier(manager) == id);
 
     private TorrentManager Require(string id) =>
-        Find(id) ?? throw new KeyNotFoundException("That transfer is no longer in Swarm.");
+        Find(id) ?? throw new KeyNotFoundException("That transfer is no longer in ATOMIC Downloader.");
 
     private static string Identifier(TorrentManager manager) => manager.InfoHashes.V1OrV2.ToHex();
 

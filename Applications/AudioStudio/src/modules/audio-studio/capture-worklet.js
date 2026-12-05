@@ -1,5 +1,5 @@
 /* global AudioWorkletProcessor, registerProcessor, currentFrame */
-// No monitoring: input is captured, while silent output keeps the graph running.
+// Silent output keeps capture running. Live monitoring has its own signal path.
 class AtomicCapture extends AudioWorkletProcessor {
   constructor(options) {
     super();

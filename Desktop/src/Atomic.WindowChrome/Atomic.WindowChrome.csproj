@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Atomic.Desktop.WindowChromeModule</RootNamespace>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DefineConstants>$(DefineConstants);ATOMIC_WINDOW_CHROME</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Atomic.Compositor/Atomic.Compositor.csproj" Condition="'$(AtomicHostDirectory)' == ''" />
+    <Reference Include="Atomic.Compositor" Condition="'$(AtomicHostDirectory)' != ''">
+      <HintPath>$(AtomicHostDirectory)/Atomic.Compositor.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Compile Include="../Atomic.Compositor/Shell/WindowTitleBar.cs" Link="WindowTitleBar.cs" />
+  </ItemGroup>
+</Project>

@@ -45,6 +45,67 @@ public class XdgShellTests
     }
 
     [Fact]
+    public void Activation_RaisesAndRestoresAnExistingWindowInAnotherClient()
+    {
+        using var launcher = new Harness();
+        using var app = new Harness(launcher);
+        var seat = launcher.Scene.Seat!;
+        seat.HasPointerDevice = true;
+        launcher.CreateToplevel(8, 11, 12);
+        var source = launcher.MapWindow(8, 11, 12);
+        app.CreateToplevel(30, 31, 32);
+        var window = app.MapWindow(30, 31, 32);
+        launcher.Scene.Minimize(window);
+        seat.SetKeyboardFocus(source, []);
+
+        var client = launcher.Client;
+        client.SendRequest(2, "wl_registry", "bind", WireArgument.UInt32(4),
+            WireArgument.String("wl_seat"), WireArgument.UInt32(7), WireArgument.NewId(20));
+        client.RegisterObject(20, "wl_seat");
+        client.SendRequest(20, "wl_seat", "get_pointer", WireArgument.NewId(21));
+        client.RegisterObject(21, "wl_pointer");
+        launcher.BindActivation();
+        app.BindActivation();
+        launcher.RoundTrip();
+
+        seat.SendButton(source, 272, true, 1);
+        var serial = client.ReadUntil(21, "button").Arguments[0].AsUInt32();
+        seat.SendButton(source, 272, false, 2);
+
+        OpenWithToken(RequestToken(24, serial + 100));
+        Assert.Same(source, seat.KeyboardFocus);
+        Assert.True(window.Hidden);
+
+        var token = RequestToken(25, serial);
+        OpenWithToken(token);
+        Assert.Same(window, seat.KeyboardFocus);
+        Assert.Same(window, launcher.Scene.TopmostVisible());
+        Assert.False(window.Hidden);
+
+        seat.SetKeyboardFocus(source, []);
+        OpenWithToken(token);
+        Assert.Same(source, seat.KeyboardFocus);
+
+        string RequestToken(uint id, uint inputSerial)
+        {
+            client.SendRequest(23, "xdg_activation_v1", "get_activation_token", WireArgument.NewId(id));
+            client.RegisterObject(id, "xdg_activation_token_v1");
+            client.SendRequest(id, "xdg_activation_token_v1", "set_serial", WireArgument.UInt32(inputSerial), WireArgument.Object(20));
+            client.SendRequest(id, "xdg_activation_token_v1", "set_surface", WireArgument.Object(8));
+            client.SendRequest(id, "xdg_activation_token_v1", "commit");
+            var result = client.ReadUntil(id, "done").Arguments[0].AsString();
+            client.SendRequest(id, "xdg_activation_token_v1", "destroy");
+            return result;
+        }
+
+        void OpenWithToken(string value)
+        {
+            app.Client.SendRequest(23, "xdg_activation_v1", "activate", WireArgument.String(value), WireArgument.Object(30));
+            app.RoundTrip();
+        }
+    }
+
+    [Fact]
     public void Resize_AcceptsAValidEdgeWithAnInputSerialOutsideTheEdgeEnum()
     {
         using var harness = new Harness();
@@ -149,6 +210,7 @@ public class XdgShellTests
     [InlineData("org.gnome.Zenity")]
     [InlineData("org.atomic.Uninstall")]
     [InlineData("org.atomic.ShellDialog")]
+    [InlineData("xdg-desktop-portal-gtk")]
     public void StandalonePrompt_UsesItsNaturalSizeAndCentersAfterGeometryChanges(string appId)
     {
         using var harness = new Harness();
@@ -202,6 +264,44 @@ public class XdgShellTests
         harness.Scene.OutputSize = (800, 600);
         dialog.XdgRole!.Reflow();
         Assert.Equal((384, 284, 32, 32), dialog.Visible);
+    }
+
+    [Fact]
+    public void RaisingParent_BringsNestedDialogToFrontAndFocusesIt()
+    {
+        using var harness = new Harness();
+        harness.CreateToplevel(8, 11, 12);
+        var parent = harness.MapWindow(8, 11, 12);
+
+        harness.CreateToplevel(20, 21, 22);
+        harness.Client.SendRequest(22, "xdg_toplevel", "set_parent", WireArgument.Object(12));
+        var dialog = harness.MapWindow(20, 21, 22);
+
+        harness.CreateToplevel(23, 24, 25);
+        harness.Client.SendRequest(25, "xdg_toplevel", "set_parent", WireArgument.Object(22));
+        var nested = harness.MapWindow(23, 24, 25);
+
+        harness.CreateToplevel(26, 27, 28);
+        var other = harness.MapWindow(26, 27, 28);
+        var (x, y) = nested.Position;
+        Assert.Same(other, harness.Scene.HitTest(x + 1, y + 1));
+
+        var seat = harness.Scene.Seat!;
+        harness.Scene.RaiseAndFocus(parent, seat, []);
+        Assert.Same(nested, harness.Scene.HitTest(x + 1, y + 1));
+        Assert.Same(nested, seat.KeyboardFocus);
+
+        harness.Scene.Minimize(parent);
+        Assert.False(dialog.IsInputVisible);
+        Assert.Same(other, harness.Scene.HitTest(x + 1, y + 1));
+        Assert.Same(other, seat.KeyboardFocus);
+
+        harness.Scene.RaiseAndFocus(parent, seat, []);
+        Assert.Same(nested, seat.KeyboardFocus);
+
+        harness.Client.SendRequest(22, "xdg_toplevel", "destroy");
+        harness.RoundTrip();
+        Assert.Same(parent, nested.XdgRole!.Toplevel!.Parent!.Surface);
     }
 
     [Fact]
@@ -524,14 +624,25 @@ public class XdgShellTests
     private sealed class Harness : IDisposable
     {
         private readonly DisplayServer _server;
+        private readonly bool _ownsServer;
         private readonly string _poolFile;
 
-        public Harness()
+        public Harness(Harness? listener = null)
         {
-            Scene = new Scene();
-            var socketPath = Path.Combine(Path.GetTempPath(), $"atomic-test-{Guid.NewGuid():N}");
-            _server = new DisplayServer(socketPath, handlerFactory: new CompositorHandlerFactory(Scene));
-            _server.Start();
+            if (listener is null)
+            {
+                Scene = new Scene();
+                var socketPath = Path.Combine(Path.GetTempPath(), $"atomic-test-{Guid.NewGuid():N}");
+                var factory = new CompositorHandlerFactory(Scene);
+                _server = new DisplayServer(socketPath, factory.Globals, factory);
+                _server.Start();
+                _ownsServer = true;
+            }
+            else
+            {
+                Scene = listener.Scene;
+                _server = listener._server;
+            }
             Client = new TestClient(_server.SocketPath);
             CompositorSessionTests.Handshake(Client);
             (Content, _poolFile) = CompositorSessionTests.SetupShm(Client);
@@ -545,6 +656,13 @@ public class XdgShellTests
         public TestClient Client { get; }
 
         public byte[] Content { get; }
+
+        public void BindActivation()
+        {
+            Client.SendRequest(2, "wl_registry", "bind", WireArgument.UInt32(15),
+                WireArgument.String("xdg_activation_v1"), WireArgument.UInt32(1), WireArgument.NewId(23));
+            Client.RegisterObject(23, "xdg_activation_v1");
+        }
 
         public void CreateToplevel(uint surfaceId, uint xdgSurfaceId, uint toplevelId)
         {
@@ -635,7 +753,10 @@ public class XdgShellTests
         public void Dispose()
         {
             Client.Dispose();
-            _server.Dispose();
+            if (_ownsServer)
+            {
+                _server.Dispose();
+            }
             File.Delete(_poolFile);
         }
     }

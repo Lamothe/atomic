@@ -29,8 +29,20 @@ internal static class ModulePicker
         return new Rect(row.X + row.W - width - 4, row.Y + 4, width, 24);
     }
 
+    internal static int HitReload(Rect panel, int x, int y, int count)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            if (ReloadButton(panel, index).Contains(x, y))
+            {
+                return index;
+            }
+        }
+        return -1;
+    }
+
     internal static void Draw(Span<byte> pixels, int width, int height, int stride, int scale, Rect panel,
-        (int X, int Y)? pointer, TaskbarModuleControls modules, SettingsPalette palette)
+        (int X, int Y)? pointer, TaskbarModuleControls modules, SettingsPalette palette, int pressedReload, int completedReload)
     {
         var back = Back(panel);
         if (pointer is { } point && back.Contains(point.X, point.Y))
@@ -42,7 +54,6 @@ internal static class ModulePicker
         DrawText(pixels, width, height, stride, scale, "Modules", back.X + 26, back.Y + 15,
             back.W - 26, palette.Text);
 
-        var reloadLabelWidth = ShellText.Measure("Reload", Em).Width;
         for (var index = 0; index < modules.Choices.Count; index++)
         {
             var choice = modules.Choices[index];
@@ -51,7 +62,28 @@ internal static class ModulePicker
             var reload = ReloadButton(panel, index);
             var hovered = pointer is { } position && reload.Contains(position.X, position.Y);
             SettingsPalette.Fill(pixels, width, height, stride, row, 8, palette.Control, scale);
-            SettingsPalette.Fill(pixels, width, height, stride, reload, 7, hovered ? palette.Hover : palette.Button, scale);
+            var pressed = pressedReload == index && hovered;
+            var completed = completedReload == index && status.Result is not null;
+            var label = "Reload";
+            if (pressed)
+            {
+                DrawButtonFace(pixels, width, height, stride, scale, reload, 0xFF203C64, 0xFFDBEBFF);
+            }
+            else if (completed)
+            {
+                var succeeded = status.Result is "New build loaded" or "Same build reloaded";
+                label = succeeded ? "Reloaded" : "Retry";
+                DrawButtonFace(pixels, width, height, stride, scale, reload,
+                    succeeded ? 0xFF28543F : 0xFF633C33, succeeded ? 0xFF8CD7A9 : 0xFFFFB3A4);
+            }
+            else if (hovered)
+            {
+                DrawButtonFace(pixels, width, height, stride, scale, reload, 0xFF365982, 0xFF9AC4F1);
+            }
+            else
+            {
+                SettingsPalette.Fill(pixels, width, height, stride, reload, 7, palette.Button, scale);
+            }
 
             var textWidth = reload.X - row.X - 14;
             DrawText(pixels, width, height, stride, scale, choice.Label, row.X + 8, row.Y + 9, textWidth, palette.Text);
@@ -64,10 +96,18 @@ internal static class ModulePicker
             };
             DrawText(pixels, width, height, stride, scale, detail, row.X + 8, row.Y + 23,
                 textWidth, palette.Secondary);
-            DrawText(pixels, width, height, stride, scale, "Reload",
-                reload.X + Math.Max(0, (reload.W - reloadLabelWidth) / 2), reload.Y + reload.H / 2,
+            DrawText(pixels, width, height, stride, scale, label,
+                reload.X + Math.Max(0, (reload.W - ShellText.Measure(label, Em).Width) / 2), reload.Y + reload.H / 2,
                 reload.W, palette.Text);
         }
+    }
+
+    private static void DrawButtonFace(Span<byte> pixels, int width, int height, int stride, int scale,
+        Rect button, uint fill, uint outline)
+    {
+        SettingsPalette.Fill(pixels, width, height, stride, button, 7, outline, scale);
+        var inset = new Rect(button.X + 1, button.Y + 1, button.W - 2, button.H - 2);
+        SettingsPalette.Fill(pixels, width, height, stride, inset, 6, fill, scale);
     }
 
     private static void DrawText(Span<byte> pixels, int width, int height, int stride, int scale, string text,

@@ -24,7 +24,7 @@ public class PinnedAppsTests
             ["google-chrome.desktop", "google-chrome-stable.desktop", "com.google.Chrome.desktop"],
             PinnedApps.Table[0].DesktopIds);
         Assert.Equal(["org.mozilla.firefox.desktop", "firefox.desktop"], PinnedApps.Table[1].DesktopIds);
-        Assert.Equal(["--ozone-platform=wayland"], PinnedApps.Table[0].Arguments);
+        Assert.Empty(PinnedApps.Table[0].Arguments);
         Assert.Equal(
             ["org.gnome.Ptyxis.desktop", "org.gnome.Console.desktop", "gnome-terminal.desktop", "org.gnome.Terminal.desktop"],
             PinnedApps.Table[2].DesktopIds);
@@ -64,7 +64,7 @@ public class PinnedAppsTests
             Assert.Equal("com.google.Chrome.desktop", launcher.DesktopId);
             Assert.Equal(iconPath, launcher.IconPath);
             Assert.NotNull(launcher.Icon);
-            Assert.Equal(["/usr/bin/flatpak", "run", "--branch=stable", "--arch=x86_64", "--command=/app/bin/chrome", "--file-forwarding", "com.google.Chrome", "@@u", "@@", "--ozone-platform=wayland"], launcher.Argv);
+            Assert.Equal(["/usr/bin/flatpak", "run", "--branch=stable", "--arch=x86_64", "--command=/app/bin/chrome", "--file-forwarding", "com.google.Chrome", "@@u", "@@"], launcher.Argv);
             Assert.True(PinnedMatch.Matches("google-chrome", launcher.MatchKeys));
             Assert.True(PinnedMatch.Matches("com.google.Chrome", launcher.MatchKeys));
             var state = new ChromeProfile.State("/home/test", null, null, null, "host", _ => new(ChromeProfile.LockKind.Missing), _ => ChromeProfile.ProcessSession.Unknown);
@@ -122,7 +122,7 @@ public class PinnedAppsTests
             File.WriteAllText(Path.Combine(user, "google-chrome.desktop"), "[Desktop Entry]\nExec=wrapper --user-data-dir=/custom\n");
             File.WriteAllText(Path.Combine(system, "com.google.Chrome.desktop"), "[Desktop Entry]\nExec=/usr/bin/flatpak run com.google.Chrome\n");
             var launcher = Assert.Single(PinnedApps.Resolve(24, [user, system], [root]));
-            Assert.Equal(["wrapper", "--user-data-dir=/custom", "--ozone-platform=wayland"], launcher.Argv);
+            Assert.Equal(["wrapper", "--user-data-dir=/custom"], launcher.Argv);
         }
         finally
         {
@@ -177,9 +177,10 @@ public class PinnedAppsTests
     }
 
     [Theory]
-    [InlineData("google-chrome.desktop", "google-chrome --ozone-platform=x11 %U", "google-chrome", "--ozone-platform=x11")]
-    [InlineData("com.google.Chrome.desktop", "flatpak run --file-forwarding com.google.Chrome @@u %U @@", "flatpak", "@@")]
-    public void Resolve_ChromeAppendsWaylandToNativeAndFlatpakEntries(string desktopId, string exec, string executable, string precedingArgument)
+    [InlineData("google-chrome.desktop", "google-chrome %U", "google-chrome")]
+    [InlineData("google-chrome.desktop", "google-chrome --ozone-platform=x11 %U", "google-chrome --ozone-platform=x11")]
+    [InlineData("com.google.Chrome.desktop", "flatpak run --file-forwarding com.google.Chrome @@u %U @@", "flatpak run --file-forwarding com.google.Chrome @@u @@")]
+    public void Resolve_ChromeUsesTheDesktopEntryBackendPolicy(string desktopId, string exec, string expectedArgv)
     {
         var root = Path.Combine(Path.GetTempPath(), $"atomic-pins-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
@@ -187,9 +188,7 @@ public class PinnedAppsTests
         {
             File.WriteAllText(Path.Combine(root, desktopId), $"[Desktop Entry]\nName=Google Chrome\nExec={exec}\n");
             var launcher = Assert.Single(PinnedApps.Resolve(24, [root], [root]));
-            Assert.Equal(executable, launcher.Argv[0]);
-            Assert.Equal(precedingArgument, launcher.Argv[^2]);
-            Assert.Equal("--ozone-platform=wayland", launcher.Argv[^1]);
+            Assert.Equal(expectedArgv.Split(' '), launcher.Argv);
         }
         finally
         {

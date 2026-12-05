@@ -3,7 +3,7 @@
     <header class="page-header">
       <div class="brand">
         <img class="brand-logo" src="../assets/smart-home.png" alt="" />
-        <h1 class="page-title">Smart Home</h1>
+        <h1 class="page-title">ATOMIC Home</h1>
       </div>
       <button
         class="btn"

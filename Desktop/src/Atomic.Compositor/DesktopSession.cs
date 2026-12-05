@@ -35,13 +35,15 @@ internal sealed class DesktopSession : IDisposable
         var taskbarPath = TaskbarGeneration.PublishedPath(AppContext.BaseDirectory);
         PinnedLauncher[] ResolvePinned() => PinnedApps.Resolve(Bar.IconSize * scale, Display, secondary);
         _windows = new SceneWindowRegistry(Scene, Seat, Display);
-        Shell = new Shell(new SystemActions(quit, Display), taskbarPath: taskbarPath)
+        var dashboard = new Dashboard(weather: new DashboardWeather(DashboardWeather.ConfigurationPath()),
+            updates: new DashboardUpdates(enabled: true));
+        Shell = new Shell(new SystemActions(quit, Display, dashboard: dashboard), taskbarPath: taskbarPath,
+            windowChromePath: WindowChromeModules.PublishedPath(AppContext.BaseDirectory))
         {
             SocketName = Display,
             Windows = _windows,
             Pinned = ResolvePinned(),
-            Dashboard = new Dashboard(weather: new DashboardWeather(DashboardWeather.ConfigurationPath()),
-                updates: new DashboardUpdates(enabled: true)),
+            Dashboard = dashboard,
             ResolvePinned = ResolvePinned,
             SavePinRemoval = PinnedConfiguration.Remove,
             ResolvePin = id => PinnedApps.ResolvePin(id, Bar.IconSize * scale, Display, secondary),

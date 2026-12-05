@@ -3,10 +3,12 @@ using Atomic.Desktop.Server;
 
 namespace Atomic.Desktop.Compositor;
 
+internal enum WindowDock { None, Left, Right }
+
 /// <summary>
 /// Handles <c>xdg_toplevel</c>: the window's identity (title, app id) and
-/// its state requests. Ordinary windows fill the work area. Dialogs can choose
-/// their size and are centered by the shell.
+/// its state requests. Ordinary windows fill the work area or dock to a half.
+/// Dialogs can choose their size and are centered by the shell.
 /// </summary>
 internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
 {
@@ -18,6 +20,10 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     private XdgToplevelHandler? _parent;
     private bool _capabilitiesSent;
     private volatile bool _fullscreen;
+    private volatile WindowDock _dock;
+    private XdgDecoration? _decoration;
+    private ServerObject? _decorationResource;
+    private bool _serverDecorated;
     private int _minWidth;
     private int _minHeight;
     private int _maxWidth;
@@ -39,7 +45,7 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
 
     // Shell prompts can be standalone Wayland windows with their own app ID.
     private bool UsesNaturalSize => IsKeyringPrompt || (!_fullscreen &&
-        (_parent is { IsMapped: true } || AppId is "zenity" or "org.gnome.Zenity" or "org.atomic.Uninstall" or "org.atomic.ShellDialog"));
+        (_parent is { IsMapped: true } || AppId is "zenity" or "org.gnome.Zenity" or "org.atomic.Uninstall" or ShellDialog.AppId or "xdg-desktop-portal-gtk"));
 
     /// <summary>Whether the window holds keyboard focus (xdg state 4, activated).</summary>
     internal bool Activated { get; set; }
@@ -48,7 +54,72 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
 
     internal bool IsMapped => _surface.IsMapped;
 
-    internal void ResetFullscreen() => _fullscreen = false;
+    internal XdgToplevelHandler? Parent => _parent is { IsMapped: true } parent ? parent : null;
+
+    internal void ParentUnmapped(XdgToplevelHandler parent)
+    {
+        if (_parent == parent)
+        {
+            _parent = parent.Parent;
+            _surface.ReflowAndConfigure();
+        }
+    }
+
+    internal WindowDock Dock => _dock;
+
+    internal bool CanDock => _surface.Scene.Shell is not null && !_fullscreen && !UsesNaturalSize &&
+        _surface.WorkArea.Width >= 2 * WindowChrome.MinimumWidth;
+
+    internal bool HasTitleBar => ShowsTitleBar(_serverDecorated);
+
+    private bool ShowsTitleBar(bool decorated) => decorated && !_fullscreen && _surface.WorkArea.Height > WindowChrome.TitleBarHeight;
+
+    internal XdgDecoration? RequestedServerDecoration => _decoration is { WantsServerSide: true } decoration ? decoration : null;
+
+    internal bool ApplyDecoration(XdgDecoration? decoration)
+    {
+        var serverDecorated = decoration is not null && decoration == _decoration;
+        var changed = _serverDecorated != serverDecorated;
+        _serverDecorated = serverDecorated;
+        return changed;
+    }
+
+    internal void AddDecoration(XdgDecoration decoration, ServerObject resource) => SetDecorationPreference(() =>
+    {
+        if (_decoration is not null)
+        {
+            throw new ProtocolErrorException(resource.Id, 1, "toplevel already has a decoration object");
+        }
+        if (_surface.HasCommittedBuffer)
+        {
+            throw new ProtocolErrorException(resource.Id, 0, "decoration created after a buffer commit");
+        }
+
+        _decoration = decoration;
+        _decorationResource = resource;
+    });
+
+    internal void RemoveDecoration() => SetDecorationPreference(() =>
+    {
+        _decoration = null;
+        _decorationResource = null;
+    });
+
+    internal void SetDecorationPreference(Action change) => _surface.UpdateDecoration(change);
+
+    internal void SetDock(WindowDock dock)
+    {
+        _dock = dock;
+        _surface.ReflowAndConfigure();
+    }
+
+    internal void ResetWindowMode()
+    {
+        _fullscreen = false;
+        _dock = WindowDock.None;
+        _serverDecorated = false;
+        _decoration?.Reset();
+    }
 
     internal void Bind(ClientSession session, ServerObject self)
     {
@@ -62,6 +133,10 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
         switch (description.Name)
         {
             case "destroy":
+                if (_decorationResource is { } decoration)
+                {
+                    throw new ProtocolErrorException(decoration.Id, 2, "decoration must be destroyed before the toplevel");
+                }
                 _surface.OnRoleDestroyed();
                 session.DestroyObject(target);
                 break;
@@ -72,7 +147,7 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
                 var parentId = request.Arguments[0].AsObject();
                 if (parentId == 0)
                 {
-                    _parent = null;
+                    Surface.WithScene(scene => SetParent(null, scene));
                 }
                 else
                 {
@@ -81,12 +156,16 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
                         throw new ProtocolErrorException(target.Id, XdgErrors.InvalidParent, $"invalid toplevel parent {parentId}");
                     }
 
-                    Scene.AttachToParent(_surface.Surface, toplevel._surface.Surface, _ => _parent = toplevel);
+                    if (!Scene.AttachToParent(Surface, toplevel.Surface, scene => SetParent(toplevel, scene),
+                        requireMappedParent: true))
+                    {
+                        Surface.WithScene(scene => SetParent(null, scene));
+                    }
                 }
 
                 if (usedNaturalSize != UsesNaturalSize)
                 {
-                    _surface.SendStateConfigure();
+                    Surface.WithScene(_ => _surface.ReflowAndConfigure());
                 }
                 break;
             }
@@ -98,13 +177,17 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
 
             case "set_app_id":
             {
-                var usedNaturalSize = UsesNaturalSize;
-                AppId = request.Arguments[0].AsNullableString() ?? "";
-                if (usedNaturalSize != UsesNaturalSize)
+                Surface.WithScene(_ =>
                 {
-                    _surface.SendStateConfigure();
-                }
-                _surface.MarkSceneDirty();
+                    var usedNaturalSize = UsesNaturalSize;
+                    AppId = request.Arguments[0].AsNullableString() ?? "";
+                    if (usedNaturalSize != UsesNaturalSize)
+                    {
+                        _surface.ReflowAndConfigure();
+                    }
+
+                    _surface.MarkSceneDirty();
+                });
                 break;
             }
 
@@ -146,15 +229,18 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
 
             case "set_maximized":
             case "unset_maximized":
-                // The normal window policy remains maximised.
+                // The shell controls whether the window is maximised or docked.
                 _surface.SendStateConfigure();
                 break;
 
             case "set_fullscreen":
             case "unset_fullscreen":
                 // There is one output, so it is used for any fullscreen request.
-                _fullscreen = description.Name == "set_fullscreen";
-                _surface.SendStateConfigure();
+                Surface.WithScene(_ =>
+                {
+                    _fullscreen = description.Name == "set_fullscreen";
+                    _surface.ReflowAndConfigure();
+                });
                 break;
 
             case "set_minimized":
@@ -178,41 +264,77 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
                 WireArgument.Array([.. BitConverter.GetBytes(3u), .. BitConverter.GetBytes(4u)]));
         }
 
-        var (workWidth, workHeight) = _surface.WorkArea;
+        _decoration?.Configure();
+        var hasTitleBar = ShowsTitleBar(RequestedServerDecoration is not null);
+        var bounds = ContentBounds(hasTitleBar);
         var states = new List<byte>();
-        // xdg_toplevel.state: fullscreen = 2, maximized = 1.
         if (UsesNaturalSize)
         {
-            (workWidth, workHeight) = (0, 0);
+            bounds = default;
         }
-        else
+        else if (!CanDock || _dock == WindowDock.None)
         {
+            // xdg_toplevel.state: fullscreen = 2, maximized = 1.
             states.AddRange(BitConverter.GetBytes(_fullscreen ? 2u : 1u));
+        }
+        else if (_self!.Version >= 2)
+        {
+            // The tile abuts the tiling grid on all four edges.
+            foreach (var edge in new[] { 5u, 6u, 7u, 8u })
+            {
+                states.AddRange(BitConverter.GetBytes(edge));
+            }
         }
         if (Activated)
         {
             states.AddRange(BitConverter.GetBytes(4u));
         }
 
-        _session!.SendEvent(_self!, "configure", WireArgument.Int32(workWidth), WireArgument.Int32(workHeight), WireArgument.Array([.. states]));
+        _session!.SendEvent(_self!, "configure", WireArgument.Int32(bounds.W), WireArgument.Int32(bounds.H), WireArgument.Array([.. states]));
     }
 
     /// <summary>
-    /// Places normal windows at the work-area origin and centers dialogs within it.
+    /// Places normal windows below the title bar and centers dialogs within the work area.
     /// </summary>
     public (int Width, int Height, (int X, int Y)? Corner) GetPlacement(SurfaceHandler surface, (int X, int Y, int Width, int Height) geometry)
     {
         var (workWidth, workHeight) = _surface.WorkArea;
         if (UsesNaturalSize)
         {
+            var titleHeight = HasTitleBar ? WindowChrome.TitleBarHeight : 0;
+            var contentHeight = workHeight - titleHeight;
             var factor = Math.Min(1d, Math.Min(workWidth / (double)Math.Max(1, geometry.Width),
-                workHeight / (double)Math.Max(1, geometry.Height)));
+                contentHeight / (double)Math.Max(1, geometry.Height)));
             var width = Math.Max(1, (int)(geometry.Width * factor));
             var height = Math.Max(1, (int)(geometry.Height * factor));
-            return (width, height, ((workWidth - width) / 2, (workHeight - height) / 2));
+            return (width, height, ((workWidth - width) / 2, (contentHeight - height) / 2 + titleHeight));
         }
 
-        return (workWidth, workHeight, null);
+        var hasTitleBar = HasTitleBar;
+        var bounds = ContentBounds(hasTitleBar);
+        return (bounds.W, bounds.H, hasTitleBar || (CanDock && _dock != WindowDock.None) ? (bounds.X, bounds.Y) : null);
+    }
+
+    private Rect ContentBounds(bool hasTitleBar)
+    {
+        var area = _surface.Scene.WorkArea;
+        if (hasTitleBar)
+        {
+            area = area with { Y = area.Y + WindowChrome.TitleBarHeight, H = area.H - WindowChrome.TitleBarHeight };
+        }
+
+        if (!CanDock)
+        {
+            return area;
+        }
+
+        var leftWidth = area.W / 2;
+        return _dock switch
+        {
+            WindowDock.Left => area with { W = leftWidth },
+            WindowDock.Right => area with { X = area.X + leftWidth, W = area.W - leftWidth },
+            _ => area,
+        };
     }
 
     /// <summary>Asks the compositor to close the window (M6+ input, M7 shell).</summary>
@@ -221,6 +343,15 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
         if (_session is { } session && _self is { } self)
         {
             session.TrySendEvent(self, "close");
+        }
+    }
+
+    private void SetParent(XdgToplevelHandler? parent, Scene scene)
+    {
+        if (_parent != parent)
+        {
+            _parent = parent;
+            scene.MarkDirty();
         }
     }
 
@@ -242,7 +373,7 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
         get
         {
             var root = this;
-            while (root._parent is { } parent && parent._surface.IsMapped)
+            while (root.Parent is { } parent)
             {
                 root = parent;
             }

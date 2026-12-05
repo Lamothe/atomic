@@ -257,6 +257,10 @@ internal sealed unsafe class Renderer : IDisposable
         _textureIds = new int[model.Textures.Count];
         Array.Fill(_textureIds, -1);
         _srgbTextures = TextureColorSpace.SrgbTextureIndices(model.Materials);
+        // The linked shader has a samplerBuffer even when no skin is drawn.
+        // Leaving it on unit 0 aliases the base-color sampler2D on Mesa.
+        _gl.UseProgram(_program);
+        SetInt("uJointPalette", JointPaletteUnit);
         _gpuSkinning = animate && model.Animations.Count > 0;
         if (_gpuSkinning)
         {
@@ -286,8 +290,6 @@ internal sealed unsafe class Renderer : IDisposable
             _jointPaletteTex = _gl.GenTexture();
             _gl.BindTexture(TextureTarget.TextureBuffer, _jointPaletteTex);
             _gl.TexBuffer((GLEnum)TextureTarget.TextureBuffer, (GLEnum)InternalFormat.Rgba32f, _jointTbo);
-            _gl.UseProgram(_program);
-            SetInt("uJointPalette", JointPaletteUnit);
         }
         else
         {

@@ -254,12 +254,23 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         }
     }
 
-    /// <summary>Whether this surface and all its subsurface ancestors can receive input.</summary>
+    internal bool HasAttachedBuffer
+    {
+        get
+        {
+            lock (_state)
+            {
+                return _pendingBuffer is not null || _content is not null;
+            }
+        }
+    }
+
+    /// <summary>Whether this surface and all its ancestors can receive input.</summary>
     internal bool IsInputVisible
     {
         get
         {
-            for (SurfaceHandler? current = this; current is not null; current = current.Subsurface?.Parent)
+            for (SurfaceHandler? current = this; current is not null; current = current.Subsurface?.Parent ?? Scene.StackParent(current))
             {
                 if (current.Gone || !current.IsMapped || current.Hidden || current.IsCursorSurface
                     || current.Subsurface is { IsDefunct: true })

@@ -13,7 +13,7 @@ internal static class Program
     private static async Task Main(string[] args)
     {
         var token = Environment.GetEnvironmentVariable("HOME_THEATRE_TOKEN")
-            ?? throw new InvalidOperationException("Launch the backend through Home Theatre.");
+            ?? throw new InvalidOperationException("Launch the backend through ATOMIC Videos.");
         var tokenBytes = Encoding.UTF8.GetBytes(token);
         var rendererPath = Environment.GetEnvironmentVariable("HOME_THEATRE_RENDERER")
             ?? throw new InvalidOperationException("The renderer path is required.");

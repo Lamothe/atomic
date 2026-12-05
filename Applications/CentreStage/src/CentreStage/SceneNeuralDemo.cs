@@ -60,7 +60,7 @@ internal static class SceneNeuralDemo
         var options = WindowOptions.Default with
         {
             Size = new Vector2D<int>(1320, 772),
-            Title = "Centre Stage — scene-trained neural rendering demo",
+            Title = $"{Program.AppName} — scene-trained neural rendering demo",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core,
                 ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
             VSync = true,
@@ -292,7 +292,7 @@ internal static class SceneNeuralDemo
                 overlay.DrawTextAt(width, height, "Scene-trained neural rendering demo", 24f, 14f, 21f,
                     new Vector4(1f, 0.86f, 0.38f, 1f));
                 overlay.DrawTextAt(width, height,
-                    "The same locked test view drawn twice inside Centre Stage at 256x256: full shader (reference) and reduced shader (cheap).",
+                    $"The same locked test view drawn twice inside {Program.AppName} at 256x256: full shader (reference) and reduced shader (cheap).",
                     24f, 42f, 15f, new Vector4(0.78f, 0.83f, 0.9f, 1f));
                 overlay.DrawTextAt(width, height,
                     "Only the cheap frame goes to the trained model. All three are 256x256 - none is upscaled. | F10 swaps | Esc closes",

@@ -28,6 +28,7 @@
     <ProjectReference Include="..\..\src\Atomic.Compositor\Atomic.Compositor.csproj" />
     <ProjectReference Include="..\..\src\Atomic.Taskbar\Atomic.Taskbar.csproj" />
     <ProjectReference Include="..\..\src\Atomic.DashboardWidgets\Atomic.DashboardWidgets.csproj" />
+    <ProjectReference Include="..\..\src\Atomic.WindowChrome\Atomic.WindowChrome.csproj" />
   </ItemGroup>
 
 </Project>

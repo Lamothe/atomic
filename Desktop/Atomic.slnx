@@ -9,6 +9,7 @@
     <Project Path="src/Atomic.Server/Atomic.Server.csproj" />
     <Project Path="src/Atomic.Taskbar/Atomic.Taskbar.csproj" />
     <Project Path="src/Atomic.Transport/Atomic.Transport.csproj" />
+    <Project Path="src/Atomic.WindowChrome/Atomic.WindowChrome.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Atomic.Compositor.Tests/Atomic.Compositor.Tests.csproj" />

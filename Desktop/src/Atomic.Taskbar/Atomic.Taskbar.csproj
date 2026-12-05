@@ -11,7 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Atomic.Compositor/Atomic.Compositor.csproj" Condition="'$(AtomicHostDirectory)' == ''" />
-    <Reference Include="Atomic.Compositor;Atomic.Input" Condition="'$(AtomicHostDirectory)' != ''">
+    <Reference Include="Atomic.Compositor;Atomic.Input;Atomic.Protocol" Condition="'$(AtomicHostDirectory)' != ''">
       <HintPath>$(AtomicHostDirectory)/%(Identity).dll</HintPath>
       <Private>false</Private>
     </Reference>
@@ -19,6 +19,7 @@
     <Compile Include="../Atomic.Compositor/Shell/Bar.cs" Link="Bar.cs" />
     <Compile Include="../Atomic.Compositor/Shell/TaskbarIcons.cs" Link="TaskbarIcons.cs" />
     <Compile Include="../Atomic.Compositor/Shell/SettingsPanel.cs" Link="SettingsPanel.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/VolumePopupRenderer.cs" Link="VolumePopupRenderer.cs" />
     <Compile Include="../Atomic.Compositor/Shell/AudioOutputPicker.cs" Link="AudioOutputPicker.cs" />
     <Compile Include="../Atomic.Compositor/Shell/SettingsSelector.cs" Link="SettingsSelector.cs" />
     <Compile Include="../Atomic.Compositor/Shell/ModulePicker.cs" Link="ModulePicker.cs" />

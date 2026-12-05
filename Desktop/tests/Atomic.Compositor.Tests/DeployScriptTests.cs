@@ -28,7 +28,7 @@ public sealed class DeployScriptTests : IDisposable
         // must be reviewed before redirecting its registration paths in tests.
         var deployBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "deploy.sh"));
         var digest = Convert.ToHexString(SHA256.HashData(deployBytes));
-        Assert.Equal("FB01E7B47DC2A218D5E8DF642BB868349D61FB8080F50B011B70EB0BAB441655", digest);
+        Assert.Equal("9B38DF24CC6841BC2DC72DDD82DB0723D0D71F4C0AA3CAC87D32C34CC2C3B97C", digest);
         var deploy = System.Text.Encoding.UTF8.GetString(deployBytes)
             .Replace("installed_session=/usr/local/bin/atomic-session", $"installed_session='{_installedSession}'", StringComparison.Ordinal)
             .Replace("installed_desktop=/usr/share/wayland-sessions/atomic.desktop", $"installed_desktop='{_installedDesktop}'", StringComparison.Ordinal);
@@ -38,13 +38,17 @@ public sealed class DeployScriptTests : IDisposable
         File.Copy(Path.Combine(RepoFiles.Root, "scripts", "atomic-session"), Path.Combine(scripts, "atomic-session"));
         File.Copy(Path.Combine(RepoFiles.Root, "scripts", "atomic.desktop"), Path.Combine(scripts, "atomic.desktop"));
         var taskbarBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "publish-taskbar.sh"));
-        Assert.Equal("8EF7C75DA5133A17D72B9CF7B1E181B248E6D50F0F0178482C1DD2A20996388C",
+        Assert.Equal("96097671915B14D25835A0FA6042509FE81D8343B032316E12EE078452D3B8DC",
             Convert.ToHexString(SHA256.HashData(taskbarBytes)));
         WriteExecutable(Path.Combine(scripts, "publish-taskbar.sh"), System.Text.Encoding.UTF8.GetString(taskbarBytes));
         var dashboardBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "publish-dashboard.sh"));
-        Assert.Equal("F112673F3395EC21CEFFCA3B99FFC71E0DC929279E64940723DBDB533DAA23C0",
+        Assert.Equal("670F22FBB055E08D83008228F002AAF98220E5D8DEAE6AC6D192EB54E6675ADD",
             Convert.ToHexString(SHA256.HashData(dashboardBytes)));
         WriteExecutable(Path.Combine(scripts, "publish-dashboard.sh"), System.Text.Encoding.UTF8.GetString(dashboardBytes));
+        var chromeBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "publish-window-chrome.sh"));
+        Assert.Equal("F1C66EB48DD262CF61FCE84AE6513E903555B4888727DECB171533478A85AC65",
+            Convert.ToHexString(SHA256.HashData(chromeBytes)));
+        WriteExecutable(Path.Combine(scripts, "publish-window-chrome.sh"), System.Text.Encoding.UTF8.GetString(chromeBytes));
         File.WriteAllText(Path.Combine(scripts, "atomic-dev.sh"), string.Empty);
         var compositor = Directory.CreateDirectory(Path.Combine(_project, "src", "Atomic.Compositor"));
         File.WriteAllText(Path.Combine(compositor.FullName, "atomic-dialog.py"), "dialog helper");
@@ -77,6 +81,23 @@ public sealed class DeployScriptTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_project, "build", "atomic", "libcoreclr.so")));
         Assert.True(File.Exists(TaskbarGeneration.PublishedPath(Path.Combine(_project, "build", "atomic"))));
         Assert.True(File.Exists(DashboardWidgetModules.PublishedPath(Path.Combine(_project, "build", "atomic"))));
+        Assert.True(File.Exists(WindowChromeModules.PublishedPath(Path.Combine(_project, "build", "atomic"))));
+    }
+
+    [Fact]
+    public void WindowChromeOnly_PublishesWithoutWritingTheHost()
+    {
+        var publish = Directory.CreateDirectory(Path.Combine(_project, "build", "atomic")).FullName;
+        var host = Path.Combine(publish, "Atomic.Compositor.dll");
+        File.WriteAllText(host, "existing publish");
+
+        var result = Run(option: "--window-chrome");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.True(File.Exists(WindowChromeModules.PublishedPath(publish)));
+        Assert.False(File.Exists(TaskbarGeneration.PublishedPath(publish)));
+        Assert.False(File.Exists(DashboardWidgetModules.PublishedPath(publish)));
+        Assert.Equal("existing publish", File.ReadAllText(host));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Atomic.Desktop.Input;
 
 #if ATOMIC_DASHBOARD_WIDGETS
@@ -55,12 +56,26 @@ internal sealed partial class AppsWidget
         }
         if (left && power >= 0)
         {
-            input.Close();
             shell.RunDashboardPowerAction(power);
         }
         else if (left && (dashboard.TrySelectTab(layout, x, y) || dashboard.PressCalendar(layout, x, y)))
         {
             return DashboardPressRoute.Dashboard;
+        }
+        else if (dashboard.AppSectionAt(layout, x, y) is { } section &&
+            (button == InputConstants.ButtonRight || (left && DashboardAppGrid.HeadingMenuButton(section.Bounds).Contains(x, y))))
+        {
+            var name = section.Section;
+            var sections = dashboard.AppSections;
+            var index = Array.FindIndex(sections.ToArray(), item => item.Name == name);
+            dashboard.Menu = MenuAt(layout, x, y,
+            [
+                new("Move up", index > 0 ? () => ChangeSections(input, () => dashboard.MoveAppSection(name, -1)) : null),
+                new("Move down", index >= 0 && index < sections.Count - 1
+                    ? () => ChangeSections(input, () => dashboard.MoveAppSection(name, 1)) : null),
+                new("Rename section", () => _ = PromptSectionName(input, name, newName => dashboard.RenameAppSection(name, newName))),
+                new("Remove section", () => ChangeSections(input, () => dashboard.RemoveAppSection(name))),
+            ]);
         }
         else if (dashboard.AppAt(layout, x, y) is { } app)
         {
@@ -116,19 +131,19 @@ internal sealed partial class AppsWidget
                 }
                 break;
             case InputConstants.KeyUp:
-                dashboard.MoveSelection(layout, -layout.Columns);
+                dashboard.MoveSelection(layout, 0, -1);
                 break;
             case InputConstants.KeyDown:
-                dashboard.MoveSelection(layout, layout.Columns);
+                dashboard.MoveSelection(layout, 0, 1);
                 break;
             case InputConstants.KeyLeft:
-                dashboard.MoveSelection(layout, -1);
+                dashboard.MoveSelection(layout, -1, 0);
                 break;
             case InputConstants.KeyRight:
-                dashboard.MoveSelection(layout, 1);
+                dashboard.MoveSelection(layout, 1, 0);
                 break;
             case InputConstants.KeyEnter when (!layout.Compact || dashboard.Page == DashboardPage.Applications) &&
-                dashboard.SelectedApp is { } app:
+                !dashboard.MenuOpen && dashboard.SelectedApp(layout) is { } app:
                 input.LaunchApp(app);
                 break;
             case InputConstants.KeyTab when layout.Compact:
@@ -145,21 +160,101 @@ internal sealed partial class AppsWidget
 
     private static DashboardAppMenu AppMenu(DashboardInputContext input, int x, int y, DashboardApp app)
     {
-        var column = input.Layout.Applications;
+        var dashboard = input.Shell.Dashboard;
         var pinned = input.Shell.Pinned.Any(pin => pin.DesktopId == app.Id);
+        var current = dashboard.AppSections.FirstOrDefault(section => section.AppIds.Contains(app.Id));
         var items = new List<DashboardMenuItem>
         {
             pinned ? new("On taskbar", null) : new("Add to taskbar", () => input.AddPin(app.Id)),
+            new(current is null ? "Add to section" : "Move to section",
+                () => dashboard.Menu = SectionPicker(input, x, y, app, current?.Name)),
         };
+        if (current is not null)
+        {
+            items.Add(new("Remove from section", () => ChangeSections(input, () => dashboard.MoveAppToSection(app.Id, null))));
+        }
         if (app.LauncherPath is { } path && SupportsUninstall(path))
         {
             items.Add(new("Uninstall…", () => Uninstall(input, app, path)));
         }
-        var width = Math.Min(194, column.W - 12);
-        var height = 43 * items.Count;
+        return MenuAt(input.Layout, x, y, items);
+    }
+
+    private static DashboardAppMenu SectionPicker(DashboardInputContext input, int x, int y, DashboardApp app,
+        string? current, int page = 0)
+    {
+        var dashboard = input.Shell.Dashboard;
+        var choices = dashboard.AppSections.Where(section => section.Name != current).ToArray();
+        var pageSize = Math.Max(1, (input.Layout.Applications.H - 12) / 43 - 3);
+        page = Math.Clamp(page, 0, Math.Max(0, (choices.Length - 1) / pageSize));
+        var items = new List<DashboardMenuItem>
+        {
+            new("New section…", () => _ = PromptSectionName(input, null, name => dashboard.MoveAppToSection(app.Id, name, create: true))),
+        };
+        foreach (var section in choices.Skip(page * pageSize).Take(pageSize))
+        {
+            items.Add(new(section.Name, () => ChangeSections(input, () => dashboard.MoveAppToSection(app.Id, section.Name))));
+        }
+        if (page > 0)
+        {
+            items.Add(new("Previous sections", () => dashboard.Menu = SectionPicker(input, x, y, app, current, page - 1)));
+        }
+        if ((page + 1) * pageSize < choices.Length)
+        {
+            items.Add(new("More sections", () => dashboard.Menu = SectionPicker(input, x, y, app, current, page + 1)));
+        }
+        return MenuAt(input.Layout, x, y, items);
+    }
+
+    private static DashboardAppMenu MenuAt(DashboardLayout layout, int x, int y, IReadOnlyList<DashboardMenuItem> items)
+    {
+        var column = layout.Applications;
+        var width = Math.Min(248, column.W - 12);
+        var height = Math.Min(43, (column.H - 12) / items.Count) * items.Count;
         var left = Math.Clamp(x, column.X + 6, column.X + column.W - width - 6);
         var top = Math.Clamp(y, column.Y + 6, column.Y + column.H - height - 6);
         return new(new(left, top, width, height), items);
+    }
+
+    private static async Task PromptSectionName(DashboardInputContext input, string? currentName, Action<string> save)
+    {
+        var shell = input.Shell;
+        try
+        {
+            var display = shell.SocketName ?? throw new InvalidOperationException("The ATOMIC display is unavailable.");
+            var nameLength = DashboardAppSections.MaximumNameLength.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string[] arguments = ["--section-name", nameLength];
+            if (currentName is not null)
+            {
+                arguments = [.. arguments, currentName];
+            }
+            var result = await ShellDialog.Run(display, arguments, shell.Dashboard, readText: true);
+            if (result.ExitCode == 0)
+            {
+                ChangeSections(input, () => save(result.Text));
+            }
+            else if (result.ExitCode != 2)
+            {
+                throw new InvalidOperationException("Could not open the section name dialog.");
+            }
+        }
+        catch (Exception error) when (error is Win32Exception or IOException or InvalidOperationException)
+        {
+            var title = currentName is null ? "Could not create section" : "Could not rename section";
+            shell.Notifications.Show(default, "ATOMIC", title, error.Message, 6000, showInDashboard: true);
+        }
+    }
+
+    private static void ChangeSections(DashboardInputContext input, Action change)
+    {
+        try
+        {
+            change();
+        }
+        catch (Exception error) when (Dashboard.IsAppSectionError(error))
+        {
+            input.Shell.Notifications.Show(default, "ATOMIC", "Could not update app sections", error.Message, 6000, showInDashboard: true);
+        }
     }
 
     private static bool SupportsUninstall(string path)

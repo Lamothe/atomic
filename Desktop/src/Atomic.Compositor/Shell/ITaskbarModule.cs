@@ -11,6 +11,14 @@ internal interface ITaskbarModule
         string clock, SurfaceHandler? focused, (int X, int Y)? pointer, int pressedPin, FrostedGlass glass);
 
     ISettingsPanel CreateSettings(ISystemActions systemActions, IVolumeControl volume);
+
+    IVolumePopupRenderer? CreateVolumePopupRenderer() => null;
+}
+
+internal interface IVolumePopupRenderer
+{
+    Rect Bounds(int width, int height);
+    void Draw(Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect damage, AudioLevel? level);
 }
 
 internal interface ISettingsPanel
@@ -24,6 +32,7 @@ internal interface ISettingsPanel
     bool IsOpen { get; }
     bool IsDraggingSlider { get; }
     void HandleVolumeKey(ushort code, int value);
+    void HandleVolumeKey(ushort code, int value, Action<AudioLevel> showLevel) => HandleVolumeKey(code, value);
     void Toggle();
     void Close();
     bool HandleKey(ushort key);

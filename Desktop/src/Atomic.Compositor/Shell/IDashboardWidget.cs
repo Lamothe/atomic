@@ -7,7 +7,7 @@ internal readonly record struct DashboardWidgetFrame(
     NotificationRecord[] Notifications, int NotificationOffset, ISettingsPanel Settings, Rect SettingsPanel);
 
 internal readonly record struct DashboardAppsFrame(
-    DashboardApp[]? Items, int FirstRow, int SelectedIndex, DashboardAppMenu? Menu, Func<string, int, IconImage?> Icon);
+    DashboardAppGrid Grid, int FirstRow, int SelectedIndex, DashboardAppMenu? Menu, Func<string, int, IconImage?> Icon);
 
 internal sealed record DashboardMenuItem(string Label, Action? Activate);
 

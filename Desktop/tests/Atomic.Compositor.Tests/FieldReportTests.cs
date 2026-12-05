@@ -93,6 +93,8 @@ public class FieldReportTests
         var startInfo = AppLaunch.CreateStartInfo(["google-chrome-stable"], "wayland-1");
 
         Assert.Equal("wayland", startInfo.Environment["XDG_SESSION_TYPE"]);
+        Assert.Equal("wayland-1", startInfo.Environment["WAYLAND_DISPLAY"]);
+        Assert.Empty(startInfo.ArgumentList);
     }
 
     // --- Windows open fullscreen ----------------------------------------

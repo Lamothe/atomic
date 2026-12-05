@@ -1,4 +1,6 @@
-import { app, BrowserWindow, dialog, protocol, session, Tray, Menu } from 'electron';
+import { app, dialog, protocol, session, Tray, Menu } from 'electron';
+import { keepAppProfile } from '../../Shared/profile.mjs';
+import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -11,6 +13,7 @@ const backendPath = join(directory, 'dist', 'backend');
 const scheme = 'smart-home';
 const origin = 'smart-home://editor';
 
+keepAppProfile('Smart Home');
 protocol.registerSchemesAsPrivileged([{
   scheme,
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
@@ -34,17 +37,17 @@ function startBackend(token) {
 
   return new Promise((resolve, reject) => {
     let started = false;
-    const timeout = setTimeout(() => reject(new Error('The Smart Home backend did not report a listening address.')), 15_000);
+    const timeout = setTimeout(() => reject(new Error('The ATOMIC Home backend did not report a listening address.')), 15_000);
     backend.on('error', error => {
       clearTimeout(timeout);
       reject(error);
     });
     backend.on('exit', (code, signal) => {
       clearTimeout(timeout);
-      const error = new Error(`The Smart Home backend exited (${signal ?? code}).`);
+      const error = new Error(`The ATOMIC Home backend exited (${signal ?? code}).`);
       if (!started) reject(error);
       else if (!quitting) {
-        dialog.showErrorBox('Smart Home backend disconnected', error.message);
+        dialog.showErrorBox('ATOMIC Home backend disconnected', error.message);
         app.quit();
       }
     });
@@ -90,7 +93,7 @@ async function launch() {
       responseHeaders.set('Cache-Control', 'no-store');
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers: responseHeaders });
     } catch (error) {
-      if (!request.signal.aborted) console.error('Smart Home backend request failed', error);
+      if (!request.signal.aborted) console.error('ATOMIC Home backend request failed', error);
       return new Response(null, { status: 503 });
     }
   });
@@ -98,8 +101,8 @@ async function launch() {
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
 
-  mainWindow = new BrowserWindow({
-    title: 'Smart Home',
+  mainWindow = createAppWindow({
+    title: app.getName(),
     show: process.env.ATOMIC_START_AT_LOGIN !== '1' && !process.argv.includes('--start-hidden'),
     icon: join(directory, 'smart-home.png'),
     width: 1240,
@@ -107,16 +110,12 @@ async function launch() {
     minWidth: 700,
     minHeight: 560,
     backgroundColor: '#121212',
-    ...(process.platform === 'linux' ? {
-      titleBarStyle: 'hidden',
-      titleBarOverlay: { color: '#121212', symbolColor: '#e0e0e0', height: 32 },
-    } : {}),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
-  });
+  }, { origin, symbolColor: '#e0e0e0' });
   tray = new Tray(join(directory, 'smart-home.png'));
-  tray.setToolTip('Smart Home');
+  tray.setToolTip(app.getName());
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open Smart Home', click: () => mainWindow.show() },
+    { label: 'Open ATOMIC Home', click: () => mainWindow.show() },
     { label: 'Quit', click: () => { exiting = true; app.quit(); } },
   ]));
   tray.on('click', () => mainWindow.show());
@@ -153,7 +152,7 @@ if (!app.requestSingleInstanceLock({ startHidden })) {
   });
   if (process.argv.includes('--quit')) { exiting = true; app.quit(); }
   else app.whenReady().then(launch).catch(error => {
-    dialog.showErrorBox('Smart Home could not start', error.message);
+    dialog.showErrorBox('ATOMIC Home could not start', error.message);
     app.quit();
   });
 }

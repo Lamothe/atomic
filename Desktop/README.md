@@ -132,6 +132,12 @@ to compare the active and installed build IDs on the current desktop. Run
 taskbar. Use `reload dashboard` for all dashboard widgets, or use a widget ID
 such as `reload dashboard-weather` to reload just that widget.
 
+Use `scripts/deploy.sh --window-chrome` to publish title-bar drawing, button
+placement, hit targets, and the tile icon. Choose **Window Chrome → Reload** in
+**Settings → Modules**, or run `dotnet run --project tools/Atomic.Driver -- reload window-chrome`.
+The current windows keep their geometry and focus. Wayland decoration
+negotiation and changes to the tiling layout still require a compositor update.
+
 Use `scripts/deploy.sh --taskbar` for taskbar changes and
 `scripts/deploy.sh --dashboard` for dashboard widget changes. Select the changed
 module and reload it after publishing. Changes to shared compositor code use a
@@ -213,14 +219,20 @@ To start a pinned app automatically, right-click its dock icon and choose
 **Start at Login**. Choose **Remove from Startup** to turn it off. Selections
 are saved per machine and open once on the primary desktop after ATOMIC starts.
 
+Use **Super+Left** or **Super+Right** to tile the focused app window to either
+half of the screen. Press the same shortcut again to restore full width. You
+can also choose **Tile Left** or **Tile Right** from the app's dock menu or
+from the tile button on an ATOMIC title bar. Both menus offer **Restore Full Width**
+when the window is tiled.
+
 On two screens, right-click a dock icon on the destination screen and choose
 **Move to This Screen**. ATOMIC moves the most recently raised matching window
 from the other screen and gives it keyboard focus. Related dialogs follow it.
 
-The pinned Chrome launcher uses XWayland when ATOMIC's bridge is available and
-native Wayland otherwise. It checks profile ownership before each launch. Chrome
-uses the regular profile on the primary screen when it is available. Flatpak
-Chrome uses the persistent `atomic-user-data` profile on the second screen.
+The pinned Chrome launcher lets Chrome choose its display backend and checks
+profile ownership before each launch. Chrome uses the regular profile on the
+primary screen when it is available. Flatpak Chrome uses the persistent
+`atomic-user-data` profile on the second screen.
 The profiles retain their own sign-ins and bookmarks. ATOMIC matches Flatpak's
 sandbox-local lock PID to the running browser and checks that it owns the same
 profile. Chrome recovers orphaned locks at startup. ATOMIC logs launches it

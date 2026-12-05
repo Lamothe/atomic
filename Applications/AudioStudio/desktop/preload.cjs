@@ -6,7 +6,7 @@ ipcRenderer.on('studio:close-request', async () => {
   try {
     allowed = closeHandler ? await closeHandler() : true;
   } catch (error) {
-    console.error('Audio Studio could not save the draft before closing', error);
+    console.error('ATOMIC Studio could not save the draft before closing', error);
   }
   ipcRenderer.send('studio:close-reply', allowed);
 });

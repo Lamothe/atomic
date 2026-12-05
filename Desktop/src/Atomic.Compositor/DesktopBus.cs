@@ -28,6 +28,7 @@ internal sealed unsafe partial class DesktopBus : IDisposable
             </method>
             <method name="CloseNotification"><arg name="id" type="u" direction="in"/></method>
             <signal name="NotificationClosed"><arg type="u"/><arg type="u"/></signal>
+            <signal name="ActionInvoked"><arg type="u"/><arg type="s"/></signal>
           </interface>
         </node>
         """;
@@ -46,7 +47,7 @@ internal sealed unsafe partial class DesktopBus : IDisposable
         """;
 
     private readonly NotificationStack _toasts;
-    private readonly ConcurrentQueue<(uint Id, NotificationCloseReason Reason)> _closed = new();
+    private readonly ConcurrentQueue<Action<nint>> _notificationSignals = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Thread _thread;
 
@@ -56,7 +57,7 @@ internal sealed unsafe partial class DesktopBus : IDisposable
         _setIdleInhibited = setIdleInhibited;
         _isBlanked = isBlanked;
         _ownerChanged = OwnerChanged;
-        _toasts.Closed = (id, reason) => _closed.Enqueue((id, reason));
+        _toasts.Closed = (id, reason) => _notificationSignals.Enqueue(bus => SendClosed(bus, id, reason));
         _thread = new Thread(Run) { IsBackground = true, Name = "atomic-desktop-bus" };
         _thread.Start();
     }
@@ -85,9 +86,9 @@ internal sealed unsafe partial class DesktopBus : IDisposable
                 }
 
                 _toasts.Expire();
-                while (_closed.TryDequeue(out var closed))
+                while (_notificationSignals.TryDequeue(out var send))
                 {
-                    SendClosed(bus, closed.Id, closed.Reason);
+                    send(bus);
                 }
 
                 var result = sd_bus_process(bus, out var message);
@@ -243,9 +244,14 @@ internal sealed unsafe partial class DesktopBus : IDisposable
                 ReadString(message); // App icon
                 var title = ReadString(message);
                 var body = ReadString(message);
-                Require(sd_bus_message_skip(message, "asa{sv}"));
+                var hasDefaultAction = ReadDefaultAction(message);
+                var desktopId = ReadDesktopEntryHint(message);
                 var timeout = unchecked((int)ReadUInt(message, (byte)'i'));
-                var key = _toasts.Show(new NotificationKey(replacement), app, title, body, timeout);
+                var sender = Text(sd_bus_message_get_sender(message));
+                var source = new NotificationSource(desktopId, SenderProcessId(message));
+                var key = _toasts.Show(new NotificationKey(replacement), app, title, body, timeout, source: source,
+                    defaultAction: hasDefaultAction && sender.StartsWith(':')
+                        ? id => _notificationSignals.Enqueue(bus => SendDefaultAction(bus, id, sender)) : null);
                 Append(reply, key.Number);
                 break;
             case "CloseNotification":
@@ -294,7 +300,7 @@ internal sealed unsafe partial class DesktopBus : IDisposable
                 }
                 Check(sd_bus_message_exit_container(message));
                 var app = application[(application.LastIndexOf('.') + 1)..];
-                _toasts.Show(key, app, title, body, -1);
+                _toasts.Show(key, app, title, body, -1, source: new(application, SenderProcessId(message)));
                 break;
             case "RemoveNotification":
                 _toasts.Close(key);
@@ -304,13 +310,77 @@ internal sealed unsafe partial class DesktopBus : IDisposable
         }
     }
 
-    private static void SendClosed(nint bus, uint id, NotificationCloseReason reason)
+    private static bool ReadDefaultAction(nint message)
     {
-        Check(sd_bus_message_new_signal(bus, out var signal, FreedesktopPath, Freedesktop, "NotificationClosed"));
+        var hasDefault = false;
+        Require(sd_bus_message_enter_container(message, (byte)'a', "s"));
+        while (Check(sd_bus_message_peek_type(message, out _, out _)) > 0)
+        {
+            hasDefault |= ReadString(message) == "default";
+            ReadString(message); // Action label
+        }
+        Check(sd_bus_message_exit_container(message));
+        return hasDefault;
+    }
+
+    private static string? ReadDesktopEntryHint(nint message)
+    {
+        string? desktopId = null;
+        Require(sd_bus_message_enter_container(message, (byte)'a', "{sv}"));
+        while (Check(sd_bus_message_enter_container(message, (byte)'e', "sv")) > 0)
+        {
+            var name = ReadString(message);
+            if (name == "desktop-entry" && Check(sd_bus_message_peek_type(message, out _, out var contents)) > 0 &&
+                Text(contents) == "s")
+            {
+                Require(sd_bus_message_enter_container(message, (byte)'v', "s"));
+                desktopId = ReadString(message);
+                Check(sd_bus_message_exit_container(message));
+            }
+            else
+            {
+                Require(sd_bus_message_skip(message, "v"));
+            }
+            Check(sd_bus_message_exit_container(message));
+        }
+        Check(sd_bus_message_exit_container(message));
+        return desktopId;
+    }
+
+    private static int SenderProcessId(nint message)
+    {
+        const ulong pidCredentials = 1;
+        if (sd_bus_query_sender_creds(message, pidCredentials, out var credentials) < 0)
+        {
+            return 0;
+        }
+        try
+        {
+            return sd_bus_creds_get_pid(credentials, out var pid) >= 0 ? pid : 0;
+        }
+        finally
+        {
+            sd_bus_creds_unref(credentials);
+        }
+    }
+
+    private static void SendDefaultAction(nint bus, uint id, string sender) =>
+        SendNotificationSignal(bus, "ActionInvoked", id, signal =>
+        {
+            Check(sd_bus_message_set_destination(signal, sender));
+            Append(signal, "default");
+        });
+
+    private static void SendClosed(nint bus, uint id, NotificationCloseReason reason) =>
+        SendNotificationSignal(bus, "NotificationClosed", id, signal => Append(signal, (uint)reason));
+
+    private static void SendNotificationSignal(nint bus, string member, uint id, Action<nint> append)
+    {
+        Check(sd_bus_message_new_signal(bus, out var signal, FreedesktopPath, Freedesktop, member));
         try
         {
             Append(signal, id);
-            Append(signal, (uint)reason);
+            append(signal);
             Check(sd_bus_send(bus, signal, 0));
         }
         finally
@@ -364,11 +434,16 @@ internal sealed unsafe partial class DesktopBus : IDisposable
     [DllImport(Systemd)] private static extern int sd_bus_wait(nint bus, ulong microseconds);
     [DllImport(Systemd)] private static extern int sd_bus_process(nint bus, out nint message);
     [DllImport(Systemd)] private static extern int sd_bus_send(nint bus, nint message, nint cookie);
+    [DllImport(Systemd)] private static extern int sd_bus_query_sender_creds(nint message, ulong mask, out nint credentials);
+    [DllImport(Systemd)] private static extern int sd_bus_creds_get_pid(nint credentials, out int pid);
+    [DllImport(Systemd)] private static extern nint sd_bus_creds_unref(nint credentials);
     [DllImport(Systemd)] private static extern nint sd_bus_message_unref(nint message);
     [DllImport(Systemd)] private static extern int sd_bus_message_get_type(nint message, out byte kind);
     [DllImport(Systemd)] private static extern nint sd_bus_message_get_path(nint message);
     [DllImport(Systemd)] private static extern nint sd_bus_message_get_interface(nint message);
     [DllImport(Systemd)] private static extern nint sd_bus_message_get_member(nint message);
+    [DllImport(Systemd)] private static extern int sd_bus_message_set_destination(nint message,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
     [DllImport(Systemd)] private static extern int sd_bus_message_new_method_return(nint message, out nint reply);
     [DllImport(Systemd)] private static extern int sd_bus_message_new_signal(nint bus, out nint message,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string path, [MarshalAs(UnmanagedType.LPUTF8Str)] string iface, [MarshalAs(UnmanagedType.LPUTF8Str)] string member);

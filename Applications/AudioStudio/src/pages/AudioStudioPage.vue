@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /* global AudioBuffer, MediaDeviceInfo, navigator, crypto, PointerEvent, WheelEvent, URL, Blob */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import ClipWaveform from '../components/ClipWaveform.vue';
 import { AudioEngine, type RecordingLatency } from '../modules/audio-studio/engine';
 import { defaultEq, defaultMetronome, trimClip, cloneProject, encodeWav, newProject, newTrack, projectDuration, splitClip, type EqSettings, type Clip, type Project, type ProjectSummary, type Track } from '../modules/audio-studio/model';
 import { timelineGrid, snapStep, snapPosition, adjacentGridPosition, musicalPosition, type TimelineMode, type SnapResolution } from '../modules/audio-studio/timeline';
 import { decodeCapture, peakLabel } from '../modules/audio-studio/native-capture';
-import { captureFinished, captureSources, listProjects, readAsset, readProject, saveProject, startCapture, stopCapture, uploadAsset, type CaptureSource, type CaptureTake } from '../modules/audio-studio/api';
+import { captureFinished, captureSources, listProjects, readAsset, readCaptureMixer, readProject, saveProject, setCaptureGain, setCaptureRoute, startCapture, stopCapture, uploadAsset, type CaptureMixerState, type CaptureSource, type CaptureTake } from '../modules/audio-studio/api';
 import { assetIds, clipCount, MAX_CLIPS, MAX_SECONDS, MAX_TRACKS, requireAudioSize, requireClipSpace, requireTrackSpace } from '../modules/audio-studio/limits';
 import { applyOperations } from '../modules/audio-studio/commands';
 import { clipLanes, nextClipPosition } from '../modules/audio-studio/arrangement';
@@ -67,6 +67,9 @@ async function showProjects(): Promise<void> {
 }
 async function copyFromDialog(): Promise<void> { if (locked.value || !draftReady) return; await saveCopy(); if (!error.value) projectDialog.value?.close(); }
 const projects = ref<ProjectSummary[]>([]); const projectToOpen = ref('');
+type ProjectChange = { kind: 'new' } | { kind: 'open'; id: string; name: string };
+const projectChange = ref<ProjectChange>();
+const projectChangeDialog = ref<HTMLDialogElement | null>(null);
 const assets = new Map<string, AudioBuffer>(); const localAssets = new Map<string, ArrayBuffer>();
 const outputStorageKey = 'audio-studio.playback-output';
 const outputDeviceId = ref('');
@@ -93,6 +96,13 @@ const busy = ref(true); const recording = ref(false); const playing = ref(false)
 const error = ref(''); const status = ref(''); const draftError = ref('');
 const inputDialog = ref<HTMLDialogElement | null>(null);
 const meterActive = ref(false);
+const inputPeak = ref(0);
+const hearingInput = ref(false);
+const inputMixer = ref<CaptureMixerState>();
+const inputMixerError = ref('');
+const inputMixerLoading = ref(false);
+const pendingInputGains = reactive(new Map<string, number>());
+const inputGainWrites = new Map<string, Promise<void>>();
 let meterVersion = 0;
 const clipDialog = ref<HTMLDialogElement | null>(null);
 const removeTrackDialog = ref<HTMLDialogElement | null>(null);
@@ -105,6 +115,32 @@ const captureMode = ref<'web' | 'pipewire'>('web');
 const nativeSources = ref<CaptureSource[]>([]);
 const nativeSourceName = ref('');
 const nativeSource = computed(() => nativeSources.value.find(source => source.name === nativeSourceName.value));
+const followsSystemInput = computed(() => captureMode.value === 'web' && !deviceId.value);
+const mixerBindings = reactive(new Map<string, string>());
+const matchedMixerInput = computed(() => {
+  // Chromium gives the renderer opaque device IDs. Only match a label that
+  // identifies one device on each side; ambiguous devices need a user choice.
+  const label = devices.value.find(device => device.deviceId === deviceId.value)?.label.trim().toLowerCase();
+  if (!label || devices.value.filter(device => device.label.trim().toLowerCase() === label).length !== 1) return;
+  const matches = inputMixer.value?.inputs.filter(input => input.label.trim().toLowerCase() === label);
+  return matches?.length === 1 ? matches[0] : undefined;
+});
+const mixerInput = computed(() => {
+  const inputs = inputMixer.value?.inputs;
+  if (followsSystemInput.value) return inputs?.find(input => input.name === inputMixer.value?.defaultSource);
+  if (captureMode.value === 'pipewire') return inputs?.find(input => input.name === nativeSourceName.value);
+  const bound = mixerBindings.get(deviceId.value);
+  return inputs?.find(input => input.name === bound) ?? matchedMixerInput.value;
+});
+const inputGainPercent = computed(() => {
+  const input = mixerInput.value;
+  return input ? pendingInputGains.get(input.name) ?? input.percent : null;
+});
+function chooseMixerInput(event: Event): void {
+  const name = (event.target as HTMLSelectElement).value;
+  if (name) mixerBindings.set(deviceId.value, name);
+  else mixerBindings.delete(deviceId.value);
+}
 const trackChannels = ref<Record<string, number>>({});
 const nativeRoutes = computed(() => project.value.tracks.flatMap(track => {
   const channel = trackChannels.value[track.id];
@@ -297,7 +333,8 @@ watch(project, () => {
 async function enumerateAudioDevices(): Promise<void> {
   if (!navigator.mediaDevices?.enumerateDevices) return;
   const listed = await navigator.mediaDevices.enumerateDevices();
-  const inputs = listed.filter(device => device.kind === 'audioinput');
+  const inputs = listed.filter(device => device.kind === 'audioinput'
+    && device.deviceId && device.deviceId !== 'default' && device.deviceId !== 'communications');
   if (disposed) return;
   devices.value = inputs;
   outputDevices.value = listed.filter(device => device.kind === 'audiooutput'
@@ -339,7 +376,13 @@ async function previewInput(): Promise<void> {
   if (captureMode.value !== 'web' || disposed || recording.value || busy.value) return;
   const version = ++meterVersion; latency.value = null;
   try { await engine.startInputMeter(deviceId.value, inputChannel.value); if (!disposed && version === meterVersion && !recording.value) { meterActive.value = true; microphonePermission.value = 'granted'; } await enumerateAudioDevices(); }
-  catch (caught) { if (!disposed && version === meterVersion) { meterActive.value = false; error.value = message(caught); } }
+  catch (caught) {
+    if (!disposed && version === meterVersion) {
+      stopLiveOutput();
+      meterActive.value = false;
+      error.value = message(caught);
+    }
+  }
 }
 async function refreshDevices(): Promise<void> {
   if (!window.isSecureContext || !navigator.mediaDevices) throw new Error('Audio capture is unavailable.');
@@ -351,6 +394,7 @@ async function refreshDevices(): Promise<void> {
 function showInputSettings(): void {
   if (locked.value) return;
   inputDialog.value?.showModal();
+  void refreshInputMixer();
   if (captureMode.value === 'pipewire') void action(refreshNativeSources);
   else void devicesChanged();
 }
@@ -360,15 +404,117 @@ async function refreshNativeSources(): Promise<void> {
     nativeSourceName.value = (nativeSources.value.find(source => /Scarlett/i.test(source.label)) ?? nativeSources.value[0])?.name ?? '';
   }
 }
-function changeCaptureMode(): void {
-  if (captureMode.value !== 'pipewire') return;
-  stopMeter();
-  void action(refreshNativeSources);
+async function refreshInputMixer(): Promise<void> {
+  inputMixerLoading.value = true;
+  inputMixerError.value = '';
+  try {
+    await Promise.all(inputGainWrites.values());
+    inputMixer.value = await readCaptureMixer();
+  }
+  catch (caught) {
+    inputMixer.value = undefined;
+    inputMixerError.value = message(caught);
+  } finally { inputMixerLoading.value = false; }
 }
-watch(nativeSourceName, () => { trackChannels.value = {}; lastNativeTake.value = undefined; });
-watch([deviceId, inputChannel], () => { if (!recording.value && (inputDialog.value?.open || meterActive.value || deviceId.value)) void previewInput(); });
+
+async function changeInputRoute(source: string, port: string | null): Promise<void> {
+  if (locked.value || inputMixerLoading.value || !source) return;
+  inputMixerError.value = '';
+  inputMixerLoading.value = true;
+  const rebind = hearingInput.value || meterActive.value;
+  try {
+    await inputGainWrites.get(source);
+    await setCaptureRoute(source, port, port === null && followsSystemInput.value);
+    await refreshInputMixer();
+  } catch (caught) { inputMixerError.value = message(caught); }
+  finally { inputMixerLoading.value = false; }
+
+  if (!rebind || disposed) return;
+  if (captureMode.value === 'web') void previewInput();
+  else if (hearingInput.value) void restartNativeMonitor();
+}
+
+function changeInputGain(event: Event): void {
+  const slider = event.target as HTMLInputElement;
+  const input = mixerInput.value;
+  if (!input || locked.value || inputMixerLoading.value) return;
+  inputMixerError.value = '';
+  pendingInputGains.set(input.name, slider.valueAsNumber);
+  if (!inputGainWrites.has(input.name)) {
+    inputGainWrites.set(input.name, writeInputGain(input.name));
+  }
+}
+
+async function writeInputGain(source: string): Promise<void> {
+  try {
+    // Keep the newest slider position while a mixer write is in flight.
+    // Sending writes in order prevents an older value from winning.
+    let percent = pendingInputGains.get(source);
+    while (!disposed && percent !== undefined) {
+      try {
+        await setCaptureGain(source, percent);
+        const input = inputMixer.value?.inputs.find(input => input.name === source);
+        if (input) input.percent = percent;
+      } catch (caught) {
+        if (pendingInputGains.get(source) === percent) {
+          inputMixerError.value = `Could not set capture gain. ${message(caught)}`;
+        }
+      }
+      if (pendingInputGains.get(source) === percent) pendingInputGains.delete(source);
+      percent = pendingInputGains.get(source);
+    }
+  } finally {
+    inputGainWrites.delete(source);
+  }
+}
+
+function stopLiveOutput(): void {
+  hearingInput.value = false;
+  engine.enableWebMonitor(false);
+  engine.stopNativeMonitor();
+  if (!recording.value && !inputDialog.value?.open) stopMeter();
+}
+async function restartNativeMonitor(): Promise<void> {
+  try {
+    const source = nativeSource.value;
+    if (!source) throw new Error('Choose a PipeWire input in Recording input.');
+    const channels = source.channels.length > 1 ? [0, 1] : [0];
+    await engine.startNativeMonitor(source, channels);
+  } catch (caught) {
+    stopLiveOutput();
+    error.value = message(caught);
+  }
+}
+async function toggleLiveOutput(): Promise<void> {
+  if (hearingInput.value) { stopLiveOutput(); return; }
+  if (busy.value || inputMixerLoading.value) return;
+  if (captureMode.value === 'pipewire') {
+    await action(async () => {
+      if (!nativeSource.value) await refreshNativeSources();
+      hearingInput.value = true;
+      await restartNativeMonitor();
+    });
+    return;
+  }
+  hearingInput.value = true;
+  engine.enableWebMonitor(true);
+  if (!recording.value && !meterActive.value) await previewInput();
+}
+function changeCaptureMode(): void {
+  stopLiveOutput();
+  stopMeter();
+  if (captureMode.value === 'pipewire') void action(refreshNativeSources);
+}
+watch(nativeSourceName, () => {
+  trackChannels.value = {};
+  lastNativeTake.value = undefined;
+  if (captureMode.value === 'pipewire' && hearingInput.value) void restartNativeMonitor();
+});
+watch([deviceId, inputChannel], () => {
+  if (!recording.value && (hearingInput.value || inputDialog.value?.open || meterActive.value)) void previewInput();
+});
 async function hydrate(next: Project, useLocal = true): Promise<void> {
-  if (next.version !== 1 || next.tracks.length > MAX_TRACKS || clipCount(next) > MAX_CLIPS || !Number.isFinite(projectDuration(next)) || projectDuration(next) > MAX_SECONDS) throw new Error('This project exceeds Audio Studio version one limits.');
+  if (next.version !== 1 || next.tracks.length > MAX_TRACKS || clipCount(next) > MAX_CLIPS || !Number.isFinite(projectDuration(next)) || projectDuration(next) > MAX_SECONDS) throw new Error('This project exceeds ATOMIC Studio version one limits.');
   const loaded = new Map<string, AudioBuffer>();
   for (const id of new Set(next.tracks.flatMap(track => track.clips.map(clip => clip.assetId)))) {
     const bytes = (useLocal ? localAssets.get(id) : undefined) ?? await readAsset(id);
@@ -382,36 +528,73 @@ async function hydrate(next: Project, useLocal = true): Promise<void> {
   undoStack.value = []; redoStack.value = [];
   trackChannels.value = {};
 }
+async function persistProject(refreshProjects: boolean): Promise<void> {
+  const next = cloneProject(project.value); const mappings = new Map<string, string>();
+  for (const id of new Set(next.tracks.flatMap(track => track.clips.map(clip => clip.assetId)))) {
+    const bytes = localAssets.get(id); if (bytes && !uploaded.has(id)) mappings.set(id, await uploadAsset(bytes));
+  }
+  for (const track of next.tracks) for (const clip of track.clips) clip.assetId = mappings.get(clip.assetId) ?? clip.assetId;
+  const saved = await saveProject(next, revision);
+  revision = saved.revision;
+  for (const [oldId, newId] of mappings) {
+    assets.set(newId, assets.get(oldId)!); localAssets.set(newId, localAssets.get(oldId)!); uploaded.add(newId);
+  }
+  for (const snapshot of [...undoStack.value, ...redoStack.value]) for (const track of snapshot.tracks) for (const clip of track.clips) clip.assetId = mappings.get(clip.assetId) ?? clip.assetId;
+  if (copiedClip) copiedClip.clip.assetId = mappings.get(copiedClip.clip.assetId) ?? copiedClip.clip.assetId;
+  cancelDrag(); project.value = next; dirty.value = false;
+  status.value = 'Saved'; await autosave(); if (refreshProjects) projects.value = await listProjects();
+}
+
 async function save(refreshProjects = true): Promise<void> {
   if (!draftReady) { error.value = 'Choose New or Open after the recovery error before saving.'; return; }
+  await action(() => persistProject(refreshProjects));
+}
+
+async function saveCopy(): Promise<void> { if (locked.value || !draftReady) return; undoStack.value = []; redoStack.value = []; dirty.value = true; project.value.id = crypto.randomUUID(); project.value.name = `${project.value.name.slice(0, 113)} (copy)`; revision = null; await save(); }
+
+async function requestProjectChange(change: ProjectChange): Promise<void> {
+  if (locked.value || projectChangeDialog.value?.open) return;
+  if (draftReady && !dirty.value) {
+    await switchProject(change, false);
+    return;
+  }
+
+  error.value = '';
+  projectChange.value = change;
+  projectChangeDialog.value?.showModal();
+}
+
+async function switchProject(change: ProjectChange, saveFirst: boolean): Promise<void> {
   await action(async () => {
-    const next = cloneProject(project.value); const mappings = new Map<string, string>();
-    for (const id of new Set(next.tracks.flatMap(track => track.clips.map(clip => clip.assetId)))) {
-      const bytes = localAssets.get(id); if (bytes && !uploaded.has(id)) mappings.set(id, await uploadAsset(bytes));
-    }
-    for (const track of next.tracks) for (const clip of track.clips) clip.assetId = mappings.get(clip.assetId) ?? clip.assetId;
-    const saved = await saveProject(next, revision);
-    revision = saved.revision;
-    for (const [oldId, newId] of mappings) {
-      assets.set(newId, assets.get(oldId)!); localAssets.set(newId, localAssets.get(oldId)!); uploaded.add(newId);
-    }
-    for (const snapshot of [...undoStack.value, ...redoStack.value]) for (const track of snapshot.tracks) for (const clip of track.clips) clip.assetId = mappings.get(clip.assetId) ?? clip.assetId;
-    if (copiedClip) copiedClip.clip.assetId = mappings.get(copiedClip.clip.assetId) ?? copiedClip.clip.assetId;
-    cancelDrag(); project.value = next; dirty.value = false;
-    status.value = 'Saved'; await autosave(); if (refreshProjects) projects.value = await listProjects();
+    if (saveFirst) await persistProject(false);
+
+    const next = change.kind === 'open' ? await readProject(change.id) : null;
+    await hydrate(next?.project ?? newProject(), false);
+
+    revision = next?.revision ?? null;
+    draftReady = true;
+    dirty.value = next === null;
+    localAssets.clear();
+    uploaded.clear();
+    await autosave();
+    status.value = next ? 'Opened' : 'New project';
+    projectChangeDialog.value?.close();
+    projectDialog.value?.close();
   });
 }
-async function saveCopy(): Promise<void> { if (locked.value || !draftReady) return; undoStack.value = []; redoStack.value = []; dirty.value = true; project.value.id = crypto.randomUUID(); project.value.name = `${project.value.name.slice(0, 113)} (copy)`; revision = null; await save(); }
-function confirmReplace(): boolean { return (draftReady && !dirty.value) || window.confirm('Replace this project? Your current local draft will be replaced. Save it first if you want to keep it.'); }
+
+function confirmProjectChange(saveFirst: boolean): void {
+  if (projectChange.value && !locked.value && (!saveFirst || draftReady)) {
+    void switchProject(projectChange.value, saveFirst);
+  }
+}
+
 async function open(): Promise<void> {
-  if (locked.value) return;
-  if (!projectToOpen.value || !confirmReplace()) return;
-  await action(async () => { const next = await readProject(projectToOpen.value); await hydrate(next.project, false); revision = next.revision; draftReady = true; dirty.value = false; localAssets.clear(); uploaded.clear(); await autosave(); status.value = 'Opened'; projectDialog.value?.close(); });
+  const target = projects.value.find(item => item.id === projectToOpen.value);
+  if (target) await requestProjectChange({ kind: 'open', id: target.id, name: target.name });
 }
 async function create(): Promise<void> {
-  if (locked.value) return;
-  if (!confirmReplace()) return;
-  await action(async () => { await hydrate(newProject()); revision = null; draftReady = true; localAssets.clear(); uploaded.clear(); dirty.value = true; await autosave(); status.value = 'New project'; projectDialog.value?.close(); });
+  await requestProjectChange({ kind: 'new' });
 }
 function addTrack(): void { if (!draftReady) { error.value = 'Recovery failed. Choose New explicitly or reopen a saved project before editing.'; return; } if (locked.value) return; try { requireTrackSpace(project.value); } catch (caught) { error.value = message(caught); return; } edit(() => { const track = newTrack(project.value.tracks.length + 1); project.value.tracks.push(track); armedTrack.value = track.id; }); }
 async function removeTrack(track: Track): Promise<void> {
@@ -521,7 +704,7 @@ async function record(): Promise<void> {
     if (disposed) { await engine.dispose(); return; }
     recording.value = true; playing.value = true; status.value = 'Recording'; devicesChanged();
   });
-  if (!recording.value) void previewInput();
+  if (!recording.value && (hearingInput.value || inputDialog.value?.open)) void previewInput();
 }
 async function stop(): Promise<void> {
   if (busy.value) return;
@@ -549,7 +732,7 @@ async function stop(): Promise<void> {
         playhead.value = take.position; await autosave(); status.value = 'Take recorded';
       }
     });
-    void previewInput();
+    if (hearingInput.value || inputDialog.value?.open) void previewInput();
   } else { playhead.value = engine.currentPosition(); engine.stopPlayback(); playing.value = false; }
 }
 function seek(event: MouseEvent): void {
@@ -725,6 +908,7 @@ const removeCloseHandler = window.audioStudio.onCloseRequest(async () => {
   if (busy.value || recording.value) { error.value = 'Stop recording and wait for the current operation before closing.'; return false; }
   // Commit any pending change in a focused field before checking whether the project is dirty.
   if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+  await Promise.all(inputGainWrites.values());
   if (dirty.value) {
     const choice = await askToSaveOnExit();
     if (choice === 'save') {
@@ -759,6 +943,8 @@ onMounted(async () => {
     arrangementObserver.observe(arrangementElement.value);
     viewportWidth.value = arrangementElement.value.clientWidth;
   }
+  engine.onMeter = peak => { inputPeak.value = peak; };
+  engine.onMonitorEnded = reason => { stopLiveOutput(); error.value = reason; };
   engine.onLatency = value => { latency.value = value; };
   engine.onMixMeter = value => { mixMeter.value = value; };
   engine.onCaptureEnd = () => { if (recording.value) void stop(); };
@@ -791,7 +977,7 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
         <span class="brand-mark material-symbols-outlined"
               aria-hidden="true"
         >graphic_eq</span>
-        <div class="brand-copy"><h1>Audio Studio</h1><span class="brand-caption">Multitrack recorder</span></div>
+        <div class="brand-copy"><h1>ATOMIC Studio</h1><span class="brand-caption">Multitrack recorder</span></div>
       </div>
       <div class="project-bar">
         <input :value="project.name"
@@ -874,6 +1060,16 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
                 <span class="material-symbols-outlined"
                       aria-hidden="true"
                 >stop</span>
+              </button>
+              <button class="btn live-monitor"
+                      :class="{ active: hearingInput }"
+                      :aria-pressed="hearingInput"
+                      :disabled="!hearingInput && (busy || inputMixerLoading)"
+                      title="Hear the selected recording input through Playback output. Use headphones to avoid feedback."
+                      @click="toggleLiveOutput"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">headphones</span>
+                Hear live output
               </button>
               <button aria-label="Return to start"
                       title="Return to start"
@@ -1400,6 +1596,7 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
     <dialog ref="inputDialog"
             class="project-dialog input-dialog"
             aria-labelledby="input-title"
+            @close="!hearingInput && stopMeter()"
     >
       <div class="project-dialog-heading">
         <h2 id="input-title">Recording input</h2>
@@ -1435,6 +1632,70 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
             <option v-for="source in nativeSources" :key="source.name" :value="source.name">{{ source.label }}</option>
           </select>
         </label>
+      </div>
+      <div v-else class="input-controls">
+        <button class="btn"
+                :disabled="locked"
+                @click="action(refreshDevices)"
+        >
+          Test input
+        </button>
+        <label>Audio input<select v-model="deviceId"
+                                  :disabled="locked"
+                                  aria-label="Audio input"
+        >
+          <option value="">System default input</option><option v-for="device in devices"
+                                                                :key="device.deviceId"
+                                                                :value="device.deviceId"
+          >
+            {{ device.label || 'Audio input' }}
+          </option>
+        </select></label>
+      </div>
+      <div class="input-controls system-input-controls">
+        <p v-if="inputMixerLoading && !inputMixer" role="status">Reading system inputs…</p>
+        <p v-if="inputMixerError" class="error" role="alert">{{ inputMixerError }}</p>
+        <template v-if="inputMixer">
+          <label v-if="followsSystemInput">Desktop default device
+            <select :value="inputMixer.defaultSource" :disabled="locked || inputMixerLoading"
+                    @change="changeInputRoute(($event.target as HTMLSelectElement).value, null)">
+              <option v-if="!mixerInput" :value="inputMixer.defaultSource">Select a system input</option>
+              <option v-for="input in inputMixer.inputs" :key="input.name" :value="input.name">{{ input.label }}</option>
+            </select>
+          </label>
+          <label v-else-if="captureMode === 'web' && (!matchedMixerInput || mixerBindings.has(deviceId))">System mixer device
+            <select :value="mixerInput?.name ?? ''" :disabled="locked || inputMixerLoading" @change="chooseMixerInput">
+              <option value="">Select the device for gain and port controls</option>
+              <option v-for="input in inputMixer.inputs" :key="input.name" :value="input.name">
+                {{ inputMixer.inputs.some(other => other.name !== input.name && other.label === input.label)
+                  ? `${input.label} (${input.name})` : input.label }}
+              </option>
+            </select>
+          </label>
+          <label v-if="mixerInput?.ports.length">Input port
+            <select :value="mixerInput.activePort ?? ''" :disabled="locked || inputMixerLoading"
+                    @change="changeInputRoute(mixerInput.name, ($event.target as HTMLSelectElement).value)">
+              <option v-if="!mixerInput.activePort" value="" disabled>Select an input port</option>
+              <option v-for="port in mixerInput.ports" :key="port.name" :value="port.name">{{ port.label }}</option>
+            </select>
+          </label>
+          <label v-if="inputGainPercent !== null">System capture gain
+            <span class="capture-gain">
+              <input type="range" min="0" max="100" step="1" :value="inputGainPercent"
+                     :disabled="locked || inputMixerLoading" @input="changeInputGain" />
+              <output>{{ inputGainPercent }}%</output>
+            </span>
+          </label>
+          <p v-else-if="mixerInput">This source does not expose a system capture level.</p>
+        </template>
+        <label v-if="meterActive || (captureMode === 'pipewire' && hearingInput)">Input peak
+          <span class="capture-gain">
+            <meter min="0" max="1" :value="Math.min(inputPeak, 1)"></meter>
+            <output>{{ inputPeak > 0 ? (20 * Math.log10(inputPeak)).toFixed(1) + ' dBFS' : 'Silent' }}</output>
+          </span>
+        </label>
+      </div>
+      <div v-if="captureMode === 'pipewire'" class="input-controls">
         <p v-if="!project.tracks.length">Add tracks to assign recording inputs.</p>
         <label v-for="(track, index) in project.tracks" :key="track.id">
           {{ track.name }}
@@ -1458,23 +1719,6 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
         </div>
       </div>
       <div v-else class="input-controls">
-        <button class="btn"
-                :disabled="locked"
-                @click="action(refreshDevices)"
-        >
-          Audio devices
-        </button>
-        <label>Audio input<select v-model="deviceId"
-                                  :disabled="locked"
-                                  aria-label="Audio input"
-        >
-          <option value="">System default input</option><option v-for="device in devices"
-                                                                :key="device.deviceId"
-                                                                :value="device.deviceId"
-          >
-            {{ device.label || 'Audio input' }}
-          </option>
-        </select></label>
         <label>Input channels<select v-model.number="inputChannel"
                                      :disabled="locked"
                                      aria-label="Input channels"
@@ -1669,6 +1913,34 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
         </button>
       </div>
     </dialog>
+    <dialog ref="projectChangeDialog"
+            class="project-dialog project-switch-dialog"
+            aria-labelledby="project-switch-title"
+            aria-describedby="project-switch-description"
+            @cancel="busy && $event.preventDefault()"
+    >
+      <div class="project-dialog-heading">
+        <h2 id="project-switch-title">
+          {{ projectChange?.kind === 'open' ? `Open “${projectChange.name}”?` : 'Create a new project?' }}
+        </h2>
+      </div>
+      <p id="project-switch-description">
+        <template v-if="!draftReady">Continuing replaces the local draft that ATOMIC Studio couldn’t recover.</template>
+        <template v-else-if="dirty">Save your changes to “{{ project.name }}” before switching projects?</template>
+        <template v-else>Your changes to “{{ project.name }}” are saved.</template>
+      </p>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <div class="project-dialog-actions">
+        <button class="btn" :disabled="busy" autofocus @click="projectChangeDialog?.close()">Cancel</button>
+        <button v-if="draftReady && dirty" class="btn btn-danger" :disabled="busy" @click="confirmProjectChange(false)">
+          {{ projectChange?.kind === 'open' ? 'Open Without Saving' : 'Create Without Saving' }}
+        </button>
+        <button class="btn btn-primary" :disabled="busy" @click="confirmProjectChange(draftReady && dirty)">
+          {{ projectChange?.kind === 'open' ? (draftReady && dirty ? 'Save & Open' : 'Open Project')
+            : (draftReady && dirty ? 'Save & Create' : 'Create Project') }}
+        </button>
+      </div>
+    </dialog>
     <dialog ref="clipDialog"
             class="project-dialog clip-editor"
             aria-labelledby="clip-editor-title"
@@ -1831,6 +2103,9 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
 .audio-studio select option { color: #e1e8ea; background: #191d20; }
 .studio-status { position: absolute; right: 0; bottom: 5px; margin: 0; color: var(--studio-muted); font-size: 11px; }
 .studio-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; background: linear-gradient(120deg, #272e31, #222629); }
+.audio-studio .live-monitor { display: inline-flex; align-items: center; gap: 5px; }
+.system-input-controls { border-top: 1px solid var(--studio-border); padding-top: 14px; }
+.capture-gain { display: grid; grid-template-columns: 1fr 7em; gap: 10px; align-items: center; }
 .playback-controls, .transport-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .tempo-controls { display: flex; align-items: center; gap: 8px; margin: 0 4px; }
 .joined-field { display: inline-flex; align-items: stretch; border: 1px solid #ffffff1c; border-radius: 7px; background: #ffffff04; }
@@ -1856,6 +2131,12 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
 .audio-studio input[type=range]:not([aria-orientation=vertical]) { appearance: none; height: 4px; background: #454f54; border-radius: 4px; cursor: pointer; accent-color: var(--studio-accent); }
 .audio-studio input[type=range]:not([aria-orientation=vertical])::-webkit-slider-thumb { appearance: none; width: 11px; height: 11px; border-radius: 50%; background: var(--studio-accent); }
 .audio-studio input[type=range]:not([aria-orientation=vertical])::-moz-range-thumb { width: 11px; height: 11px; border: 0; border-radius: 50%; background: var(--studio-accent); }
+.audio-studio .capture-gain input[type=range] {
+  height: 24px;
+  min-width: 0;
+  margin: 0;
+  background: linear-gradient(#454f54, #454f54) center / 100% 4px no-repeat;
+}
 .workspace { min-width: 0; background: var(--studio-panel); border: 1px solid var(--studio-border); border-top: 0; border-radius: 0 0 14px 14px; overflow: clip; }
 .workspace-header { background: var(--studio-panel); border: 1px solid var(--studio-border); border-radius: 14px 14px 0 0; overflow: clip; }
 .workspace-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-left: auto; }
@@ -1952,6 +2233,8 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
 .remove-track-description strong { color: #e8edee; }
 .remove-track-dialog .project-dialog-actions { padding-top: 18px; margin-top: 24px; border-top: 1px solid var(--studio-border); }
 .audio-studio .remove-track-dialog .btn-danger { color: #f5a5a5; border-color: #ee777738; background: #ee777712; }
+.project-switch-dialog h2, #project-switch-description { overflow-wrap: anywhere; }
+.audio-studio .project-switch-dialog .btn-danger { color: #f5a5a5; border-color: #ee777738; background: #ee777712; }
 .project-dialog::backdrop { background: #0009; }
 .project-dialog-heading, .project-dialog-actions { display: flex; align-items: center; gap: 10px; }
 .project-dialog-heading { justify-content: space-between; margin-bottom: 14px; }

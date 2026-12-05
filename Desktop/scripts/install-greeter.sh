@@ -61,6 +61,7 @@ test -x "$stage/publish/Atomic.Compositor"
 test -f "$stage/publish/libcoreclr.so"
 "$root/scripts/publish-taskbar.sh" "$stage/publish"
 "$root/scripts/publish-dashboard.sh" "$stage/publish"
+"$root/scripts/publish-window-chrome.sh" "$stage/publish"
 if [ -x "$root/build/atomic/libexec/xwayland-satellite" ]; then
     cp -R "$root/build/atomic/libexec" "$stage/publish/"
 fi

@@ -1,12 +1,12 @@
-# Centre Stage
+# ATOMIC 3D Viewer
 
 A GLB/glTF 2.x viewer in C# — written to understand the format end to end rather than
 wrap someone else's loader. Exhibit (the GNOME viewer) is a Python/GTK settings shell over
 libf3d/VTK; when VTK's glTF importer refuses a file or ignores an extension, no amount of
 Python can intervene. Here the whole pipeline is in reach.
 
-![Centre Stage viewing a glTF model](docs/CentreStage1.png)
-![Centre Stage viewing a glTF model](docs/CentreStage2.png)
+![ATOMIC 3D Viewer viewing a glTF model](docs/CentreStage1.png)
+![ATOMIC 3D Viewer viewing a glTF model](docs/CentreStage2.png)
 
 ## Layout
 
@@ -37,17 +37,23 @@ CENTRESTAGE_SCENE_LIBRARY="$PWD/src/CentreStage/runtimes/linux-x64/native/libsce
   dotnet run --project src/CentreStage -- <snapshot.glb> --face-neural-demo <trusted-face-model.pt>
 ```
 
+### PLY files
+
+ATOMIC 3D Viewer reads the PLY header to choose a viewer. Indexed triangle meshes
+(ASCII or binary little-endian) open in the standard viewer. Gaussian splats
+open in the first-person scene viewer.
+
 ### Frozen splat scenes
 
 Choose a binary SHARP Gaussian `.ply` in the launcher's file picker, or run
-`./linux/run-centrestage.sh /path/to/scene.ply` from the Centre Stage directory.
+`./linux/run-centrestage.sh /path/to/scene.ply` from the ATOMIC 3D Viewer directory.
 The scene opens at the source camera. Use **WASD** to move, **Q/E** to move down
 or up, left-drag to look, **Shift** to move faster and **R** to return to the
 source camera. `--capture out.png` saves the starting view.
 
 The native inference ABI is built and packaged by `linux/build-scene-host.sh` (or point `CENTRESTAGE_SCENE_LIBRARY` at a built `libscene_host.so`).
 
-`--scene-neural-demo` opens a separate opt-in application view over the same trusted snapshot. Centre Stage draws the locked test-000 view and light twice at 256×256 — once with the full scene shader (the reference) and once with the reduced-fidelity shader (the cheap frame) — and only the cheap frame goes to the locally trained `scene-train` CPU model. The window shows three panels (reference, cheap, neural) with each variant's PSNR against the reference, plus a magnified crop of the head and torso so the change is visible. F10 swaps the cheap and neural panels, Esc closes. The startup log prints the host path, the host's own transform label and the measured PSNRs.
+`--scene-neural-demo` opens a separate opt-in application view over the same trusted snapshot. ATOMIC 3D Viewer draws the locked test-000 view and light twice at 256×256 — once with the full scene shader (the reference) and once with the reduced-fidelity shader (the cheap frame) — and only the cheap frame goes to the locally trained `scene-train` CPU model. The window shows three panels (reference, cheap, neural) with each variant's PSNR against the reference, plus a magnified crop of the head and torso so the change is visible. F10 swaps the cheap and neural panels, Esc closes. The startup log prints the host path, the host's own transform label and the measured PSNRs.
 
 `--face-neural-demo` shows a head-and-shoulders close-up instead: the locked, held-out face frame is drawn twice at 640×640 (full shader and reduced shader), only the cheap frame goes through a face-trained model, and the reference and neural output are shown side by side with a magnified crop of the face and the cheap input beneath. F10 swaps the panels, Esc closes. It needs its own checkpoint: the full-body model is trained on a different framing and light. Both views print the host path, the host's own label and whole-frame PSNR on the held-out frame; `--face-neural-demo` also prints PSNR for a head box and a face-only box.
 
@@ -221,7 +227,7 @@ transmission and hair boost, before this presentation work.
 | configuration | grey mean | grey sd | HSL saturation | mean RGB |
 |---|---:|---:|---:|---|
 | supplied Sketchfab reference | 0.719813 | 0.062415 | 0.198192 | (0.538788, 0.418891, 0.385368) |
-| supplied earlier Centre Stage reference | 0.650863 | 0.092108 | 0.439307 | (0.424608, 0.246738, 0.189070) |
+| supplied earlier ATOMIC 3D Viewer reference | 0.650863 | 0.092108 | 0.439307 | (0.424608, 0.246738, 0.189070) |
 | starting build, frozen capture below | 0.649112 | 0.142073 | 0.391703 | (0.438910, 0.280425, 0.217189) |
 | studio defaults, same frozen capture | **0.732927** | **0.129566** | **0.200679** | **(0.547893, 0.453168, 0.411411)** |
 
@@ -690,7 +696,7 @@ no evidence that opaque skin uses hair's alpha dithering: `SkinHead.Opacity` and
 `AlphaMask` are disabled; hair opacity explicitly uses `dithering`. This does not
 dismiss the visible fine treatment in Sketchfab. Its precise source remains
 unidentified; do not manufacture a stippled overlay and call it the same effect.
-Spatial SSS and temporal filtering remain absent from Centre Stage.
+Spatial SSS and temporal filtering remain absent from ATOMIC 3D Viewer.
 
 The GLB's shared sampler uses LINEAR minification (9729), whereas Sketchfab's
 skin colour/normal settings request LINEAR_MIPMAP_LINEAR. Tangent checks found
@@ -848,9 +854,9 @@ not re-run for this change.
 ## Desktop integration (GNOME) — open from Files
 
 `linux/install.sh` publishes the viewer to `~/.local/share/centrestage`, installs a
-`.desktop` entry and icon, and makes Centre Stage the default handler for `.glb`/`.gltf`
+`.desktop` entry and icon, and makes ATOMIC 3D Viewer the default handler for `.glb`/`.gltf`
 (**double-click a .glb/.gltf in the Files application opens it here**).
-Launching Centre Stage with no arguments opens a file picker.
+Launching ATOMIC 3D Viewer with no arguments opens a file picker.
 Re-run the script after pulling changes; it is idempotent — and required after
 every change, or Files launches stale code. It also builds the native seam
 library and ships it with the publish, and copies the demonstration models
@@ -858,11 +864,10 @@ into `~/.local/share/dlss5-demo` (the app's first model-search path) when
 they exist in the dlss5-linux checkout — without them the install warns and
 the app runs with the classical demo only.
 
-The desktop entry launches forced onto X11/XWayland
-(`XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY=wayland-none`, the same recipe as
-`linux/run-centrestage.sh`): under native Wayland the compositor owns
-window placement and the window lands wherever it decides (on this
-two-display setup, usually the wrong screen). Verified unattended
+The desktop entry uses `linux/run-centrestage.sh`. When the launcher inherits
+`DISPLAY`, it selects X11/XWayland for predictable window placement. In a native
+Wayland session without `DISPLAY`, it uses the inherited Wayland socket and the
+compositor chooses window placement. X11 mode was verified unattended
 (30/10/2026, evidence in `.evidence/files-launch/`): a `gio open` launch
 (what Files runs) opens the published app as an X11 client, the window
 maps at (50,50) on the Dell primary display (`xdotool getwindowgeometry`

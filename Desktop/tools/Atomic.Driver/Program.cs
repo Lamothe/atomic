@@ -44,7 +44,7 @@ internal static class Program
                   blank                      force the screen dark (DPMS off)
                   unblank                    force the screen lit
                   modules                    list reloadable modules and active/installed builds
-                  reload <module>            reload taskbar, dashboard (all widgets), or a widget ID from modules
+                  reload <module>            reload taskbar, window-chrome, dashboard (all widgets), or a widget ID
                 """);
             return 2;
         }

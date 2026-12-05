@@ -235,16 +235,16 @@ public class PinnedConfigurationTests
             var launchers = PinnedApps.Resolve(24, [user, system], [root],
                 [["com.google.Chrome.desktop"], ["preferred.desktop", "alternative.desktop"], ["missing.desktop"]]);
             Assert.Equal(["Browser", "User"], launchers.Select(item => item.Name));
-            Assert.Equal("--ozone-platform=wayland", launchers[0].Argv[^1]);
+            Assert.Equal(["google-chrome", "--ozone-platform=x11"], launchers[0].Argv);
             Assert.NotNull(launchers[0].PrepareLaunch);
             Assert.Equal("alternative.desktop", launchers[1].DesktopId);
             Assert.Null(launchers[1].PrepareLaunch);
             var custom = Assert.Single(PinnedApps.Resolve(24, [user, system], [root], [["custom-browser.desktop"]]));
-            Assert.Equal("--ozone-platform=wayland", custom.Argv[^1]);
+            Assert.Equal(["google-chrome", "--user-data-dir=/custom"], custom.Argv);
             Assert.NotNull(custom.PrepareLaunch);
             Assert.Equal(custom.Argv, custom.PrepareLaunch!(custom.Argv));
             var env = Assert.Single(PinnedApps.Resolve(24, [user, system], [root], [["env-browser.desktop"]]));
-            Assert.Equal("--ozone-platform=wayland", env.Argv[^1]);
+            Assert.Equal(["env", "FOO=bar", "google-chrome"], env.Argv);
             Assert.NotNull(env.PrepareLaunch);
             Assert.Empty(PinnedApps.Resolve(24, [user, system], [root], []));
         }

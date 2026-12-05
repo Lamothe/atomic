@@ -15,7 +15,7 @@ trap 'rm -rf "$stage"' EXIT
 "${DOTNET:-dotnet}" build "$root/src/Atomic.DashboardWidgets/Atomic.DashboardWidgets.csproj" \
     -c Release -o "$stage" -p:AtomicHostDirectory="$publish" --nologo
 install -m 644 "$root/src/Atomic.Compositor/atomic-dialog.py" "$root/src/Atomic.Compositor/atomic-uninstall.py" "$stage"
-module_dir="$publish/modules/dashboard/v3"
+module_dir="$publish/modules/dashboard/v7"
 mkdir -p "$module_dir"
 mv -f "$stage/atomic-dialog.py" "$publish/atomic-dialog.py"
 mv -f "$stage/atomic-uninstall.py" "$publish/atomic-uninstall.py"

@@ -18,7 +18,8 @@ internal interface ISystemActions
 /// <summary>Runs session actions only after the shell confirmation is accepted.</summary>
 internal sealed class SystemActions(
     Action logOut, string? display = null,
-    Func<string, string, string, Task<bool>>? confirm = null, Action<string>? powerCommand = null) : ISystemActions
+    Func<string, string, string, Task<bool>>? confirm = null, Action<string>? powerCommand = null,
+    Dashboard? dashboard = null) : ISystemActions
 {
     private static int _confirmationOpen;
 
@@ -60,16 +61,8 @@ internal sealed class SystemActions(
         }
 
         InputDiagnostics.Record($"Shell requested a confirmation dialog for {label.TrimStart('_')}.");
-        var helper = Path.Combine(AppContext.BaseDirectory, "atomic-dialog.py");
-        var start = AppLaunch.CreateStartInfo(["/usr/bin/python3", "-I", helper, heading, body, label], display);
-        using var process = Process.Start(start);
-        if (process is null)
-        {
-            return false;
-        }
-
-        await process.WaitForExitAsync();
-        return process.ExitCode == 0;
+        var result = await ShellDialog.Run(display, [heading, body, label], dashboard);
+        return result.ExitCode == 0;
     }
 
     private void RunPowerCommand(string verb)

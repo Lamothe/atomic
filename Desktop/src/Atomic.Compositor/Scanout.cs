@@ -630,15 +630,17 @@ internal sealed class Scanout : IDisposable
     }
 
     private TimeSpan IdleWait() => _scene.UntilShellTransitionTick ??
-        IdleWait(DateTime.Now, _screenPower?.UntilIdle, _scene.UntilPointerShrinks, _scene.UntilSpinnerTick);
+        IdleWait(DateTime.Now, _screenPower?.UntilIdle, _scene.UntilPointerShrinks,
+            _scene.UntilSpinnerTick, _scene.UntilVolumePopupExpires);
 
     /// <summary>
     /// The awake idle bound: the next clock change, shortened to the blank
     /// policy's deadline, the shrinking pointer's deadline and the launch
-    /// spinner's next step (both must happen on time even on an idle
+    /// spinner's next step and the volume popup's expiry (even on an idle
     /// desktop), and never so short that the loop spins.
     /// </summary>
-    internal static TimeSpan IdleWait(DateTime now, TimeSpan? untilBlank, TimeSpan? untilShrink, TimeSpan? untilSpinner = null)
+    internal static TimeSpan IdleWait(DateTime now, TimeSpan? untilBlank, TimeSpan? untilShrink,
+        TimeSpan? untilSpinner = null, TimeSpan? untilVolumePopup = null)
     {
         var wait = NextClockWake(now);
         if (untilBlank is { } blank && blank < wait)
@@ -654,6 +656,11 @@ internal sealed class Scanout : IDisposable
         if (untilSpinner is { } spinner && spinner < wait)
         {
             wait = spinner;
+        }
+
+        if (untilVolumePopup is { } expiry && expiry < wait)
+        {
+            wait = expiry;
         }
 
         return wait < MinimumWait ? MinimumWait : wait;

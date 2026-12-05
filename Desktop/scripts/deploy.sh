@@ -33,12 +33,17 @@ if [ "${1:-}" = --dashboard ]; then
     DOTNET="$dotnet" "$root/scripts/publish-dashboard.sh"
     exit
 fi
+if [ "${1:-}" = --window-chrome ]; then
+    DOTNET="$dotnet" "$root/scripts/publish-window-chrome.sh"
+    exit
+fi
 
 "$dotnet" publish "$root/src/Atomic.Compositor/Atomic.Compositor.csproj" \
     -c Release --self-contained -o "$root/build/atomic" --nologo
 
 DOTNET="$dotnet" "$root/scripts/publish-taskbar.sh"
 DOTNET="$dotnet" "$root/scripts/publish-dashboard.sh"
+DOTNET="$dotnet" "$root/scripts/publish-window-chrome.sh"
 
 # The artefact must stand alone: the session runs it on machines without
 # the SDK. A missing libcoreclr.so means the publish was not

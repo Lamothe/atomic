@@ -165,7 +165,7 @@
         <div class="library-brand">
           <img class="library-mark" :src="theatreMark" alt="" width="46" height="46" />
           <div>
-            <h1>Home Theatre</h1>
+            <h1>ATOMIC Videos</h1>
             <p>Movies &amp; TV shows</p>
           </div>
         </div>

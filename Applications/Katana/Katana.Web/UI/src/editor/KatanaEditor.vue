@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import type { createKatanaApi } from './client';
 import ParameterControl from './ParameterControl.vue';
+import GuitarTuner from './GuitarTuner.vue';
 import { effectTabLabel, effectEnabled, isOnOffParameter, parameterVisible, parameterWriteDisabled } from './effectParameters';
 import type { DeviceState, ParameterDefinition, PresetSummary } from './types';
 import { ParameterWriteQueue } from './writeQueue';
@@ -55,7 +56,9 @@ const groups = computed(() => [...new Set(parameters.value.map(parameter => para
 const amplifierGroup = computed(() => groups.value.find(group => /amp|preamp/i.test(group)) ?? groups.value[0]);
 const controlGroups = computed(() => amplifierGroup.value
   ? [amplifierGroup.value, ...groups.value.filter(group => group !== amplifierGroup.value)] : []);
-const activeGroup = computed(() => groups.value.includes(selectedGroup.value) ? selectedGroup.value : amplifierGroup.value);
+const tabs = computed(() => [...controlGroups.value, 'Tuner']);
+const activeGroup = computed(() => tabs.value.includes(selectedGroup.value) ? selectedGroup.value : amplifierGroup.value ?? 'Tuner');
+const tunerActive = computed(() => activeGroup.value === 'Tuner');
 const effectTypeIds = computed(() => new Set(parameters.value.map(parameter => parameter.dependsOn)));
 const effectType = computed(() => parameters.value.find(parameter => parameter.group === activeGroup.value
   && effectTypeIds.value.has(parameter.id)));
@@ -87,13 +90,13 @@ function selectGroup(group: string): void {
 }
 
 function navigateGroups(event: KeyboardEvent, index: number): void {
-  const count = controlGroups.value.length;
+  const count = tabs.value.length;
   const offsets: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, Home: -index, End: count - 1 - index };
   const offset = offsets[event.key];
   if (offset === undefined) return;
   event.preventDefault();
   const nextIndex = (index + offset + count) % count;
-  const group = controlGroups.value[nextIndex];
+  const group = tabs.value[nextIndex];
   if (!group) return;
   selectGroup(group);
   (event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLElement>('[role="tab"]')[nextIndex]?.focus();
@@ -456,7 +459,7 @@ onUnmounted(() => {
         <div class="brand">
           <span class="brand-mark"
                 aria-hidden="true"
-          ><span class="brand-glyph">刀</span></span><div><h1>Katana</h1><p>ARTIST · LOCAL EDITOR</p></div>
+          ><span class="brand-glyph">刀</span></span><div><h1>ATOMIC Katana</h1><p>ARTIST · LOCAL EDITOR</p></div>
         </div>
         <div class="connection-actions">
           <span class="connection"
@@ -581,15 +584,14 @@ onUnmounted(() => {
           </aside>
 
           <section class="card tone-editor"
-                   aria-label="Amp and effects"
+                   aria-label="Amp, effects and tuner"
           >
             <div class="tone-toolbar">
-              <div v-if="controlGroups.length"
-                   class="effect-tabs"
+              <div class="effect-tabs"
                    role="tablist"
-                   aria-label="Amp and effect groups"
+                   aria-label="Amp, effects and tuner"
               >
-                <button v-for="(group, index) in controlGroups"
+                <button v-for="(group, index) in tabs"
                         :id="`tone-tab-${index}`"
                         :key="group"
                         type="button"
@@ -597,7 +599,7 @@ onUnmounted(() => {
                         :class="{ enabled: effectEnabled(group, parameters, values) }"
                         :aria-selected="activeGroup === group"
                         :tabindex="activeGroup === group ? 0 : -1"
-                        aria-controls="tone-panel"
+                        :aria-controls="group === 'Tuner' ? 'tuner-panel' : 'tone-panel'"
                         :aria-label="group === amplifierGroup ? 'Amp' : effectTabLabel(group, parameters, values)"
                         @click="selectGroup(group)"
                         @keydown="navigateGroups($event, index)"
@@ -612,7 +614,8 @@ onUnmounted(() => {
                                 inline
                                 @change="changeParameter"
               />
-              <button type="button"
+              <button v-if="!tunerActive"
+                      type="button"
                       class="primary save-preset"
                       aria-haspopup="dialog"
                       :disabled="!canCapture"
@@ -626,10 +629,10 @@ onUnmounted(() => {
             >
               {{ initialising ? 'Loading controls…' : 'Unable to load controls. Connect or refresh to try again.' }}
             </p>
-            <div v-if="activeGroup"
+            <div v-if="!tunerActive && controlGroups.length"
                  id="tone-panel"
                  role="tabpanel"
-                 :aria-labelledby="`tone-tab-${controlGroups.indexOf(activeGroup)}`"
+                 :aria-labelledby="`tone-tab-${tabs.indexOf(activeGroup)}`"
             >
               <div v-if="hasUserHarmony"
                    class="harmony-views"
@@ -667,9 +670,16 @@ onUnmounted(() => {
               </div>
               <p v-if="effectDetailsUnavailable"
                  class="muted compact"
-              >
-                Detailed controls are unavailable for this effect.
-              </p>
+               >
+                 Detailed controls are unavailable for this effect.
+               </p>
+             </div>
+            <div v-if="tunerActive"
+                 id="tuner-panel"
+                 role="tabpanel"
+                 :aria-labelledby="`tone-tab-${tabs.indexOf('Tuner')}`"
+            >
+              <GuitarTuner />
             </div>
           </section>
         </div>

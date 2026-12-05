@@ -1,4 +1,5 @@
 using Atomic.Desktop.Drm;
+using Atomic.Desktop.Input;
 
 namespace Atomic.Desktop.Compositor.Tests;
 
@@ -212,6 +213,120 @@ public class DashboardTests
 
         Assert.Equal(["Notes", "Reader"], apps.Select(app => app.Name));
         Assert.Equal("notes", apps[0].Icon);
+    }
+
+    [Theory]
+    [InlineData(1920, 1080)]
+    [InlineData(640, 340)]
+    public void AppSections_AlignRowsAndKeepAppsReachableAcrossEmptySections(int width, int height)
+    {
+        var layout = DashboardLayout.Create(width, height);
+        var editor = new DashboardApp("editor.desktop", "Editor", "");
+        var player = new DashboardApp("player.desktop", "Player", "");
+        var other = new DashboardApp("other.desktop", "Other", "");
+        var grid = new DashboardAppGrid(layout, new([editor, other, player],
+            [new("Work", [editor.Id]), new("Empty", []), new("Media", [player.Id])]));
+
+        var heading = grid.Heading(0, 0)!.Value;
+        var firstTile = grid.Tile(0, 0, 0);
+        Assert.True(firstTile.Y >= heading.Bounds.Y + heading.Bounds.H);
+        Assert.Equal(("Work", heading.Bounds), grid.HitSection(0, heading.Bounds.X + 1, heading.Bounds.Y + 1));
+        Assert.Null(grid.HitApp(0, heading.Bounds.X + 1, heading.Bounds.Y + 1));
+        Assert.Null(grid.HitApp(0, grid.Tile(0, 1, 0).X + 1, firstTile.Y + 1));
+
+        var selection = grid.MoveSelection(0, 0, 0, 1);
+        Assert.Equal(player, grid.AppAt(selection));
+        Assert.Equal(selection, grid.MoveSelection(0, 0, 1, 0));
+        var first = grid.Reveal(0, selection);
+        Assert.Contains(2, grid.VisibleRows(first));
+        var playerTile = grid.Tile(2, 0, first);
+        Assert.Equal(firstTile.X, playerTile.X);
+        Assert.Equal(player, grid.HitApp(first, playerTile.X + 1, playerTile.Y + 1)?.App);
+
+        var last = grid.MaximumFirstRow;
+        Assert.Contains(3, grid.VisibleRows(last));
+        Assert.Equal("Other apps", grid.Heading(3, last)?.Title);
+    }
+
+    [Fact]
+    public void AppSectionMenus_MoveAppsAndReturnThemToTheGridWhenTheSectionIsRemoved()
+    {
+        using var directory = new TempDirectories();
+        var path = Path.Combine(directory.User, "app-sections.json");
+        var editor = new DashboardApp("editor.desktop", "Editor", "");
+        var photos = new DashboardApp("photos.desktop", "Photos", "");
+        DashboardApp[] apps = [editor, photos];
+        var dashboard = new Dashboard(() => apps, appSectionsPath: path);
+        var shell = new Shell { Dashboard = dashboard };
+        var layout = DashboardLayout.Create(1920, 1080);
+        var input = new DashboardInputContext(shell, layout, dashboard.Close,
+            _ => throw new InvalidOperationException("Unexpected taskbar pin"),
+            _ => throw new InvalidOperationException("Unexpected app launch"));
+        dashboard.MoveAppToSection(editor.Id, "Tools", create: true);
+        dashboard.Open();
+        var widget = dashboard.Widgets.Active.Input;
+
+        Rect Tile(int row, int column) => new DashboardAppGrid(layout, new(apps, [.. dashboard.AppSections])).Tile(row, column, 0);
+        void Click(Rect rect, int button = InputConstants.ButtonLeft) =>
+            widget.Press(input, rect.X + 1, rect.Y + 1, 1080, button, () => false);
+        void ClickMenuItem(string label)
+        {
+            var menu = Assert.IsType<DashboardAppMenu>(dashboard.Menu);
+            var index = menu.Items.ToList().FindIndex(item => item.Label == label);
+            Assert.True(index >= 0, $"Menu does not have '{label}'.");
+            Click(menu.Row(index));
+        }
+
+        var otherTile = Tile(1, 0);
+        CompositorSessionTests.WaitFor(() => dashboard.AppAt(layout, otherTile.X + 1, otherTile.Y + 1), app => app == photos);
+        Click(otherTile, InputConstants.ButtonRight);
+        ClickMenuItem("Add to section");
+        Assert.Contains(dashboard.Menu!.Items, item => item.Label == "New section…");
+        ClickMenuItem("Tools");
+        Assert.Equal([editor.Id, photos.Id], Assert.Single(DashboardAppSections.Read(path)).AppIds);
+
+        Click(Tile(0, 1), InputConstants.ButtonRight);
+        Assert.Contains(dashboard.Menu!.Items, item => item.Label == "Move to section");
+        ClickMenuItem("Remove from section");
+        Assert.Equal([editor.Id], Assert.Single(DashboardAppSections.Read(path)).AppIds);
+
+        var grid = new DashboardAppGrid(layout, new(apps, [.. dashboard.AppSections]));
+        Click(DashboardAppGrid.HeadingMenuButton(grid.Heading(0, 0)!.Value.Bounds));
+        Assert.Equal(["Move up", "Move down", "Rename section", "Remove section"], dashboard.Menu!.Items.Select(item => item.Label));
+        Assert.All(dashboard.Menu.Items.Take(2), item => Assert.Null(item.Activate));
+        ClickMenuItem("Remove section");
+        Assert.True(dashboard.IsOpen);
+        Assert.Empty(DashboardAppSections.Read(path));
+        var firstTile = layout.Tile(0);
+        Assert.Equal(editor, dashboard.AppAt(layout, firstTile.X + 1, firstTile.Y + 1));
+    }
+
+    [Fact]
+    public void AppSections_RenamePersistsInPlaceAndRejectsOtherSectionNames()
+    {
+        using var directory = new TempDirectories();
+        var path = Path.Combine(directory.User, "app-sections.json");
+        var dashboard = new Dashboard(appSectionsPath: path);
+        dashboard.MoveAppToSection("editor.desktop", "Tools", create: true);
+        dashboard.MoveAppToSection("camera.desktop", "Media", create: true);
+
+        Assert.Throws<InvalidDataException>(() => dashboard.RenameAppSection("Tools", " media "));
+        Assert.Throws<InvalidDataException>(() => dashboard.RenameAppSection("Tools", "   "));
+        Assert.Equal(["Tools", "Media"], DashboardAppSections.Read(path).Select(section => section.Name));
+
+        dashboard.RenameAppSection("Tools", "  Work  ");
+        dashboard.RenameAppSection("Work", "WORK");
+
+        var sections = DashboardAppSections.Read(path);
+        Assert.Equal(["WORK", "Media"], sections.Select(section => section.Name));
+        Assert.Equal(["editor.desktop"], sections[0].AppIds);
+        Assert.Equal(["camera.desktop"], sections[1].AppIds);
+        Assert.Equal(["WORK", "Media"], dashboard.AppSections.Select(section => section.Name));
+        dashboard.MoveAppSection("WORK", -1);
+        Assert.Equal(["WORK", "Media"], DashboardAppSections.Read(path).Select(section => section.Name));
+        dashboard.MoveAppSection("WORK", 1);
+        Assert.Equal(["Media", "WORK"], DashboardAppSections.Read(path).Select(section => section.Name));
+        Assert.Equal(["editor.desktop"], dashboard.AppSections[1].AppIds);
     }
 
     [Fact]

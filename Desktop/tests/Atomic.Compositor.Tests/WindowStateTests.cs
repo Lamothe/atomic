@@ -77,6 +77,253 @@ public class WindowStateTests
     }
 
     [Fact]
+    public void TileButton_LetsYouChooseEitherSideAndRestoreFullWidth()
+    {
+        using var harness = new Harness();
+        harness.Scene.OutputSize = (801, 600);
+        harness.OpenPointer();
+        harness.OpenDecorations();
+        harness.MapWindow(8, 11, 12, decorationId: 71);
+        var first = harness.MappedSurface(8);
+        var height = 600 - WindowChrome.TitleBarHeight;
+
+        var button = WindowTitleBar.Button(WindowChrome.Bounds(first), TitleBarAction.Tile);
+        var close = WindowTitleBar.Button(WindowChrome.Bounds(first), TitleBarAction.Close);
+        Assert.Equal(button.Y, close.Y);
+        Assert.Equal(button.H, close.H);
+        var minimize = WindowTitleBar.Button(WindowChrome.Bounds(first), TitleBarAction.Minimize);
+        Assert.Equal(close.X, minimize.X + minimize.W);
+        Assert.Equal(minimize.X, button.X + button.W);
+        harness.Router.PlaceCursor(100, 100);
+        var frame = harness.RenderFrame();
+        var iconX = button.X + button.W / 2;
+        var iconY = button.Y + button.H / 2;
+        Assert.Equal(Chrome.PanelText, PixelAt(frame, 801 * 4, iconX - 8, iconY));
+        Assert.Equal(Chrome.PanelText, PixelAt(frame, 801 * 4, iconX + 8, iconY));
+        Assert.Equal(Chrome.PanelText, PixelAt(frame, 801 * 4, iconX, iconY));
+        Assert.Equal(Chrome.PanelControlBackground, PixelAt(frame, 801 * 4, iconX - 5, iconY));
+        Assert.Equal(Chrome.PanelControlBackground, PixelAt(frame, 801 * 4, iconX + 4, iconY));
+
+        var picker = harness.OpenTilePicker(first);
+        Assert.Equal((0, WindowChrome.TitleBarHeight, 801, height), first.Visible);
+        Assert.Equal(default, picker.TileChoice(WindowDock.None));
+        Assert.True(picker.Bounds.Y >= WindowChrome.TitleBarHeight);
+        Assert.False(harness.Shell.DockVisible);
+        harness.ClickAt(10, 200);
+        Assert.Null(harness.Shell.DockMenu);
+        Assert.Equal(801, first.Visible.W);
+        harness.OpenTilePicker(first);
+        harness.ChooseTileSide(WindowDock.Left);
+        var events = harness.DrainUntilRoundTrip();
+        var configure = events.Last(message => message.ObjectId == 12 && harness.Client.EventName(message) == "configure");
+        Assert.Equal(400, configure.Arguments[0].AsInt32());
+        Assert.Equal(height, configure.Arguments[1].AsInt32());
+        Assert.Equal(new uint[] { 5, 6, 7, 8, 4 }, MemoryMarshal.Cast<byte, uint>(configure.Arguments[2].AsArray().Span).ToArray());
+        Assert.DoesNotContain(events, message => message.ObjectId == 22 && harness.Client.EventName(message) == "button");
+        Assert.Equal((0, WindowChrome.TitleBarHeight, 400, height), first.Visible);
+        Assert.Null(harness.Scene.HitTest(400, 100));
+        var leftTile = WindowTitleBar.Button(WindowChrome.Bounds(first), TitleBarAction.Tile);
+        frame = harness.RenderFrame();
+        Assert.Equal(WindowTitleBar.ActiveTileColor, PixelAt(frame, 801 * 4, leftTile.X + leftTile.W / 2 - 5, iconY));
+
+        harness.MapWindow(30, 31, 32, decorationId: 72);
+        var second = harness.MappedSurface(30);
+        harness.OpenTilePicker(second);
+        harness.ChooseTileSide(WindowDock.Right);
+        Assert.Equal((400, WindowChrome.TitleBarHeight, 401, height), second.Visible);
+        Assert.Same(first, harness.Scene.HitTest(399, 100));
+        Assert.Same(second, harness.Scene.HitTest(400, 100));
+
+        harness.OpenTilePicker(second);
+        harness.ChooseTileSide(WindowDock.Right);
+        Assert.Equal((400, WindowChrome.TitleBarHeight, 401, height), second.Visible);
+
+        harness.OpenTilePicker(first);
+        harness.ChooseTileSide(WindowDock.None);
+        Assert.Equal((0, WindowChrome.TitleBarHeight, 801, height), first.Visible);
+        Assert.Same(first, harness.Scene.HitTest(400, 100));
+        Assert.Equal(WindowDock.Right, second.XdgRole!.Toplevel!.Dock);
+
+        harness.ClickAt(close.X + close.W / 2, close.Y + close.H / 2);
+        harness.Client.ReadUntil(12, "close");
+    }
+
+    [Fact]
+    public void ReloadWindowChrome_KeepsTiledWindowAndFocusAndRetainsTheActiveBuildOnFailure()
+    {
+        var directory = Directory.CreateTempSubdirectory("atomic-window-chrome-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, WindowChromeModules.AssemblyFile);
+            using var harness = new Harness(windowChromePath: path);
+            harness.OpenDecorations();
+            harness.MapWindow(8, 11, 12, decorationId: 71);
+            var window = harness.MappedSurface(8);
+            harness.OpenTilePicker(window);
+            harness.ChooseTileSide(WindowDock.Left);
+            var tiledBounds = window.Visible;
+            Assert.Equal(WindowDock.Left, window.XdgRole!.Toplevel!.Dock);
+
+            File.Copy(Path.Combine(AppContext.BaseDirectory, WindowChromeModules.AssemblyFile), path);
+            var control = Assert.Single(harness.Shell.Settings.Modules!.Choices);
+            Assert.Equal(WindowChromeModules.Label, control.Label);
+            control.Reload();
+            var active = harness.Shell.WindowChromeModule;
+            Assert.Equal("Atomic.WindowChrome", active.GetType().Assembly.GetName().Name);
+            Assert.Contains("active: " + TaskbarGeneration.InstalledBuild(path), harness.Router.DescribeModules());
+            Assert.Equal(tiledBounds, window.Visible);
+            Assert.Same(window, harness.Seat.KeyboardFocus);
+
+            var tile = WindowTitleBar.Button(WindowChrome.Bounds(window), TitleBarAction.Tile);
+            harness.Router.PlaceCursor(200, 200);
+            Assert.Equal(WindowTitleBar.ActiveTileColor, PixelAt(harness.RenderFrame(), 1920 * 4,
+                tile.X + tile.W / 2 - 5, tile.Y + tile.H / 2));
+
+            File.WriteAllText(path, "invalid assembly");
+            Assert.Throws<InvalidOperationException>(() => harness.Router.ReloadModule(WindowChromeModules.Id));
+            Assert.Same(active, harness.Shell.WindowChromeModule);
+            Assert.Contains("active build kept", control.ReadStatus().Result);
+            harness.OpenTilePicker(window);
+            harness.ChooseTileSide(WindowDock.None);
+            Assert.Equal(1920, window.Visible.W);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ClientDrawnWindow_PaintsAndReceivesClicksToTheRightEdge()
+    {
+        using var harness = new Harness();
+        harness.Scene.OutputSize = (801, 600);
+        harness.OpenPointer();
+        harness.MapWindow(8, 11, 12);
+        var window = harness.MappedSurface(8);
+        Assert.Equal((0, 0, 801, 600), window.Visible);
+
+        harness.Router.PlaceCursor(100, 100);
+        var frame = harness.RenderFrame();
+        Assert.Equal(harness.ContentPixel, PixelAt(frame, 801 * 4, 800, 14));
+        Assert.Equal(harness.ContentPixel, PixelAt(frame, 801 * 4, 800, 200));
+        Assert.Same(window, harness.Scene.HitTest(800, 14, out var titleBar));
+        Assert.Null(titleBar);
+
+        harness.ClickAt(800, 14);
+        var buttons = harness.DrainUntilRoundTrip().Where(message =>
+            message.ObjectId == 22 && harness.Client.EventName(message) == "button");
+        Assert.Equal(new uint[] { 1, 0 }, buttons.Select(message => message.Arguments[3].AsUInt32()));
+    }
+
+    [Fact]
+    public void ClientSideDecoration_UsesTheDockMenuAndCanSwitchToOneSystemTitleBar()
+    {
+        using var harness = new Harness();
+        harness.OpenDecorations();
+        harness.MapWindow(8, 11, 12, decorationId: 71, decorationMode: 1);
+        var window = harness.MappedSurface(8);
+        Assert.False(window.XdgRole!.Toplevel!.HasTitleBar);
+        Assert.Same(window, harness.Scene.HitTest(2, 2));
+
+        harness.MapWindow(30, 31, 32);
+        Assert.Same(harness.MappedSurface(30), harness.Scene.HitTest(200, 200));
+        ClickTileInDockMenu(WindowDock.Left);
+        Assert.Equal((0, 0, 960, 1080), window.Visible);
+        Assert.Same(window, harness.Scene.HitTest(200, 200));
+
+        harness.DrainUntilRoundTrip();
+        harness.Client.SendRequest(71, "zxdg_toplevel_decoration_v1", "set_mode", WireArgument.UInt32(2));
+        Assert.Equal(2u, harness.Client.ReadUntil(71, "configure").Arguments[0].AsUInt32());
+        var size = harness.Client.ReadUntil(12, "configure");
+        var configure = harness.Client.ReadUntil(11, "configure");
+        Assert.Equal(1080 - WindowChrome.TitleBarHeight, size.Arguments[1].AsInt32());
+        Assert.False(window.XdgRole.Toplevel.HasTitleBar);
+
+        harness.Client.SendRequest(11, "xdg_surface", "ack_configure", WireArgument.UInt32(configure.Arguments[0].AsUInt32()));
+        harness.Client.SendRequest(8, "wl_surface", "commit");
+        harness.RoundTrip();
+        Assert.True(window.XdgRole.Toplevel.HasTitleBar);
+        Assert.Equal((0, WindowChrome.TitleBarHeight, 960, 1080 - WindowChrome.TitleBarHeight), window.Visible);
+
+        ClickTileInDockMenu(WindowDock.Right);
+        Assert.Equal((960, WindowChrome.TitleBarHeight, 960, 1080 - WindowChrome.TitleBarHeight), window.Visible);
+        ClickTileInDockMenu(WindowDock.None);
+        Assert.Equal((0, WindowChrome.TitleBarHeight, 1920, 1080 - WindowChrome.TitleBarHeight), window.Visible);
+
+        void ClickTileInDockMenu(WindowDock side)
+        {
+            harness.Router.PlaceCursor(960, 1079);
+            harness.RenderFrame();
+            var task = harness.Shell.LastBarLayout!.Tasks.Single(task => task.Task.Surface == window).Rect;
+            harness.ClickAt(task.X + task.W / 2, task.Y + task.H / 2, InputConstants.ButtonRight);
+            var menu = Assert.IsType<DockMenu>(harness.Shell.DockMenu);
+            Assert.Same(window, menu.TileWindow);
+            harness.ChooseTileSide(side);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SuperArrows_TileTheFocusedAppRegardlessOfItsTitleBar(bool serverDecorated)
+    {
+        using var harness = new Harness();
+        harness.OpenKeyboard();
+        if (serverDecorated)
+        {
+            harness.OpenDecorations();
+        }
+        harness.MapWindow(8, 11, 12, decorationId: serverDecorated ? 71u : null);
+        var window = harness.MappedSurface(8);
+        harness.ClickAt(200, 200);
+        harness.DrainUntilRoundTrip();
+        var top = serverDecorated ? WindowChrome.TitleBarHeight : 0;
+
+        Press(InputConstants.KeyLeft);
+        Assert.Equal((0, top, 960, 1080 - top), window.Visible);
+        Press(InputConstants.KeyRight);
+        Assert.Equal((960, top, 960, 1080 - top), window.Visible);
+        Press(InputConstants.KeyRight);
+        Assert.Equal((0, top, 1920, 1080 - top), window.Visible);
+        Assert.False(harness.Shell.Dashboard.IsOpen);
+        Assert.DoesNotContain(harness.DrainUntilRoundTrip(), message => message.ObjectId == 21 &&
+            harness.Client.EventName(message) == "key" &&
+            message.Arguments[2].AsUInt32() is InputConstants.KeyLeft or InputConstants.KeyRight);
+
+        void Press(ushort key)
+        {
+            harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyLeftMeta, InputConstants.KeyPressed));
+            harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, key, InputConstants.KeyPressed));
+            harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, key, InputConstants.KeyReleased));
+            harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyLeftMeta, InputConstants.KeyReleased));
+        }
+    }
+
+    [Fact]
+    public void Fullscreen_TemporarilyGivesADockedWindowTheWholeOutput()
+    {
+        using var harness = new Harness();
+        harness.OpenDecorations();
+        harness.MapWindow(8, 11, 12, decorationId: 71);
+        var surface = harness.MappedSurface(8);
+        var button = WindowTitleBar.Button(WindowChrome.Bounds(surface), TitleBarAction.Tile);
+        harness.OpenTilePicker(surface);
+        harness.ChooseTileSide(WindowDock.Left);
+        var tile = surface.Visible;
+        Assert.Equal(harness.Scene.WorkArea.W / 2, tile.W);
+
+        harness.Client.SendRequest(12, "xdg_toplevel", "set_fullscreen", WireArgument.Object(0));
+        harness.RoundTrip();
+        Assert.Equal((0, 0, harness.Scene.WorkArea.W, harness.Scene.WorkArea.H), surface.Visible);
+        Assert.Same(surface, harness.Scene.HitTest(button.X, button.Y));
+
+        harness.Client.SendRequest(12, "xdg_toplevel", "unset_fullscreen");
+        harness.RoundTrip();
+        Assert.Equal(tile, surface.Visible);
+    }
+
+    [Fact]
     public void SetMinimized_BeforeMapping_ChangesNothing()
     {
         using var harness = new Harness();
@@ -402,17 +649,18 @@ public class WindowStateTests
         private readonly DisplayServer _server;
         private readonly string _poolFile;
 
-        public Harness()
+        public Harness(string? windowChromePath = null)
         {
             Scene = new Scene();
             Seat = new SeatState { HasKeyboardDevice = true, HasPointerDevice = true };
-            Shell = new Shell();
+            Shell = new Shell(windowChromePath: windowChromePath);
             Registry = new SceneWindowRegistry(Scene, Seat, "wayland-test");
             Shell.Windows = Registry;
             Scene.Shell = Shell;
             Router = new InputRouter(Scene, Seat, () => { }, Shell);
             var socketPath = Path.Combine(Path.GetTempPath(), $"atomic-test-{Guid.NewGuid():N}");
-            _server = new DisplayServer(socketPath, handlerFactory: new CompositorHandlerFactory(Scene, Seat));
+            var factory = new CompositorHandlerFactory(Scene, Seat);
+            _server = new DisplayServer(socketPath, factory.Globals, factory);
             _server.Start();
             Client = new TestClient(_server.SocketPath);
             CompositorSessionTests.Handshake(Client);
@@ -493,9 +741,13 @@ public class WindowStateTests
         }
 
         /// <summary>Runs the configure/ack/attach/commit dance on a created toplevel.</summary>
-        public SurfaceHandler MapExisting(uint surfaceId, uint xdgSurfaceId, uint toplevelId)
+        public SurfaceHandler MapExisting(uint surfaceId, uint xdgSurfaceId, uint toplevelId, uint? decorationId = null, uint decorationMode = 2)
         {
             Client.SendRequest(surfaceId, "wl_surface", "commit");
+            if (decorationId is { } decoration)
+            {
+                Assert.Equal(decorationMode, Client.ReadUntil(decoration, "configure").Arguments[0].AsUInt32());
+            }
             Client.ReadUntil(toplevelId, "configure");
             var configure = Client.ReadUntil(xdgSurfaceId, "configure");
             Client.SendRequest(xdgSurfaceId, "xdg_surface", "ack_configure", WireArgument.UInt32(configure.Arguments[0].AsUInt32()));
@@ -506,7 +758,15 @@ public class WindowStateTests
                 value => value is { IsMapped: true })!;
         }
 
-        public void MapWindow(uint surfaceId, uint xdgSurfaceId, uint toplevelId, string? title = null, string? appId = null)
+        public void OpenDecorations()
+        {
+            Client.SendRequest(2, "wl_registry", "bind", WireArgument.UInt32(14),
+                WireArgument.String(XdgDecorationManager.Interface), WireArgument.UInt32(1), WireArgument.NewId(70));
+            Client.RegisterObject(70, XdgDecorationManager.Interface);
+        }
+
+        public void MapWindow(uint surfaceId, uint xdgSurfaceId, uint toplevelId, string? title = null, string? appId = null,
+            uint? decorationId = null, uint decorationMode = 2)
         {
             CreateToplevel(surfaceId, xdgSurfaceId, toplevelId);
             if (title is not null)
@@ -519,7 +779,14 @@ public class WindowStateTests
                 Client.SendRequest(toplevelId, "xdg_toplevel", "set_app_id", WireArgument.String(appId));
             }
 
-            MapExisting(surfaceId, xdgSurfaceId, toplevelId);
+            if (decorationId is { } decoration)
+            {
+                Client.SendRequest(70, XdgDecorationManager.Interface, "get_toplevel_decoration",
+                    WireArgument.NewId(decoration), WireArgument.Object(toplevelId));
+                Client.RegisterObject(decoration, "zxdg_toplevel_decoration_v1");
+                Client.SendRequest(decoration, "zxdg_toplevel_decoration_v1", "set_mode", WireArgument.UInt32(decorationMode));
+            }
+            MapExisting(surfaceId, xdgSurfaceId, toplevelId, decorationId, decorationMode);
         }
 
         public void UnmapWindow(uint surfaceId)
@@ -595,11 +862,30 @@ public class WindowStateTests
             Scene.Surfaces.First(s => s.Id == surfaceId);
 
         /// <summary>Moves the cursor to the point and clicks there (full click).</summary>
-        public void ClickAt(int x, int y)
+        public void ClickAt(int x, int y, ushort button = InputConstants.ButtonLeft)
         {
             Router.PlaceCursor(x, y);
-            Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.ButtonLeft, InputConstants.KeyPressed));
-            Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.ButtonLeft, InputConstants.KeyReleased));
+            Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, button, InputConstants.KeyPressed));
+            Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, button, InputConstants.KeyReleased));
+        }
+
+        public DockMenu OpenTilePicker(SurfaceHandler window)
+        {
+            var button = WindowTitleBar.Button(WindowChrome.Bounds(window), TitleBarAction.Tile);
+            ClickAt(button.X + button.W / 2, button.Y + button.H / 2);
+            var picker = Assert.IsType<DockMenu>(Shell.DockMenu);
+            Assert.False(picker.KeepsDockVisible);
+            Assert.Same(window, picker.TileWindow);
+            return picker;
+        }
+
+        public void ChooseTileSide(WindowDock side)
+        {
+            var menu = Assert.IsType<DockMenu>(Shell.DockMenu);
+            var choice = menu.TileChoice(side);
+            Assert.True(choice.W > 0);
+            ClickAt(choice.X + choice.W / 2, choice.Y + choice.H / 2);
+            Assert.Null(Shell.DockMenu);
         }
 
         public byte[] RenderFrame()

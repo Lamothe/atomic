@@ -398,6 +398,68 @@ public class ShellChromeTests
         Assert.Equal(0xFF16171Eu, PixelAt(buffer, stride, box.X + (box.W / 2), box.Y + 2)); // idle: no tile, the bar shows
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Draw_PinnedHoverUsesArtworkDecodedAtTheZoomedSize(int scale)
+    {
+        const int width = 600;
+        const int height = 100;
+        const string clock = "12:34";
+        var stride = width * scale * 4;
+        var restSize = Bar.IconSize * scale;
+        var hoverSize = (Bar.IconSize + 6) * scale;
+        var idlePixels = new uint[restSize * restSize];
+        Array.Fill(idlePixels, 0xFFFFFFFFu);
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "icon.png");
+        var pin = Pin("Test") with
+        {
+            IconPath = path,
+            Icon = new IconImage(idlePixels, restSize, restSize)
+        };
+        var layout = Bar.ComputeLayout(width, height, clock, [], [pin]);
+        var cell = Assert.Single(layout.Pinned).Rect;
+        var restingBox = Bar.IconRect(cell).Scaled(scale);
+        var cache = new TaskbarIcons();
+        var hoverIcon = CompositorSessionTests.WaitFor(() => cache.GetPinned(path, hoverSize), icon => icon is not null);
+        Assert.Equal(hoverSize, hoverIcon!.Width);
+        Assert.Equal(hoverSize, hoverIcon.Height);
+
+        var pixels = new byte[stride * height * scale];
+        Bar.Draw(pixels, width, height, stride, scale, layout, clock, null, icons: cache);
+        Assert.Equal(0xFFFFFFFFu, PixelAt(pixels, stride, restingBox.X, restingBox.Y));
+
+        var animation = new TaskbarHoverAnimation();
+        var pointer = (cell.X + cell.W / 2, cell.Y + cell.H / 2);
+        var midwayMargin = 3 * scale / 2;
+        var fullMargin = 3 * scale;
+
+        Assert.True(DrawAt(1000, pointer));
+        Assert.Equal(0xFFFFFFFFu, PixelAt(pixels, stride, restingBox.X, restingBox.Y));
+
+        Assert.True(DrawAt(1070, pointer));
+        Assert.Equal(0xFFFF0000u, PixelAt(pixels, stride, restingBox.X - midwayMargin, restingBox.Y - midwayMargin));
+        Assert.NotEqual(0xFFFF0000u, PixelAt(pixels, stride, restingBox.X - fullMargin, restingBox.Y - fullMargin));
+
+        Assert.False(DrawAt(1140, pointer));
+        Assert.Equal(0xFFFF0000u, PixelAt(pixels, stride, restingBox.X - fullMargin, restingBox.Y - fullMargin));
+
+        Assert.True(DrawAt(1150, null));
+        Assert.True(DrawAt(1220, null));
+        Assert.Equal(0xFFFF0000u, PixelAt(pixels, stride, restingBox.X - midwayMargin, restingBox.Y - midwayMargin));
+        Assert.NotEqual(0xFFFF0000u, PixelAt(pixels, stride, restingBox.X - fullMargin, restingBox.Y - fullMargin));
+
+        Assert.False(DrawAt(1290, null));
+        Assert.Equal(0xFFFFFFFFu, PixelAt(pixels, stride, restingBox.X, restingBox.Y));
+
+        bool DrawAt(long now, (int X, int Y)? position)
+        {
+            animation.BeginFrame(now);
+            Bar.Draw(pixels, width, height, stride, scale, layout, clock, null, position, icons: cache, animation: animation);
+            return animation.EndFrame();
+        }
+    }
+
     // --- Icon padding: the icons breathe instead of butting together ----
 
     [Fact]

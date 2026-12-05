@@ -84,6 +84,8 @@ public sealed class GltfModel
 
     public static GltfModel Load(string path)
     {
+        if (PlyModel.IsPly(path))
+            return PlyModel.LoadMesh(path);
         var bytes = File.ReadAllBytes(path);
         return Load(bytes, Path.GetDirectoryName(Path.GetFullPath(path)));
     }
@@ -106,6 +108,11 @@ public sealed class GltfModel
                 ?? throw new InvalidDataException("glTF JSON deserialised to null.");
         }
 
+        return LoadRoot(root, binChunk, baseDirectory);
+    }
+
+    internal static GltfModel LoadRoot(GltfRoot root, ReadOnlyMemory<byte> binChunk, string? baseDirectory = null)
+    {
         CheckVersion(root);
         var ignored = CheckExtensions(root);
 

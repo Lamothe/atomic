@@ -49,6 +49,11 @@ internal sealed class CompositorHandlerFactory : IGlobalHandlerFactory
             {
                 globals.Add(new(13, DrmSyncobjHandler.Interface, 1));
             }
+            if (_scene.Shell is not null)
+            {
+                globals.Add(new(14, XdgDecorationManager.Interface, 1));
+            }
+            globals.Add(new(15, XdgActivationHandler.Interface, 1));
             return globals;
         }
     }
@@ -70,6 +75,8 @@ internal sealed class CompositorHandlerFactory : IGlobalHandlerFactory
             RelativePointerHandler.Interface => new RelativePointerHandler(_seat),
             PointerConstraintsHandler.Interface => new PointerConstraintsHandler(_seat),
             DrmSyncobjHandler.Interface when SupportsExplicitSync => new DrmSyncobjHandler(_dmaBuf!.TimelineDevice!),
+            XdgDecorationManager.Interface when _scene.Shell is not null => new XdgDecorationManager(),
+            XdgActivationHandler.Interface => new XdgActivationHandler(_seat),
             _ => null,
         };
     }

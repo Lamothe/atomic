@@ -6,20 +6,23 @@ namespace Atomic.Desktop.Taskbar;
 namespace Atomic.Desktop.Compositor;
 #endif
 
-/// <summary>Resolves and decodes running-window icons off the scanout thread.</summary>
-internal sealed class TaskbarIcons(IReadOnlyList<string>? dataRoots = null)
+/// <summary>Resolves and decodes taskbar icons off the scanout thread.</summary>
+internal sealed class TaskbarIcons(IReadOnlyList<string>? dataRoots = null, Action? redrawPinned = null)
 {
     private const int CacheSize = 128;
-    private readonly Dictionary<(string Id, int Size), Task<IconImage?>> _icons = [];
+    private readonly Dictionary<(string Source, int Size, bool IsPath), Task<IconImage?>> _icons = [];
 
-    internal IconImage? Get(string appId, int size, Scene scene)
+    internal IconImage? Get(string appId, int size, Scene scene) =>
+        Get((appId.Trim(), size, false), scene);
+
+    internal IconImage? GetPinned(string path, int size) => Get((path, size, true), null);
+
+    private IconImage? Get((string Source, int Size, bool IsPath) key, Scene? scene)
     {
-        appId = appId.Trim();
-        var key = (appId, size);
         if (!_icons.TryGetValue(key, out var loading))
         {
-            if (appId.Length is 0 or > 256 || appId.Any(character => !char.IsAsciiLetterOrDigit(character)
-                && character is not ('.' or '_' or '-')))
+            if (!key.IsPath && (key.Source.Length is 0 or > 256 || key.Source.Any(character =>
+                !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '_' or '-'))))
             {
                 return null;
             }
@@ -35,13 +38,22 @@ internal sealed class TaskbarIcons(IReadOnlyList<string>? dataRoots = null)
                 _icons.Remove(completed.Key);
             }
 
-            loading = Task.Run(() => Load(appId, size, dataRoots ?? DesktopLocator.DefaultDataRoots()));
+            loading = Task.Run(() => key.IsPath
+                ? IconLoader.Load(key.Source, key.Size)
+                : Load(key.Source, key.Size, dataRoots ?? DesktopLocator.DefaultDataRoots()));
             _icons.Add(key, loading);
             _ = loading.ContinueWith(result =>
             {
                 if (result.Result is not null)
                 {
-                    scene.MarkDirty();
+                    if (scene is not null)
+                    {
+                        scene.MarkDirty();
+                    }
+                    else
+                    {
+                        redrawPinned?.Invoke();
+                    }
                 }
             }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         }

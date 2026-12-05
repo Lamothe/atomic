@@ -2,6 +2,7 @@ namespace Atomic.Desktop.Compositor;
 
 internal readonly record struct NotificationKey(uint Number, string? AppId = null, string? Token = null);
 internal sealed record NotificationRecord(string App, string Title, string Body, DateTimeOffset Time);
+internal readonly record struct NotificationSource(string? AppId, int ProcessId);
 
 internal enum NotificationCloseReason : uint
 {
@@ -27,10 +28,12 @@ internal sealed class NotificationStack
     internal Action? Dirty { get; set; }
     internal Action<uint, NotificationCloseReason>? Closed { get; set; }
 
-    internal NotificationKey Show(NotificationKey key, string app, string title, string body, int timeout)
+    internal NotificationKey Show(NotificationKey key, string app, string title, string body, int timeout,
+        bool showInDashboard = false, NotificationSource? source = null, Action<uint>? defaultAction = null)
     {
         var notification = new Toast(key, Clean(app, 80), Clean(title, 240), Clean(body, 512),
-            timeout == 0 ? long.MaxValue : Environment.TickCount64 + (timeout < 0 ? DefaultTimeout : timeout));
+            timeout == 0 ? long.MaxValue : Environment.TickCount64 + (timeout < 0 ? DefaultTimeout : timeout),
+            showInDashboard, source, defaultAction);
         Toast? overflow = null;
         lock (_gate)
         {
@@ -127,37 +130,62 @@ internal sealed class NotificationStack
         }
     }
 
-    internal bool Hit(int width, int x, int y, bool dismiss = false)
+    internal bool Hit(int width, int x, int y, bool inDashboard = false)
     {
-        Toast? removed = null;
         lock (_gate)
         {
-            for (var index = 0; index < _toasts.Count; index++)
+            return FindCard(width, x, y, inDashboard, out _) >= 0;
+        }
+    }
+
+    internal bool Click(int width, int x, int y, bool inDashboard, out NotificationSource? source)
+    {
+        source = null;
+        Toast toast;
+        Rect card;
+        lock (_gate)
+        {
+            var index = FindCard(width, x, y, inDashboard, out card);
+            if (index < 0)
             {
-                if (!Card(width, index).Contains(x, y))
-                {
-                    continue;
-                }
-                if (!dismiss)
-                {
-                    return true;
-                }
-                removed = _toasts[index];
-                _toasts.RemoveAt(index);
-                break;
+                return false;
             }
+            toast = _toasts[index];
+            _toasts.RemoveAt(index);
         }
 
-        if (removed is null)
+        var dismissButton = new Rect(card.X + card.W - 36, card.Y, 36, 34);
+        if (!dismissButton.Contains(x, y))
         {
-            return false;
+            source = toast.Source;
+            toast.DefaultAction?.Invoke(toast.Key.Number);
         }
-        NotifyClosed(removed, NotificationCloseReason.Dismissed);
+        NotifyClosed(toast, NotificationCloseReason.Dismissed);
         Dirty?.Invoke();
         return true;
     }
 
-    internal void Draw(Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect damage)
+    private int FindCard(int width, int x, int y, bool inDashboard, out Rect card)
+    {
+        var visibleIndex = 0;
+        card = default;
+        for (var index = 0; index < _toasts.Count; index++)
+        {
+            if (inDashboard && !_toasts[index].ShowInDashboard)
+            {
+                continue;
+            }
+            card = Card(width, visibleIndex++);
+            if (card.Contains(x, y))
+            {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    internal void Draw(Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect damage,
+        bool inDashboard = false)
     {
         Toast[] visible;
         lock (_gate)
@@ -166,7 +194,7 @@ internal sealed class NotificationStack
             {
                 return;
             }
-            visible = _toasts.ToArray();
+            visible = inDashboard ? [.. _toasts.Where(toast => toast.ShowInDashboard)] : _toasts.ToArray();
         }
 
         for (var index = 0; index < visible.Length; index++)
@@ -212,5 +240,6 @@ internal sealed class NotificationStack
     private static string Clean(string text, int maxLength) =>
         new string(text.Take(maxLength).Select(character => char.IsControl(character) ? ' ' : character).ToArray()).Trim();
 
-    private sealed record Toast(NotificationKey Key, string App, string Title, string Body, long Deadline);
+    private sealed record Toast(NotificationKey Key, string App, string Title, string Body, long Deadline,
+        bool ShowInDashboard, NotificationSource? Source, Action<uint>? DefaultAction);
 }

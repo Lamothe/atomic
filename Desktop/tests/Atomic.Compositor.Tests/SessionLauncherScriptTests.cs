@@ -30,7 +30,7 @@ public sealed class SessionLauncherScriptTests : IDisposable
         var digest = Convert.ToHexString(SHA256.HashData(scriptBytes));
         // Fail closed if launcher code changes: the test must be re-reviewed
         // before any modified shell script can execute on a development host.
-        Assert.Equal("E8D1245CBB0563B21986BF387083E91C5BC91FDA8898FB9BFBEF14785E6C4119", digest);
+        Assert.Equal("4BBA1FDC812377F45BA782F428927A1CD4A208E01BE8D28E8AAD7C647C7931B2", digest);
         const string fallbackPath = "/usr/local/lib/atomic/Atomic.Compositor";
         Assert.Contains(fallbackPath, script);
         script = script.Replace(fallbackPath, _fallback, StringComparison.Ordinal);
@@ -58,7 +58,7 @@ public sealed class SessionLauncherScriptTests : IDisposable
             for arg in "$@"; do printf '%s\n' "$arg" >> "$CAPTURE"; done
             """);
 
-        var output = Run(hasInputGroup, "argument with spaces");
+        var output = Run(hasInputGroup, ["argument with spaces"]);
 
         Assert.Equal(0, output.ExitCode);
         var expected = hasInputGroup
@@ -94,7 +94,26 @@ public sealed class SessionLauncherScriptTests : IDisposable
         Assert.Equal(new[] { "fallback", _fallback, "ATOMIC:GNOME", "wayland" }, File.ReadAllLines(_capture));
     }
 
-    private (int ExitCode, string Error) Run(bool hasInputGroup, params string[] arguments)
+    [Fact]
+    public void InstalledCompositorOverride_TakesPriorityOverTheUserBuild()
+    {
+        var userBuild = Path.Combine(_home, "Projects", "atomic", "Desktop", "build", "atomic");
+        Directory.CreateDirectory(userBuild);
+        File.WriteAllText(Path.Combine(userBuild, "libcoreclr.so"), string.Empty);
+        WriteExecutable(Path.Combine(userBuild, "Atomic.Compositor"), "#!/usr/bin/env bash\nexit 1");
+        var installed = Path.Combine(_root, "installed-compositor");
+        WriteExecutable(installed, """
+            #!/usr/bin/env bash
+            printf 'installed\n%s\n' "$0" > "$CAPTURE"
+            """);
+
+        var output = Run(hasInputGroup: true, compositorPath: installed);
+
+        Assert.Equal(0, output.ExitCode);
+        Assert.Equal(new[] { "installed", installed }, File.ReadAllLines(_capture));
+    }
+
+    private (int ExitCode, string Error) Run(bool hasInputGroup, string[]? arguments = null, string? compositorPath = null)
     {
         WriteExecutable(Path.Combine(_bin, "systemctl"), """
             #!/usr/bin/env bash
@@ -124,13 +143,21 @@ public sealed class SessionLauncherScriptTests : IDisposable
         start.ArgumentList.Add("5s");
         start.ArgumentList.Add("bash");
         start.ArgumentList.Add(_launcher);
-        foreach (var argument in arguments)
+        foreach (var argument in arguments ?? [])
         {
             start.ArgumentList.Add(argument);
         }
         start.Environment["HOME"] = _home;
         start.Environment["CAPTURE"] = _capture;
         start.Environment["PATH"] = $"{_bin}:{Environment.GetEnvironmentVariable("PATH")}";
+        if (compositorPath is null)
+        {
+            start.Environment.Remove("ATOMIC_COMPOSITOR_PATH");
+        }
+        else
+        {
+            start.Environment["ATOMIC_COMPOSITOR_PATH"] = compositorPath;
+        }
 
         using var process = Process.Start(start)!;
         var error = process.StandardError.ReadToEndAsync();

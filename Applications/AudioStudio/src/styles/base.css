@@ -1,4 +1,4 @@
-/* Shared Audio Studio theme and control styles. */
+/* Shared ATOMIC Studio theme and control styles. */
 :root {
   /* Accent + focus */
   --atomic-blue: #1976d2;
@@ -81,18 +81,8 @@ body {
   font-family: var(--font-body);
   background: var(--bg);
   color: var(--text);
-  padding-top: env(titlebar-area-height, 0px);
 }
 
-body::before {
-  content: "";
-  position: fixed;
-  top: 0;
-  left: env(titlebar-area-x, 0px);
-  width: env(titlebar-area-width, 0px);
-  height: env(titlebar-area-height, 0px);
-  app-region: drag;
-}
 
 .btn {
   background: transparent;

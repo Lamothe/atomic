@@ -372,6 +372,7 @@ internal sealed partial class SeatState
 
                 if (!sameWindow)
                 {
+                    ClearActivation();
                     RootWindow(previous).XdgRole?.SetActivated(false);
                 }
             }
@@ -465,6 +466,7 @@ internal sealed partial class SeatState
             {
                 var serial = session.NextSerial();
                 RememberInputSerial(session, serial);
+                RememberActivationInput(session, target, serial);
                 TrySend(
                     session,
                     keyboard,
@@ -594,6 +596,7 @@ internal sealed partial class SeatState
             foreach (var (session, pointer) in Of(_pointers, target))
             {
                 var serial = session.NextSerial();
+                RememberActivationInput(session, target, serial);
                 if (pressed)
                 {
                     RememberInputSerial(session, serial);
@@ -814,6 +817,7 @@ internal sealed partial class SeatState
             if (keyboardHadFocus)
             {
                 _keyboardFocus = null;
+                ClearActivation();
                 Clipboard.Focus(null);
             }
 

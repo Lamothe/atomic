@@ -16,11 +16,13 @@ internal sealed class Shell
     private readonly ISystemActions _systemActions;
     private readonly IVolumeControl _volume;
     private readonly string? _taskbarPath;
+    private readonly WindowChromeModules? _windowChrome;
     private TaskbarModuleControls? _moduleControls;
     private volatile TaskbarGeneration _taskbar;
     private volatile string? _lastReload;
 
-    internal bool DockVisible => _dockRevealed || Dashboard.IsOpen || Settings.IsOpen || DockMenu is not null || TaskbarPress is not null;
+    internal bool DockVisible => _dockRevealed || Dashboard.IsOpen || Settings.IsOpen ||
+        DockMenu is { KeepsDockVisible: true } || TaskbarPress is not null;
 
     // The layout and the slide offset are published from the scene's paint pass.
     internal volatile int DockSlideOffset;
@@ -46,16 +48,18 @@ internal sealed class Shell
     internal const int FontScale = 2;
 
     internal Shell(ISystemActions? systemActions = null, IVolumeControl? volumeControl = null, TaskSwitcher? switcher = null,
-        LaunchSpinner? spinner = null, string? taskbarPath = null)
+        LaunchSpinner? spinner = null, string? taskbarPath = null, string? windowChromePath = null)
     {
         _systemActions = systemActions ?? new SystemActions(() => { });
         _volume = volumeControl ?? new WpctlVolumeControl();
         _taskbarPath = taskbarPath;
+        _windowChrome = windowChromePath is null ? null : new WindowChromeModules(windowChromePath);
         var builtIn = new TaskbarImplementation();
         _taskbar = new TaskbarGeneration(builtIn, builtIn.CreateSettings(_systemActions, _volume), null);
-        if (_taskbarPath is not null)
+        var choices = ModuleChoices();
+        if (choices.Count > 0)
         {
-            _moduleControls = new TaskbarModuleControls(() => (_taskbar.BuildLabel, _lastReload), ReloadFromSettings);
+            _moduleControls = new TaskbarModuleControls(choices);
         }
         _taskbar.Settings.Modules = _moduleControls;
         if (_taskbarPath is not null && File.Exists(_taskbarPath))
@@ -70,6 +74,10 @@ internal sealed class Shell
                 // The built-in taskbar stays available if the module fails at login.
             }
         }
+        if (_windowChrome is { } chrome && File.Exists(windowChromePath))
+        {
+            ReloadFromSettings(() => chrome.Reload(startup: true));
+        }
         Switcher = switcher ?? new TaskSwitcher();
         Spinner = spinner ?? new LaunchSpinner();
     }
@@ -78,6 +86,7 @@ internal sealed class Shell
     internal ISettingsPanel Settings => Dashboard.Widgets.Active.Settings ?? _taskbar.Settings;
     internal TaskbarGeneration Taskbar => _taskbar;
     internal bool CanReloadTaskbar => _taskbarPath is not null;
+    internal IWindowChromeModule WindowChromeModule => _windowChrome?.Module ?? WindowChrome.BuiltIn;
 
     internal string DescribeModules()
     {
@@ -98,17 +107,33 @@ internal sealed class Shell
             $"  installed: {installed}\n" +
             $"  module file: {_taskbarPath ?? "unavailable"}\n" +
             $"  last reload: {_lastReload ?? "none"}";
+        if (_windowChrome is { } chrome)
+        {
+            status += "\n" + chrome.Describe();
+        }
         return Dashboard.Widgets.Available ? status + "\n" + Dashboard.Widgets.Describe() : status;
+    }
+
+    private List<ModuleReloadChoice> ModuleChoices()
+    {
+        var choices = new List<ModuleReloadChoice>();
+        if (_taskbarPath is not null)
+        {
+            choices.Add(new ModuleReloadChoice("Taskbar", () => (_taskbar.BuildLabel, _lastReload),
+                () => ReloadFromSettings(ReloadTaskbar)));
+        }
+        if (_windowChrome is { } chrome)
+        {
+            choices.Add(new ModuleReloadChoice(WindowChromeModules.Label, chrome.ReadStatus,
+                () => ReloadFromSettings(ReloadWindowChrome)));
+        }
+        return choices;
     }
 
     internal void ConfigureDashboardWidgets(string path)
     {
         var widgets = Dashboard.Widgets;
-        var choices = new List<ModuleReloadChoice>();
-        if (_moduleControls is { } taskbar)
-        {
-            choices.Add(taskbar.Selected with { Label = "Taskbar" });
-        }
+        var choices = ModuleChoices();
         foreach (var (page, _, label) in DashboardWidgetModules.Entries)
         {
             choices.Add(new ModuleReloadChoice(label, () => widgets.ReadStatus(page),
@@ -226,7 +251,25 @@ internal sealed class Shell
         return result;
     }
 
-    private void ReloadFromSettings() => ReloadFromSettings(ReloadTaskbar);
+    internal string ReloadWindowChrome()
+    {
+        var chrome = _windowChrome ?? throw new InvalidOperationException("Window chrome reload is unavailable");
+        try
+        {
+            var result = chrome.Reload();
+            Console.WriteLine($"atomic: window chrome for {SocketName ?? "startup"}: {result}");
+            return result;
+        }
+        catch (InvalidOperationException error)
+        {
+            Console.Error.WriteLine($"atomic: {error.Message}");
+            throw;
+        }
+        finally
+        {
+            Settings.Dirty?.Invoke();
+        }
+    }
 
     private static void ReloadFromSettings(Func<string> reload)
     {
@@ -249,6 +292,7 @@ internal sealed class Shell
 
     internal ScreenshotSelection Screenshot { get; } = new();
     internal NotificationStack Notifications { get; } = new();
+    internal VolumePopup VolumePopup { get; } = new();
 
     /// <summary>
     /// The Alt+Tab window switcher: a centred overlay drawn over the whole
@@ -418,7 +462,7 @@ internal sealed class Shell
             Settings.Draw(pixels, stride, scale, panel, pointer, SettingsGlass);
         }
 
-        DockMenu?.Draw(pixels, stride, scale, pointer);
+        DockMenu?.Draw(pixels, stride, scale, pointer, WindowChromeModule);
         HoverLabel(layout, pointer, width)?.Draw(pixels, stride, scale, damage);
 
         if (Switcher.IsOpen)
@@ -438,101 +482,185 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
     bool StartsAtLogin, string? RemovePinId, string? AddPinId)
 {
     private const int RowHeight = 36;
+    private const int SeparatorHeight = 9;
+    private enum Item { Move, TileLeft, TileRight, Restore, Pin, Startup, Close, Quit, Reload, Separator }
+
     internal bool ReloadTaskbar { get; init; }
     internal string[]? QuitArgv { get; init; }
-    internal bool CanQuit { get; init; }
+    internal SurfaceHandler? TileWindow { get; init; }
+    internal bool KeepsDockVisible { get; init; } = true;
+    private List<Item> Items { get; init; } = [];
 
     internal static DockMenu CreateTaskbarMenu(Rect clock, int outputWidth) =>
-        Create(clock, outputWidth, []) with { ReloadTaskbar = true };
+        Create(clock, outputWidth, []) with { ReloadTaskbar = true, Items = [Item.Reload] };
 
     internal static DockMenu Create(Rect anchor, int outputWidth, SurfaceHandler[] windows, SurfaceHandler? moveWindow = null,
-        string? startupId = null, bool startsAtLogin = false, string? removePinId = null, string? addPinId = null, string[]? quitArgv = null, bool canQuit = false)
+        string? startupId = null, bool startsAtLogin = false, string? removePinId = null, string? addPinId = null, string[]? quitArgv = null,
+        bool canQuit = false, SurfaceHandler? tileWindow = null)
     {
-        var width = Math.Min(startupId is not null ? 200 : moveWindow is not null || removePinId is not null || addPinId is not null ? 180 : 144, outputWidth);
-        var rows = (moveWindow is null ? 0 : 1) + (windows.Length == 0 ? 0 : 1) +
-            (startupId is null ? 0 : 1) + (removePinId is null && addPinId is null ? 0 : 1) + (quitArgv is null && !canQuit ? 0 : 1);
-        var height = RowHeight * Math.Max(1, rows);
+        var hasWideRow = moveWindow is not null || removePinId is not null || addPinId is not null || tileWindow is not null;
+        var width = Math.Min(startupId is not null ? 200 : hasWideRow ? 180 : 144, outputWidth);
+        var items = new List<Item>();
+        if (moveWindow is not null) items.Add(Item.Move);
+        AddTileChoices(items, tileWindow);
+
+        if (removePinId is not null || addPinId is not null || startupId is not null)
+        {
+            if (items.Count > 0) items.Add(Item.Separator);
+            if (removePinId is not null || addPinId is not null) items.Add(Item.Pin);
+            if (startupId is not null) items.Add(Item.Startup);
+        }
+
+        var showQuit = canQuit || quitArgv is not null;
+        if (windows.Length > 0 || showQuit)
+        {
+            if (items.Count > 0) items.Add(Item.Separator);
+            if (windows.Length > 0) items.Add(Item.Close);
+            if (showQuit) items.Add(Item.Quit);
+        }
+
+        var height = Math.Max(RowHeight, items.Sum(HeightOf));
         var x = Math.Clamp(anchor.X + (anchor.W - width) / 2, 0, outputWidth - width);
         return new DockMenu(new Rect(x, Math.Max(0, anchor.Y - height - 14), width, height), windows, moveWindow, startupId,
-            startsAtLogin, removePinId, addPinId) { QuitArgv = quitArgv, CanQuit = canQuit || quitArgv is not null };
+            startsAtLogin, removePinId, addPinId)
+        {
+            QuitArgv = quitArgv,
+            TileWindow = tileWindow,
+            Items = items,
+        };
     }
 
-    internal bool HitMove(int x, int y) => MoveWindow is not null && Row(0).Contains(x, y);
+    internal bool HitMove(int x, int y) => Row(Item.Move).Contains(x, y);
+    internal bool HitClose(int x, int y) => Row(Item.Close).Contains(x, y);
 
-    internal bool HitClose(int x, int y) => CloseWindows.Length > 0 && Row(MoveWindow is null ? 0 : 1).Contains(x, y);
+    internal static DockMenu CreateTilePicker(Rect anchor, (int Width, int Height) output, SurfaceHandler window)
+    {
+        const int gap = 4;
+        var items = new List<Item>();
+        AddTileChoices(items, window);
+        var width = Math.Min(180, output.Width);
+        var height = items.Sum(HeightOf);
+        var x = Math.Clamp(anchor.X + (anchor.W - width) / 2, 0, output.Width - width);
+        var y = Math.Clamp(anchor.Y + anchor.H + gap, 0, Math.Max(0, output.Height - height));
+        return new DockMenu(new Rect(x, y, width, height), [], null, null, false, null, null)
+        {
+            TileWindow = window,
+            KeepsDockVisible = false,
+            Items = items,
+        };
+    }
 
-    private int StartupRow => (MoveWindow is null ? 0 : 1) + (CloseWindows.Length == 0 ? 0 : 1);
+    private static void AddTileChoices(List<Item> items, SurfaceHandler? window)
+    {
+        if (window?.XdgRole?.Toplevel is not { } toplevel)
+        {
+            return;
+        }
+        items.Add(Item.TileLeft);
+        items.Add(Item.TileRight);
+        if (toplevel.Dock != WindowDock.None) items.Add(Item.Restore);
+    }
 
-    internal bool HitStartup(int x, int y) => StartupId is not null && Row(StartupRow).Contains(x, y);
+    internal Rect TileChoice(WindowDock side) => side switch
+    {
+        WindowDock.Left => Row(Item.TileLeft),
+        WindowDock.Right => Row(Item.TileRight),
+        WindowDock.None => Row(Item.Restore),
+        _ => default,
+    };
 
-    private Rect PinRow => Row(StartupRow + (StartupId is null ? 0 : 1) + (CanQuit ? 1 : 0));
+    internal WindowDock? HitTileChoice(int x, int y) => TileChoice(WindowDock.Left).Contains(x, y) ? WindowDock.Left :
+        TileChoice(WindowDock.Right).Contains(x, y) ? WindowDock.Right :
+        TileChoice(WindowDock.None).Contains(x, y) ? WindowDock.None : null;
 
-    internal bool HitRemovePin(int x, int y) => RemovePinId is not null && PinRow.Contains(x, y);
+    internal bool HitStartup(int x, int y) => Row(Item.Startup).Contains(x, y);
+    internal bool HitRemovePin(int x, int y) => RemovePinId is not null && Row(Item.Pin).Contains(x, y);
+    internal bool HitAddPin(int x, int y) => AddPinId is not null && Row(Item.Pin).Contains(x, y);
+    internal bool HitQuit(int x, int y) => Row(Item.Quit).Contains(x, y);
 
-    internal bool HitAddPin(int x, int y) => AddPinId is not null && PinRow.Contains(x, y);
+    internal Rect HoverBounds((int X, int Y) pointer) => Rows()
+        .FirstOrDefault(entry => entry.Item != Item.Separator && entry.Bounds.Contains(pointer.X, pointer.Y)).Bounds;
 
-    private Rect QuitRow => Row(StartupRow + (StartupId is null ? 0 : 1));
-    internal bool HitQuit(int x, int y) => CanQuit && QuitRow.Contains(x, y);
+    private Rect Row(Item item) => Rows().FirstOrDefault(entry => entry.Item == item).Bounds;
 
-    internal Rect HoverBounds((int X, int Y) pointer) => Bounds.Contains(pointer.X, pointer.Y)
-        ? Row((pointer.Y - Bounds.Y) / RowHeight) : default;
+    private static int HeightOf(Item item) => item == Item.Separator ? SeparatorHeight : RowHeight;
 
-    private Rect Row(int index) => new(Bounds.X, Bounds.Y + index * RowHeight, Bounds.W, RowHeight);
+    private IEnumerable<(Item Item, Rect Bounds)> Rows()
+    {
+        var y = Bounds.Y;
+        foreach (var item in Items)
+        {
+            var height = HeightOf(item);
+            yield return (item, new Rect(Bounds.X, y, Bounds.W, height));
+            y += height;
+        }
+    }
 
-    internal void Draw(Span<byte> pixels, int stride, int scale, (int X, int Y)? pointer)
+    internal void Draw(Span<byte> pixels, int stride, int scale, (int X, int Y)? pointer, IWindowChromeModule? chrome = null)
     {
         var clipW = stride / 4;
         var clipH = pixels.Length / stride;
         Chrome.FillRoundedRect(pixels, clipW, clipH, stride, Bounds, 10, 0xFF4B4D56, scale);
         var inset = new Rect(Bounds.X + 1, Bounds.Y + 1, Bounds.W - 2, Bounds.H - 2);
         Chrome.FillRoundedRect(pixels, clipW, clipH, stride, inset, 9, 0xFF23242A, scale);
-        if (ReloadTaskbar)
+        foreach (var (item, row) in Rows())
         {
-            DrawRow(pixels, stride, scale, Row(0), "Reload Taskbar", pointer);
-        }
-        if (MoveWindow is not null)
-        {
-            DrawRow(pixels, stride, scale, Row(0), "Move to This Screen", pointer);
-        }
-        if (CloseWindows.Length > 0)
-        {
-            DrawRow(pixels, stride, scale, Row(MoveWindow is null ? 0 : 1),
-                CloseWindows.Length == 1 ? "Close Window" : "Close All Windows", pointer);
-        }
-        if (StartupId is not null)
-        {
-            var row = Row(StartupRow);
-            DrawRow(pixels, stride, scale, row, "Start at Login", pointer);
-            if (StartsAtLogin)
+            if (item == Item.Separator)
+            {
+                var line = new Rect(row.X + 12, row.Y + row.H / 2, row.W - 24, 1);
+                Chrome.FillRoundedRect(pixels, clipW, clipH, stride, line, 0, 0xFF4B4D56, scale);
+                continue;
+            }
+            if (item is Item.TileLeft or Item.TileRight)
+            {
+                var side = item == Item.TileLeft ? WindowDock.Left : WindowDock.Right;
+                DrawTileRow(pixels, stride, scale, row, Label(item), side, pointer, chrome ?? WindowChrome.BuiltIn);
+                continue;
+            }
+
+            DrawRow(pixels, stride, scale, row, Label(item), pointer);
+            if (item == Item.Startup && StartsAtLogin)
             {
                 PowerIcons.Draw(pixels, clipW, clipH, stride, PowerGlyph.Check,
                     row.X + row.W - 16, row.Y + row.H / 2, 0xFF7BB7FF, scale, 16);
             }
         }
-        if (CanQuit)
-        {
-            DrawRow(pixels, stride, scale, QuitRow, "Quit", pointer);
-        }
-        if (RemovePinId is not null)
-        {
-            DrawRow(pixels, stride, scale, PinRow, "Remove from Taskbar", pointer);
-        }
-        else if (AddPinId is not null)
-        {
-            DrawRow(pixels, stride, scale, PinRow, "Pin to taskbar", pointer);
-        }
     }
 
-    private static void DrawRow(Span<byte> pixels, int stride, int scale, Rect row, string label, (int X, int Y)? pointer)
+    private string Label(Item item) => item switch
+    {
+        Item.Move => "Move to This Screen",
+        Item.TileLeft => "Tile Left",
+        Item.TileRight => "Tile Right",
+        Item.Restore => "Restore Full Width",
+        Item.Pin => RemovePinId is not null ? "Remove from Taskbar" : "Pin to taskbar",
+        Item.Startup => "Start at Login",
+        Item.Close => CloseWindows.Length == 1 ? "Close Window" : "Close All Windows",
+        Item.Quit => "Quit",
+        Item.Reload => "Reload Taskbar",
+        _ => throw new ArgumentOutOfRangeException(nameof(item)),
+    };
+
+    private static void DrawTileRow(Span<byte> pixels, int stride, int scale, Rect row, string label, WindowDock side,
+        (int X, int Y)? pointer, IWindowChromeModule chrome)
+    {
+        var background = DrawRow(pixels, stride, scale, row, label, pointer);
+        chrome.DrawTileIcon(pixels, stride, row.X + row.W - 18, row.Y + row.H / 2, side, background, scale, row.ToDamage(scale));
+    }
+
+    private static uint DrawRow(Span<byte> pixels, int stride, int scale, Rect row, string label, (int X, int Y)? pointer)
     {
         var clipW = stride / 4;
         var clipH = pixels.Length / stride;
-        if (pointer is { } point && row.Contains(point.X, point.Y))
+        var hovered = pointer is { } point && row.Contains(point.X, point.Y);
+        const uint hoverColor = 0xFF41434C;
+        if (hovered)
         {
             Chrome.FillRoundedRect(pixels, clipW, clipH, stride,
-                new Rect(row.X + 3, row.Y + 3, row.W - 6, row.H - 6), 7, 0xFF41434C, scale);
+                new Rect(row.X + 3, row.Y + 3, row.W - 6, row.H - 6), 7, hoverColor, scale);
         }
         var y = ShellText.InkCenteredY(label, ShellText.BarEm, row, scale);
         ShellText.DrawText(pixels, clipW, clipH, stride, label, (row.X + 12) * scale, y, 0xFFF4F4F5, ShellText.BarEm, scale);
+        return hovered ? hoverColor : 0xFF23242A;
     }
 }

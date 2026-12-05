@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs Centre Stage as a desktop application: publishes the viewer to
+# Installs ATOMIC 3D Viewer as a desktop application: publishes the viewer to
 # ~/.local/share/centrestage, installs the .desktop entry and icon, and makes it the
 # default handler for .glb/.gltf files (double-click in Files). Idempotent.
 set -euo pipefail
@@ -21,8 +21,9 @@ fi
 
 echo "publishing viewer to $BINDIR ..."
 dotnet publish "$REPO/src/CentreStage" -c Release -o "$BINDIR" --nologo -v q
+install -m755 "$REPO/linux/run-centrestage.sh" "$BINDIR/run-centrestage.sh"
 
-# Remove pre-rename installs ("GlbView", "Onstage") so they cannot shadow Centre Stage.
+# Remove pre-rename installs ("GlbView", "Onstage") so they cannot shadow ATOMIC 3D Viewer.
 rm -rf "$HOME/.local/share/glbview" "$HOME/.local/share/onstage"
 rm -f "$APPDIR/glbview.desktop" "$ICONDIR/glbview.svg"
 rm -f "$APPDIR/onstage.desktop" "$ICONDIR/onstage.svg"
@@ -59,7 +60,7 @@ if command -v xdg-mime >/dev/null; then
         xdg-mime default centrestage.desktop "$mime"
     done
 
-    echo "installed. glb/gltf files now open with Centre Stage:"
+    echo "installed. glb/gltf files now open with ATOMIC 3D Viewer:"
     xdg-mime query default model/gltf-binary
 else
     echo "installed (xdg-mime not available; set the file association manually)."

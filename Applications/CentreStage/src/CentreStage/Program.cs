@@ -13,6 +13,8 @@ namespace Atomic.CentreStage;
 
 internal static class Program
 {
+    internal const string AppName = "ATOMIC 3D Viewer";
+
     private static void Main(string[] args)
     {
         if (args.Contains("--scene-pairs") || args.Contains("--scene-face-pairs"))
@@ -87,18 +89,25 @@ internal static class Program
             return;
         }
 
-        if (!inspect && Path.GetExtension(path).Equals(".ply", StringComparison.OrdinalIgnoreCase))
+        if (PlyModel.IsPly(path))
         {
             try
             {
-                SplatScene.Run(path, capture);
+                if (PlyModel.IsGaussian(path))
+                {
+                    if (inspect)
+                        Console.WriteLine($"Gaussian splat PLY: {path}");
+                    else
+                        SplatScene.Run(path, capture);
+                    return;
+                }
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or ArgumentException)
             {
-                Console.Error.WriteLine($"error: failed to open splat '{path}': {ex.Message}");
+                Console.Error.WriteLine($"error: failed to open PLY '{path}': {ex.Message}");
                 Environment.ExitCode = 2;
+                return;
             }
-            return;
         }
 
         // Inspect and capture are CLI tools: load synchronously. The interactive viewer
@@ -209,7 +218,7 @@ internal static class Program
 
     private static void PrintUsage()
     {
-        Console.WriteLine("usage: CentreStage <model.glb|model.gltf> [--inspect]\n       CentreStage <scene.ply> [--capture out.png]");
+        Console.WriteLine("usage: CentreStage <model.glb|model.gltf> [--inspect]\n       CentreStage <scene.ply> [--inspect | --capture out.png]");
         Console.WriteLine("       CentreStage --inspect <model.glb>");
         Console.WriteLine("       CentreStage <snapshot.glb> --scene-pairs <new-directory>");
         Console.WriteLine("       CentreStage <snapshot.glb> --scene-face-pairs <new-directory>");
@@ -249,7 +258,7 @@ internal static class Program
             };
             psi.ArgumentList.Add("--file-selection");
             psi.ArgumentList.Add("--title=Open a glTF model");
-            psi.ArgumentList.Add("--file-filter=glTF models and Gaussian splats | *.glb *.gltf *.GLB *.GLTF *.ply *.PLY");
+            psi.ArgumentList.Add("--file-filter=3D models and Gaussian splats | *.glb *.gltf *.GLB *.GLTF *.ply *.PLY");
             psi.ArgumentList.Add("--file-filter=All files | *");
 
             using var proc = Process.Start(psi);
@@ -345,7 +354,7 @@ internal static class Program
         var options = WindowOptions.Default with
         {
             Size = new Vector2D<int>(1280, 800),
-            Title = "Centre Stage capture",
+            Title = $"{AppName} capture",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
             VSync = false,
             IsVisible = false,
@@ -389,6 +398,9 @@ internal static class Program
             {
                 return;
             }
+
+            var framebuffer = window.FramebufferSize;
+            gl.Viewport(0, 0, (uint)framebuffer.X, (uint)framebuffer.Y);
 
             if (Environment.GetEnvironmentVariable("CENTRESTAGE_STATUS_TEST") == "1")
             {
@@ -523,7 +535,7 @@ internal static class Program
         var options = WindowOptions.Default with
         {
             Size = new Vector2D<int>(1280, 800),
-            Title = $"Centre Stage — loading {Path.GetFileName(path)}…",
+            Title = $"{AppName} — loading {Path.GetFileName(path)}…",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
             VSync = true,
             Samples = msaaSamples,
@@ -948,7 +960,7 @@ internal static class Program
                     }
                     camera.FrameBounds(bMin, bMax);
                     ApplyCameraOverride(camera);
-                    window.Title = $"Centre Stage — {Path.GetFileName(path)}";
+                    window.Title = $"{AppName} — {Path.GetFileName(path)}";
                     gtkHost?.SetTitle(window.Title);
                 }
 

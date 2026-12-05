@@ -35,7 +35,7 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
     /// activation. Session threads and input threads both touch it.
     /// </summary>
     private readonly object _configureGate = new();
-    private readonly HashSet<uint> _pendingSerials = new();
+    private readonly Dictionary<uint, XdgDecoration?> _pendingSerials = new();
     private ClientSession? _session;
     private ServerObject? _self;
     private ServerObject? _wmBase;
@@ -48,6 +48,7 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
     private bool _surfaceDefunct;
     private bool _initialConfigureSent;
     private bool _ackedConfigure;
+    private XdgDecoration? _ackedDecoration;
     private bool _mapped;
     private uint _lastAckedSerial;
 
@@ -150,6 +151,8 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
 
     internal bool IsMapped => _mapped;
 
+    internal bool HasCommittedBuffer => _mapped || _surface.HasAttachedBuffer;
+
     internal SurfaceHandler? RootToplevelSurface => _popupParent?.RootToplevelSurface ?? (_toplevel is not null ? _surface : null);
 
     /// <summary>True once the xdg_surface object is gone (session end or destroy).</summary>
@@ -204,21 +207,28 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
                         throw new ProtocolErrorException(target.Id, XdgErrors.InvalidSerial, $"configure serial {serial} cannot be acked");
                     }
 
-                    var fromPending = _pendingSerials.Remove(serial);
+                    var fromPending = _pendingSerials.Remove(serial, out var decoration);
                     if (!fromPending && serial > _evictedSerialFloor)
                     {
                         // Not in the sent set and never evicted: never sent.
                         throw new ProtocolErrorException(target.Id, XdgErrors.InvalidSerial, $"configure serial {serial} cannot be acked");
                     }
 
-                    _pendingSerials.RemoveWhere(s => s <= serial);
+                    foreach (var older in _pendingSerials.Keys.Where(s => s <= serial).ToArray())
+                    {
+                        _pendingSerials.Remove(older);
+                    }
                     _lastAckedSerial = serial;
 
                     // Consent to map comes only from a configure sent after
                     // the last unmap (the mapping dance restarts there) and
                     // still in the live set — an evicted or pre-unmap serial
                     // is a legal ack, not a green light for a buffer.
-                    _ackedConfigure |= fromPending && serial > _serialFloor;
+                    if (fromPending && serial > _serialFloor)
+                    {
+                        _ackedConfigure = true;
+                        _ackedDecoration = decoration;
+                    }
                 }
 
                 break;
@@ -255,6 +265,12 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
 
         _toplevel?.ValidateSizeRange();
 
+        bool decorationChanged;
+        lock (_configureGate)
+        {
+            decorationChanged = _toplevel?.ApplyDecoration(_ackedDecoration) == true;
+        }
+
         if (_pendingGeometry is { } geometry)
         {
             _pendingGeometry = null;
@@ -263,6 +279,15 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
             {
                 PlaceContent(surface, surface.ContentWidth, surface.ContentHeight);
             }
+        }
+        else if (decorationChanged && _mapped && !contentChanged)
+        {
+            PlaceContent(surface, contentWidth, contentHeight);
+        }
+
+        if (decorationChanged && _mapped)
+        {
+            Scene.MarkDirty();
         }
 
         if (!_initialConfigureSent)
@@ -337,9 +362,10 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
             // next buffer: only a configure sent after this floor counts.
             lock (_configureGate)
             {
-                _toplevel?.ResetFullscreen();
+                _toplevel?.ResetWindowMode();
                 _initialConfigureSent = false;
                 _ackedConfigure = false;
+                _ackedDecoration = null;
                 _serialFloor = _lastSentSerial;
             }
         }
@@ -381,7 +407,7 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
             popup.RoleDestroyed();
         }
 
-        Unmap(_surface);
+        Unmap(_surface, role as XdgToplevelHandler);
     }
 
     /// <summary>Activation round-trip for input focus changes.</summary>
@@ -430,6 +456,15 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
         }
     }
 
+    internal void UpdateDecoration(Action change)
+    {
+        lock (_configureGate)
+        {
+            change();
+            SendStateConfigure();
+        }
+    }
+
     /// <summary>Sends xdg_surface.configure around the role's payload.</summary>
     internal void SendConfigure()
     {
@@ -443,14 +478,14 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
             roleObject.SendRoleConfigure();
             var serial = _session!.NextSerial();
             _lastSentSerial = serial;
-            _pendingSerials.Add(serial);
+            _pendingSerials.Add(serial, _toplevel?.RequestedServerDecoration);
             if (_pendingSerials.Count > MaxPendingSerials)
             {
                 // Bounded against a client that spams configure cycles
                 // without acking. Evicted serials were still *sent*, so they
                 // stay ackable (via _evictedSerialFloor) — they just never
                 // count as mapping consent.
-                var drop = _pendingSerials.OrderBy(s => s).Take(_pendingSerials.Count - MaxPendingSerials).ToArray();
+                var drop = _pendingSerials.Keys.OrderBy(s => s).Take(_pendingSerials.Count - MaxPendingSerials).ToArray();
                 foreach (var old in drop)
                 {
                     _pendingSerials.Remove(old);
@@ -568,6 +603,17 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
         PlaceContent(_surface, _surface.ContentWidth, _surface.ContentHeight);
     }
 
+    internal void ReflowAndConfigure()
+    {
+        if (_mapped)
+        {
+            Reflow();
+            Scene.MarkDirty();
+        }
+
+        SendStateConfigure();
+    }
+
     /// <summary>
     /// Places content and client-side shadows using the committed geometry.
     /// Popups keep their positioner placement, dialogs stay centered, and
@@ -636,11 +682,15 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
         }
     }
 
-    private void Unmap(SurfaceHandler surface)
+    private void Unmap(SurfaceHandler surface, XdgToplevelHandler? toplevel = null)
     {
         if (_mapped)
         {
             _mapped = false;
+            if ((toplevel ?? _toplevel) is { } parent)
+            {
+                Scene.ReparentDialogs(parent);
+            }
             surface.UnmapContent();
         }
     }

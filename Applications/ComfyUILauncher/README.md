@@ -1,4 +1,4 @@
-# ComfyUI Launcher
+# ATOMIC ComfyUI Launcher
 
 The launcher starts the local ComfyUI service and opens it in a browser. It uses the existing ComfyUI installation at `~/Projects/ComfyUI` and opens `http://127.0.0.1:8188/` when the service is ready.
 

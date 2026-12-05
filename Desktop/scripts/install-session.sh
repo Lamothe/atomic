@@ -54,12 +54,14 @@ if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ]; then
         -c Release --self-contained -o "$root/build/atomic" --nologo -m:1
     runuser -u "$owner" -- env DOTNET="$dotnet" "$root/scripts/publish-taskbar.sh"
     runuser -u "$owner" -- env DOTNET="$dotnet" "$root/scripts/publish-dashboard.sh"
+    runuser -u "$owner" -- env DOTNET="$dotnet" "$root/scripts/publish-window-chrome.sh"
     chown -R "$owner:" "$root/build"
 else
     "$dotnet" publish "$root/src/Atomic.Compositor/Atomic.Compositor.csproj" \
         -c Release --self-contained -o "$root/build/atomic" --nologo -m:1
     DOTNET="$dotnet" "$root/scripts/publish-taskbar.sh"
     DOTNET="$dotnet" "$root/scripts/publish-dashboard.sh"
+    DOTNET="$dotnet" "$root/scripts/publish-window-chrome.sh"
 fi
 
 if [ "$(id -u)" = 0 ]; then

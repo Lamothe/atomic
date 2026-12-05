@@ -170,9 +170,7 @@ internal sealed class SceneWindowRegistry : IWindowRegistry
 
         // A pinned launcher or Alt+Tab can land on a window that was
         // minimised; restoring is part of focusing it.
-        _scene.Restore(surface);
-        _scene.Raise(surface);
-        _seat.SetKeyboardFocus(surface, heldKeys);
+        _scene.RaiseAndFocus(surface, _seat, heldKeys);
     }
 
     public int? Launch(IReadOnlyList<string> argv, Action? exited = null) => AppLaunch.Spawn(argv, _socketName, XWayland?.Current, exited);

@@ -308,6 +308,7 @@ internal static class Program
         }
         finally
         {
+            InputHandoverLog.Write("desktop", "scanout stopped; beginning session handover");
             Volatile.Write(ref runningInput, null);
             sessionSwitch.Detach();
             foreach (var scanout in scanouts)

@@ -125,13 +125,43 @@ public sealed class Scene
         return ReferenceEquals(toplevel.XdgRole?.Toplevel?.RootSurface ?? toplevel, window);
     }
 
-    internal static void AttachToParent(SurfaceHandler child, SurfaceHandler parent, Action<Scene> attach)
+    private static bool IsInWindowBranch(SurfaceHandler surface, SurfaceHandler window)
+    {
+        var main = surface.MainSurface;
+        var owner = main.XdgRole?.RootToplevelSurface ?? main;
+        for (SurfaceHandler? current = owner; current is not null;
+            current = current.XdgRole?.Toplevel?.Parent?.Surface)
+        {
+            if (current == window)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal void ReparentDialogs(XdgToplevelHandler parent)
+    {
+        lock (_gate)
+        {
+            foreach (var surface in _surfaces)
+            {
+                surface.XdgRole?.Toplevel?.ParentUnmapped(parent);
+            }
+            MarkDirty();
+        }
+    }
+
+    internal static bool AttachToParent(SurfaceHandler child, SurfaceHandler parent, Action<Scene> attach,
+        bool requireMappedParent = false)
     {
         while (true)
         {
             var from = child.Scene;
             var to = parent.Scene;
             SurfaceHandler[] transferred = [];
+            var finished = false;
             var attached = false;
             WithBoth(from, to, () =>
             {
@@ -140,8 +170,14 @@ public sealed class Scene
                     return;
                 }
 
+                finished = true;
+                if (requireMappedParent && (!parent.IsMapped || parent.Gone))
+                {
+                    return;
+                }
+
                 var children = from == to ? [] : from._surfaces.Where(surface =>
-                    surface.MainSurface == child || surface.MainSurface.XdgRole?.RootToplevelSurface == child).ToArray();
+                    surface.MainSurface == child || IsInWindowBranch(surface, child)).ToArray();
                 // Validate the protocol request before changing ownership.
                 attach(to);
                 if (from != to)
@@ -161,13 +197,13 @@ public sealed class Scene
                 attached = true;
             });
 
-            if (attached)
+            if (finished)
             {
                 foreach (var surface in transferred)
                 {
                     surface.OutputChanged();
                 }
-                return;
+                return attached;
             }
         }
     }
@@ -318,6 +354,7 @@ public sealed class Scene
     {
         ExpireMagnify();
         ExpireSpinner();
+        Shell?.VolumePopup.Expire();
         lock (_gate)
         {
             AdvanceShellTransitions(width, height);
@@ -343,7 +380,10 @@ public sealed class Scene
             for (var i = 0; i < count; i++)
             {
                 var spread = destination[i].Inflate(FrostedGlass.BlurRadius * scale);
-                _damage.Add(destination[i].Union(spread.Intersect(dock)).Union(spread.Intersect(panel)));
+                // Dock drawing advances all hover animations together. Repaint
+                // the whole dock so the scanout cannot mix two animation steps.
+                var dockDamage = spread.Intersects(dock) ? dock : DamageRect.Empty;
+                _damage.Add(destination[i].Union(dockDamage).Union(spread.Intersect(panel)));
             }
 
             return _damage.Take(width, height, destination);
@@ -657,32 +697,36 @@ public sealed class Scene
 
     private IEnumerable<SurfaceHandler> OrderedSurfaces()
     {
-        // Clients can reuse a popup surface after its parent has been raised.
-        // Keep popups above their parent and below unrelated higher windows.
-        var popups = _surfaces
-            .Where(surface => surface.IsMapped)
-            .Select(surface => (Surface: surface, Parent: surface.XdgRole?.PopupParent?.Surface))
-            .Where(popup => popup.Parent is not null)
-            .ToLookup(popup => popup.Parent!, popup => popup.Surface);
-        foreach (var surface in _surfaces)
+        // Both transient toplevels and popups stack above their owners,
+        // regardless of when their wl_surface was created.
+        var children = _surfaces
+            .Select(surface => (Surface: surface, Parent: StackParent(surface)))
+            .Where(item => item.Parent is not null)
+            .ToLookup(item => item.Parent!, item => item.Surface);
+        var pending = new Stack<SurfaceHandler>();
+        for (var index = _surfaces.Count - 1; index >= 0; index--)
         {
-            if (surface.Subsurface is null && surface.XdgRole?.PopupParent is null)
+            var surface = _surfaces[index];
+            if (surface.Subsurface is null && StackParent(surface) is null)
             {
-                foreach (var item in OrderedWindow(surface, popups)) { yield return item; }
+                pending.Push(surface);
             }
+        }
+
+        while (pending.TryPop(out var surface))
+        {
+            if (surface.Gone || !surface.IsMapped || surface.Hidden)
+            {
+                continue;
+            }
+
+            foreach (var item in OrderedTree(surface)) { yield return item; }
+            foreach (var child in children[surface].Reverse()) { pending.Push(child); }
         }
     }
 
-    private static IEnumerable<SurfaceHandler> OrderedWindow(
-        SurfaceHandler surface, ILookup<SurfaceHandler, SurfaceHandler> popups)
-    {
-        if (surface.Gone || !surface.IsMapped || surface.Hidden) { yield break; }
-        foreach (var item in OrderedTree(surface)) { yield return item; }
-        foreach (var popup in popups[surface])
-        {
-            foreach (var item in OrderedWindow(popup, popups)) { yield return item; }
-        }
-    }
+    internal static SurfaceHandler? StackParent(SurfaceHandler surface) =>
+        surface.XdgRole?.PopupParent?.Surface ?? surface.XdgRole?.Toplevel?.Parent?.Surface;
 
     private static IEnumerable<SurfaceHandler> OrderedTree(SurfaceHandler surface)
     {
@@ -731,6 +775,12 @@ public sealed class Scene
                     MarkDirty();
                 };
                 value.Notifications.Dirty = MarkDirty;
+                value.VolumePopup.Now = Now;
+                value.VolumePopup.Dirty = () =>
+                {
+                    var (width, height) = OutputSize;
+                    MarkDirty(value.Taskbar.VolumePopupRenderer.Bounds(width, height).ToDamage(Scale));
+                };
                 value.Switcher.Dirty = MarkDirty;
                 // The spinner needs the scene's clock, its list of live app
                 // ids (a window appearing ends the spin), and the dirty
@@ -743,6 +793,21 @@ public sealed class Scene
     }
 
     private Shell? _shell;
+
+    internal int DashboardDialogProcess => Shell?.Dashboard is { IsOpen: true } dashboard ? dashboard.DialogProcess : 0;
+
+    internal static bool IsDashboardDialog(SurfaceHandler? surface, int process) =>
+        process > 0 && surface?.Session?.PeerPid == process &&
+        surface.MainSurface.XdgRole?.RootToplevelSurface?.XdgRole?.Toplevel?.AppId == ShellDialog.AppId;
+
+    internal SurfaceHandler? DashboardDialogWindow(int process)
+    {
+        lock (_gate)
+        {
+            return _surfaces.LastOrDefault(surface => surface.XdgRole?.Toplevel is not null &&
+                surface.IsInputVisible && IsDashboardDialog(surface, process));
+        }
+    }
 
     /// <summary>
     /// The input seat, notified when surfaces hide or go away. Setting it
@@ -1132,6 +1197,7 @@ public sealed class Scene
     /// it bounds the scanout loop's idle sleep so the dots turn on time.
     /// </summary>
     internal TimeSpan? UntilSpinnerTick => Shell?.Spinner.UntilNextTick();
+    internal TimeSpan? UntilVolumePopupExpires => Shell?.VolumePopup.UntilExpiry();
 
     // Scanout waits for the page flip too. Subtract time spent rendering and
     // waiting for vblank so a full sleep does not skip the next refresh.
@@ -1216,16 +1282,19 @@ public sealed class Scene
         }
 
         var shell = Shell;
+        var taskbar = shell?.Taskbar;
         var dashboard = shell?.Dashboard;
         var dashboardOpen = dashboard?.IsOpen == true;
-        var dashboardWeight = dashboard is null ? 0 : AnimateShell ? _dashboardOpacity : dashboardOpen ? 256 : 0;
+        var dialogProcess = dashboardOpen ? dashboard!.DialogProcess : 0;
+        var dashboardWeight = dialogProcess != 0 ? 256 :
+            dashboard is null ? 0 : AnimateShell ? _dashboardOpacity : dashboardOpen ? 256 : 0;
         var dashboardSize = (width, height, scale);
         if (AnimateShell && !dashboardOpen && _dashboardLayerSize != dashboardSize)
         {
             dashboardWeight = 0;
         }
 
-        var pointer = _desktopActive ? Cursor : ((int X, int Y)?)null;
+        var pointer = _desktopActive && dialogProcess == 0 ? Cursor : ((int X, int Y)?)null;
         var cost = dashboardWeight < 256
             ? RenderWindows(pixels, width, height, stride, scale, region)
             : new RenderCost(region.Area, 0, 0);
@@ -1280,9 +1349,8 @@ public sealed class Scene
         var dockOnScreen = shell is not null && (AnimateShell
             ? shell.DockSlideOffset < Atomic.Desktop.Compositor.Shell.BarHeight
             : shell.DockVisible);
-        if (shell is not null && NeedsChrome(region, scale, width, height, pointer, dockOnScreen))
+        if (shell is not null && taskbar is not null && NeedsChrome(region, scale, width, height, pointer, dockOnScreen))
         {
-            var taskbar = shell.Taskbar;
             var clock = taskbar.Module.ClockString();
             var tasks = TaskWindows();
             var layout = taskbar.Module.ComputeLayout(width / scale, height / scale, clock, shell.OrderTasks(tasks), shell.Pinned)
@@ -1312,9 +1380,14 @@ public sealed class Scene
             shell.Draw(taskbar, pixels, width / scale, height / scale, stride, scale, clock, tasks, layout,
                 dockVisible, dockGlass, panel, FocusedWindow, region, pointer);
         }
-        if (!dashboardOpen)
+        shell?.Notifications.Draw(pixels, width, height, stride, scale, region, inDashboard: dashboardOpen);
+        if (dialogProcess != 0)
         {
-            shell?.Notifications.Draw(pixels, width, height, stride, scale, region);
+            cost = DrawDashboardDialog(pixels, width, height, stride, scale, region, dialogProcess, cost);
+        }
+        if (shell is not null && taskbar is not null)
+        {
+            shell.VolumePopup.Draw(taskbar.VolumePopupRenderer, pixels, width, height, stride, scale, region);
         }
 
         // The cursor: the client's cursor surface when the focused client set
@@ -1404,6 +1477,30 @@ public sealed class Scene
         return cost;
     }
 
+    private RenderCost DrawDashboardDialog(Span<byte> pixels, int width, int height, int stride, int scale,
+        in DamageRect region, int process, RenderCost cost)
+    {
+        Chrome.BlendRoundedRect(pixels, stride, new Rect(0, 0, width / scale, height / scale),
+            0, 0x38000000u, scale, region);
+        lock (_gate)
+        {
+            foreach (var surface in OrderedSurfaces())
+            {
+                if (!IsDashboardDialog(surface, process) || !surface.IsInputVisible)
+                {
+                    continue;
+                }
+                var content = WindowRect(surface, scale).Intersect(region);
+                DrawWindow(surface, pixels, width, height, stride, scale, content, region);
+                if (!content.IsEmpty)
+                {
+                    cost = new RenderCost(cost.BackgroundPixels, cost.SurfacePixels + content.Area, cost.Surfaces + 1);
+                }
+            }
+        }
+        return cost;
+    }
+
     private byte[] _glassBackdrop = [];
 
     private RenderCost PrepareGlass(FrostedGlass glass, ReadOnlySpan<byte> pixels,
@@ -1455,7 +1552,8 @@ public sealed class Scene
             _paintOrder.Clear();
             foreach (var surface in OrderedSurfaces())
             {
-                if (!surface.IsCursorSurface && WindowRect(surface, scale).Intersects(region))
+                if (!surface.IsCursorSurface && (WindowRect(surface, scale).Intersects(region) ||
+                    WindowChrome.Bounds(surface).ToDamage(scale).Intersects(region)))
                 {
                     _paintOrder.Add(surface);
                 }
@@ -1466,7 +1564,8 @@ public sealed class Scene
             // lock so a concurrent transparency change cannot invalidate it.
             for (var i = _paintOrder.Count - 1; i >= 0; i--)
             {
-                if (!_paintOrder[i].TryBlitOpaqueCover(pixels, width, height, stride, scale, region))
+                var cover = _paintOrder[i];
+                if (!WindowRect(cover, scale).Contains(region) || !cover.TryBlitOpaqueCover(pixels, width, height, stride, scale, region))
                 {
                     continue;
                 }
@@ -1475,8 +1574,9 @@ public sealed class Scene
                 for (var above = i + 1; above < _paintOrder.Count; above++)
                 {
                     var surface = _paintOrder[above];
-                    surface.BlitInto(pixels, width, height, stride, scale, region);
-                    painted += WindowRect(surface, scale).Intersect(region).Area;
+                    var rect = WindowRect(surface, scale).Intersect(region);
+                    DrawWindow(surface, pixels, width, height, stride, scale, rect, region);
+                    painted += rect.Area;
                 }
 
                 return new RenderCost(0, painted, _paintOrder.Count - i);
@@ -1558,19 +1658,27 @@ public sealed class Scene
                     }
                 }
 
-                surface.BlitInto(pixels, width, height, stride, scale, region);
+                DrawWindow(surface, pixels, width, height, stride, scale, rect, region);
                 if (!rect.IsEmpty)
                 {
                     surfacePixels += rect.Area;
                     surfaceCount++;
                 }
             }
-
-            // No chrome around windows: the toolkit owns its decorations
-            // (and the taskbar's accent is the focus's visible consequence).
         }
 
         return new RenderCost(backgroundPixels, surfacePixels, surfaceCount);
+    }
+
+    private static void DrawWindow(SurfaceHandler surface, Span<byte> pixels, int width, int height, int stride, int scale,
+        in DamageRect content, in DamageRect region)
+    {
+        if (!content.IsEmpty)
+        {
+            surface.BlitInto(pixels, width, height, stride, scale, content);
+        }
+
+        WindowChrome.Draw(surface, pixels, stride, scale, region);
     }
 
     /// <summary>
@@ -1678,9 +1786,26 @@ public sealed class Scene
         && surface.ContentWidth > 0
         && surface.ContentHeight > 0;
 
+    // Constrain client shadows and subsurfaces to the window's content area so
+    // they cannot cover the compositor title bar or bleed into a neighboring tile.
+    private static Rect? WindowContentClip(SurfaceHandler surface)
+    {
+        var root = surface.MainSurface;
+        if (root.XdgRole?.Toplevel is { HasTitleBar: true } or { CanDock: true, Dock: not WindowDock.None })
+        {
+            var (x, y, width, height) = root.Visible;
+            return new Rect(x, y, width, height);
+        }
+
+        return null;
+    }
+
     /// <summary>The physical rectangle a window's content is blitted into.</summary>
-    private static DamageRect WindowRect(SurfaceHandler surface, int scale) =>
-        new(surface.Position.X * scale, surface.Position.Y * scale, surface.Width * scale, surface.Height * scale);
+    private static DamageRect WindowRect(SurfaceHandler surface, int scale)
+    {
+        var bounds = new DamageRect(surface.Position.X * scale, surface.Position.Y * scale, surface.Width * scale, surface.Height * scale);
+        return WindowContentClip(surface) is { } clip ? bounds.Intersect(clip.ToDamage(scale)) : bounds;
+    }
 
     /// <summary>Fires frame callbacks for the frame just composited.</summary>
     public void CompleteFrame()
@@ -1793,20 +1918,26 @@ public sealed class Scene
     }
 
     /// <summary>The topmost mapped surface at the point, if any.</summary>
-    internal SurfaceHandler? HitTest(int x, int y)
+    internal SurfaceHandler? HitTest(int x, int y) => HitTest(x, y, out _);
+
+    internal SurfaceHandler? HitTest(int x, int y, out SurfaceHandler? titleBarOwner, int? dashboardDialogProcess = null)
     {
+        titleBarOwner = null;
+        var dialogProcess = dashboardDialogProcess ?? DashboardDialogProcess;
         lock (_gate)
         {
             var ordered = OrderedSurfaces().ToArray();
-            if (_popupGrabs.Count > 0)
+            if (_popupGrabs.Count > 0 &&
+                (dialogProcess == 0 || IsDashboardDialog(_popupGrabs[^1].Surface, dialogProcess)))
             {
                 var popup = _popupGrabs[^1];
                 var popupSurface = popup.Surface;
                 for (var i = ordered.Length - 1; i >= 0; i--)
                 {
                     var surface = ordered[i];
-                    if (surface.Session != popupSurface.Session || !surface.IsMapped || surface.Gone || surface.IsCursorSurface
-                        || surface.Hidden || !Contains(surface.Visible, x, y) || !surface.AcceptsInputAt(x, y))
+                    if ((dialogProcess != 0 && !IsDashboardDialog(surface, dialogProcess)) ||
+                        surface.Session != popupSurface.Session || !surface.IsMapped || surface.Gone || surface.IsCursorSurface
+                        || surface.Hidden || !Contains(surface.Visible, x, y) || !AcceptsWindowInput(surface, x, y))
                     {
                         continue;
                     }
@@ -1822,12 +1953,19 @@ public sealed class Scene
             for (var i = ordered.Length - 1; i >= 0; i--)
             {
                 var surface = ordered[i];
-                if (!surface.IsMapped || surface.IsCursorSurface || surface.Hidden)
+                if ((dialogProcess != 0 && !IsDashboardDialog(surface, dialogProcess)) ||
+                    !surface.IsMapped || surface.IsCursorSurface || surface.Hidden)
                 {
                     continue;
                 }
 
-                if (surface.AcceptsInputAt(x, y))
+                if (WindowChrome.Bounds(surface).Contains(x, y))
+                {
+                    titleBarOwner = surface;
+                    return null;
+                }
+
+                if (AcceptsWindowInput(surface, x, y))
                 {
                     return surface;
                 }
@@ -1837,15 +1975,66 @@ public sealed class Scene
         }
     }
 
+    private static bool AcceptsWindowInput(SurfaceHandler surface, int x, int y) =>
+        WindowContentClip(surface)?.Contains(x, y) != false && surface.AcceptsInputAt(x, y);
+
+    internal void ActivateTitleBarAction(SurfaceHandler surface, TitleBarAction action, int x, int y)
+    {
+        lock (_gate)
+        {
+            if (surface.Scene != this || !surface.IsInputVisible || WindowChrome.Hit(surface, x, y) != action)
+            {
+                return;
+            }
+
+            switch (action)
+            {
+                case TitleBarAction.Close: surface.XdgRole?.Close(); break;
+                case TitleBarAction.Minimize: Minimize(surface); break;
+                case TitleBarAction.Maximize: DockWindow(surface, WindowDock.None); break;
+                case TitleBarAction.Tile:
+                    if (Shell is { } shell && surface.XdgRole?.Toplevel is { CanDock: true })
+                    {
+                        var bar = WindowChrome.Bounds(surface);
+                        var menu = DockMenu.CreateTilePicker(new Rect(x, bar.Y, 0, bar.H), OutputSize, surface);
+                        shell.DockMenu = menu;
+                        MarkDirty(menu.Bounds.ToDamage(Scale));
+                    }
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Docks the window to the selected half or restores full width.</summary>
+    internal bool DockWindow(SurfaceHandler surface, WindowDock side, bool toggle = false)
+    {
+        lock (_gate)
+        {
+            if (surface.Scene != this || !surface.IsInputVisible || surface.XdgRole?.Toplevel is not { CanDock: true } toplevel)
+            {
+                return false;
+            }
+
+            var dock = toggle && side == toplevel.Dock ? WindowDock.None : side;
+            if (dock != toplevel.Dock)
+            {
+                toplevel.SetDock(dock);
+                DismissDescendantPopups(surface);
+            }
+            return true;
+        }
+    }
+
     /// <summary>The taskbar's windows: every mapped toplevel, oldest first.</summary>
     internal IReadOnlyList<BarTask> TaskWindows()
     {
+        var dialogProcess = DashboardDialogProcess;
         lock (_gate)
         {
             var tasks = new List<BarTask>();
             foreach (var surface in _surfaces)
             {
-                if (!surface.IsMapped || surface.Gone || surface.IsCursorSurface)
+                if (!surface.IsMapped || surface.Gone || surface.IsCursorSurface || IsDashboardDialog(surface, dialogProcess))
                 {
                     continue;
                 }
@@ -1887,16 +2076,22 @@ public sealed class Scene
         // window with an empty key set, and the handover must still carry
         // what the user is holding. Hiding an unfocused window takes no
         // focus with it, so it must not re-target anyone else's keyboard.
-        var hadFocus = Seat?.KeyboardFocusIsWithin(surface) == true;
+        var hadFocus = Seat?.KeyboardFocus is { } focus && IsInWindowBranch(focus, surface);
         var held = Seat?.HeldKeys ?? [];
 
         // A menu or tooltip belongs to a place on screen the window no longer
         // occupies.
-        DismissDescendantPopups(surface);
-
-        // Clears the seat's focus and sends leave while the surface id is
-        // still valid, exactly like an unmap.
-        Seat?.OnSurfaceHidden(surface, canSendLeave: true);
+        SurfaceHandler[] windows;
+        lock (_gate)
+        {
+            windows = _surfaces.Where(candidate => candidate == surface ||
+                (candidate.XdgRole?.Toplevel is not null && IsInWindowBranch(candidate, surface))).ToArray();
+        }
+        foreach (var window in windows)
+        {
+            DismissDescendantPopups(window);
+            Seat?.OnSurfaceHidden(window, canSendLeave: true);
+        }
 
         if (hadFocus && TopmostVisible() is { } next)
         {
@@ -1909,16 +2104,103 @@ public sealed class Scene
     {
         lock (_gate)
         {
-            if (!surface.Hidden)
+            for (SurfaceHandler? current = surface; current is not null;
+                current = current.XdgRole?.Toplevel?.Parent?.Surface)
+            {
+                if (current.Hidden)
+                {
+                    current.Hidden = false;
+                    MarkDirty();
+                }
+            }
+        }
+    }
+
+    // Called with the target scene locked, so the window cannot unmap or
+    // migrate to another output between validation and the focus change.
+    internal void Activate(SurfaceHandler surface, SeatState seat, string token)
+    {
+        var dialog = DashboardDialogProcess;
+        if (!seat.TakeActivationToken(token) || !_desktopActive || Seat != seat ||
+            surface.Gone || !surface.IsMapped || surface.XdgRole?.Toplevel is null ||
+            (dialog != 0 && !IsDashboardDialog(surface, dialog)))
+        {
+            return;
+        }
+
+        var held = seat.HeldKeys;
+        DismissPopupGrabs();
+        RaiseAndFocus(surface, seat, held);
+    }
+
+    internal void RaiseAndFocus(SurfaceHandler surface, SeatState seat, IEnumerable<int> heldKeys)
+    {
+        lock (_gate)
+        {
+            Restore(surface);
+            Raise(surface);
+            seat.SetKeyboardFocus(FrontmostDialog(surface) ?? surface, heldKeys);
+        }
+    }
+
+    internal bool PresentNotificationWindow(NotificationSource source, SeatState seat, IReadOnlyList<int> heldKeys)
+    {
+        var appKeys = string.IsNullOrWhiteSpace(source.AppId) ? [] : PinnedMatch.MatchKeysFor(source.AppId, null);
+        var other = OtherDesktop ?? this;
+        var presented = false;
+        WithBoth(this, other, () =>
+        {
+            var (window, score) = FindNotificationWindow(source.ProcessId, appKeys);
+            if (other != this)
+            {
+                var (remote, remoteScore) = other.FindNotificationWindow(source.ProcessId, appKeys);
+                if (remoteScore > score)
+                {
+                    window = remote;
+                }
+            }
+
+            if (window is null)
             {
                 return;
             }
 
-            surface.Hidden = false;
-            _damage.MarkFull();
-            _dirty = true;
-            Monitor.PulseAll(_gate);
+            if (window.Scene == this)
+            {
+                RaiseAndFocus(window, seat, heldKeys);
+            }
+            else
+            {
+                window.Scene.Restore(window);
+                window.Scene.Raise(window);
+            }
+            presented = true;
+        });
+        return presented;
+    }
+
+    private (SurfaceHandler? Window, int Score) FindNotificationWindow(int processId, string[] appKeys)
+    {
+        SurfaceHandler? window = null;
+        var score = 0;
+        for (var index = _surfaces.Count - 1; index >= 0; index--)
+        {
+            var surface = _surfaces[index];
+            if (!surface.IsMapped || surface.Gone || surface.XdgRole?.Toplevel is not { } toplevel ||
+                toplevel.AppId == ShellDialog.AppId)
+            {
+                continue;
+            }
+            var sameProcess = processId > 0 && surface.Session?.PeerPid == processId;
+            var sameApp = PinnedMatch.Matches(toplevel.AppId, appKeys);
+            var candidateScore = (sameProcess ? 1 : 0) + (sameApp ? 2 : 0);
+            if (candidateScore > score)
+            {
+                score = candidateScore;
+                window = surface;
+            }
         }
+        return (window, score);
     }
 
     /// <summary>The topmost window that is on screen and can take the keyboard.</summary>
@@ -1926,17 +2208,8 @@ public sealed class Scene
     {
         lock (_gate)
         {
-            for (var i = _surfaces.Count - 1; i >= 0; i--)
-            {
-                var candidate = _surfaces[i];
-                if (candidate.IsMapped && !candidate.Gone && !candidate.IsCursorSurface && !candidate.Hidden
-                    && candidate.XdgRole?.Toplevel is not null)
-                {
-                    return candidate;
-                }
-            }
-
-            return null;
+            return OrderedSurfaces().LastOrDefault(candidate =>
+                !candidate.IsCursorSurface && candidate.XdgRole?.Toplevel is not null);
         }
     }
 
@@ -1987,18 +2260,32 @@ public sealed class Scene
     private static bool Contains((int X, int Y, int W, int H) rect, int x, int y) =>
         x >= rect.X && x < rect.X + rect.W && y >= rect.Y && y < rect.Y + rect.H;
 
-    /// <summary>Raises the surface to the top (it renders last).</summary>
-    internal void Raise(SurfaceHandler surface)
+    internal SurfaceHandler? FrontmostDialog(SurfaceHandler surface)
     {
-        surface = surface.MainSurface;
         lock (_gate)
         {
-            if (_surfaces.Remove(surface))
+            if (surface.XdgRole?.Toplevel is null)
             {
-                _surfaces.Add(surface);
-                _damage.MarkFull();
-                _dirty = true;
-                Monitor.PulseAll(_gate);
+                return null;
+            }
+
+            return OrderedSurfaces().LastOrDefault(candidate => candidate != surface &&
+                candidate.XdgRole?.Toplevel is not null && IsInWindowBranch(candidate, surface));
+        }
+    }
+
+    /// <summary>Raises a window and its attached dialogs as a group.</summary>
+    internal void Raise(SurfaceHandler surface)
+    {
+        lock (_gate)
+        {
+            for (SurfaceHandler? current = surface.MainSurface; current is not null; current = StackParent(current))
+            {
+                if (_surfaces.Remove(current))
+                {
+                    _surfaces.Add(current);
+                    MarkDirty();
+                }
             }
         }
     }

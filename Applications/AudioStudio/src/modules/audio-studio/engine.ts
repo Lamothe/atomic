@@ -1,3 +1,4 @@
+import { streamMonitor, type CaptureSource } from './api';
 import captureUrl from './capture-worklet.js?url&no-inline';
 import { audible, defaultEq, projectDuration, type EqSettings, type Project, type Track, type MetronomeSettings } from './model';
 interface EqNodes { input: BiquadFilterNode; low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode }
@@ -136,6 +137,130 @@ export class AudioEngine {
       tone.stop(start + 0.35);
     });
   }
+  private webMonitorEnabled = false;
+  private webMonitor: { source: MediaStreamAudioSourceNode; gain: GainNode; splitter?: ChannelSplitterNode } | null = null;
+  private nativeMonitor: AbortController | null = null;
+  private nativeMonitorBuffers = new Set<AudioBufferSourceNode>();
+  onMonitorEnded: (message: string) => void = () => {};
+
+  enableWebMonitor(enabled: boolean): void {
+    this.webMonitorEnabled = enabled;
+    const gain = this.webMonitor?.gain.gain;
+    if (gain && this.context) gain.setTargetAtTime(enabled ? 0.25 : 0, this.context.currentTime, 0.005);
+  }
+
+  private connectWebMonitor(source: MediaStreamAudioSourceNode, channel: number, context: AudioContext): void {
+    const gain = context.createGain();
+    gain.gain.value = this.webMonitorEnabled ? 0.25 : 0;
+    gain.connect(context.destination);
+    if (channel === -1) {
+      source.connect(gain);
+      this.webMonitor = { source, gain };
+    } else {
+      const splitter = context.createChannelSplitter(2);
+      source.connect(splitter);
+      splitter.connect(gain, channel);
+      this.webMonitor = { source, gain, splitter };
+    }
+  }
+
+  private releaseWebMonitor(source: MediaStreamAudioSourceNode | null): void {
+    if (!this.webMonitor || this.webMonitor.source !== source) return;
+    this.webMonitor.splitter?.disconnect();
+    this.webMonitor.gain.disconnect();
+    this.webMonitor = null;
+  }
+
+  stopNativeMonitor(): void {
+    if (this.nativeMonitor) this.onMeter(0);
+    this.nativeMonitor?.abort();
+    this.nativeMonitor = null;
+    for (const node of this.nativeMonitorBuffers) {
+      node.onended = null;
+      node.stop();
+      node.disconnect();
+    }
+    this.nativeMonitorBuffers.clear();
+  }
+
+  async startNativeMonitor(source: CaptureSource, channels: number[]): Promise<void> {
+    this.stopNativeMonitor();
+    const controller = new AbortController();
+    this.nativeMonitor = controller;
+    try {
+      const context = await this.ready();
+      const stream = await streamMonitor(source.name, context.sampleRate, controller.signal);
+      if (!controller.signal.aborted) void this.playNativeMonitor(context, stream, controller, source.channels.length, channels);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      this.stopNativeMonitor();
+      throw error;
+    }
+  }
+
+  private async playNativeMonitor(context: AudioContext, stream: ReadableStream<Uint8Array>, controller: AbortController,
+    inputChannels: number, channels: number[]): Promise<void> {
+    const reader = stream.getReader();
+    const stride = inputChannels * 2;
+    const rate = context.sampleRate;
+    const blockBytes = Math.round(rate * 0.02) * stride;
+    const gain = context.createGain();
+    gain.gain.value = 0.25;
+    gain.connect(context.destination);
+    let pending = new Uint8Array(0);
+    let nextTime = 0;
+
+    try {
+      while (!controller.signal.aborted) {
+        const { value, done } = await reader.read();
+        if (controller.signal.aborted) return;
+        if (done) throw new Error('Live output stopped because the PipeWire stream ended.');
+
+        const bytes = new Uint8Array(pending.length + value.length);
+        bytes.set(pending);
+        bytes.set(value, pending.length);
+        const complete = bytes.length - bytes.length % blockBytes;
+        pending = bytes.slice(complete);
+        if (complete === 0) continue;
+
+        // Skip stale blocks after stalls so the monitor stays close to real time.
+        const start = Math.max(0, complete - 3 * blockBytes);
+        const now = context.currentTime;
+        if (nextTime < now) nextTime = now + 0.04;
+        const frames = (complete - start) / stride;
+        if (nextTime + frames / rate > now + 0.15) continue;
+
+        const data = new DataView(bytes.buffer);
+        const audio = context.createBuffer(channels.length, frames, rate);
+        let peak = 0;
+        channels.forEach((channel, index) => {
+          const samples = audio.getChannelData(index);
+          for (let frame = 0; frame < frames; frame++) {
+            samples[frame] = data.getInt16(start + frame * stride + channel * 2, true) / 32768;
+            peak = Math.max(peak, Math.abs(samples[frame]));
+          }
+        });
+        this.onMeter(peak);
+        const node = context.createBufferSource();
+        node.buffer = audio;
+        node.connect(gain);
+        this.nativeMonitorBuffers.add(node);
+        node.onended = () => { node.disconnect(); this.nativeMonitorBuffers.delete(node); };
+        node.start(nextTime);
+        nextTime += audio.duration;
+      }
+    } catch (error) {
+      if (this.nativeMonitor === controller) {
+        this.stopNativeMonitor();
+        this.onMonitorEnded(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      gain.disconnect();
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
+
   private previewStream: MediaStream | null = null;
   private previewInput: MediaStreamAudioSourceNode | null = null;
   private previewCapture: AudioWorkletNode | null = null;
@@ -198,6 +323,7 @@ export class AudioEngine {
   stopInputMeter(): void {
     this.previewVersion++;
     if (this.previewCapture) { this.previewCapture.port.onmessage = null; this.previewCapture.onprocessorerror = null; this.previewCapture.port.postMessage('stop'); }
+    this.releaseWebMonitor(this.previewInput);
     this.previewInput?.disconnect(); this.previewCapture?.disconnect();
     this.previewStream?.getTracks().forEach(track => track.stop());
     this.previewStream = null; this.previewInput = null; this.previewCapture = null;
@@ -222,9 +348,16 @@ export class AudioEngine {
       if (version !== this.previewVersion || this.disposed) { stream.getTracks().forEach(track => track.stop()); return; }
       capture = new AudioWorkletNode(context, 'atomic-audio-capture', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', processorOptions: { channel, meterOnly: true, startFrame: 0, maxFrames: Number.MAX_SAFE_INTEGER } });
       capture.port.onmessage = (event: MessageEvent<CaptureMessage>) => { if (event.data.type === 'meter') this.onMeter(event.data.peak ?? 0); };
-      capture.onprocessorerror = () => { if (version === this.previewVersion) this.stopInputMeter(); };
+      const previewEnded = () => {
+        if (version !== this.previewVersion) return;
+        this.stopInputMeter();
+        if (this.webMonitorEnabled) this.onMonitorEnded('Live output stopped because the audio input became unavailable.');
+      };
+      capture.onprocessorerror = previewEnded;
+      stream.getAudioTracks().forEach(track => track.addEventListener('ended', previewEnded, { once: true }));
       input = context.createMediaStreamSource(stream); input.connect(capture); capture.connect(context.destination);
       this.previewStream = stream; this.previewInput = input; this.previewCapture = capture;
+      this.connectWebMonitor(input, channel, context);
     } catch (error) {
       if (capture) { capture.port.onmessage = null; capture.onprocessorerror = null; capture.port.postMessage('stop'); }
       input?.disconnect(); capture?.disconnect(); stream?.getTracks().forEach(track => track.stop());
@@ -385,6 +518,7 @@ export class AudioEngine {
         if (event.data.type === 'ended') { this.ended?.(); this.onCaptureEnd(); }
       };
       this.input = context.createMediaStreamSource(this.stream); this.input.connect(this.capture); this.capture.connect(context.destination);
+      this.connectWebMonitor(this.input, channel, context);
       this.onInputEnded = () => this.onCaptureEnd();
       this.stream.getAudioTracks().forEach(track => track.addEventListener('ended', this.onInputEnded!));
     } catch (error) { this.releaseInput(); this.stopPlayback(); throw error; }
@@ -419,6 +553,7 @@ export class AudioEngine {
   }
   private releaseInput(): void {
     if (this.capture) { this.capture.port.postMessage('stop'); this.capture.port.onmessage = null; this.capture.onprocessorerror = null; }
+    this.releaseWebMonitor(this.input);
     this.input?.disconnect(); this.capture?.disconnect();
     this.stream?.getTracks().forEach(track => { if (this.onInputEnded) track.removeEventListener('ended', this.onInputEnded); track.stop(); });
     this.input = null; this.capture = null; this.stream = null; this.onInputEnded = null;
@@ -441,5 +576,5 @@ export class AudioEngine {
     const mix = mixer(context, project); schedule(context, project, assets, mix.tracks, 0, 0);
     return context.startRendering();
   }
-  async dispose(): Promise<void> { this.disposed = true; this.stopInputMeter(); this.onCaptureEnd = () => {}; this.releaseInput(); this.stopPlayback(); await this.context?.close(); this.context = null; }
+  async dispose(): Promise<void> { this.disposed = true; this.stopNativeMonitor(); this.stopInputMeter(); this.onCaptureEnd = () => {}; this.releaseInput(); this.stopPlayback(); await this.context?.close(); this.context = null; }
 }

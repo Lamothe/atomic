@@ -212,6 +212,46 @@ public class QuickSettingsTests
     }
 
     [Fact]
+    public void ModuleReloadButton_ShowsHoverPressAndCompletion()
+    {
+        var panel = OpenPanel();
+        const int width = 328, height = 160;
+        var bounds = new Rect(0, 0, width, height);
+        var button = ModulePicker.ReloadButton(bounds);
+        var pointer = (X: button.X + button.W / 2, Y: button.Y + button.H / 2);
+        var calls = 0;
+        uint duringReload = 0;
+        panel.Modules = new TaskbarModuleControls([
+            new ModuleReloadChoice("Test module", () => ("Build", "Same build reloaded"), () =>
+            {
+                calls++;
+                duringReload = ButtonColor(pointer);
+            })
+        ]);
+        panel.OpenModules();
+
+        var idle = ButtonColor(null);
+        Assert.Equal(0xFF365982u, ButtonColor(pointer));
+        Assert.NotEqual(idle, ButtonColor(pointer));
+        Assert.True(panel.HandlePointer(pointer.X, pointer.Y, bounds, pressed: true));
+        Assert.Equal(1, calls);
+        Assert.Equal(0xFF203C64u, duringReload);
+        Assert.Equal(duringReload, ButtonColor(pointer));
+        panel.PointerReleased();
+        Assert.Equal(0xFF28543Fu, ButtonColor(pointer));
+        CompositorSessionTests.WaitFor(() => ButtonColor(pointer), color => color == 0xFF365982u);
+        Assert.Equal(idle, ButtonColor(null));
+        panel.Close();
+
+        uint ButtonColor((int X, int Y)? position)
+        {
+            var pixels = new byte[width * height * 4];
+            panel.DrawControls(pixels, width * 4, 1, bounds, position);
+            return PixelAt(pixels, width, button.X + 3, pointer.Y);
+        }
+    }
+
+    [Fact]
     public void Labels_SitCentredInsideTheirButtons()
     {
         var panel = OpenPanel();

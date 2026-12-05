@@ -1,4 +1,4 @@
-# Katana Artist local editor
+# ATOMIC Katana
 
 ## D-Bus events
 
@@ -13,7 +13,7 @@ bus; if either is unavailable, the connection still succeeds and a warning is lo
 To observe it, run `dbus-monitor --session "type='signal',interface='com.atomic.Katana',member='Connected'"`
 before connecting the amp.
 
-Katana includes an Electron desktop app, a browser editor, and a CLI.
+ATOMIC Katana includes an Electron desktop app, a browser editor, and a CLI.
 
 A local-first .NET 10 + Vue/TypeScript editor for an **original-generation BOSS Katana Artist** on Linux. USB MIDI uses ALSA directly; there is no cloud service or browser MIDI dependency.
 
@@ -35,7 +35,7 @@ dotnet run --project Katana.Web --no-build
 
 Optional `Katana:Port` selects a different port (default 5025); the listener remains loopback-only.
 
-Open **http://127.0.0.1:5025**. Katana tries to connect once at startup. If the amp is unavailable, use **Connect to Amp** in the top-right corner to retry. The web app binds to loopback only and accepts mutations through same-origin JSON requests.
+Open **http://127.0.0.1:5025**. ATOMIC Katana tries to connect once at startup. If the amp is unavailable, use **Connect to Amp** in the top-right corner to retry. The web app binds to loopback only and accepts mutations through same-origin JSON requests.
 
 Frontend source is nested in `Katana.Web/UI`. `dotnet build` builds and type-checks it into `wwwroot`. First build installs locked npm dependencies if absent. After changing package dependencies run `npm ci` in UI. `dotnet watch --project Katana.Web` watches UI source and rebuilds it. Optional Vite HMR: `npm run dev` inside UI proxies `/api` to port 5025.
 
@@ -60,7 +60,7 @@ npm start
 
 The desktop window starts the .NET 10 Katana backend automatically. It uses the
 same default local preset directory as the Katana module in Atomic.
-Use one editor to connect to the amp at a time. From ATOMIC, the Katana launcher
+Use one editor to connect to the amp at a time. From ATOMIC, the ATOMIC Katana launcher
 opens the published build over Wayland. Run `npm run build` again after changing
 the editor or backend source.
 

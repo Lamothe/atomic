@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Home Theatre
+Name=ATOMIC Videos
 Comment=Browse and watch your movies and TV series
 Exec=env GIO_USE_VFS=local /home/michael/Projects/atomic/Applications/HomeTheatre/node_modules/electron/dist/electron --ozone-platform=wayland --class=home-theatre /home/michael/Projects/atomic/Applications/HomeTheatre
 Icon=/home/michael/Projects/atomic/Applications/HomeTheatre/desktop/home-theatre.png

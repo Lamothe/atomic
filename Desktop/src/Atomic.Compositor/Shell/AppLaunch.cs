@@ -20,15 +20,13 @@ internal static class AppLaunch
         if (socket is not null)
         {
             startInfo.Environment["WAYLAND_DISPLAY"] = socket;
+            startInfo.Environment["ATOMIC_SERVER_DECORATIONS"] = "1";
         }
 
         // Toolkits should prefer the native Wayland backend even when an X11
         // display is available for compatibility.
         startInfo.Environment["XDG_SESSION_TYPE"] = "wayland";
-        if (xWayland?.ApplyTo(startInfo) == true)
-        {
-            argv = ChromeProfile.PreferXWayland(argv as string[] ?? argv.ToArray());
-        }
+        xWayland?.ApplyTo(startInfo);
         for (var i = 1; i < argv.Count; i++)
         {
             startInfo.ArgumentList.Add(argv[i]);

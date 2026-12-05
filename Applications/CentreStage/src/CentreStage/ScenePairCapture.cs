@@ -185,7 +185,7 @@ internal static class ScenePairCapture
         var manifests = view.Groups.ToDictionary(g => g.Split, _ => new StringBuilder());
         var options = WindowOptions.Default with
         {
-            Size = new Vector2D<int>(width, height), Title = "Centre Stage scene pairs",
+            Size = new Vector2D<int>(width, height), Title = $"{Program.AppName} scene pairs",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
             VSync = false, IsVisible = false, ShouldSwapAutomatically = false,
         };

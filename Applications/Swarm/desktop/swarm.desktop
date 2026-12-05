@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Swarm
+Name=ATOMIC Downloader
 Comment=Download and share files with BitTorrent
 Exec="/home/michael/Projects/atomic/Applications/Swarm/node_modules/electron/dist/electron" --ozone-platform=wayland --class=swarm "/home/michael/Projects/atomic/Applications/Swarm" %U
 Icon=/home/michael/Projects/atomic/Applications/Swarm/desktop/swarm.png

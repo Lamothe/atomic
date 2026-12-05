@@ -30,6 +30,7 @@ internal sealed class InputThread : IDisposable
 
         /// <summary>Whether the exclusive grab is held. Guarded by the device gate.</summary>
         public volatile bool Grabbed;
+        public int GrabRetries;
 
         // These fields are only read or changed under the input gate.
         public readonly HashSet<ushort> Pressed = [];
@@ -52,6 +53,7 @@ internal sealed class InputThread : IDisposable
     private int _leftButtonMotion;
     private readonly HashSet<ushort> _untilRelease = new();
     private readonly IDeviceSource _source;
+    private readonly string _handoverRole;
     private readonly List<DeviceEntry> _devices = new();
     private readonly HashSet<string> _knownPaths = new();
     private readonly List<Thread> _threads = new();
@@ -66,6 +68,7 @@ internal sealed class InputThread : IDisposable
         (InputRouter Router, SeatState Seat)? secondary = null)
     {
         _source = source ?? new EvdevDeviceSource();
+        _handoverRole = greeterKey is null ? "desktop" : "greeter";
         _seats = secondary is { } other && other.Seat != seat ? [seat, other.Seat] : [seat];
         _primaryRouter = new InputRouter(scene, seat, quit, shell, screenPower, switchVt, greeterKey);
         _secondaryRouter = secondary?.Router;
@@ -230,10 +233,13 @@ internal sealed class InputThread : IDisposable
     /// <summary>Opens, classifies, and grabs devices (no reader threads yet). Safe to call from tests.</summary>
     internal void Discover()
     {
+        InputHandoverLog.Write(_handoverRole, "input discovery started");
         foreach (var path in _source.EnumeratePaths())
         {
             TryAddDevice(path);
         }
+        lock (_devicesGate)
+            InputHandoverLog.Write(_handoverRole, $"input discovery finished: {_devices.Count} devices, {_devices.Count(entry => entry.Grabbed)} grabbed");
     }
 
     /// <summary>Starts one reader thread per discovered device, plus the hot-plug watcher.</summary>
@@ -258,6 +264,7 @@ internal sealed class InputThread : IDisposable
 
     public void Dispose()
     {
+        InputHandoverLog.Write(_handoverRole, "input shutdown started");
         List<DeviceEntry> devices;
         List<Thread> threads;
         lock (_devicesGate)
@@ -272,8 +279,21 @@ internal sealed class InputThread : IDisposable
 
         foreach (var entry in devices)
         {
+            if (entry.Grabbed)
+            {
+                try
+                {
+                    entry.Device.Ungrab();
+                    InputHandoverLog.Write(_handoverRole, $"released {entry.Path} ({entry.Device.Name})");
+                }
+                catch (IOException error)
+                {
+                    InputHandoverLog.Write(_handoverRole, $"release failed for {entry.Path} ({entry.Device.Name}): {error.Message}; closing device");
+                }
+            }
             entry.Device.Dispose();
         }
+        InputHandoverLog.Write(_handoverRole, $"input release complete: {devices.Count} device handles closing");
 
         foreach (var thread in threads)
         {
@@ -281,6 +301,7 @@ internal sealed class InputThread : IDisposable
         }
 
         _watchThread?.Join(1000);
+        InputHandoverLog.Write(_handoverRole, "input shutdown finished");
     }
 
     /// <summary>
@@ -293,6 +314,7 @@ internal sealed class InputThread : IDisposable
         if (_source.TryOpen(path) is not { } device)
         {
             Console.Error.WriteLine($"atomic: input: {path} not opened (permission or busy)");
+            InputHandoverLog.Write(_handoverRole, $"could not open {path} (permission or busy); will retry");
             return;
         }
 
@@ -388,6 +410,7 @@ internal sealed class InputThread : IDisposable
         {
             // Outside the gate: stderr must never stall input or switching.
             Console.Error.WriteLine(logLine);
+            InputHandoverLog.Write(_handoverRole, $"{path}: {logLine}");
         }
 
         if (capabilitiesChanged)
@@ -445,11 +468,14 @@ internal sealed class InputThread : IDisposable
                     }
 
                     entry.Grabbed = target;
-                    (log ??= []).Add($"atomic: input: {entry.Device.Name} {(target ? "grabbed" : "released")} (after retry)");
+                    (log ??= []).Add($"{entry.Path} ({entry.Device.Name}) {(target ? "grabbed" : "released")} after {entry.GrabRetries} retries");
+                    entry.GrabRetries = 0;
                 }
-                catch (IOException)
+                catch (IOException error)
                 {
-                    // Still failing; the next sweep tries again.
+                    entry.GrabRetries++;
+                    if (entry.GrabRetries == 1 || entry.GrabRetries % 30 == 0)
+                        (log ??= []).Add($"{entry.Path} ({entry.Device.Name}) {(target ? "grab" : "release")} retry {entry.GrabRetries} failed: {error.Message}");
                 }
             }
         }
@@ -458,7 +484,7 @@ internal sealed class InputThread : IDisposable
         {
             foreach (var line in log)
             {
-                Console.Error.WriteLine(line);
+                InputHandoverLog.Write(_handoverRole, line);
             }
         }
     }

@@ -338,6 +338,65 @@ public class ShellTests
         Assert.All(buttons, e => Assert.Equal((uint)InputConstants.ButtonLeft, e.Arguments[2].AsUInt32()));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NotificationClick_RestoresTheSendingWindowUnlessDismissed(bool dismiss)
+    {
+        using var harness = new Harness();
+        harness.MapWindow(8, 11, 12, appId: "org.example.Mail");
+        harness.MapWindow(30, 31, 32, appId: "org.example.Editor");
+        var mail = harness.MappedSurface(8);
+        var editor = harness.MappedSurface(30);
+        harness.Scene.Minimize(mail);
+        harness.Router.FocusNewWindow(editor);
+        var actions = new List<uint>();
+        var key = harness.Shell.Notifications.Show(default, "Mail", "New message", "", 0,
+            source: new("org.example.Mail.desktop", Environment.ProcessId), defaultAction: actions.Add);
+
+        var width = harness.Scene.OutputSize.Width;
+        var x = width / 2 + (dismiss ? 200 : 0);
+        harness.ClickAt(x, 40);
+
+        Assert.False(harness.Shell.Notifications.Hit(width, x, 40));
+        Assert.Equal(dismiss, mail.Hidden);
+        Assert.Same(dismiss ? editor : mail, harness.Seat.KeyboardFocus);
+        Assert.Equal(dismiss ? [] : [key.Number], actions);
+    }
+
+    [Fact]
+    public void DockMenu_OrdersActionsWithNonInteractiveSeparators()
+    {
+        using var harness = new Harness();
+        harness.MapWindow(8, 11, 12);
+        var window = harness.MappedSurface(8);
+        var menu = DockMenu.Create(new Rect(200, 500, 40, 40), 800, [window],
+            startupId: "test.desktop", removePinId: "test.desktop", canQuit: true, tileWindow: window);
+        var x = menu.Bounds.X + menu.Bounds.W / 2;
+        var y = menu.Bounds.Y;
+
+        Assert.Equal(WindowDock.Left, menu.HitTileChoice(x, y + 18));
+        Assert.Equal(WindowDock.Right, menu.HitTileChoice(x, y + 54));
+        Assert.Equal(default, menu.HoverBounds((x, y + 76)));
+        Assert.False(menu.HitRemovePin(x, y + 76));
+        Assert.True(menu.HitRemovePin(x, y + 99));
+        Assert.True(menu.HitStartup(x, y + 135));
+        Assert.Equal(default, menu.HoverBounds((x, y + 157)));
+        Assert.False(menu.HitClose(x, y + 157));
+        Assert.True(menu.HitClose(x, y + 180));
+        Assert.True(menu.HitQuit(x, y + 216));
+        Assert.Equal(234, menu.Bounds.H);
+
+        const int stride = 800 * 4;
+        var frame = new byte[stride * 500];
+        menu.Draw(frame, stride, scale: 1, pointer: (x, y + 76));
+        foreach (var separatorY in new[] { y + 76, y + 157 })
+        {
+            Assert.Equal(0xFF4B4D56u, PixelAt(frame, stride, x, separatorY));
+            Assert.Equal(0xFF23242Au, PixelAt(frame, stride, x, separatorY - 1));
+        }
+    }
+
     [Fact]
     public void DockMenu_RemovesLauncherOnBothDisplaysAndKeepsItsWindow()
     {
@@ -361,7 +420,9 @@ public class ShellTests
         primary.Release(InputConstants.ButtonRight);
         var menu = Assert.IsType<DockMenu>(primary.Shell.DockMenu);
         Assert.Same(window, Assert.Single(menu.CloseWindows));
-        primary.ClickAt(menu.Bounds.X + menu.Bounds.W / 2, menu.Bounds.Y + menu.Bounds.H - 8);
+        var x = menu.Bounds.X + menu.Bounds.W / 2;
+        var pinY = Enumerable.Range(menu.Bounds.Y, menu.Bounds.H).First(y => menu.HitRemovePin(x, y));
+        primary.ClickAt(x, pinY);
         primary.RevealDock();
         primary.RenderFrame();
 
@@ -391,7 +452,9 @@ public class ShellTests
         var menu = Assert.IsType<DockMenu>(primary.Shell.DockMenu);
         Assert.Equal(app.DesktopId, menu.AddPinId);
         Assert.Null(menu.RemovePinId);
-        primary.ClickAt(menu.Bounds.X + menu.Bounds.W / 2, menu.Bounds.Y + menu.Bounds.H - 8);
+        var x = menu.Bounds.X + menu.Bounds.W / 2;
+        var pinY = Enumerable.Range(menu.Bounds.Y, menu.Bounds.H).First(y => menu.HitAddPin(x, y));
+        primary.ClickAt(x, pinY);
         primary.RevealDock();
         primary.RenderFrame();
 
@@ -601,7 +664,7 @@ public class ShellTests
     {
         var apps = Enumerable.Range(0, 100).Select(index => new DashboardApp($"app-{index:00}.desktop", $"App {index:00}", "")).ToArray();
         var added = new List<string>();
-        using var harness = new Harness(dashboard: new Dashboard(() => apps), savePinAddition: added.Add,
+        using var harness = new Harness(installedApps: () => apps, savePinAddition: added.Add,
             resolvePin: id => new PinnedLauncher(id, id, [id[..^8]], [id], null, null));
         var windows = new FakeWindowRegistry();
         harness.Shell.Windows = windows;
@@ -639,7 +702,7 @@ public class ShellTests
     public void Dashboard_ClickOnBackdropClosesEvenWithAppMenuOpen(int width, int height, bool openMenu)
     {
         var app = new DashboardApp("app.desktop", "App", "");
-        using var harness = new Harness(dashboard: new Dashboard(() => [app]));
+        using var harness = new Harness(installedApps: () => [app]);
         harness.Scene.OutputSize = (width, height);
         harness.Press(InputConstants.KeyLeftMeta);
         harness.Release(InputConstants.KeyLeftMeta);
@@ -673,7 +736,7 @@ public class ShellTests
     {
         var app = new DashboardApp("app.desktop", "App", "");
         var added = new List<string>();
-        using var harness = new Harness(dashboard: new Dashboard(() => [app]), savePinAddition: added.Add,
+        using var harness = new Harness(installedApps: () => [app], savePinAddition: added.Add,
             resolvePin: id => new PinnedLauncher(id, id, [id[..^8]], [id], null, null));
         var shell = harness.Shell;
         var dashboard = shell.Dashboard;
@@ -711,24 +774,76 @@ public class ShellTests
         dashboard.Widgets.Unload();
     }
 
-    [Fact]
-    public void Dashboard_PowerActionsAlignWithApplicationsOutsideSettings()
+    [Theory]
+    [InlineData(0, "LogOut")]
+    [InlineData(1, "Restart")]
+    [InlineData(2, "ShutDown")]
+    public void Dashboard_PowerActionsKeepTheDashboardOpen(int index, string action)
     {
         using var harness = new Harness();
         harness.Press(InputConstants.KeyLeftMeta);
         harness.Release(InputConstants.KeyLeftMeta);
         var layout = DashboardLayout.Create(1920, 1080);
-        for (var index = 0; index < 3; index++)
-        {
-            var button = DashboardPower.Button(layout, 1080, index);
-            Assert.Equal(layout.Applications.Y + layout.Applications.H, button.Y + button.H);
-            Assert.True(button.Y >= layout.Settings.Y + layout.Settings.H);
-        }
-        var restart = DashboardPower.Button(layout, 1080, 1);
-        harness.ClickAt(restart.X + restart.W / 2, restart.Y + restart.H / 2);
+        var button = DashboardPower.Button(layout, 1080, index);
+        Assert.Equal(layout.Applications.Y + layout.Applications.H, button.Y + button.H);
+        Assert.True(button.Y >= layout.Settings.Y + layout.Settings.H);
+        harness.ClickAt(button.X + button.W / 2, button.Y + button.H / 2);
 
-        Assert.Equal(["Restart"], harness.Actions.Calls);
-        Assert.False(harness.Shell.Dashboard.IsOpen);
+        Assert.Equal([action], harness.Actions.Calls);
+        Assert.True(harness.Shell.Dashboard.IsOpen);
+    }
+
+    [Fact]
+    public void Dashboard_DialogIsDrawnAndReceivesInputAboveTheOpenDashboard()
+    {
+        using var harness = new Harness();
+        harness.MapWindow(8, 11, 12, appId: "ordinary-app");
+        var window = harness.MappedSurface(8);
+        harness.Router.FocusNewWindow(window);
+        harness.Press(InputConstants.KeyLeftMeta);
+        harness.Release(InputConstants.KeyLeftMeta);
+        var dashboard = harness.Shell.Dashboard;
+        dashboard.SelectPage(DashboardPage.Calendar);
+        Assert.True(dashboard.TryBeginDialog());
+        Assert.False(dashboard.TryBeginDialog());
+        dashboard.SetDialogProcess(Environment.ProcessId);
+
+        harness.MapWindow(9, 13, 14, appId: ShellDialog.AppId);
+        var dialog = harness.MappedSurface(9);
+        harness.Router.FocusNewWindow(dialog);
+        harness.Router.FocusNewWindow(window);
+        var (x, y, _, _) = dialog.Visible;
+        Assert.Same(dialog, harness.Scene.HitTest(x + 1, y + 1));
+        Assert.Null(harness.Scene.HitTest(2, 2));
+        Assert.Same(window, Assert.Single(harness.Scene.TaskWindows()).Surface);
+        var frame = harness.RenderFrame();
+        Assert.Equal(harness.ContentPixel, BitConverter.ToUInt32(frame, (y * 1920 + x) * 4));
+
+        harness.ClickAt(2, 2);
+        Assert.Null(harness.Seat.PointerFocus);
+        Assert.Same(dialog, harness.Seat.KeyboardFocus);
+        Assert.True(dashboard.IsOpen);
+        harness.ClickAt(x + 1, y + 1);
+        Assert.Same(dialog, harness.Seat.PointerFocus);
+
+        harness.OpenKeyboard();
+        harness.Press(InputConstants.KeyEsc);
+        harness.Release(InputConstants.KeyEsc);
+        var key = harness.Client.ReadUntil(21, "key");
+        Assert.Equal((uint)InputConstants.KeyEsc, key.Arguments[2].AsUInt32());
+        Assert.True(dashboard.IsOpen);
+        Assert.Equal(DashboardPage.Calendar, dashboard.Page);
+
+        harness.Client.SendRequest(9, "wl_surface", "attach", WireArgument.Object(0), WireArgument.Int32(0), WireArgument.Int32(0));
+        harness.Client.SendRequest(9, "wl_surface", "commit");
+        CompositorSessionTests.WaitFor(() => dialog.IsMapped, mapped => !mapped);
+        dashboard.SetDialogProcess(0);
+        Assert.True(dashboard.IsOpen);
+        Assert.Equal(DashboardPage.Calendar, dashboard.Page);
+        harness.Press(InputConstants.KeyEsc);
+        harness.Release(InputConstants.KeyEsc);
+        Assert.False(dashboard.IsOpen);
+        Assert.Same(window, harness.Seat.KeyboardFocus);
     }
 
     [Fact]
@@ -787,6 +902,8 @@ public class ShellTests
         Assert.Equal(first.BuildId, current.BuildId);
         Assert.NotSame(first.Context, current.Context);
         Assert.NotSame(first.Module.GetType().Assembly, current.Module.GetType().Assembly);
+        Assert.Same(first.Module.GetType().Assembly, first.VolumePopupRenderer.GetType().Assembly);
+        Assert.Same(current.Module.GetType().Assembly, current.VolumePopupRenderer.GetType().Assembly);
         Assert.Same(homeTheatre, Assert.Single(harness.Shell.ComputeBarLayout(1920, 1080, []).Pinned).Launcher);
         Assert.Same(window, harness.Scene.TaskWindows().Single().Surface);
         Assert.Same(window, harness.Seat.KeyboardFocus);
@@ -891,7 +1008,7 @@ public class ShellTests
     }
 
     [Fact]
-    public void DashboardFooter_ClickRunsAndClosesPanel()
+    public void DashboardFooter_ClickKeepsSettingsOpen()
     {
         using var harness = new Harness();
         var layout = Bar.ComputeLayout(1920, 1080, Bar.ClockString(), []);
@@ -900,7 +1017,8 @@ public class ShellTests
         var row = DashboardPower.Button(DashboardLayout.Create(1920, 1080), 1080, 1);
         harness.ClickAt(row.X + (row.W / 2), row.Y + (row.H / 2));
 
-        Assert.False(harness.Shell.Settings.IsOpen);
+        Assert.True(harness.Shell.Settings.IsOpen);
+        Assert.Equal(DashboardPage.Settings, harness.Shell.Dashboard.Page);
         Assert.Equal(["Restart"], harness.Actions.Calls);
     }
 
@@ -1079,8 +1197,9 @@ public class ShellTests
         public Harness(SeatState? seat = null, string? taskbarPath = null, Func<PinnedLauncher[]>? resolvePinned = null,
             Action<string>? savePinRemoval = null, Func<string, PinnedLauncher?>? resolvePin = null,
             Func<string, string?>? findPinDesktopId = null, Action<string>? savePinAddition = null,
-            Action<string, string, bool>? savePinMove = null, Dashboard? dashboard = null, bool animateShell = false)
+            Action<string, string, bool>? savePinMove = null, Func<DashboardApp[]>? installedApps = null, bool animateShell = false)
         {
+            var socketPath = Path.Combine(Path.GetTempPath(), $"atomic-test-{Guid.NewGuid():N}");
             Scene = new Scene { AnimateShell = animateShell };
             Seat = seat ?? new SeatState { HasKeyboardDevice = true, HasPointerDevice = true };
             Actions = new FakeSystemActions();
@@ -1093,12 +1212,11 @@ public class ShellTests
                 FindPinDesktopId = findPinDesktopId ?? (_ => null),
                 SavePinAddition = savePinAddition,
                 SavePinMove = savePinMove,
-                Dashboard = dashboard ?? new Dashboard(),
+                Dashboard = new Dashboard(installedApps, appSectionsPath: socketPath + "-app-sections.json"),
             };
             Shell.Windows = new SceneWindowRegistry(Scene, Seat, "wayland-test");
             Scene.Shell = Shell;
             Router = new InputRouter(Scene, Seat, () => Quit = true, Shell);
-            var socketPath = Path.Combine(Path.GetTempPath(), $"atomic-test-{Guid.NewGuid():N}");
             _server = new DisplayServer(socketPath, handlerFactory: new CompositorHandlerFactory(Scene, Seat));
             _server.Start();
             Client = new TestClient(_server.SocketPath);

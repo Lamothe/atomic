@@ -34,6 +34,7 @@ internal static class Bar
 
     /// <summary>The icon's breathing room inside its cell.</summary>
     internal const int IconPad = 6;
+    private const int HoverGrowth = 6;
 
     private const uint BarBackground = 0xFF16171E;
     private const uint BarHairline = 0xFF2A2C36;
@@ -87,6 +88,12 @@ internal static class Bar
 
     /// <summary>Where the icon bitmap sits in its cell: inset by the padding on all sides.</summary>
     internal static Rect IconRect(Rect box) => new(box.X + IconPad, box.Y + IconPad, box.W - 2 * IconPad, box.H - 2 * IconPad);
+
+    private static Rect ZoomedIconRect(Rect resting, int scale, double zoom)
+    {
+        var growth = (int)Math.Round(HoverGrowth * scale * zoom);
+        return new Rect(resting.X - growth / 2, resting.Y - growth / 2, resting.W + growth, resting.H + growth);
+    }
 
     /// <summary>Packs launchers, unpinned windows and the clock into a centred dock.</summary>
     internal static BarLayout ComputeLayout(int width, int height, string clock, IReadOnlyList<BarTask> tasks, IReadOnlyList<PinnedLauncher>? pinned = null)
@@ -144,7 +151,8 @@ internal static class Bar
     }
 
     internal static void Draw(Span<byte> pixels, int width, int height, int stride, int scale, BarLayout layout, string clock,
-        SurfaceHandler? focused, (int X, int Y)? pointer = null, int pressedPin = -1, FrostedGlass? glass = null, TaskbarIcons? icons = null)
+        SurfaceHandler? focused, (int X, int Y)? pointer = null, int pressedPin = -1, FrostedGlass? glass = null,
+        TaskbarIcons? icons = null, TaskbarHoverAnimation? animation = null)
     {
         var clipW = stride / 4;
         var clipH = pixels.Length / stride;
@@ -190,7 +198,8 @@ internal static class Bar
                 SettingsPalette.Fill(pixels, clipW, clipH, stride, button.Rect, 10, light ? 0x29FFFFFF : TaskFocusedBackground, scale);
             }
 
-            DrawIcon(pixels, clipW, clipH, stride, scale, button);
+            var zoom = animation?.Zoom(button.Launcher, hovered) ?? (hovered ? 1d : 0d);
+            DrawIcon(pixels, clipW, clipH, stride, scale, button, hovered, zoom, icons);
             if (button.Running)
             {
                 DrawRunningIndicator(pixels, clipW, clipH, stride, scale, button.Rect);
@@ -208,11 +217,17 @@ internal static class Bar
                     new Rect(rect.X + (rect.W - 16) / 2, rect.Y + rect.H - 4, 16, 3), 1, Chrome.AccentBlue, scale);
             }
 
-            var box = IconRect(rect);
-            var scaled = box.Scaled(scale);
-            if (icons?.Get(task.AppId, scaled.W, task.Surface.Scene) is { } icon)
+            var hovered = pointer is { } point && rect.Contains(point.X, point.Y);
+            var zoom = animation?.Zoom(task.Surface, hovered) ?? (hovered ? 1d : 0d);
+            var resting = IconRect(rect).Scaled(scale);
+            var box = ZoomedIconRect(resting, scale, zoom);
+            var hoverIcon = hovered || zoom > 0
+                ? icons?.Get(task.AppId, resting.W + HoverGrowth * scale, task.Surface.Scene)
+                : null;
+            var icon = (box.W != resting.W ? hoverIcon : null) ?? icons?.Get(task.AppId, resting.W, task.Surface.Scene);
+            if (icon is not null)
             {
-                icon.Draw(pixels, clipW, clipH, stride, scaled);
+                DrawArtwork(pixels, clipW, clipH, stride, box, icon, box.W != resting.W);
             }
             else
             {
@@ -221,17 +236,18 @@ internal static class Bar
 
             if (task.Minimized)
             {
-                MutedIconShade.Draw(pixels, clipW, clipH, stride, scaled);
+                MutedIconShade.Draw(pixels, clipW, clipH, stride, box);
             }
         }
     }
 
     private static void DrawDefaultWindowIcon(Span<byte> pixels, int width, int height, int stride, int scale, Rect box)
     {
-        var window = new Rect(box.X + 3, box.Y + 5, box.W - 6, box.H - 10);
-        Chrome.FillRoundedRect(pixels, width, height, stride, window, 5, 0xFFAFB6C8, scale);
+        var window = new Rect(box.X + 3 * scale, box.Y + 5 * scale, box.W - 6 * scale, box.H - 10 * scale);
+        Chrome.FillRoundedRect(pixels, width, height, stride, window, 5 * scale, 0xFFAFB6C8, 1);
         Chrome.FillRoundedRect(pixels, width, height, stride,
-            new Rect(window.X + 2, window.Y + 6, window.W - 4, window.H - 8), 2, 0xFF414854, scale);
+            new Rect(window.X + 2 * scale, window.Y + 6 * scale, window.W - 4 * scale, window.H - 8 * scale),
+            2 * scale, 0xFF414854, 1);
     }
 
     /// <summary>
@@ -240,13 +256,19 @@ internal static class Bar
     /// Name's first letter drawn in the same inset. The padding around
     /// the icon is the point: icons breathe instead of butting together.
     /// </summary>
-    private static void DrawIcon(Span<byte> pixels, int clipW, int clipH, int stride, int scale, PinnedButton button)
+    private static void DrawIcon(Span<byte> pixels, int clipW, int clipH, int stride, int scale, PinnedButton button,
+        bool hovered, double zoom, TaskbarIcons? icons)
     {
-        var scaled = IconRect(button.Rect).Scaled(scale);
-        if (button.Launcher.Icon is { } icon)
+        var resting = IconRect(button.Rect).Scaled(scale);
+        var box = ZoomedIconRect(resting, scale, zoom);
+        var zoomed = box.W != resting.W;
+        var hoverIcon = (hovered || zoom > 0) && button.Launcher.IconPath is { } path
+            ? icons?.GetPinned(path, resting.W + HoverGrowth * scale)
+            : null;
+        var icon = (zoomed ? hoverIcon : null) ?? button.Launcher.Icon;
+        if (icon is not null)
         {
-            // Icons are decoded at the output's exact dock size and drawn 1:1.
-            icon.Draw(pixels, clipW, clipH, stride, scaled);
+            DrawArtwork(pixels, clipW, clipH, stride, box, icon, zoomed);
             return;
         }
 
@@ -256,7 +278,19 @@ internal static class Bar
         // the bar's em: the shell's old doubled scale overflowed the icon
         // inset and struck through the running indicator.
         var (textW, textH) = ShellText.Measure(letter, ShellText.BarEm);
-        ShellText.DrawText(pixels, clipW, clipH, stride, letter, scaled.X + ((scaled.W - (textW * scale)) / 2), scaled.Y + ((scaled.H - (textH * scale)) / 2), TextColour, ShellText.BarEm, scale);
+        ShellText.DrawText(pixels, clipW, clipH, stride, letter, resting.X + ((resting.W - (textW * scale)) / 2),
+            resting.Y + ((resting.H - (textH * scale)) / 2), TextColour, ShellText.BarEm, scale);
+    }
+
+    private static void DrawArtwork(Span<byte> pixels, int width, int height, int stride, Rect box, IconImage icon, bool zoomed)
+    {
+        // Filter the square artwork at intermediate sizes; the endpoints can be blitted 1:1.
+        if (zoomed && icon.Width == icon.Height && icon.Width != box.W)
+        {
+            icon = new IconImage(WallpaperFit.Scale(icon.Pixels, icon.Width, icon.Height, box.W, box.H), box.W, box.H);
+        }
+
+        icon.Draw(pixels, width, height, stride, box);
     }
 
     /// <summary>

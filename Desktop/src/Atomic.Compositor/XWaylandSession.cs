@@ -115,16 +115,15 @@ internal sealed class XWaylandSession : IDisposable
         }
     }
 
-    internal bool ApplyTo(ProcessStartInfo start)
+    internal void ApplyTo(ProcessStartInfo start)
     {
         if (_disposed || Exited.IsCompleted)
         {
-            return false;
+            return;
         }
 
         start.Environment["DISPLAY"] = _display;
         start.Environment["XAUTHORITY"] = _authority;
-        return true;
     }
 
     [UnsupportedOSPlatform("windows")]

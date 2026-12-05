@@ -1,6 +1,6 @@
-# Smart Home
+# ATOMIC Home
 
-Smart Home controls an IKEA Dirigera hub from a local Electron app or a standalone .NET command. The desktop app starts a private loopback backend and shuts it down when the window closes. The CLI talks to Dirigera directly.
+ATOMIC Home controls an IKEA Dirigera hub from a local Electron app or a standalone .NET command. The desktop app starts a private loopback backend and shuts it down when the window closes. The CLI talks to Dirigera directly.
 
 ## Build and run
 
@@ -34,18 +34,18 @@ The migrated cron lines are in `~/.config/smart-home/crontab`. Add them to the e
 ## Automations
 
 The desktop app can run automations while it is open, including when its window is
-closed to the system tray. Use the tray icon to reopen Smart Home or quit it. Your
+closed to the system tray. Use the tray icon to reopen ATOMIC Home or quit it. Your
 existing start-at-login setting launches it hidden at login. Normal launches and the
 tray icon open the window. You can also launch it hidden with
 `./bin/smart-home-desktop --start-hidden`; automations do not run when
-Smart Home is quit or the user session is unavailable.
+ATOMIC Home is quit or the user session is unavailable.
 
 In **Automations**, add a rule, choose a local time and weekdays or a D-Bus signal,
 then add one or more actions and save. For Katana's connection signal use path
 `/com/atomic/Katana`, interface `com.atomic.Katana`, and member `Connected` (the
 D-Bus form defaults to these values). Signals are matched on the session bus by
 these three fields; any process on that bus can emit a matching signal. The app
-uses `dbus-monitor`, which must be installed. Signals received while Smart Home is
+uses `dbus-monitor`, which must be installed. Signals received while ATOMIC Home is
 not running are missed. A scheduled rule is checked during its scheduled minute;
 missed times are not replayed. Times use the computer's local timezone. Clock
 changes and restarting within the scheduled minute can cause a run to be missed or
