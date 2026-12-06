@@ -10,7 +10,7 @@ namespace Atomic.Desktop.Taskbar;
 namespace Atomic.Desktop.Compositor;
 #endif
 
-internal sealed class AudioOutputPicker(IVolumeControl volume, Action levelChanged, Action dirty)
+internal sealed class AudioDevicePicker(IVolumeControl volume, AudioEndpoint endpoint, Action levelChanged, Action dirty)
 {
     private const int Pad = 16;
     private const int HeaderHeight = 32;
@@ -19,8 +19,9 @@ internal sealed class AudioOutputPicker(IVolumeControl volume, Action levelChang
     private const int FooterHeight = 30;
 
     private readonly object _gate = new();
+    private readonly string _kind = endpoint == AudioEndpoint.Output ? "output" : "input";
     private Timer? _refreshTimer;
-    private AudioOutput[]? _outputs;
+    private AudioDevice[]? _devices;
     private bool _active;
     private bool _choosing;
     private bool _refreshing;
@@ -39,7 +40,7 @@ internal sealed class AudioOutputPicker(IVolumeControl volume, Action levelChang
             _switchFailed = false;
             if (active)
             {
-                _refreshTimer ??= new Timer(_ => RefreshOutputs());
+                _refreshTimer ??= new Timer(_ => RefreshDevices());
                 _refreshTimer.Change(TimeSpan.Zero, TimeSpan.FromSeconds(2));
             }
             else
@@ -61,7 +62,7 @@ internal sealed class AudioOutputPicker(IVolumeControl volume, Action levelChang
                     return null;
                 }
 
-                var count = _outputs?.Length ?? 0;
+                var count = _devices?.Length ?? 0;
                 var rows = Math.Clamp(count, 1, RowsPerPage);
                 var footer = HasFooter(count) ? FooterHeight : 0;
                 return (2 * Pad) + HeaderHeight + (rows * RowHeight) + footer;
@@ -69,7 +70,7 @@ internal sealed class AudioOutputPicker(IVolumeControl volume, Action levelChang
         }
     }
 
-    private void RefreshOutputs()
+    private void RefreshDevices()
     {
         int generation;
         lock (_gate)
@@ -83,8 +84,8 @@ internal sealed class AudioOutputPicker(IVolumeControl volume, Action levelChang
             generation = _selectionGeneration;
         }
 
-        var outputs = volume.ReadOutputs();
-        bool changed;
+        var devices = volume.ReadDevices(endpoint);
+        bool choicesChanged;
         bool defaultChanged;
         lock (_gate)
         {
@@ -94,43 +95,43 @@ internal sealed class AudioOutputPicker(IVolumeControl volume, Action levelChang
                 return;
             }
 
-            changed = _outputs is null || !_outputs.SequenceEqual(outputs);
-            defaultChanged = _outputs is not null && DefaultName(_outputs) != DefaultName(outputs);
-            _outputs = outputs;
-            _page = Math.Min(_page, LastPage(outputs.Length));
+            choicesChanged = _choosing && (_devices is null || !_devices.SequenceEqual(devices));
+            defaultChanged = _devices is not null && DefaultName(_devices) != DefaultName(devices);
+            _devices = devices;
+            _page = Math.Min(_page, LastPage(devices.Length));
         }
 
         if (defaultChanged)
         {
             levelChanged();
         }
-        if (changed)
+        if (choicesChanged || defaultChanged)
         {
             dirty();
         }
     }
 
-    private static string? DefaultName(AudioOutput[] outputs) =>
-        outputs.FirstOrDefault(output => output.IsDefault)?.Name;
+    private static string? DefaultName(AudioDevice[] devices) =>
+        devices.FirstOrDefault(device => device.IsDefault)?.Name;
 
-    private void SwitchOutput(string name)
+    private void SwitchDevice(string name)
     {
-        var changed = volume.SetDefaultOutput(name);
-        var outputs = volume.ReadOutputs();
+        var changed = volume.SetDefaultDevice(endpoint, name);
+        var devices = volume.ReadDevices(endpoint);
         // WirePlumber publishes the effective route asynchronously.
-        for (var attempt = 0; changed && DefaultName(outputs) != name && attempt < 3; attempt++)
+        for (var attempt = 0; changed && DefaultName(devices) != name && attempt < 3; attempt++)
         {
             Thread.Sleep(50);
-            outputs = volume.ReadOutputs();
+            devices = volume.ReadDevices(endpoint);
         }
 
         levelChanged();
         lock (_gate)
         {
-            _outputs = outputs;
+            _devices = devices;
             _switching = false;
-            _switchFailed = DefaultName(outputs) != name;
-            _page = Math.Min(_page, LastPage(outputs.Length));
+            _switchFailed = DefaultName(devices) != name;
+            _page = Math.Min(_page, LastPage(devices.Length));
         }
         dirty();
     }
@@ -174,32 +175,32 @@ internal sealed class AudioOutputPicker(IVolumeControl volume, Action levelChang
                 _choosing = false;
                 return true;
             }
-            if (_switching || _outputs is not { Length: > 0 } outputs)
+            if (_switching || _devices is not { Length: > 0 } devices)
             {
                 return true;
             }
 
-            if (outputs.Length > RowsPerPage)
+            if (devices.Length > RowsPerPage)
             {
                 var previous = PageButton(panel, next: false);
                 var next = PageButton(panel, next: true);
                 if (previous.Contains(x, y) || next.Contains(x, y))
                 {
-                    _page = Math.Clamp(_page + (next.Contains(x, y) ? 1 : -1), 0, LastPage(outputs.Length));
+                    _page = Math.Clamp(_page + (next.Contains(x, y) ? 1 : -1), 0, LastPage(devices.Length));
                     return true;
                 }
             }
 
             var start = _page * RowsPerPage;
-            for (var index = start; index < Math.Min(start + RowsPerPage, outputs.Length); index++)
+            for (var index = start; index < Math.Min(start + RowsPerPage, devices.Length); index++)
             {
-                var output = outputs[index];
-                if (!output.IsDefault && ChoiceRect(panel, index - start).Contains(x, y))
+                var device = devices[index];
+                if (!device.IsDefault && ChoiceRect(panel, index - start).Contains(x, y))
                 {
                     _switching = true;
                     _switchFailed = false;
                     _selectionGeneration++;
-                    _ = Task.Run(() => SwitchOutput(output.Name));
+                    _ = Task.Run(() => SwitchDevice(device.Name));
                     break;
                 }
             }
@@ -220,27 +221,15 @@ internal sealed class AudioOutputPicker(IVolumeControl volume, Action levelChang
     private static Rect PageButton(Rect panel, bool next) =>
         new(panel.X + panel.W - Pad - (next ? 26 : 58), panel.Y + panel.H - Pad - FooterHeight + 2, 26, 26);
 
-    internal void DrawSummary(Span<byte> pixels, int width, int height, int stride, int scale, Rect row, (int X, int Y)? pointer, SettingsPalette palette)
-    {
-        string label;
-        lock (_gate)
-        {
-            label = _outputs?.FirstOrDefault(output => output.IsDefault)?.Label
-                ?? (_outputs is null ? "Detecting devices…" : "No active output");
-        }
-
-        SettingsSelector.Draw(pixels, width, height, stride, scale, row, pointer, "Audio output", label, palette);
-    }
-
     internal void DrawChoices(Span<byte> pixels, int width, int height, int stride, int scale, Rect panel, (int X, int Y)? pointer, SettingsPalette palette)
     {
-        AudioOutput[]? outputs;
+        AudioDevice[]? devices;
         bool switching;
         bool failed;
         int page;
         lock (_gate)
         {
-            outputs = _outputs;
+            devices = _devices;
             switching = _switching;
             failed = _switchFailed;
             page = _page;
@@ -253,26 +242,26 @@ internal sealed class AudioOutputPicker(IVolumeControl volume, Action levelChang
         }
         PowerIcons.Draw(pixels, width, height, stride, PowerGlyph.ChevronLeft,
             header.X + 14, header.Y + HeaderHeight / 2, palette.Text, scale, 16);
-        DrawText(pixels, width, height, stride, scale, "Audio output", header.X + 30,
+        DrawText(pixels, width, height, stride, scale, $"Audio {_kind}", header.X + 30,
             header.Y + HeaderHeight / 2, header.W - 36, palette.Text);
 
-        if (outputs is not { Length: > 0 })
+        if (devices is not { Length: > 0 })
         {
-            DrawText(pixels, width, height, stride, scale, outputs is null ? "Detecting devices…" : "No output devices",
+            DrawText(pixels, width, height, stride, scale, devices is null ? "Detecting devices…" : $"No {_kind} devices",
                 header.X + 10, header.Y + HeaderHeight + RowHeight / 2, header.W - 20, palette.Secondary);
         }
         else
         {
             var start = page * RowsPerPage;
-            for (var index = start; index < Math.Min(start + RowsPerPage, outputs.Length); index++)
+            for (var index = start; index < Math.Min(start + RowsPerPage, devices.Length); index++)
             {
-                var output = outputs[index];
+                var device = devices[index];
                 var row = ChoiceRect(panel, index - start);
-                var colour = output.IsDefault ? palette.Selected : IsHovered(row, pointer) ? palette.Hover : palette.Control;
+                var colour = device.IsDefault ? palette.Selected : IsHovered(row, pointer) ? palette.Hover : palette.Control;
                 SettingsPalette.Fill(pixels, width, height, stride, row, 8, colour, scale);
-                DrawText(pixels, width, height, stride, scale, output.Label, row.X + 12, row.Y + row.H / 2,
+                DrawText(pixels, width, height, stride, scale, device.Label, row.X + 12, row.Y + row.H / 2,
                     row.W - 42, palette.Text);
-                if (output.IsDefault)
+                if (device.IsDefault)
                 {
                     PowerIcons.Draw(pixels, width, height, stride, PowerGlyph.Check,
                         row.X + row.W - 16, row.Y + row.H / 2, palette.Accent, scale, 16);
@@ -280,17 +269,17 @@ internal sealed class AudioOutputPicker(IVolumeControl volume, Action levelChang
             }
         }
 
-        var showPages = outputs is { Length: > RowsPerPage };
+        var showPages = devices is { Length: > RowsPerPage };
         if (switching || failed || showPages)
         {
-            var status = switching ? "Switching output…" : failed ? "Couldn’t switch output" : $"{page + 1} / {LastPage(outputs!.Length) + 1}";
+            var status = switching ? $"Switching {_kind}…" : failed ? $"Couldn’t switch {_kind}" : $"{page + 1} / {LastPage(devices!.Length) + 1}";
             DrawText(pixels, width, height, stride, scale, status, header.X + 10,
                 panel.Y + panel.H - Pad - FooterHeight / 2, header.W - (showPages ? 74 : 20), palette.Secondary);
         }
         if (showPages)
         {
             DrawPageButton(pixels, width, height, stride, scale, panel, pointer, palette, next: false, enabled: !switching && page > 0);
-            DrawPageButton(pixels, width, height, stride, scale, panel, pointer, palette, next: true, enabled: !switching && page < LastPage(outputs!.Length));
+            DrawPageButton(pixels, width, height, stride, scale, panel, pointer, palette, next: true, enabled: !switching && page < LastPage(devices!.Length));
         }
     }
 

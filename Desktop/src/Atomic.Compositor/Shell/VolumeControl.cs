@@ -20,7 +20,7 @@ internal enum VolumeShortcut
 }
 
 internal readonly record struct AudioLevel(int Percent, bool IsMuted);
-internal sealed record AudioOutput(uint Id, string Name, string Label, bool IsDefault);
+internal sealed record AudioDevice(uint Id, string Name, string Label, bool IsDefault);
 
 /// <summary>Volume access for quick settings and the media keys.</summary>
 internal interface IVolumeControl
@@ -31,9 +31,9 @@ internal interface IVolumeControl
 
     bool ApplyShortcut(AudioEndpoint endpoint, VolumeShortcut shortcut);
 
-    AudioOutput[] ReadOutputs() => [];
+    AudioDevice[] ReadDevices(AudioEndpoint endpoint) => [];
 
-    bool SetDefaultOutput(string name) => false;
+    bool SetDefaultDevice(AudioEndpoint endpoint, string name) => false;
 }
 
 /// <summary>Reads and writes the PipeWire default sink and source through wpctl.</summary>
@@ -77,22 +77,22 @@ internal sealed class WpctlVolumeControl : IVolumeControl
     internal static string DefaultNode(AudioEndpoint endpoint) =>
         endpoint == AudioEndpoint.Output ? "@DEFAULT_AUDIO_SINK@" : "@DEFAULT_AUDIO_SOURCE@";
 
-    public AudioOutput[] ReadOutputs()
+    public AudioDevice[] ReadDevices(AudioEndpoint endpoint)
     {
         var result = Run("pw-dump");
-        return result.ExitCode == 0 ? ParseOutputs(result.Output) : [];
+        return result.ExitCode == 0 ? ParseDevices(result.Output, endpoint) : [];
     }
 
-    public bool SetDefaultOutput(string name)
+    public bool SetDefaultDevice(AudioEndpoint endpoint, string name)
     {
         // PipeWire can recycle numeric IDs when a device disappears. Resolve
         // the chosen node name again before asking WirePlumber to switch.
-        var output = ReadOutputs().FirstOrDefault(output => output.Name == name);
-        return output is not null && (output.IsDefault ||
-            Run("wpctl", "set-default", output.Id.ToString(CultureInfo.InvariantCulture)).ExitCode == 0);
+        var device = ReadDevices(endpoint).FirstOrDefault(device => device.Name == name);
+        return device is not null && (device.IsDefault ||
+            Run("wpctl", "set-default", device.Id.ToString(CultureInfo.InvariantCulture)).ExitCode == 0);
     }
 
-    internal static AudioOutput[] ParseOutputs(string json)
+    internal static AudioDevice[] ParseDevices(string json, AudioEndpoint endpoint)
     {
         try
         {
@@ -103,6 +103,8 @@ internal sealed class WpctlVolumeControl : IVolumeControl
             }
 
             var devices = new List<(uint Id, string Name, string Label, string Description)>();
+            var mediaClass = endpoint == AudioEndpoint.Output ? "Audio/Sink" : "Audio/Source";
+            var defaultKey = endpoint == AudioEndpoint.Output ? "default.audio.sink" : "default.audio.source";
             string? defaultName = null;
             foreach (var entry in dump.RootElement.EnumerateArray())
             {
@@ -114,7 +116,7 @@ internal sealed class WpctlVolumeControl : IVolumeControl
                         {
                             foreach (var item in metadata.EnumerateArray())
                             {
-                                if (StringProperty(item, "key") == "default.audio.sink")
+                                if (StringProperty(item, "key") == defaultKey)
                                 {
                                     defaultName = StringProperty(Property(item, "value"), "name");
                                 }
@@ -125,7 +127,7 @@ internal sealed class WpctlVolumeControl : IVolumeControl
                     case "PipeWire:Interface:Node":
                         var properties = Property(Property(entry, "info"), "props");
                         var id = Property(entry, "id");
-                        if (StringProperty(properties, "media.class") == "Audio/Sink" &&
+                        if (StringProperty(properties, "media.class") == mediaClass &&
                             StringProperty(properties, "node.name") is { Length: > 0 } name &&
                             id.ValueKind == JsonValueKind.Number && id.TryGetUInt32(out var nodeId))
                         {
@@ -137,13 +139,13 @@ internal sealed class WpctlVolumeControl : IVolumeControl
                 }
             }
 
-            // Keep similarly named outputs distinguishable and avoid moving
+            // Keep similarly named devices distinguishable and avoid moving
             // rows around every time a new default is chosen.
-            return devices.GroupBy(output => output.Label)
-                .SelectMany(group => group.Select(output => new AudioOutput(output.Id, output.Name,
-                    group.Count() == 1 ? output.Label : output.Description, output.Name == defaultName)))
-                .OrderBy(output => output.Label, StringComparer.CurrentCultureIgnoreCase)
-                .ThenBy(output => output.Name, StringComparer.Ordinal)
+            return devices.GroupBy(device => device.Label)
+                .SelectMany(group => group.Select(device => new AudioDevice(device.Id, device.Name,
+                    group.Count() == 1 ? device.Label : device.Description, device.Name == defaultName)))
+                .OrderBy(device => device.Label, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(device => device.Name, StringComparer.Ordinal)
                 .ToArray();
         }
         catch (JsonException)

@@ -89,7 +89,23 @@ public class ShellChromeTests
     [Fact]
     public void ClockString_MatchesThePinnedFace()
     {
-        Assert.Equal(Bar.FormatClock(DateTime.Now), Bar.ClockString());
+        Assert.EndsWith(Bar.FormatClock(DateTime.Now), Bar.ClockString());
+    }
+
+    [Fact]
+    public void Draw_BatteryStatusReservesAndPaintsAnIconBeforeThePercentage()
+    {
+        const int width = 600, height = 100, stride = width * 4;
+        const string clock = "89% +  ·  Jan 2 21:05";
+        var layout = Bar.ComputeLayout(width, height, clock, []);
+        var plainTextWidth = ShellText.Measure(clock, ShellText.BarEm).Width + 2 * Bar.Pad;
+        Assert.True(layout.Clock.W > plainTextWidth);
+
+        var pixels = new byte[stride * height];
+        Bar.Draw(pixels, width, height, stride, 1, layout, clock, focused: null);
+        var iconX = layout.Clock.X + Bar.Pad;
+        var iconY = layout.Clock.Y + layout.Clock.H / 2;
+        Assert.NotEqual(PixelAt(pixels, stride, iconX, iconY), PixelAt(pixels, stride, iconX + 2, iconY));
     }
 
     [Fact]

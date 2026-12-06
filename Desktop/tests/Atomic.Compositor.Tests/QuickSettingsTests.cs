@@ -73,29 +73,36 @@ public class QuickSettingsTests
         Assert.True(microphone.X >= bounds.X && microphone.X + microphone.W <= bounds.X + bounds.W, "the microphone slider escapes the panel");
     }
 
-    [Fact]
-    public void AudioOutputPicker_SwitchesPlaybackAndRefreshesTheVolume()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AudioDevicePicker_OpensFromItsSliderAndRefreshesItsLevel(bool microphone)
     {
-        var audio = new SelectableOutputs();
-        var panel = new SettingsPanel(new FakeSystemActions(), audio);
+        var endpoint = microphone ? AudioEndpoint.Input : AudioEndpoint.Output;
+        var other = microphone ? AudioEndpoint.Output : AudioEndpoint.Input;
+        var audio = new SelectableDevices();
+        var panel = new SettingsPanel(new FakeSystemActions(), audio) { InDashboard = true };
         panel.Toggle();
         try
         {
             var main = panel.PanelRect(Clock, OutputWidth, OutputHeight);
-            var outputRow = SettingsPanel.OutputRowRect(main);
-            Assert.True(outputRow.Y > panel.MicrophoneTrackRect(main).Y);
-            Assert.True(outputRow.Y + outputRow.H < SettingsPanel.ActionRect(main, 0).Y);
-            Press(panel, outputRow);
+            var track = microphone ? panel.MicrophoneTrackRect(main) : panel.VolumeTrackRect(main);
+            var devices = SettingsPanel.DeviceButtonRect(main, endpoint);
+            Assert.Equal(track.Y + track.H / 2, devices.Y + devices.H / 2);
+            Assert.True(devices.X > track.X + track.W);
+            Press(panel, devices);
+            Assert.False(panel.IsDraggingSlider);
 
-            const int menuHeightForTwoOutputs = 132;
+            const int menuHeightForTwoDevices = 132;
             var menu = CompositorSessionTests.WaitFor(() => panel.PanelRect(Clock, OutputWidth, OutputHeight),
-                bounds => bounds.H == menuHeightForTwoOutputs);
-            Press(panel, AudioOutputPicker.ChoiceRect(menu, 1));
-            CompositorSessionTests.WaitFor(() => panel.VolumePercent == 73 &&
+                bounds => bounds.H == menuHeightForTwoDevices);
+            var chosen = AudioDevicePicker.ChoiceRect(menu, 1);
+            Press(panel, chosen);
+            CompositorSessionTests.WaitFor(() => panel.Level(endpoint).Percent == 73 &&
                 panel.PanelRect(Clock, OutputWidth, OutputHeight).H == menu.H, ready => ready);
-            Assert.Equal("tv", audio.Active);
+            Assert.Equal("usb", audio.Active(endpoint));
+            Assert.Equal("built-in", audio.Active(other));
 
-            var chosen = AudioOutputPicker.ChoiceRect(menu, 1);
             Assert.Equal(0xFF273B54u, PixelAt(DrawPanel(panel, null), OutputWidth, chosen.X + 8, chosen.Y + chosen.H / 2));
             Assert.True(panel.HandleKey(InputConstants.KeyEsc));
             Assert.True(panel.IsOpen);
@@ -108,13 +115,14 @@ public class QuickSettingsTests
     }
 
     [Fact]
-    public void PipeWireSnapshot_ListsOnlySinksAndUsesTheEffectiveDefault()
+    public void PipeWireSnapshot_ListsDevicesByEndpointAndUsesTheEffectiveDefaults()
     {
-        var outputs = WpctlVolumeControl.ParseOutputs("""
+        const string dump = """
             [
               {"type":"PipeWire:Interface:Metadata","props":{"metadata.name":"default"},"metadata":[
                  {"key":"default.configured.audio.sink","value":{"name":"headset"}},
-                 {"key":"default.audio.sink","value":{"name":"hdmi.3"}}
+                 {"key":"default.audio.sink","value":{"name":"hdmi.3"}},
+                 {"key":"default.audio.source","value":{"name":"microphone"}}
               ]},
               {"id":48,"type":"PipeWire:Interface:Node","info":{"props":{
                  "media.class":"Audio/Sink","node.name":"hdmi.3","node.nick":"Sony TV","node.description":"HDMI"
@@ -126,9 +134,12 @@ public class QuickSettingsTests
                  "media.class":"Audio/Source","node.name":"microphone"
               }}}
             ]
-            """);
+            """;
 
-        Assert.Equal([new AudioOutput(81, "headset", "Headset", false), new AudioOutput(48, "hdmi.3", "Sony TV", true)], outputs);
+        Assert.Equal([new AudioDevice(81, "headset", "Headset", false), new AudioDevice(48, "hdmi.3", "Sony TV", true)],
+            WpctlVolumeControl.ParseDevices(dump, AudioEndpoint.Output));
+        Assert.Equal([new AudioDevice(80, "microphone", "microphone", true)],
+            WpctlVolumeControl.ParseDevices(dump, AudioEndpoint.Input));
     }
 
     private static void Press(SettingsPanel panel, Rect bounds) =>
@@ -332,12 +343,9 @@ public class QuickSettingsTests
 
     private static SettingsPanel OpenPanel()
     {
-        var panel = new SettingsPanel(new FakeSystemActions(), new FakeVolumeControl());
-        var refreshes = 0;
-        panel.Dirty = () => Interlocked.Increment(ref refreshes);
+        var panel = new SettingsPanel(new FakeSystemActions(), new FakeVolumeControl(microphone: 40));
         panel.Toggle();
-        CompositorSessionTests.WaitFor(() => Volatile.Read(ref refreshes), count => count >= 2);
-        panel.Dirty = null;
+        CompositorSessionTests.WaitFor(() => panel.MicrophonePercent, percent => percent == 40);
         return panel;
     }
 
@@ -364,20 +372,29 @@ public class QuickSettingsTests
         public bool SetPercent(AudioEndpoint endpoint, int percent) => true;
     }
 
-    private sealed class SelectableOutputs : IVolumeControl
+    private sealed class SelectableDevices : IVolumeControl
     {
-        private volatile string _active = "headset";
-        internal string Active => _active;
+        private volatile string _output = "built-in";
+        private volatile string _input = "built-in";
+        internal string Active(AudioEndpoint endpoint) => endpoint == AudioEndpoint.Output ? _output : _input;
 
         public AudioLevel? ReadLevel(AudioEndpoint endpoint) =>
-            new AudioLevel(endpoint == AudioEndpoint.Output && Active == "tv" ? 73 : 40, false);
+            new AudioLevel(Active(endpoint) == "usb" ? 73 : 40, false);
 
-        public AudioOutput[] ReadOutputs() =>
-            [new AudioOutput(81, "headset", "Headset", Active == "headset"), new AudioOutput(48, "tv", "Sony TV", Active == "tv")];
+        public AudioDevice[] ReadDevices(AudioEndpoint endpoint) =>
+            [new AudioDevice(81, "built-in", "Built-in audio", Active(endpoint) == "built-in"),
+             new AudioDevice(48, "usb", "USB audio", Active(endpoint) == "usb")];
 
-        public bool SetDefaultOutput(string name)
+        public bool SetDefaultDevice(AudioEndpoint endpoint, string name)
         {
-            _active = name;
+            if (endpoint == AudioEndpoint.Output)
+            {
+                _output = name;
+            }
+            else
+            {
+                _input = name;
+            }
             return true;
         }
 

@@ -850,10 +850,11 @@ public class ShellTests
     public void Dashboard_OnShortDisplaysScrollsSettingsWithoutCoveringTheDock()
     {
         using var harness = new Harness();
-        harness.Scene.OutputSize = (640, 340);
+        const int height = 280;
+        harness.Scene.OutputSize = (640, height);
         harness.Press(InputConstants.KeyLeftMeta);
         harness.Release(InputConstants.KeyLeftMeta);
-        var layout = DashboardLayout.Create(640, 340);
+        var layout = DashboardLayout.Create(640, height);
         var tab = layout.Tab(DashboardPage.Settings);
         harness.ClickAt(tab.X + 8, tab.Y + 8);
         var viewport = Dashboard.SettingsViewport(layout);
@@ -863,7 +864,7 @@ public class ShellTests
         harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventRelative, InputConstants.RelativeWheel, -8));
         var after = harness.Shell.Dashboard.SettingsPanel(layout, harness.Shell.Settings);
         Assert.True(after.Y < before.Y);
-        var restart = DashboardPower.Button(layout, 340, 1);
+        var restart = DashboardPower.Button(layout, height, 1);
         Assert.True(restart.Y >= viewport.Y + viewport.H);
         harness.RenderFrame();
         Assert.True(harness.Shell.LastBarLayout!.Bounds.Y >= viewport.Y + viewport.H);

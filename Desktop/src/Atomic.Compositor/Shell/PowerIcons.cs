@@ -16,6 +16,7 @@ internal enum PowerGlyph
     ChevronLeft,
     ChevronRight,
     Check,
+    Battery,
 }
 
 /// <summary>
@@ -195,6 +196,11 @@ internal static class PowerIcons
         PowerGlyph.ChevronLeft => [[(15, 5), (8, 12), (15, 19)]],
         PowerGlyph.ChevronRight => [[(9, 5), (16, 12), (9, 19)]],
         PowerGlyph.Check => [[(4, 12), (9, 17), (20, 6)]],
+        PowerGlyph.Battery =>
+        [
+            [(2, 6), (19, 6), (19, 18), (2, 18), (2, 6)],
+            [(22, 10), (22, 14)],
+        ],
         PowerGlyph.LogOut =>
         [
             // Doorway: a frame open on the right.

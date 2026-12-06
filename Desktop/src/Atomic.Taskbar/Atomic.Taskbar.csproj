@@ -20,7 +20,7 @@
     <Compile Include="../Atomic.Compositor/Shell/TaskbarIcons.cs" Link="TaskbarIcons.cs" />
     <Compile Include="../Atomic.Compositor/Shell/SettingsPanel.cs" Link="SettingsPanel.cs" />
     <Compile Include="../Atomic.Compositor/Shell/VolumePopupRenderer.cs" Link="VolumePopupRenderer.cs" />
-    <Compile Include="../Atomic.Compositor/Shell/AudioOutputPicker.cs" Link="AudioOutputPicker.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/AudioDevicePicker.cs" Link="AudioDevicePicker.cs" />
     <Compile Include="../Atomic.Compositor/Shell/SettingsSelector.cs" Link="SettingsSelector.cs" />
     <Compile Include="../Atomic.Compositor/Shell/ModulePicker.cs" Link="ModulePicker.cs" />
   </ItemGroup>

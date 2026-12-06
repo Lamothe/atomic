@@ -418,7 +418,7 @@ internal sealed partial class InputRouter
                     // click during a touch must never double as one.
                     var pressed = e.Value != InputConstants.KeyReleased;
                     var button = touchpad ? TouchpadButton(e.Code, pressed) : e.Code;
-                    _gestures.NotePhysicalButton(button, pressed, e.TimeMs);
+                    _gestures.NotePhysicalButton(button, pressed, e.TimeMs, touchpad);
                     HandleButton(button, pressed, e.TimeMs);
                     _scene.MarkDirty();
                     break;

@@ -877,6 +877,52 @@ public class InputTests
     }
 
     [Fact]
+    public void Touchpad_PhysicalRightClickIgnoresMovementThroughFingerLift()
+    {
+        using var harness = new Harness();
+        harness.BindXdg();
+        harness.MapWindow(8, 11, 12);
+        harness.Client.SendRequest(20, "wl_seat", "get_pointer", WireArgument.NewId(22));
+        harness.Client.RegisterObject(22, "wl_pointer");
+        harness.RoundTrip();
+        harness.Router.PlaceCursor(950, 530);
+
+        Touch(InputConstants.AbsMtSlot, 0, 100);
+        Touch(InputConstants.AbsMtTrackingId, 7, 100);
+        Touch(InputConstants.AbsMtPositionY, 300, 100);
+        Touch(InputConstants.AbsMtSlot, 1, 110);
+        Touch(InputConstants.AbsMtTrackingId, 8, 110);
+        Touch(InputConstants.AbsMtPositionY, 300, 110);
+
+        harness.Router.ProcessEvent(KeyAt(120, InputConstants.ButtonLeft, true), touchpad: true);
+        var press = harness.Client.ReadUntil(22, "button");
+        Assert.Equal((uint)InputConstants.ButtonRight, press.Arguments[2].AsUInt32());
+        Assert.Equal(1u, press.Arguments[3].AsUInt32());
+        Touch(InputConstants.AbsMtPositionY, 440, 130);
+        Touch(InputConstants.AbsMtTrackingId, -1, 140);
+        Assert.DoesNotContain(harness.CollectUntilRoundTrip(), e => e.Item1 == 22 && e.Item2 == "axis");
+        harness.Router.ProcessEvent(KeyAt(150, InputConstants.ButtonLeft, false), touchpad: true);
+        var release = harness.Client.ReadUntil(22, "button");
+        Assert.Equal((uint)InputConstants.ButtonRight, release.Arguments[2].AsUInt32());
+        Assert.Equal(0u, release.Arguments[3].AsUInt32());
+
+        Touch(InputConstants.AbsMtSlot, 0, 160);
+        Touch(InputConstants.AbsMtPositionY, 610, 160);
+        Touch(InputConstants.AbsMtTrackingId, -1, 170);
+        Assert.Equal((950, 530), harness.Router.Cursor);
+        Assert.DoesNotContain(harness.CollectUntilRoundTrip(), e =>
+            e.Item1 == 22 && e.Item2 is "motion" or "axis" or "button");
+
+        Touch(InputConstants.AbsMtTrackingId, 9, 200);
+        Touch(InputConstants.AbsMtPositionY, 300, 200);
+        Touch(InputConstants.AbsMtPositionY, 610, 210);
+        Assert.Equal((950, 550), harness.Router.Cursor);
+
+        void Touch(ushort code, int value, uint timeMs) =>
+            harness.Router.ProcessEvent(At(timeMs, InputConstants.EventAbsolute, code, value), touchpad: true);
+    }
+
+    [Fact]
     public void Touchpad_TapDrag_ReleasesOntoItsPressTargetOnReset()
     {
         using var harness = new Harness();

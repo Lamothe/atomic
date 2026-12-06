@@ -148,6 +148,7 @@ public class SettingsPanelTests
         var track = panel.MicrophoneTrackRect(bounds);
         Assert.Equal(30, panel.MicrophonePercent);
 
+        volume.BeforeSetPercent = panel.RefreshLevels;
         Assert.True(panel.HandlePointer(track.X + (track.W / 2), track.Y, clock, 1920, 1080, pressed: true));
         Assert.InRange(panel.MicrophonePercent, 49, 51);
         Assert.Equal(70, panel.VolumePercent);
@@ -226,6 +227,8 @@ public class SettingsPanelTests
 
         public int? LastMicrophoneSet { get; private set; }
 
+        public Action? BeforeSetPercent { get; set; }
+
         private bool _outputMuted;
         private bool _microphoneMuted;
 
@@ -254,6 +257,7 @@ public class SettingsPanelTests
 
         public bool SetPercent(AudioEndpoint endpoint, int percent)
         {
+            BeforeSetPercent?.Invoke();
             if (endpoint == AudioEndpoint.Output)
             {
                 LastOutputSet = percent;

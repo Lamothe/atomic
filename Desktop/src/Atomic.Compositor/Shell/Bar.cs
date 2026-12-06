@@ -21,6 +21,9 @@ internal static class Bar
     private const int BottomGap = 10;
     private const int SideGap = 12;
     private const int CornerRadius = 16;
+    private const int BatteryIconSize = 16;
+    private const int BatteryIconGap = 5;
+    private const string BatterySeparator = "  ·  ";
 
     private const int MaxLabelWidth = 196;
     internal const int Pad = 8;
@@ -78,8 +81,11 @@ internal static class Bar
     {
         var clock = FormatClock(DateTime.Now);
         var battery = GetBatteryLabel();
-        return battery.Length == 0 ? clock : $"{battery}  ·  {clock}";
+        return battery.Length == 0 ? clock : $"{battery}{BatterySeparator}{clock}";
     }
+
+    private static int BatteryIconSpace(string clock) => clock.Contains(BatterySeparator, StringComparison.Ordinal)
+        ? BatteryIconSize + BatteryIconGap : 0;
 
     private static readonly object BatteryGate = new();
     private static long _nextBatteryRead;
@@ -108,7 +114,7 @@ internal static class Bar
                     }
 
                     var charging = File.ReadAllText(Path.Combine(supply, "status")).Trim() == "Charging";
-                    _batteryLabel = $"Battery {percentage}%{(charging ? " +" : "")}";
+                    _batteryLabel = $"{percentage}%{(charging ? " +" : "")}";
                     break;
                 }
             }
@@ -147,7 +153,7 @@ internal static class Bar
         var maxWidth = width - (2 * inset);
         var padding = Math.Min(EdgePad, maxWidth / 4);
         var clockWidth = Math.Min(maxWidth - (2 * padding),
-            ShellText.Measure(clock, ShellText.BarEm).Width + (2 * Pad));
+            ShellText.Measure(clock, ShellText.BarEm).Width + BatteryIconSpace(clock) + (2 * Pad));
         var available = maxWidth - (2 * padding) - clockWidth;
         var occupied = 0;
         var pins = new List<PinnedButton>();
@@ -224,7 +230,14 @@ internal static class Bar
         // to centre the month and digits while keeping it steady as the text changes.
         const int clockBaselineOffset = 2;
         var clockY = layout.Clock.Y + ((layout.Clock.H - ShellText.LineHeight(ShellText.BarEm)) / 2) + clockBaselineOffset;
-        ShellText.DrawText(pixels, clipW, clipH, stride, clock, (layout.Clock.X + Pad) * scale, clockY * scale, TextColour, ShellText.BarEm, scale);
+        var clockX = layout.Clock.X + Pad;
+        var batterySpace = BatteryIconSpace(clock);
+        if (batterySpace > 0)
+        {
+            PowerIcons.Draw(pixels, clipW, clipH, stride, PowerGlyph.Battery, clockX + BatteryIconSize / 2,
+                layout.Clock.Y + layout.Clock.H / 2, TextColour, scale, BatteryIconSize);
+        }
+        ShellText.DrawText(pixels, clipW, clipH, stride, clock, (clockX + batterySpace) * scale, clockY * scale, TextColour, ShellText.BarEm, scale);
 
         for (var i = 0; i < layout.Pinned.Length; i++)
         {

@@ -54,6 +54,7 @@ internal sealed class TouchpadGestures
     private uint _startMs;
     private bool _scrolled;
     private bool _physical;
+    private bool _secondaryClick;
     private bool _consumed;
     private bool _inert;
     private bool _dragPending;
@@ -98,11 +99,14 @@ internal sealed class TouchpadGestures
     /// synthesised button is released first), and anything still physically
     /// held suppresses synthesised clicks until it lifts.
     /// </summary>
-    internal void NotePhysicalButton(int code, bool pressed, uint timeMs)
+    internal void NotePhysicalButton(int code, bool pressed, uint timeMs, bool touchpad = false)
     {
         if (pressed)
         {
             _physical = true;
+            // A clickpad's contacts shift as its switch is released. Keep
+            // those contacts from scrolling or moving the pointer over a menu.
+            _secondaryClick |= touchpad && code == InputConstants.ButtonRight && _fingers.Count > 0;
             _dragArmed = false;
             _dragPending = false;
             _heldPhysical.Add(code);
@@ -138,6 +142,7 @@ internal sealed class TouchpadGestures
         _travel = 0;
         _scrolled = false;
         _physical = false;
+        _secondaryClick = false;
         _consumed = false;
         _inert = false;
         _dragPending = false;
@@ -160,6 +165,7 @@ internal sealed class TouchpadGestures
             _travel = 0;
             _scrolled = false;
             _physical = false;
+            _secondaryClick = false;
             _consumed = false;
             _scrollCarryX = 0;
             _scrollCarryY = 0;
@@ -196,6 +202,11 @@ internal sealed class TouchpadGestures
         if (!_fingers.TryGetValue(_slot, out var finger))
         {
             return; // stray coordinates after the finger is gone
+        }
+
+        if (_secondaryClick)
+        {
+            return;
         }
 
         if (_inert || _isTyping(timeMs))
