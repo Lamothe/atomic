@@ -6,7 +6,7 @@ public enum AnimationPath
     Translation,
     Rotation,
     Scale,
-    /// <summary>Morph-target weights: parsed but not applied (morphs are unsupported).</summary>
+    /// <summary>One scalar weight per morph target in the node's mesh.</summary>
     Weights,
 }
 

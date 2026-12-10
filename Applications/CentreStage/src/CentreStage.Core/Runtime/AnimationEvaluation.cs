@@ -9,7 +9,7 @@ namespace Atomic.CentreStage.Core;
 public static class AnimationEvaluation
 {
     /// <summary>
-    /// Evaluates a translation/scale sampler (3 components) at <paramref name="time"/>.
+    /// Evaluates a translation, scale, or morph-weight sampler at <paramref name="time"/>.
     /// Returns false when the sampler cannot be evaluated (no keyframes, or output length
     /// does not match the expected layout).
     /// </summary>
@@ -19,12 +19,8 @@ public static class AnimationEvaluation
         int components,
         Span<float> result)
     {
-        if (components == 4)
-        {
-            throw new ArgumentException("Use TryEvaluateRotation for quaternion samplers.", nameof(components));
-        }
-
-        if (result.Length < components || !TryFindSegment(sampler, time, components, out var key, out var u))
+        if (components <= 0 || result.Length < components
+            || !TryFindSegment(sampler, time, components, out var key, out var u))
         {
             return false;
         }

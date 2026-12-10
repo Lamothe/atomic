@@ -26,6 +26,8 @@ public sealed class ScenePose
     private readonly Quaternion[] _curR;
     private readonly Vector3[] _curS;
     private readonly bool[] _computed;
+    private readonly ReadOnlyMemory<float>[] _restWeights;
+    private readonly float[][] _curWeights;
 
     // Last applied (clip, time), so a per-frame re-apply of an unchanged pose is a no-op.
     private RuntimeAnimation? _appliedClip;
@@ -48,6 +50,17 @@ public sealed class ScenePose
         _curR = new Quaternion[_nodeCount];
         _curS = new Vector3[_nodeCount];
         _computed = new bool[_nodeCount];
+        _restWeights = new ReadOnlyMemory<float>[_nodeCount];
+        _curWeights = new float[_nodeCount][];
+        Array.Fill(_curWeights, Array.Empty<float>());
+        foreach (var node in model.Nodes)
+        {
+            if (!node.MorphWeights.IsEmpty)
+            {
+                _restWeights[node.NodeIndex] = node.MorphWeights;
+                _curWeights[node.NodeIndex] = new float[node.MorphWeights.Length];
+            }
+        }
 
         Array.Fill(_parents, -1);
         for (var i = 0; i < _nodeCount; i++)
@@ -71,7 +84,8 @@ public sealed class ScenePose
         {
             foreach (var channel in anim.Channels)
             {
-                if (channel.NodeIndex >= 0 && channel.NodeIndex < _nodeCount)
+                if (channel.Path != AnimationPath.Weights
+                    && channel.NodeIndex >= 0 && channel.NodeIndex < _nodeCount)
                 {
                     _animated[channel.NodeIndex] = true;
                 }
@@ -104,6 +118,9 @@ public sealed class ScenePose
     /// <summary>World transform of a manifest node index under the current pose.</summary>
     public Matrix4x4 World(int nodeIndex) => _worlds[nodeIndex];
 
+    /// <summary>Per-instance morph weights under the current pose.</summary>
+    public ReadOnlySpan<float> MorphWeights(int nodeIndex) => _curWeights[nodeIndex];
+
     /// <summary>
     /// Increments whenever the pose actually changes. Renderers key per-frame work
     /// (translucent re-sorting) on this instead of redoing it every frame: a paused
@@ -129,21 +146,12 @@ public sealed class ScenePose
             return;
         }
 
-        for (var i = 0; i < _nodeCount; i++)
-        {
-            if (_animated[i])
-            {
-                _curT[i] = _restT[i];
-                _curR[i] = _restR[i];
-                _curS[i] = _restS[i];
-            }
-        }
+        ResetLocals();
 
         Span<float> value = stackalloc float[4];
         foreach (var channel in clip.Channels)
         {
-            if (channel.Path == AnimationPath.Weights
-                || channel.NodeIndex < 0
+            if (channel.NodeIndex < 0
                 || channel.NodeIndex >= _nodeCount
                 || channel.SamplerIndex < 0
                 || channel.SamplerIndex >= clip.Samplers.Count)
@@ -177,6 +185,16 @@ public sealed class ScenePose
                     }
 
                     break;
+
+                case AnimationPath.Weights:
+                    var weights = _curWeights[channel.NodeIndex];
+                    var valuesPerKey = sampler.Interpolation == AnimationInterpolation.CubicSpline ? 3 : 1;
+                    if (sampler.Output.Length == (long)sampler.KeyCount * weights.Length * valuesPerKey)
+                    {
+                        AnimationEvaluation.TryEvaluate(sampler, time, weights.Length, weights);
+                    }
+
+                    break;
             }
         }
 
@@ -195,6 +213,17 @@ public sealed class ScenePose
         {
             return;
         }
+        ResetLocals();
+        RecomputeWorlds();
+
+        _appliedClip = null;
+        _appliedTime = 0f;
+        _poseSet = true;
+        Version++;
+    }
+
+    private void ResetLocals()
+    {
         for (var i = 0; i < _nodeCount; i++)
         {
             if (_animated[i])
@@ -203,14 +232,9 @@ public sealed class ScenePose
                 _curR[i] = _restR[i];
                 _curS[i] = _restS[i];
             }
+
+            _restWeights[i].Span.CopyTo(_curWeights[i]);
         }
-
-        RecomputeWorlds();
-
-        _appliedClip = null;
-        _appliedTime = 0f;
-        _poseSet = true;
-        Version++;
     }
 
     /// <summary>

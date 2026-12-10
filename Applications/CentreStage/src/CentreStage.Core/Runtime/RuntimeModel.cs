@@ -116,11 +116,14 @@ public sealed class RuntimePrimitive
     public Vector4[]? Joints { get; init; }
     /// <summary>WEIGHTS_0: per-vertex skinning weights (normalised to sum 1).</summary>
     public Vector4[]? Weights { get; init; }
+    public IReadOnlyList<RuntimeMorphTarget> MorphTargets { get; init; } = [];
     public required uint[] Indices { get; init; }
     public int MaterialIndex { get; init; } = -1;
     /// <summary>4 = triangles (default). Other modes are preserved but not yet rendered.</summary>
     public int Mode { get; init; } = 4;
 }
+
+public sealed record RuntimeMorphTarget(Vector3[]? Positions, Vector3[]? Normals, Vector3[]? Tangents);
 
 /// <summary>A skin: joint node references plus their inverse bind matrices.</summary>
 public sealed class RuntimeSkin
@@ -136,6 +139,7 @@ public sealed class RuntimeMesh
 {
     public string? Name { get; init; }
     public required IReadOnlyList<RuntimePrimitive> Primitives { get; init; }
+    public ReadOnlyMemory<float> MorphWeights { get; init; }
 }
 
 /// <summary>A scene node with its precomputed world transform.</summary>
@@ -146,6 +150,7 @@ public sealed class RuntimeNode
     public int NodeIndex { get; init; }
     public required Matrix4x4 World { get; init; }
     public int MeshIndex { get; init; } = -1;
+    public ReadOnlyMemory<float> MorphWeights { get; init; }
     public int LightIndex { get; init; } = -1;
     /// <summary>
     /// Skin index when this node carries a skinned mesh. Per the glTF spec the node's own

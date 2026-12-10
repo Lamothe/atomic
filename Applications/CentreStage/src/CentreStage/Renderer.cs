@@ -130,6 +130,9 @@ internal sealed unsafe class Renderer : IDisposable
 
         /// <summary>CPU-side source data for per-frame blend sorting. Owned by the model.</summary>
         public RuntimePrimitive? Source;
+        public MorphGeometry? Morph;
+        public ReadOnlyMemory<float> RestMorphWeights;
+        public float[]? MorphVertexData;
         /// <summary>Rest-pose joint palette (CPU-baked skins), for sort depth. Null when unskinned.</summary>
         public Matrix4x4[]? RestPalette;
         /// <summary>Scratch for the per-frame back-to-front triangle order (blend primitives only).</summary>
@@ -586,13 +589,18 @@ internal sealed unsafe class Renderer : IDisposable
                 var vertexCount = prim.Positions.Length;
                 var stride = floatsPerVertex * sizeof(float);
                 var data = new float[vertexCount * floatsPerVertex];
+                var morph = prim.MorphTargets.Count > 0 ? new MorphGeometry(prim) : null;
+                morph?.Apply(node.MorphWeights.Span);
+                var positions = morph?.Positions ?? prim.Positions;
+                var normals = morph?.Normals ?? prim.Normals;
+                var tangents = morph?.Tangents ?? prim.Tangents;
                 var primMin = new Vector3(float.MaxValue);
                 var primMax = new Vector3(float.MinValue);
                 for (var i = 0; i < vertexCount; i++)
                 {
-                    var rawPosition = prim.Positions[i];
-                    var rawNormal = prim.Normals is { } normals ? normals[i] : Vector3.UnitY;
-                    var rawTangent = prim.Tangents is { } tangents ? tangents[i] : new Vector4(1, 0, 0, 1);
+                    var rawPosition = positions[i];
+                    var rawNormal = normals?[i] ?? Vector3.UnitY;
+                    var rawTangent = tangents?[i] ?? new Vector4(1, 0, 0, 1);
 
                     // CPU-baked skinning stores world-space vertices and draws at identity;
                     // unskinned and GPU-skinned vertices stay raw and the transform happens
@@ -631,16 +639,7 @@ internal sealed unsafe class Renderer : IDisposable
                     }
 
                     var o = i * floatsPerVertex;
-                    data[o + 0] = storedPosition.X;
-                    data[o + 1] = storedPosition.Y;
-                    data[o + 2] = storedPosition.Z;
-                    data[o + 3] = storedNormal.X;
-                    data[o + 4] = storedNormal.Y;
-                    data[o + 5] = storedNormal.Z;
-                    data[o + 6] = storedTangent.X;
-                    data[o + 7] = storedTangent.Y;
-                    data[o + 8] = storedTangent.Z;
-                    data[o + 9] = storedTangent.W;
+                    WriteGeometry(data, o, storedPosition, storedNormal, storedTangent);
 
                     if (prim.TexCoords0 is { } uv0)
                     {
@@ -721,7 +720,8 @@ internal sealed unsafe class Renderer : IDisposable
                 _gl.BindBuffer(BufferTargetARB.ArrayBuffer, vbo);
                 fixed (float* fp = data)
                 {
-                    _gl.BufferData(BufferTargetARB.ArrayBuffer, (nuint)(data.Length * sizeof(float)), fp, BufferUsageARB.StaticDraw);
+                    _gl.BufferData(BufferTargetARB.ArrayBuffer, (nuint)(data.Length * sizeof(float)), fp,
+                        morph is null ? BufferUsageARB.StaticDraw : BufferUsageARB.DynamicDraw);
                 }
 
                 void Attrib(uint index, int size, int offsetFloats)
@@ -777,6 +777,9 @@ internal sealed unsafe class Renderer : IDisposable
                     // CPU-side data for the per-triangle blend sort: the raw primitive
                     // and the rest palette that produced baked world-space vertices.
                     Source = prim,
+                    Morph = morph,
+                    RestMorphWeights = node.MorphWeights,
+                    MorphVertexData = morph is null ? null : data,
                     RestPalette = jointMatrices,
                     SortedIndices = new uint[indices.Length],
                 });
@@ -792,6 +795,58 @@ internal sealed unsafe class Renderer : IDisposable
         {
             Console.WriteLine($"  transmission: {_primitives.Count(p => IsTransmissive(p.MaterialIndex))} "
                 + $"primitive(s) sample the scene (refraction scale {_refractionScale:0.###})");
+        }
+    }
+
+    private static void WriteGeometry(float[] data, int offset, Vector3 position, Vector3 normal, Vector4 tangent)
+    {
+        data[offset + 0] = position.X;
+        data[offset + 1] = position.Y;
+        data[offset + 2] = position.Z;
+        data[offset + 3] = normal.X;
+        data[offset + 4] = normal.Y;
+        data[offset + 5] = normal.Z;
+        data[offset + 6] = tangent.X;
+        data[offset + 7] = tangent.Y;
+        data[offset + 8] = tangent.Z;
+        data[offset + 9] = tangent.W;
+    }
+
+    private void UpdateMorph(GlPrimitive prim, ScenePose? pose)
+    {
+        if (prim.Morph is not { } morph || prim.MorphVertexData is not { } data || prim.Source is not { } source)
+        {
+            return;
+        }
+
+        var weights = pose is null ? prim.RestMorphWeights.Span : pose.MorphWeights(prim.NodeIndex);
+        if (!morph.Apply(weights))
+        {
+            return;
+        }
+
+        var stride = prim.GpuSkinned ? 26 : 18;
+        var palette = prim.GpuSkinned ? null : prim.RestPalette;
+        for (var i = 0; i < morph.Positions.Length; i++)
+        {
+            var p = morph.Positions[i];
+            var n = morph.Normals?[i] ?? Vector3.UnitY;
+            var t = morph.Tangents?[i] ?? new Vector4(1, 0, 0, 1);
+            if (palette is not null && source.Joints is { } joints && source.Weights is { } skinWeights)
+            {
+                var skin = SkinMatrix(palette, joints[i], skinWeights[i]);
+                p = Vector3.Transform(p, skin);
+                n = Vector3.Normalize(Vector3.TransformNormal(n, skin));
+                t = new Vector4(Vector3.TransformNormal(new Vector3(t.X, t.Y, t.Z), skin), t.W);
+            }
+
+            WriteGeometry(data, i * stride, p, n, t);
+        }
+
+        _gl.BindBuffer(BufferTargetARB.ArrayBuffer, prim.VertexBuffer);
+        fixed (float* fp = data)
+        {
+            _gl.BufferSubData(BufferTargetARB.ArrayBuffer, 0, (nuint)(data.Length * sizeof(float)), fp);
         }
     }
 
@@ -891,7 +946,7 @@ internal sealed unsafe class Renderer : IDisposable
             return;
         }
 
-        var positions = src.Positions;
+        var positions = prim.Morph?.Positions ?? src.Positions;
         var vertexCount = positions.Length;
         if (_depthScratch.Length < vertexCount)
         {
@@ -1391,6 +1446,7 @@ internal sealed unsafe class Renderer : IDisposable
     private void DrawPrimitive(GlPrimitive prim, ScenePose? pose, Matrix4x4 view, bool sortIsDirty,
         int alphaModeOverride = -1, float alphaCutoff = 0f)
     {
+        UpdateMorph(prim, pose);
         ApplyMaterial(prim.MaterialIndex);
         if (alphaModeOverride >= 0)
         {

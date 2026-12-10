@@ -163,9 +163,7 @@ public sealed class GltfModel
     }
 
     /// <summary>
-    /// Decodes animation clips: keyframe times plus packed sampler outputs. Channels
-    /// targeting morph weights are recorded but not applied (morphs are unsupported);
-    /// samplers they exclusively own are still kept so clip duration stays honest.
+    /// Decodes animation clips: keyframe times plus packed sampler outputs.
     /// </summary>
     private static List<RuntimeAnimation> BuildAnimations(GltfRoot root, BufferData buffers)
     {
@@ -468,7 +466,19 @@ public sealed class GltfModel
                 prims.Add(DecodePrimitive(root, buffers, prim));
             }
 
-            meshes.Add(new RuntimeMesh { Name = mesh.Name, Primitives = prims });
+            var targetCount = prims.FirstOrDefault()?.MorphTargets.Count ?? 0;
+            if (prims.Any(primitive => primitive.MorphTargets.Count != targetCount))
+            {
+                throw new InvalidDataException("A mesh's primitives must agree on the morph target count.");
+            }
+
+            meshes.Add(new RuntimeMesh
+            {
+                Name = mesh.Name,
+                Primitives = prims,
+                MorphWeights = mesh.Weights is { } weights && weights.Length == targetCount
+                    ? weights : new float[targetCount],
+            });
         }
 
         // Lights: KHR_lights_punctual declares lights at the root; a node references one,
@@ -576,12 +586,17 @@ public sealed class GltfModel
         void WalkScene(int index)
         {
             var node = root.Nodes![index];
+            var meshIndex = node.Mesh ?? -1;
+            var weights = meshIndex >= 0 && meshIndex < meshes.Count
+                ? meshes[meshIndex].MorphWeights : ReadOnlyMemory<float>.Empty;
             runtimeNodes.Add(new RuntimeNode
             {
                 Name = node.Name,
                 NodeIndex = index,
                 World = worldByNode[index],
-                MeshIndex = node.Mesh ?? -1,
+                MeshIndex = meshIndex,
+                MorphWeights = node.Weights is { } overrides && overrides.Length == weights.Length
+                    ? overrides : weights,
                 SkinIndex = node.Skin ?? -1,
                 LightIndex = lightsByNode.TryGetValue(index, out var li) ? li : -1,
             });
@@ -671,10 +686,29 @@ public sealed class GltfModel
             Colors = ReadColors(root, buffers, attrs),
             Joints = ReadVec4s(buffers, attrs, "JOINTS_0"),
             Weights = ReadVec4s(buffers, attrs, "WEIGHTS_0"),
+            MorphTargets = prim.Targets?.Select(target => new RuntimeMorphTarget(
+                ReadMorphDelta(target, "POSITION"), ReadMorphDelta(target, "NORMAL"),
+                ReadMorphDelta(target, "TANGENT"))).ToArray() ?? [],
             Indices = indices,
             MaterialIndex = prim.Material ?? -1,
             Mode = prim.Mode ?? 4,
         };
+
+        Vector3[]? ReadMorphDelta(Dictionary<string, int> target, string attribute)
+        {
+            if (!target.TryGetValue(attribute, out var index) || !attrs.ContainsKey(attribute))
+            {
+                return null;
+            }
+
+            if (root.Accessors is not { } accessors || index < 0 || index >= accessors.Count
+                || accessors[index].Type != "VEC3" || accessors[index].Count != positions.Length)
+            {
+                throw new InvalidDataException($"Invalid {attribute} morph target accessor.");
+            }
+
+            return ReadVec3s(buffers, target, attribute);
+        }
     }
 
     /// <summary>COLOR_0 may be VEC3 or VEC4; read whichever the accessor declares (alpha 1 for VEC3).</summary>

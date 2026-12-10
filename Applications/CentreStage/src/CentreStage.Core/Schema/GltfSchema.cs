@@ -45,6 +45,7 @@ public sealed class GltfNode
     [JsonPropertyName("mesh")] public int? Mesh { get; set; }
     [JsonPropertyName("skin")] public int? Skin { get; set; }
     [JsonPropertyName("camera")] public int? Camera { get; set; }
+    [JsonPropertyName("weights")] public float[]? Weights { get; set; }
     [JsonPropertyName("matrix")] public float[]? Matrix { get; set; }
     [JsonPropertyName("translation")] public float[]? Translation { get; set; }
     [JsonPropertyName("rotation")] public float[]? Rotation { get; set; }
@@ -56,11 +57,13 @@ public sealed class GltfMesh
 {
     [JsonPropertyName("name")] public string? Name { get; set; }
     [JsonPropertyName("primitives")] public List<GltfPrimitive>? Primitives { get; set; }
+    [JsonPropertyName("weights")] public float[]? Weights { get; set; }
 }
 
 public sealed class GltfPrimitive
 {
     [JsonPropertyName("attributes")] public Dictionary<string, int>? Attributes { get; set; }
+    [JsonPropertyName("targets")] public List<Dictionary<string, int>>? Targets { get; set; }
     [JsonPropertyName("indices")] public int? Indices { get; set; }
     [JsonPropertyName("material")] public int? Material { get; set; }
     /// <summary>4 = triangles (spec default), 5 = triangle strip, 6 = triangle fan, others = points/lines.</summary>
