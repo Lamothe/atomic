@@ -12,21 +12,17 @@ internal static class Background
 {
     /// <summary>The wallpaper in output pixels, if one is loaded.</summary>
     private static readonly ConcurrentDictionary<(int Width, int Height), uint[]> Wallpapers = new();
-    private static long _version;
-    internal static long Version => Interlocked.Read(ref _version);
 
     /// <summary>Installs the wallpaper (already scaled to the output size).</summary>
     internal static void SetWallpaper(uint[] pixels, int width, int height)
     {
         Wallpapers[(width, height)] = pixels;
-        Interlocked.Increment(ref _version);
     }
 
     /// <summary>Back to the bare gradient.</summary>
     internal static void ClearWallpaper()
     {
         Wallpapers.Clear();
-        Interlocked.Increment(ref _version);
     }
 
     /// <summary>The gradient colour at a row: shared by drawing and tests.</summary>
@@ -42,35 +38,6 @@ internal static class Background
 
     internal static void Render(Span<byte> pixels, int width, int height, int stride) =>
         RenderRegion(pixels, width, height, stride, DamageRect.For(width, height));
-
-    /// <summary>Samples the wallpaper into a smaller buffer for the Dashboard blur.</summary>
-    internal static void RenderReduced(Span<uint> pixels, int width, int height, int factor)
-    {
-        var reducedWidth = (width + factor - 1) / factor;
-        var reducedHeight = (height + factor - 1) / factor;
-        if (!Wallpapers.TryGetValue((width, height), out var wallpaper))
-        {
-            for (var y = 0; y < reducedHeight; y++)
-            {
-                pixels.Slice(y * reducedWidth, reducedWidth).Fill(ColourAt(y, reducedHeight));
-            }
-            return;
-        }
-
-        for (var y = 0; y < reducedHeight; y++)
-        {
-            var top = y * factor * width;
-            var bottom = Math.Min(y * factor + factor - 1, height - 1) * width;
-            for (var x = 0; x < reducedWidth; x++)
-            {
-                var left = x * factor;
-                var right = Math.Min(left + factor - 1, width - 1);
-                var topSample = Blitter.MixOpaque(wallpaper[top + left], wallpaper[top + right], 128);
-                var bottomSample = Blitter.MixOpaque(wallpaper[bottom + left], wallpaper[bottom + right], 128);
-                pixels[y * reducedWidth + x] = Blitter.MixOpaque(topSample, bottomSample, 128);
-            }
-        }
-    }
 
     /// <summary>
     /// Paints one region of the desktop (full-buffer coordinates; the

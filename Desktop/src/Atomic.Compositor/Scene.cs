@@ -56,8 +56,7 @@ public sealed class Scene
     private int _dashboardOpacity;
     private long _lastTransitionTick;
     private byte[] _dashboardLayer = [];
-    private bool _dashboardWasOpen;
-    private bool _dashboardLayerNeedsFrame;
+    private (Dashboard Owner, int Opening, (int Width, int Height, int Scale) Size)? _dashboardBackdrop;
     private long _dashboardRevision;
     private long _dashboardLayerRevision;
     private long _lastDashboardPaint;
@@ -1220,11 +1219,6 @@ public sealed class Scene
         _lastTransitionTick = now;
         var dock = _dockSlide.Advance(now, shell.DockVisible, dockDuration);
         var dashboardOpen = shell.Dashboard.IsOpen;
-        if (dashboardOpen != _dashboardWasOpen)
-        {
-            _dashboardWasOpen = dashboardOpen;
-            _dashboardLayerNeedsFrame = dashboardOpen;
-        }
         var dashboard = _dashboardFade.Advance(now, dashboardOpen, dashboardOpen ? DashboardOpenMilliseconds : dashboardCloseDuration);
         var offset = (int)Math.Round((1 - dock) * heightOfBar);
         var opacity = (int)Math.Round(dashboard * 256);
@@ -1300,18 +1294,31 @@ public sealed class Scene
             : new RenderCost(region.Area, 0, 0);
         if (dashboard is not null && shell is not null)
         {
+            var backdrop = (dashboard, dashboard.Opening, dashboardSize);
+            var captureBackdrop = dashboardOpen && _dashboardBackdrop != backdrop;
+            if (captureBackdrop)
+            {
+                // Compose the whole output before the dashboard and its shell chrome.
+                var full = DamageRect.For(width, height);
+                var scene = GlassBackdrop(stride, height);
+                var captureCost = RenderWindows(scene, width, height, stride, scale, full);
+                dashboard.CaptureBackdrop(scene, width, height, stride, scale);
+                _dashboardBackdrop = backdrop;
+                cost = new RenderCost(cost.BackgroundPixels + captureCost.BackgroundPixels,
+                    cost.SurfacePixels + captureCost.SurfacePixels, Math.Max(cost.Surfaces, captureCost.Surfaces));
+            }
+
             if (AnimateShell)
             {
                 var dashboardStride = width * 4;
                 var revision = Interlocked.Read(ref _dashboardRevision);
-                if (dashboardOpen && (_dashboardLayerNeedsFrame || _dashboardLayerSize != dashboardSize))
+                if (captureBackdrop)
                 {
                     if (_dashboardLayerSize != dashboardSize)
                     {
                         _dashboardLayer = GC.AllocateUninitializedArray<byte>(checked(dashboardStride * height));
                         _dashboardLayerSize = dashboardSize;
                     }
-                    _dashboardLayerNeedsFrame = false;
                     dashboard.Draw(_dashboardLayer, width, height, dashboardStride, scale, DamageRect.For(width, height),
                         shell.Settings, pointer);
                     _dashboardLayerRevision = revision;
@@ -1518,28 +1525,33 @@ public sealed class Scene
 
         // Neighbours outside the damage may still contain the previous frame's
         // shell or cursor. Paint the required slice of the raw scene separately.
-        var length = checked(stride * height);
-        if (_glassBackdrop.Length < length)
-        {
-            _glassBackdrop = GC.AllocateUninitializedArray<byte>(length);
-        }
-
+        var backdrop = GlassBackdrop(stride, height);
         var cost = dashboardWeight < 256
-            ? RenderWindows(_glassBackdrop, width, height, stride, scale, sample)
+            ? RenderWindows(backdrop, width, height, stride, scale, sample)
             : new RenderCost(sample.Area, 0, 0);
         if (dashboardWeight > 0 && dashboard is not null)
         {
             if (AnimateShell)
             {
-                Blitter.Crossfade(_glassBackdrop, stride, _dashboardLayer, width * 4, sample, dashboardWeight);
+                Blitter.Crossfade(backdrop, stride, _dashboardLayer, width * 4, sample, dashboardWeight);
             }
             else
             {
-                dashboard.DrawBackdrop(_glassBackdrop, width, height, stride, scale, sample);
+                dashboard.DrawBackdrop(backdrop, width, height, stride, sample);
             }
         }
-        glass.Prepare(_glassBackdrop, width, height, stride, radius, area, lightAmount);
+        glass.Prepare(backdrop, width, height, stride, radius, area, lightAmount);
         return cost;
+    }
+
+    private Span<byte> GlassBackdrop(int stride, int height)
+    {
+        var length = checked(stride * height);
+        if (_glassBackdrop.Length < length)
+        {
+            _glassBackdrop = GC.AllocateUninitializedArray<byte>(length);
+        }
+        return _glassBackdrop;
     }
 
     // Render-loop scratch, reused for each damage region.

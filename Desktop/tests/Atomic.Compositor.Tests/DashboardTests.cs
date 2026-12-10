@@ -48,30 +48,22 @@ public class DashboardTests
     {
         const int width = 320, height = 240;
         const uint dark = 0xFF404040, light = 0xFFC0C0C0;
-        var wallpaper = Enumerable.Range(0, width * height).Select(index => index % 2 == 0 ? dark : light).ToArray();
-        var pixels = new uint[wallpaper.Length];
-        Background.SetWallpaper(wallpaper, width, height);
-        try
-        {
-            var dashboard = new Dashboard();
-            dashboard.DrawBackdrop(System.Runtime.InteropServices.MemoryMarshal.AsBytes(pixels.AsSpan()),
-                width, height, width * 4, scale, DamageRect.For(width, height));
+        var source = Enumerable.Range(0, width * height).Select(index => index % 2 == 0 ? dark : light).ToArray();
+        var pixels = new uint[source.Length];
+        var dashboard = new Dashboard();
+        dashboard.CaptureBackdrop(System.Runtime.InteropServices.MemoryMarshal.AsBytes(source.AsSpan()),
+            width, height, width * 4, scale);
+        dashboard.DrawBackdrop(System.Runtime.InteropServices.MemoryMarshal.AsBytes(pixels.AsSpan()),
+            width, height, width * 4, DamageRect.For(width, height));
 
-            // Vertical stripes produce the same blurred row at every height,
-            // including where a border or brighter inset used to be painted.
-            for (var y = 1; y < height; y++)
-            {
-                Assert.True(pixels.AsSpan(0, width).SequenceEqual(pixels.AsSpan(y * width, width)));
-            }
-            Assert.InRange(pixels[0], 0xFF272727u, 0xFF727272u);
-            Assert.InRange(pixels[width - 1], 0xFF272727u, 0xFF727272u);
-            // The centre averages about 128 before dimming to 60% brightness.
-            Assert.InRange(pixels[width / 2] & 0xFFu, 73u, 78u);
-        }
-        finally
+        // Each row should have the same blur, even along the screen edges.
+        for (var y = 1; y < height; y++)
         {
-            Background.ClearWallpaper();
+            Assert.True(pixels.AsSpan(0, width).SequenceEqual(pixels.AsSpan(y * width, width)));
         }
+        Assert.InRange(pixels[0], 0xFF272727u, 0xFF727272u);
+        Assert.InRange(pixels[width - 1], 0xFF272727u, 0xFF727272u);
+        Assert.InRange(pixels[width / 2] & 0xFFu, 73u, 78u);
     }
 
     [Fact]

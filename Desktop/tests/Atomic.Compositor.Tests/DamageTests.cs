@@ -740,6 +740,44 @@ public class DamageTests
         Assert.Equal(new DamageRect(0, 0, 400, 300), damage[0]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DashboardCapturesVisibleWindowsEachTimeItOpens(bool animateShell)
+    {
+        const int width = 800, height = 600, stride = width * 4;
+        using var harness = new Harness(width, height, scale: 1, animateShell);
+        var scene = harness.Scene;
+        var dashboard = new Dashboard(() => []);
+        scene.Shell = new Shell { Dashboard = dashboard };
+        var window = harness.MapWindow(170, 180, ShmFormats.Xrgb8888, alphaPattern: false);
+        window.Place(0, 40, 170, 180);
+
+        const int offset = 120 * stride + 20 * 4;
+        var pixels = new byte[stride * height];
+        var sample = new DamageRect(20, 120, 1, 1);
+        scene.RenderRegion(pixels, width, height, stride, 0, sample, includePointer: false);
+        var windowPixel = BinaryPrimitives.ReadUInt32LittleEndian(pixels.AsSpan(offset));
+
+        dashboard.Open();
+        scene.RenderRegion(pixels, width, height, stride, 1, sample, includePointer: false);
+        dashboard.DrawBackdrop(pixels, width, height, stride, sample);
+        var blurredWindow = BinaryPrimitives.ReadUInt32LittleEndian(pixels.AsSpan(offset));
+        Assert.InRange((blurredWindow >> 16) & 0xFF, 40u, 65u);
+        Assert.NotEqual(windowPixel, blurredWindow);
+
+        window.Place(300, 40, 170, 180);
+        scene.RenderRegion(pixels, width, height, stride, 2, sample, includePointer: false);
+        dashboard.DrawBackdrop(pixels, width, height, stride, sample);
+        Assert.Equal(blurredWindow, BinaryPrimitives.ReadUInt32LittleEndian(pixels.AsSpan(offset)));
+
+        dashboard.Close();
+        dashboard.Open();
+        scene.RenderRegion(pixels, width, height, stride, 3, sample, includePointer: false);
+        dashboard.DrawBackdrop(pixels, width, height, stride, sample);
+        Assert.InRange((BinaryPrimitives.ReadUInt32LittleEndian(pixels.AsSpan(offset)) >> 16) & 0xFF, 15u, 23u);
+    }
+
     [Fact]
     public void Scene_DestroyedWindowLeavesNoPixelsBehind()
     {
@@ -919,9 +957,9 @@ public class DamageTests
         private readonly List<string> _files = [];
         private readonly TestClient _client;
 
-        internal Harness(int width, int height, int scale)
+        internal Harness(int width, int height, int scale, bool animateShell = false)
         {
-            Scene = new Scene { OutputSize = (width, height), Scale = scale };
+            Scene = new Scene { OutputSize = (width, height), Scale = scale, AnimateShell = animateShell };
             var socketPath = Path.Combine(Path.GetTempPath(), $"atomic-damage-{Guid.NewGuid():N}");
             _server = new DisplayServer(socketPath, handlerFactory: new CompositorHandlerFactory(Scene));
             _server.Start();

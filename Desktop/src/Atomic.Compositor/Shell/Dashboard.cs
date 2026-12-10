@@ -82,13 +82,13 @@ internal sealed class Dashboard
     private readonly Func<DashboardApp[]> _installed;
     private readonly Func<string, int, IconImage?> _icon;
     internal DashboardWidgetModules Widgets { get; } = new();
-    private (int Width, int Height, int Scale, long Wallpaper)? _prepared;
     private readonly ConcurrentDictionary<(string Icon, int Size), Lazy<Task<IconImage?>>> _icons = [];
     private readonly SemaphoreSlim _iconLoads = new(4);
     private readonly string _appSectionsPath;
     private volatile DashboardAppCatalog _appCatalog = new(null, []);
     private volatile DashboardAppGrid? _appGrid;
     private volatile bool _open;
+    private int _opening;
     // A negative value reserves the modal slot while the helper starts.
     private int _dialogProcess;
     private volatile DashboardPage _page;
@@ -120,6 +120,7 @@ internal sealed class Dashboard
     internal DashboardUpdates Updates { get; }
     internal Action? Dirty { get; set; }
     internal bool IsOpen => _open;
+    internal int Opening => Volatile.Read(ref _opening);
     internal int DialogProcess => Volatile.Read(ref _dialogProcess);
     internal bool TryBeginDialog() => Interlocked.CompareExchange(ref _dialogProcess, -1, 0) == 0;
     internal void SetDialogProcess(int pid)
@@ -145,7 +146,11 @@ internal sealed class Dashboard
         _settingsScroll = 0;
         _menu = null;
         _page = page;
-        _open = true;
+        if (!_open)
+        {
+            Interlocked.Increment(ref _opening);
+            _open = true;
+        }
         Weather.Refresh();
         Updates.Refresh();
         RefreshApps();
@@ -440,36 +445,48 @@ internal sealed class Dashboard
         return previous != _settingsScroll;
     }
 
-    internal void DrawBackdrop(Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect damage)
+    internal void CaptureBackdrop(ReadOnlySpan<byte> pixels, int width, int height, int stride, int scale)
     {
-        var key = (width, height, scale, Background.Version);
-        if (_prepared != key)
+        var length = checked(width * height * 4);
+        if (_backdrop.Length != length)
         {
-            var length = checked(width * height * 4);
-            if (_backdrop.Length != length)
-            {
-                _backdrop = GC.AllocateUninitializedArray<byte>(length);
-            }
-            // A blurred backdrop has no fine detail to retain. Work below
-            // logical resolution so the first Dashboard frame is quick at 4K.
-            var factor = 2 * scale;
-            var smallWidth = (width + factor - 1) / factor;
-            var smallHeight = (height + factor - 1) / factor;
-            var samples = new uint[smallWidth * smallHeight];
-            Background.RenderReduced(samples, width, height, factor);
-            var small = MemoryMarshal.AsBytes(samples.AsSpan());
-            new FrostedGlass(tinted: false).BlurBackdrop(small, smallWidth, smallHeight, radius: 5, dimming: 102);
-            Blitter.Blit(_backdrop, width, height, width * 4, small, smallWidth, smallHeight, smallWidth * 4,
-                ShmFormats.Xrgb8888, 0, 0, width, height);
-            _prepared = key;
+            _backdrop = GC.AllocateUninitializedArray<byte>(length);
         }
-        Blitter.Copy(pixels, width, height, stride, _backdrop, width, height, 0, 0, damage);
+
+        // Blur below logical resolution to keep the opening frame quick at 4K.
+        var factor = 2 * scale;
+        var smallWidth = (width + factor - 1) / factor;
+        var smallHeight = (height + factor - 1) / factor;
+        var samples = new uint[smallWidth * smallHeight];
+        var source = MemoryMarshal.Cast<byte, uint>(pixels);
+        var rowStride = stride / 4;
+        for (var y = 0; y < smallHeight; y++)
+        {
+            var top = y * factor * rowStride;
+            var bottom = Math.Min(y * factor + factor - 1, height - 1) * rowStride;
+            for (var x = 0; x < smallWidth; x++)
+            {
+                var left = x * factor;
+                var right = Math.Min(left + factor - 1, width - 1);
+                var topSample = Blitter.MixOpaque(source[top + left], source[top + right], 128);
+                var bottomSample = Blitter.MixOpaque(source[bottom + left], source[bottom + right], 128);
+                samples[y * smallWidth + x] = Blitter.MixOpaque(topSample, bottomSample, 128);
+            }
+        }
+
+        var small = MemoryMarshal.AsBytes(samples.AsSpan());
+        new FrostedGlass(tinted: false).BlurBackdrop(small, smallWidth, smallHeight, radius: 5, dimming: 102);
+        Blitter.Blit(_backdrop, width, height, width * 4, small, smallWidth, smallHeight, smallWidth * 4,
+            ShmFormats.Xrgb8888, 0, 0, width, height);
     }
+
+    internal void DrawBackdrop(Span<byte> pixels, int width, int height, int stride, in DamageRect damage) =>
+        Blitter.Copy(pixels, width, height, stride, _backdrop, width, height, 0, 0, damage);
 
     internal void Draw(Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect damage,
         ISettingsPanel settings, (int X, int Y)? pointer)
     {
-        DrawBackdrop(pixels, width, height, stride, scale, damage);
+        DrawBackdrop(pixels, width, height, stride, damage);
         var layout = DashboardLayout.Create(width / scale, height / scale);
         DashboardPower.Draw(pixels, stride, scale, layout, height / scale, damage, pointer);
         if (!damage.Intersects(layout.Glass.ToDamage(scale)))
