@@ -76,15 +76,18 @@ internal sealed class TaskbarIcons(IReadOnlyList<string>? dataRoots = null, Acti
         var path = IconResolver.Resolve(entry?.Icon, roots) ?? IconResolver.Resolve(name, roots);
         if (path is null && desktop is null)
         {
-            entry = FindByWindowClass(name, desktopId, directories);
+            entry = FindByDesktopMetadata(name, desktopId, directories);
             path = IconResolver.Resolve(entry?.Icon, roots);
         }
 
         return path is null ? null : IconLoader.Load(path, size);
     }
 
-    private static DesktopEntry? FindByWindowClass(string appId, string desktopId, IReadOnlyList<string> directories)
+    private static DesktopEntry? FindByDesktopMetadata(string appId, string desktopId, IReadOnlyList<string> directories)
     {
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        DesktopEntry? nameMatch = null;
+        var ambiguousName = false;
         foreach (var directory in directories)
         {
             try
@@ -92,10 +95,24 @@ internal sealed class TaskbarIcons(IReadOnlyList<string>? dataRoots = null, Acti
                 foreach (var file in Directory.EnumerateFiles(directory, "*.desktop"))
                 {
                     var entry = DesktopEntry.ParseFile(file);
-                    if (entry is not null && (entry.Id.Equals(desktopId, StringComparison.OrdinalIgnoreCase) ||
-                        entry.StartupWMClass.Equals(appId, StringComparison.OrdinalIgnoreCase)))
+                    if (entry is null || !seenIds.Add(entry.Id) || entry.Hidden)
+                    {
+                        continue;
+                    }
+
+                    if (entry.Id.Equals(desktopId, StringComparison.OrdinalIgnoreCase) ||
+                        entry.StartupWMClass.Equals(appId, StringComparison.OrdinalIgnoreCase))
                     {
                         return entry;
+                    }
+
+                    // Electron can derive its Wayland ID from the product name.
+                    // Use this fallback only when a single desktop entry matches.
+                    var nameId = string.Join("-", entry.Name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                    if (nameId.Equals(appId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ambiguousName |= nameMatch is not null;
+                        nameMatch = entry;
                     }
                 }
             }
@@ -105,6 +122,6 @@ internal sealed class TaskbarIcons(IReadOnlyList<string>? dataRoots = null, Acti
             }
         }
 
-        return null;
+        return ambiguousName ? null : nameMatch;
     }
 }

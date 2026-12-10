@@ -43,6 +43,7 @@ install_js() {
 
 register_launcher() {
     local id="$1" label="$2" icon="$3" argv="${4:-}" mime="${5:-}"
+    local window_class="${6:-$id}"
     cat > "$system/applications/$id.desktop" <<ENTRY
 [Desktop Entry]
 Type=Application
@@ -51,7 +52,7 @@ Exec=$install_root/bin/$id${argv:+ $argv}
 TryExec=$install_root/bin/$id
 Icon=$install_root/Applications/$icon
 Terminal=false
-StartupWMClass=$id
+StartupWMClass=$window_class
 ENTRY
     if [[ -n "$mime" ]]; then
         printf 'MimeType=%s\n' "$mime" >> "$system/applications/$id.desktop"
@@ -61,6 +62,7 @@ ENTRY
 
 build_electron_app() {
     local app="$1" id="$2" icon="$3" backend="${4:-}"
+    local window_class="${5:-$id}"
     local src="$applications/$app" dst="$release/Applications/$1" label locked
     label="$(node -p 'require(process.argv[1]).productName' "$src/package.json")"
     printf '\nBuilding %s\n' "$label"
@@ -93,7 +95,7 @@ build_electron_app() {
 #!/usr/bin/env bash
 set -euo pipefail
 root="\$(cd -- "\$(dirname -- "\${BASH_SOURCE[0]}")/.." && pwd -P)"
-flags=(--class=$id)
+flags=(--class=$window_class)
 if [[ -n "\${WAYLAND_DISPLAY:-}" ]]; then flags+=(--ozone-platform=wayland); fi
 LAUNCH
     if [[ "$app" == Slicer ]]; then
@@ -110,16 +112,17 @@ LAUNCH
     chmod 755 "$release/bin/$id"
 
     if [[ "$id" == swarm ]]; then
-        register_launcher "$id" "$label" "$app/$icon" '%U' 'application/x-bittorrent;x-scheme-handler/magnet;'
+        register_launcher "$id" "$label" "$app/$icon" '%U' 'application/x-bittorrent;x-scheme-handler/magnet;' "$window_class"
     else
-        register_launcher "$id" "$label" "$app/$icon"
+        register_launcher "$id" "$label" "$app/$icon" '' '' "$window_class"
     fi
 }
 
 build_electron_app Slicer atomic-slicer desktop/atomic-slicer.png
 "$repo/scripts/install-slicer-profile.sh" "$release/Applications/Slicer/cura"
 build_electron_app AudioStudio audio-studio desktop/audio-studio.png AudioStudio.Backend
-build_electron_app HomeTheatre home-theatre desktop/home-theatre.png HomeTheatre.Backend
+# Electron advertises this product-name ID on Wayland. Keep the desktop ID for existing pins.
+build_electron_app HomeTheatre home-theatre desktop/home-theatre.png HomeTheatre.Backend atomic-videos
 build_electron_app Swarm swarm desktop/swarm.png Swarm.Backend
 install_js Katana/Katana.Web/UI
 build_electron_app Katana/Katana.Desktop katana katana.png

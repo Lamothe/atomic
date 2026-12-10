@@ -153,6 +153,7 @@ public class ShellChromeTests
     [Theory]
     [InlineData("org.example.AtomicIcon")]
     [InlineData("atomic-icon-class")]
+    [InlineData("icon-test")]
     public void Draw_UsesTheDesktopEntryIconForAnUnpinnedWindow(string appId)
     {
         Assert.True(IconLoader.Available, "gdk-pixbuf is required for the icon rendering test");
