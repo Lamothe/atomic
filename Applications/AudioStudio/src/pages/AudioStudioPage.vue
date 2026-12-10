@@ -762,10 +762,14 @@ const contextSplit = ref<{ clipId: string; position: number } | null>(null);
 function canSplit(clip: Clip, position: number): boolean {
   return position > clip.start && position < clip.start + clip.duration;
 }
+const canDeleteFromMenu = computed(() => {
+  const clip = selection.value?.clip;
+  return !locked.value && !!clip && contextSplit.value?.clipId === clip.id;
+});
 const canSplitFromMenu = computed(() => {
   const clip = selection.value?.clip;
-  const split = contextSplit.value;
-  return !locked.value && !!clip && split?.clipId === clip.id && canSplit(clip, split.position);
+  const target = contextSplit.value;
+  return canDeleteFromMenu.value && !!clip && !!target && canSplit(clip, target.position);
 });
 async function showClipMenu(event: MouseEvent, clip: Clip): Promise<void> {
   const menu = clipMenu.value;
@@ -786,6 +790,10 @@ async function showClipMenu(event: MouseEvent, clip: Clip): Promise<void> {
 function splitFromMenu(): void {
   const target = contextSplit.value;
   if (target && canSplitFromMenu.value) split(target.position);
+  clipMenu.value?.hidePopover();
+}
+function deleteFromMenu(): void {
+  if (canDeleteFromMenu.value) deleteClip();
   clipMenu.value?.hidePopover();
 }
 function split(position = playhead.value): void {
@@ -1549,6 +1557,7 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
     </dialog>
     <div ref="clipMenu" class="clip-context-menu" popover tabindex="-1">
       <button type="button" class="btn" :disabled="!canSplitFromMenu" @click="splitFromMenu">Split track</button>
+      <button type="button" class="btn btn-danger" :disabled="!canDeleteFromMenu" @click="deleteFromMenu">Delete clip</button>
     </div>
     <dialog ref="metronomeDialog"
             class="project-dialog metronome-dialog"
