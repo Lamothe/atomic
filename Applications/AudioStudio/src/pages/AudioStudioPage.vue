@@ -2271,8 +2271,31 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
 .audio-studio .clip-editor-controls input { width: 100%; min-width: 0; box-sizing: border-box; }
 .clip-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .audio-studio .clip-editor-actions .btn-danger { color: #f5a5a5; border-color: #ee777738; }
-.clip-context-menu { position: fixed; inset: auto; margin: 0; padding: 4px; border: 1px solid #526761; border-radius: 6px; background: #202a26; }
-.clip-context-menu .btn { width: 100%; text-align: left; }
+.clip-context-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  min-inline-size: 176px;
+  border: 1px solid #526761;
+  border-radius: 12px;
+  background: #202a26;
+  box-shadow: 0 6px 18px #0005;
+}
+.clip-context-menu:popover-open { display: grid; gap: 2px; }
+.audio-studio .clip-context-menu .btn {
+  justify-content: flex-start;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+}
+.audio-studio .clip-context-menu .btn:hover:not(:disabled) { background: #ffffff12; }
+.audio-studio .clip-context-menu .btn:focus-visible {
+  background: #91f0dd26;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
 .clip-actions { position: absolute; top: 3px; right: 3px; display: flex; gap: 2px; }
 .clip-actions button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 4px; color: #b1f1e4; background: #142d28; cursor: pointer; }
 .clip-actions .material-symbols-outlined { font-size: 16px; }
