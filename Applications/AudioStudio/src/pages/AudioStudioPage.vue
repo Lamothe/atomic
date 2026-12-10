@@ -10,6 +10,7 @@ import { captureFinished, captureSources, listProjects, readAsset, readCaptureMi
 import { assetIds, clipCount, MAX_CLIPS, MAX_SECONDS, MAX_TRACKS, requireAudioSize, requireClipSpace, requireTrackSpace } from '../modules/audio-studio/limits';
 import { applyOperations } from '../modules/audio-studio/commands';
 import { clipLanes, nextClipPosition } from '../modules/audio-studio/arrangement';
+import { mergeClips } from '../modules/audio-studio/merge';
 import { deleteDraft, readDraft, writeDraft } from '../modules/audio-studio/draft';
 const project = ref<Project>(newProject());
 const metronome = computed(() => project.value.metronome ?? defaultMetronome());
@@ -152,6 +153,28 @@ let nativePollTimer = 0;
 const autoCompensation = ref(true);
 const latency = ref<RecordingLatency | null>(null);
 const compensation = ref(0); const zoom = ref(32); const selectedClip = ref('');
+const selectedClipIds = ref(new Set<string>());
+function selectClip(id = ''): void {
+  selectedClip.value = id;
+  selectedClipIds.value = new Set(id ? [id] : []);
+}
+function toggleClip(id: string): void {
+  if (locked.value || drag) return;
+  const ids = selectedClipIds.value;
+  if (ids.delete(id)) {
+    if (selectedClip.value === id) selectedClip.value = [...ids].at(-1) ?? '';
+  } else {
+    ids.add(id);
+    selectedClip.value = id;
+  }
+}
+function additiveClipSelection(event: MouseEvent): boolean {
+  return event.shiftKey || event.ctrlKey || event.metaKey;
+}
+function clickClip(event: MouseEvent, id: string): void {
+  if (additiveClipSelection(event)) toggleClip(id);
+  else selectClip(id);
+}
 const MIN_ZOOM = 8; const MAX_ZOOM = 4000; const ZOOM_FACTOR = 1.2;
 const importElement = ref<HTMLInputElement | null>(null);
 const undoStack = ref<Project[]>([]); const redoStack = ref<Project[]>([]);
@@ -302,7 +325,9 @@ function checkpoint(): void {
 function edit(work: () => void): void { if (locked.value) return; checkpoint(); work(); }
 function reconcileSelection(): void {
   if (!project.value.tracks.some(track => track.id === armedTrack.value)) armedTrack.value = project.value.tracks[0]?.id ?? '';
-  if (!project.value.tracks.some(track => track.clips.some(clip => clip.id === selectedClip.value))) selectedClip.value = '';
+  const ids = new Set(project.value.tracks.flatMap(track => track.clips.map(clip => clip.id)));
+  selectedClipIds.value = new Set([...selectedClipIds.value].filter(id => ids.has(id)));
+  if (!ids.has(selectedClip.value)) selectedClip.value = [...selectedClipIds.value].at(-1) ?? '';
 }
 function history(redo: boolean): void {
   if (locked.value) return;
@@ -524,7 +549,7 @@ async function hydrate(next: Project, useLocal = true): Promise<void> {
   assets.clear(); loaded.forEach((buffer, id) => assets.set(id, buffer));
   clipDialog.value?.close(); copiedClip = null;
   stopClickPreview();
-  cancelDrag(); project.value = next; armedTrack.value = next.tracks[0]?.id ?? ''; selectedClip.value = ''; playhead.value = 0;
+  cancelDrag(); project.value = next; armedTrack.value = next.tracks[0]?.id ?? ''; selectClip(); playhead.value = 0;
   undoStack.value = []; redoStack.value = [];
   trackChannels.value = {};
 }
@@ -759,6 +784,13 @@ function changeClip(field: 'start' | 'offset' | 'duration', event: Event): void 
 }
 const clipMenu = ref<HTMLElement | null>(null);
 const contextSplit = ref<{ clipId: string; position: number } | null>(null);
+const mergeSelection = computed(() => {
+  const selected = selection.value;
+  const ids = selectedClipIds.value;
+  if (!selected || ids.size < 2) return null;
+  const clips = selected.track.clips.filter(clip => ids.has(clip.id));
+  return clips.length === ids.size ? { track: selected.track, clips } : null;
+});
 function canSplit(clip: Clip, position: number): boolean {
   return position > clip.start && position < clip.start + clip.duration;
 }
@@ -776,7 +808,8 @@ async function showClipMenu(event: MouseEvent, clip: Clip): Promise<void> {
   if (locked.value || drag || timelinePan || !menu) return;
   const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
   const mouse = event.button === 2;
-  selectedClip.value = clip.id;
+  if (selectedClipIds.value.has(clip.id)) selectedClip.value = clip.id;
+  else selectClip(clip.id);
   contextSplit.value = { clipId: clip.id, position: mouse ? clip.start + (event.clientX - bounds.left) / zoom.value : playhead.value };
   await nextTick();
   if (disposed || locked.value || contextSplit.value?.clipId !== clip.id) return;
@@ -796,6 +829,25 @@ function deleteFromMenu(): void {
   if (canDeleteFromMenu.value) deleteClip();
   clipMenu.value?.hidePopover();
 }
+async function mergeFromMenu(): Promise<void> {
+  const selected = mergeSelection.value;
+  const id = selectedClip.value;
+  if (!canDeleteFromMenu.value || !selected) return;
+  clipMenu.value?.hidePopover();
+  cancelDrag();
+  await action(async () => {
+    const { clip, asset } = await mergeClips(selected.clips, id, assets, memoryBytes());
+    if (disposed) return;
+    checkpoint();
+    if (asset) {
+      assets.set(clip.assetId, asset.buffer);
+      localAssets.set(clip.assetId, asset.bytes);
+    }
+    const mergedIds = new Set(selected.clips.map(item => item.id));
+    selected.track.clips = selected.track.clips.flatMap(item => item.id === id ? [clip] : mergedIds.has(item.id) ? [] : [item]);
+    selectClip(id);
+  });
+}
 function split(position = playhead.value): void {
   const selected = selection.value;
   if (locked.value || !selected || !canSplit(selected.clip, position)) return;
@@ -808,15 +860,19 @@ function duplicate(): void {
   const selected = selection.value; if (!selected) return;
   const start = nextClipPosition(selected.track.clips, selected.clip.start + selected.clip.duration, selected.clip.duration);
   try { requireClipSpace(project.value); if (start + selected.clip.duration > MAX_SECONDS) throw new Error('The duplicate would exceed the 20-minute timeline.'); } catch (caught) { error.value = message(caught); return; }
-  edit(() => { const clip = { ...selected.clip, id: crypto.randomUUID(), start }; selected.track.clips.push(clip); selectedClip.value = clip.id; });
+  edit(() => { const clip = { ...selected.clip, id: crypto.randomUUID(), start }; selected.track.clips.push(clip); selectClip(clip.id); });
 }
-function openClipEditor(clip: Clip): void { selectedClip.value = clip.id; if (!locked.value) clipDialog.value?.showModal(); }
+function openClipEditor(clip: Clip): void { selectClip(clip.id); if (!locked.value) clipDialog.value?.showModal(); }
 function clipKeys(event: KeyboardEvent): void {
   const target = event.target as HTMLElement | null;
   if (event.defaultPrevented || locked.value || clipMenu.value?.matches(':popover-open') || clipDialog.value?.open || projectDialog.value?.open || metronomeDialog.value?.open || inputDialog.value?.open || outputDialog.value?.open || eqDialog.value?.open || trackToRemove.value || removeTrackDialog.value?.open) return;
   // Body receives keys after clicking non-focusable timeline areas. Other shell controls keep their own keys.
   if (target && studioElement.value && !studioElement.value.contains(target) && target.tagName !== 'BODY' && target.tagName !== 'HTML') return;
   if (target?.isContentEditable || target?.closest?.('dialog[open], [role="dialog"], [aria-modal="true"], textarea, input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"])')) return;
+  const focusedClipId = target?.closest<HTMLElement>('.clip')?.dataset.clipId;
+  const editsFocusedClip = ['ArrowLeft', 'ArrowRight', 'Delete', 'Backspace'].includes(event.key) ||
+    ((event.ctrlKey || event.metaKey) && ['c', 'x', 'v'].includes(event.key.toLowerCase()));
+  if (focusedClipId && editsFocusedClip && focusedClipId !== selectedClip.value) selectClip(focusedClipId);
   if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 'z' || event.key.toLowerCase() === 'y')) {
     history(event.key.toLowerCase() === 'y' || event.shiftKey); event.preventDefault();
   } else if ((event.ctrlKey || event.metaKey) && ['c', 'x'].includes(event.key.toLowerCase()) && selection.value) {
@@ -835,7 +891,7 @@ function clipKeys(event: KeyboardEvent): void {
     if (start + copiedClip.clip.duration > MAX_SECONDS) { error.value = 'The pasted clip would exceed the 20-minute timeline.'; event.preventDefault(); return; }
     const clip = { ...copiedClip.clip, id: crypto.randomUUID(), start };
     cancelDrag();
-    edit(() => { track.clips.push(clip); selectedClip.value = clip.id; playhead.value = clip.start + clip.duration; });
+    edit(() => { track.clips.push(clip); selectClip(clip.id); playhead.value = clip.start + clip.duration; });
     event.preventDefault();
   } else if (!event.ctrlKey && !event.metaKey && !event.altKey && selection.value &&
       (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
@@ -845,11 +901,15 @@ function clipKeys(event: KeyboardEvent): void {
     event.preventDefault();
   } else if ((event.key === 'Delete' || event.key === 'Backspace') && selection.value) { deleteClip(); event.preventDefault(); }
 }
-function deleteClip(): void { const selected = selection.value; if (selected) edit(() => { selected.track.clips = selected.track.clips.filter(clip => clip.id !== selected.clip.id); selectedClip.value = ''; clipDialog.value?.close(); }); }
+function deleteClip(): void { const selected = selection.value; if (selected) edit(() => { selected.track.clips = selected.track.clips.filter(clip => clip.id !== selected.clip.id); reconcileSelection(); clipDialog.value?.close(); }); }
 let drag: { clip: Clip; original: Clip; x: number; zoom: number; pointerId: number; target: HTMLElement; mode: 'move' | 'left' | 'right'; snapStep: number; snap: boolean; changed: boolean } | null = null;
 function startDrag(event: PointerEvent, clip: Clip, mode: 'move' | 'left' | 'right' = 'move'): void {
   if (event.button !== 0 || timelinePan) return;
-  selectedClip.value = clip.id;
+  if (additiveClipSelection(event)) {
+    event.preventDefault();
+    return;
+  }
+  selectClip(clip.id);
   if (locked.value || drag) return;
   if (mode !== 'move' && !assets.has(clip.assetId)) return;
   drag = { clip, original: { ...clip }, x: event.clientX, zoom: zoom.value, pointerId: event.pointerId, target: event.currentTarget as HTMLElement, mode, snapStep: snapSeconds.value, snap: snapEnabled.value, changed: false };
@@ -1448,28 +1508,31 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
                  :style="{ height: trackHeight(track) }"
             >
               <div class="track-lane"
+                   @click.self="selectClip()"
                    :style="{ width: `${timelineWidth}px`, backgroundImage: gridBackground }"
               >
                 <div v-for="clip in track.clips"
                      :key="clip.id"
                      class="clip"
-                     :class="{ selected: clip.id === selectedClip }"
+                     :data-clip-id="clip.id"
+                     :class="{ selected: selectedClipIds.has(clip.id) }"
                      :style="{ left: `${clip.start * zoom}px`, width: `${clip.duration * zoom}px`, ...clipInsets(track, clip) }"
                      role="group"
                      tabindex="0"
-                     :aria-label="`${track.name} clip at ${time(clip.start)}${(trackLayouts.get(track.id)?.count ?? 1) > 1 ? ', separate clip lanes on track' : ''}`"
-                     aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight"
-                     title="Drag to move. Hold Alt to bypass snap. Left and Right move by 1 ms, or 10 ms with Shift."
-                     @focusin="selectedClip = clip.id"
+                     :aria-label="`${track.name} clip at ${time(clip.start)}${(trackLayouts.get(track.id)?.count ?? 1) > 1 ? ', separate clip lanes on track' : ''}${selectedClipIds.has(clip.id) ? ', selected' : ''}`"
+                     aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Space"
+                     title="Drag to move. Shift-click or press Space to toggle selection. Hold Alt to bypass snap."
+                     @focusin="!selectedClipIds.size && selectClip(clip.id)"
+                     @keydown.space.self.prevent="!$event.repeat && toggleClip(clip.id)"
                      @keydown.enter.self.prevent="openClipEditor(clip)"
-                     @dblclick="openClipEditor(clip)"
+                     @dblclick="!additiveClipSelection($event) && openClipEditor(clip)"
                      @contextmenu.prevent="showClipMenu($event, clip)"
                      @pointerdown="startDrag($event, clip)"
                      @pointermove="moveDrag"
                      @pointerup="endDrag"
                      @pointercancel="endDrag"
                      @lostpointercapture="endDrag"
-                     @click="selectedClip = clip.id"
+                     @click="clickClip($event, clip.id)"
                 >
                   <button v-for="edge in (['left', 'right'] as const)"
                           :key="edge"
@@ -1505,7 +1568,7 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
                             :disabled="locked"
                             aria-label="Delete clip"
                             title="Delete clip"
-                            @click.stop="selectedClip = clip.id; deleteClip()"
+                            @click.stop="selectClip(clip.id); deleteClip()"
                     >
                       <span class="material-symbols-outlined"
                             aria-hidden="true"
@@ -1557,6 +1620,12 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
     </dialog>
     <div ref="clipMenu" class="clip-context-menu" popover tabindex="-1">
       <button type="button" class="btn" :disabled="!canSplitFromMenu" @click="splitFromMenu">Split track</button>
+      <button type="button"
+              class="btn"
+              :disabled="!canDeleteFromMenu || !mergeSelection"
+              :title="selectedClipIds.size < 2 ? 'Select at least two clips' : !mergeSelection ? 'Select clips on the same track' : undefined"
+              @click="mergeFromMenu"
+      >Merge selected clips</button>
       <button type="button" class="btn btn-danger" :disabled="!canDeleteFromMenu" @click="deleteFromMenu">Delete clip</button>
     </div>
     <dialog ref="metronomeDialog"

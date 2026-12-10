@@ -25,21 +25,27 @@ export const splitClip = (clip: Clip, position: number, id: string): Clip[] => {
   if (length <= 0 || length >= clip.duration) return [clip];
   return [{ ...clip, duration: length }, { ...clip, id, start: position, offset: clip.offset + length, duration: clip.duration - length }];
 };
-/** PCM16 WAV, interleaved channels. Works with AudioBuffer and test fixtures. */
-export function encodeWav(buffer: Pick<AudioBuffer, 'numberOfChannels' | 'length' | 'sampleRate' | 'getChannelData'>): ArrayBuffer {
+/** Interleaved WAV. Float encoding preserves peaks above full scale in merged clips. */
+export function encodeWav(buffer: Pick<AudioBuffer, 'numberOfChannels' | 'length' | 'sampleRate' | 'getChannelData'>, float = false): ArrayBuffer {
   const channels = buffer.numberOfChannels;
-  const size = buffer.length * channels * 2;
+  const sampleBytes = float ? 4 : 2;
+  const size = buffer.length * channels * sampleBytes;
   const bytes = new ArrayBuffer(44 + size);
   const view = new DataView(bytes);
   const text = (offset: number, value: string): void => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
   text(0, 'RIFF'); view.setUint32(4, 36 + size, true); text(8, 'WAVE'); text(12, 'fmt ');
-  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, channels, true);
-  view.setUint32(24, buffer.sampleRate, true); view.setUint32(28, buffer.sampleRate * channels * 2, true);
-  view.setUint16(32, channels * 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, size, true);
+  view.setUint32(16, 16, true); view.setUint16(20, float ? 3 : 1, true); view.setUint16(22, channels, true);
+  view.setUint32(24, buffer.sampleRate, true); view.setUint32(28, buffer.sampleRate * channels * sampleBytes, true);
+  view.setUint16(32, channels * sampleBytes, true); view.setUint16(34, sampleBytes * 8, true); text(36, 'data'); view.setUint32(40, size, true);
   const data = Array.from({ length: channels }, (_, i) => buffer.getChannelData(i));
   for (let frame = 0; frame < buffer.length; frame++) for (let channel = 0; channel < channels; channel++) {
-    const value = Math.max(-1, Math.min(1, data[channel][frame]));
-    view.setInt16(44 + (frame * channels + channel) * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true);
+    const offset = 44 + (frame * channels + channel) * sampleBytes;
+    const sample = data[channel][frame];
+    if (float) view.setFloat32(offset, sample, true);
+    else {
+      const value = Math.max(-1, Math.min(1, sample));
+      view.setInt16(offset, Math.round(value * (value < 0 ? 32768 : 32767)), true);
+    }
   }
   return bytes;
 }
