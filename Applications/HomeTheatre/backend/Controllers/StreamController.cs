@@ -246,12 +246,57 @@ public class StreamController(
         try
         {
             var info = await probe.ProbeAsync(full, cancellationToken);
-            return Ok(info);
+            return Ok(info with { ExternalSubtitles = FindExternalSubtitles(full).Keys.ToArray() });
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Probe failed for {path}", full);
             return StatusCode(500, new { error = "Probe failed" });
+        }
+    }
+
+    private static SortedDictionary<string, string> FindExternalSubtitles(string video)
+    {
+        var tracks = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        if (!MediaLibraryService.IsVideoFile(video))
+            return tracks;
+
+        var folder = Path.GetDirectoryName(video)!;
+        var stem = Path.GetFileNameWithoutExtension(video);
+        var siblings = SafeEnumerate(folder, directories: false);
+        var singleVideo = siblings.Count(MediaLibraryService.IsVideoFile) == 1;
+
+        AddTracks(siblings, singleVideo);
+        foreach (var subs in SafeEnumerate(folder, directories: true))
+        {
+            if (!Path.GetFileName(subs).Equals("subs", StringComparison.OrdinalIgnoreCase)
+                || new DirectoryInfo(subs).LinkTarget is not null)
+                continue;
+
+            AddTracks(SafeEnumerate(subs, directories: false), singleVideo);
+            foreach (var group in SafeEnumerate(subs, directories: true))
+            {
+                if (Path.GetFileName(group).Equals(stem, StringComparison.OrdinalIgnoreCase)
+                    && new DirectoryInfo(group).LinkTarget is null)
+                    AddTracks(SafeEnumerate(group, directories: false), allowAnyName: true);
+            }
+        }
+
+        return tracks;
+
+        void AddTracks(IEnumerable<string> files, bool allowAnyName)
+        {
+            foreach (var file in files)
+            {
+                if (!Path.GetExtension(file).Equals(".srt", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var name = Path.GetFileNameWithoutExtension(file);
+                if ((allowAnyName || name.Equals(stem, StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith(stem + ".", StringComparison.OrdinalIgnoreCase))
+                    && new FileInfo(file).LinkTarget is null)
+                    tracks.Add(Path.GetRelativePath(folder, file), file);
+            }
         }
     }
 
@@ -265,12 +310,18 @@ public class StreamController(
 
         try
         {
+            string? externalPath = null;
+            if (req.ExternalSubtitle is not null
+                && !FindExternalSubtitles(full).TryGetValue(req.ExternalSubtitle, out externalPath))
+                return NotFound(new { error = "Subtitle file not found for this video" });
+
             var resp = await streamService.StartAsync(
                 full,
                 req.AudioStreamIndex,
                 req.SubtitleStreamIndex,
                 req.StartTimeSeconds,
-                cancellationToken);
+                cancellationToken,
+                externalPath);
             return Ok(resp);
         }
         catch (Exception ex)

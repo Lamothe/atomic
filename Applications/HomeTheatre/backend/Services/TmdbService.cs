@@ -1,3 +1,4 @@
+using System.Globalization;
 using Atomic.HomeTheatre.Models;
 using Microsoft.Extensions.Options;
 
@@ -34,7 +35,13 @@ public class TmdbService(
             : $"https://api.themoviedb.org/3/search/movie?api_key={options.Value.TmdbApiKey}&query={Uri.EscapeDataString(title)}";
 
         var searchResponse = await httpClient.GetFromJsonAsync<TmdbSearchResponse>(searchUrl);
-        var posterPath = searchResponse?.Results?.FirstOrDefault()?.PosterPath;
+        var posterPath = searchResponse?.Results?.FirstOrDefault(movie =>
+            !string.IsNullOrEmpty(movie.PosterPath) &&
+            (string.Equals(movie.Title, title, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(movie.OriginalTitle, title, StringComparison.OrdinalIgnoreCase)) &&
+            (!year.HasValue ||
+             (DateOnly.TryParseExact(movie.ReleaseDate, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                  DateTimeStyles.None, out var releaseDate) && releaseDate.Year == year.Value)))?.PosterPath;
 
         if (string.IsNullOrEmpty(posterPath))
         {

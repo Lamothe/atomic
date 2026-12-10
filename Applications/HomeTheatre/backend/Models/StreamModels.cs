@@ -7,6 +7,8 @@ public record ProbeResponse(
     List<ProbeAudioStream> Audio,
     List<ProbeSubtitleStream> Subtitles)
 {
+    public IReadOnlyList<string> ExternalSubtitles { get; init; } = [];
+
     internal double StartTimeSeconds { get; init; }
 }
 
@@ -29,7 +31,7 @@ public record ProbeSubtitleStream(int Index, string Codec, string? Language, str
     public bool IsBitmap => BitmapSubtitleCodecs.Contains(Codec);
 }
 
-public record StartStreamRequest(string EncodedPath, int? AudioStreamIndex, int? SubtitleStreamIndex, double? StartTimeSeconds);
+public record StartStreamRequest(string EncodedPath, int? AudioStreamIndex, int? SubtitleStreamIndex, double? StartTimeSeconds, string? ExternalSubtitle = null);
 
 // StartOffsetSeconds is the timeline position where real content begins:
 // 0 for a full-file stream (also when burn-in subtitles or a placeholder

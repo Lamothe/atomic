@@ -16,6 +16,12 @@ public class TmdbResult
     [JsonPropertyName("title")]
     public string? Title { get; set; }
 
+    [JsonPropertyName("original_title")]
+    public string? OriginalTitle { get; set; }
+
+    [JsonPropertyName("release_date")]
+    public string? ReleaseDate { get; set; }
+
     [JsonPropertyName("name")]
     public string? Name { get; set; }
 

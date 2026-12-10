@@ -43,7 +43,7 @@
         </video>
         <header
           class="player-toolbar playback-overlay"
-          :class="{ 'is-visible': controlsActive || playbackPaused || loading || !!error }"
+          :class="{ 'is-visible': controlsActive || subtitlePickerOpen || playbackPaused || loading || !!error }"
         >
           <div class="player-heading">
             <button
@@ -74,23 +74,57 @@
                 </option>
               </select>
             </label>
-            <label class="track-field">
-              <span class="track-label">Subtitles</span>
-              <select
-                v-model="subtitleChoice"
+            <div
+              class="track-field subtitle-field"
+              @focusout="onSubtitlePickerFocusOut"
+              @keydown.esc.stop="closeSubtitlePicker(true)"
+            >
+              <span id="subtitle-picker-label" class="track-label">Subtitles</span>
+              <button
+                id="subtitle-picker-trigger"
+                ref="subtitlePickerTrigger"
+                type="button"
+                class="subtitle-trigger"
+                aria-labelledby="subtitle-picker-label subtitle-picker-value"
+                aria-controls="subtitle-picker-options"
+                :aria-expanded="subtitlePickerOpen"
                 :disabled="!probeInfo || starting"
-                @change="onTrackChange"
+                @click="subtitlePickerOpen = !subtitlePickerOpen"
               >
-                <option :value="-1">Off</option>
-                <option
-                  v-for="s in probeInfo?.subtitles ?? []"
-                  :key="s.index"
-                  :value="s.index"
+                <span id="subtitle-picker-value" :title="subtitlePickerValue">{{ subtitlePickerValue }}</span>
+                <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
+              </button>
+              <div
+                v-show="subtitlePickerOpen"
+                id="subtitle-picker-options"
+                class="subtitle-options"
+                role="group"
+                aria-labelledby="subtitle-picker-label"
+              >
+                <button type="button" :aria-pressed="subtitleChoice === -1" @click="chooseSubtitle(-1)">Off</button>
+                <button
+                  v-for="track in probeInfo?.subtitles ?? []"
+                  :key="track.index"
+                  type="button"
+                  :aria-pressed="subtitleChoice === track.index"
+                  @click="chooseSubtitle(track.index)"
                 >
-                  {{ subtitleLabel(s) }}
-                </option>
-              </select>
-            </label>
+                  {{ subtitleLabel(track) }}
+                </button>
+                <div v-if="probeInfo?.externalSubtitles?.length" role="group" aria-labelledby="subtitle-files-label">
+                  <div id="subtitle-files-label" class="subtitle-options-label">Subtitle files</div>
+                  <button
+                    v-for="file in probeInfo.externalSubtitles"
+                    :key="file"
+                    type="button"
+                    :aria-pressed="subtitleChoice === file"
+                    @click="chooseSubtitle(file)"
+                  >
+                    {{ file }}
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </header>
         <div
@@ -361,6 +395,7 @@ interface ProbeResponse {
   video: ProbeVideoStream[];
   audio: ProbeAudioStream[];
   subtitles: ProbeSubtitleStream[];
+  externalSubtitles?: string[];
 }
 interface StartStreamResponse {
   sessionId: string;
@@ -460,7 +495,9 @@ const bufferHead = ref(0);
 const bufferTarget = ref(0);
 const probeInfo = ref<ProbeResponse | null>(null);
 const audioChoice = ref<number>(-1);
-const subtitleChoice = ref<number>(-1);
+const subtitleChoice = ref<number | string>(-1);
+const subtitlePickerOpen = ref(false);
+const subtitlePickerTrigger = ref<HTMLButtonElement | null>(null);
 const sessionId = ref<string | null>(null);
 const subtitleTrackUrl = ref<string | null>(null);
 let hls: Hls | null = null;
@@ -906,9 +943,30 @@ function subtitleLabel(s: ProbeSubtitleStream): string {
 }
 
 const selectedSubtitleLabel = computed(() => {
+  if (typeof subtitleChoice.value === "string") return subtitleChoice.value;
   const selected = probeInfo.value?.subtitles.find((s) => s.index === subtitleChoice.value);
   return selected ? subtitleLabel(selected) : "Subtitles";
 });
+
+const subtitlePickerValue = computed(() => subtitleChoice.value === -1 ? "Off" : selectedSubtitleLabel.value);
+
+function closeSubtitlePicker(restoreFocus = false) {
+  if (!subtitlePickerOpen.value) return;
+  subtitlePickerOpen.value = false;
+  if (restoreFocus) subtitlePickerTrigger.value?.focus();
+}
+
+function onSubtitlePickerFocusOut(event: FocusEvent) {
+  const field = event.currentTarget as HTMLElement;
+  if (!field.contains(event.relatedTarget as Node | null)) closeSubtitlePicker();
+}
+
+function chooseSubtitle(choice: number | string) {
+  closeSubtitlePicker(true);
+  if (choice === subtitleChoice.value) return;
+  subtitleChoice.value = choice;
+  void onTrackChange();
+}
 
 function onSubtitleLoaded(event: Event) {
   // eslint-disable-next-line no-undef -- DOM type supplied by TypeScript
@@ -946,6 +1004,7 @@ function onError() {
 }
 
 function stopPlayback() {
+  closeSubtitlePicker();
   saveProgress();
   playbackVersion += 1;
   currentPath.value = "";
@@ -1034,7 +1093,9 @@ async function startStream() {
     const resp = await apiPost<StartStreamResponse>("stream/start", {
       encodedPath: currentPath.value,
       audioStreamIndex: audioChoice.value >= 0 ? audioChoice.value : null,
-      subtitleStreamIndex: subtitleChoice.value >= 0 ? subtitleChoice.value : null,
+      subtitleStreamIndex: typeof subtitleChoice.value === "number" && subtitleChoice.value >= 0
+        ? subtitleChoice.value : null,
+      externalSubtitle: typeof subtitleChoice.value === "string" ? subtitleChoice.value : null,
       // Resume by input-seeking the ffmpeg pipeline straight to the saved
       // position, so playback begins there immediately. Seeking the browser
       // into a freshly started stream instead means waiting for ffmpeg to
@@ -1818,6 +1879,7 @@ onBeforeUnmount(() => {
 }
 
 .track-bar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.5rem 0.875rem;
@@ -1836,7 +1898,8 @@ onBeforeUnmount(() => {
   text-shadow: 0 1px 4px #000;
 }
 
-.track-field select {
+.track-field select,
+.subtitle-trigger {
   width: clamp(7rem, 15vw, 12rem);
   min-height: 34px;
   background: var(--theatre-panel);
@@ -1848,9 +1911,72 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.track-field select:disabled {
+.track-field select:disabled,
+.subtitle-trigger:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.subtitle-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  text-align: left;
+}
+
+#subtitle-picker-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subtitle-trigger .material-symbols-outlined {
+  font-size: 1.125rem;
+}
+
+.subtitle-options {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  width: min(32rem, calc(100vw - 2.25rem));
+  max-height: min(23rem, 55dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--theatre-border-strong);
+  border-radius: 8px;
+  background: var(--theatre-panel);
+  box-shadow: 0 8px 24px #0008;
+}
+
+.subtitle-options button {
+  display: block;
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.subtitle-options button:hover,
+.subtitle-options button[aria-pressed="true"] {
+  background: var(--theatre-raised);
+}
+
+.subtitle-options-label {
+  margin-top: 0.25rem;
+  padding: 0.4rem 0.65rem 0.2rem;
+  color: var(--theatre-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 @media (max-width: 760px) {
@@ -1858,8 +1984,15 @@ onBeforeUnmount(() => {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .track-field select {
+  .track-field select,
+  .subtitle-trigger {
     width: clamp(7rem, 29vw, 12rem);
+  }
+
+  .subtitle-options {
+    right: auto;
+    left: 0;
+    max-width: 100%;
   }
 }
 
@@ -1913,6 +2046,10 @@ onBeforeUnmount(() => {
 .playback-overlay :is(button, select):focus-visible {
   outline: 2px solid var(--theatre-accent);
   outline-offset: 3px;
+}
+
+.subtitle-options button:focus-visible {
+  outline-offset: -3px;
 }
 
 .playback-actions button {

@@ -300,7 +300,7 @@ public class MediaLibraryService(
         return string.Join("/", segments.Select(IPathResolver.EncodeSegment));
     }
 
-    private static bool IsVideoFile(string path)
+    internal static bool IsVideoFile(string path)
     {
         var ext = Path.GetExtension(path);
         return !string.IsNullOrEmpty(ext) && VideoExts.Contains(ext);

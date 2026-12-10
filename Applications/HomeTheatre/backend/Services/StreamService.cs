@@ -8,7 +8,7 @@ namespace Atomic.HomeTheatre.Services;
 
 public interface IStreamService
 {
-    Task<StartStreamResponse> StartAsync(string fullPath, int? audioStreamIndex, int? subtitleStreamIndex, double? startTimeSeconds, CancellationToken cancellationToken);
+    Task<StartStreamResponse> StartAsync(string fullPath, int? audioStreamIndex, int? subtitleStreamIndex, double? startTimeSeconds, CancellationToken cancellationToken, string? externalSubtitlePath = null);
     (string Path, string ContentType)? GetPlaylistPath(string sessionId);
     (string Path, string ContentType)? GetSegmentPath(string sessionId, string fileName);
 
@@ -68,7 +68,8 @@ public class StreamService(
         int? audioStreamIndex,
         int? subtitleStreamIndex,
         double? startTimeSeconds,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? externalSubtitlePath = null)
     {
         if (!System.IO.File.Exists(fullPath))
             throw new FileNotFoundException("Source file not found", fullPath);
@@ -82,7 +83,9 @@ public class StreamService(
             ? info.Audio.FirstOrDefault(a => a.Index == audioStreamIndex) ?? info.Audio[0]
             : null;
 
-        var subStream = info.Subtitles.FirstOrDefault(s => s.Index == subtitleStreamIndex);
+        var subStream = externalSubtitlePath is null
+            ? info.Subtitles.FirstOrDefault(s => s.Index == subtitleStreamIndex)
+            : null;
 
         var videoCompatible = BrowserVideoCodecs.Contains(videoStream.Codec);
         var audioCompatible = audioStream != null && BrowserAudioCodecs.Contains(audioStream.Codec);
@@ -189,7 +192,7 @@ public class StreamService(
         // before returning its URL. The browser renders it via a <track> element — no need to
         // entangle it with the HLS muxer's subtitle playlist handling.
         string? subtitleUrl = null;
-        if (softSubSidecar)
+        if (softSubSidecar || externalSubtitlePath is not null)
         {
             // Extracted from the full source: cue timestamps stay absolute,
             // matching the (placeholder-padded) absolute HLS timeline.
@@ -197,11 +200,13 @@ public class StreamService(
             extractionCts.CancelAfter(TimeSpan.FromSeconds(60));
             try
             {
-                if (await ExtractVttSidecar(fullPath, subStream!, tempDir, extractionCts.Token))
+                if (await ExtractVttSidecar(externalSubtitlePath ?? fullPath, subStream?.Index, tempDir, extractionCts.Token))
                 {
                     subtitleUrl = $"/api/stream/{sessionId}/sub.vtt";
                 }
                 cancellationToken.ThrowIfCancellationRequested();
+                if (externalSubtitlePath is not null && subtitleUrl is null)
+                    throw new InvalidOperationException("Could not read the selected SRT subtitle file.");
             }
             catch
             {
@@ -763,14 +768,18 @@ public class StreamService(
         return session.TimelineContentStart + tail;
     }
 
-    private async Task<bool> ExtractVttSidecar(string input, ProbeSubtitleStream sub, string tempDir, CancellationToken ct)
+    private async Task<bool> ExtractVttSidecar(string input, int? streamIndex, string tempDir, CancellationToken ct)
     {
         var ffmpeg = options.Value.FfmpegPath;
         var outPath = Path.Combine(tempDir, "sub.vtt");
         // Never expose a growing VTT: browsers fetch text tracks once, unlike HLS
         // segments. Publish the sidecar atomically only after successful extraction.
         var pendingPath = Path.Combine(tempDir, "sub.pending");
-        var args = new List<string> { "-y", "-i", input, "-map", $"0:{sub.Index}", "-c:s", "webvtt", "-f", "webvtt", pendingPath };
+        var args = new List<string> { "-y" };
+        if (streamIndex is null)
+            args.AddRange(["-protocol_whitelist", "file", "-f", "srt"]);
+        args.AddRange(["-i", input, "-map", streamIndex is int index ? $"0:{index}" : "0:s:0",
+            "-c:s", "webvtt", "-f", "webvtt", pendingPath]);
         var psi = NewProcessStartInfo(ffmpeg, args);
         try
         {
@@ -786,16 +795,16 @@ public class StreamService(
             var stderr = await stderrTask;
             if (proc.ExitCode != 0)
             {
-                logger.LogWarning("VTT sidecar extraction failed for stream {idx} ({code}): {err}", sub.Index, proc.ExitCode, stderr);
+                logger.LogWarning("VTT sidecar extraction failed for {input} (stream {idx}) ({code}): {err}", input, streamIndex, proc.ExitCode, stderr);
                 return false;
             }
             File.Move(pendingPath, outPath);
-            logger.LogInformation("VTT sidecar extracted for stream {idx}", sub.Index);
+            logger.LogInformation("VTT sidecar extracted for {input} (stream {idx})", input, streamIndex);
             return true;
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "VTT sidecar extraction failed for stream {idx}", sub.Index);
+            logger.LogWarning(ex, "VTT sidecar extraction failed for {input} (stream {idx})", input, streamIndex);
             return false;
         }
         finally
