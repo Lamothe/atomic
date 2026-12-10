@@ -35,13 +35,13 @@ public class EngineTests
     }
 
     [Fact]
-    public async Task Add_StartsAndSeedsALocalTorrent()
+    public async Task Add_StopsACompletedLocalTorrent()
     {
         var (directory, metadata, payload) = await Fixture();
         await using var service = await TorrentEngineService.CreateAsync(Path.Combine(directory, "state"));
 
         var summary = await service.AddAsync(new AddTorrentRequest(metadata, payload));
-        Assert.True(await WaitForSeeding(service, summary.Id));
+        Assert.True(await WaitForCompletion(service, summary.Id));
         Assert.Empty(summary.Trackers);
 
         var details = await service.GetDetailsAsync(summary.Id);
@@ -51,7 +51,7 @@ public class EngineTests
 
         var state = await service.GetStateAsync();
         Assert.Equal(1, state.Stats.Total);
-        Assert.Equal(1, state.Stats.Seeding);
+        Assert.Equal(0, state.Stats.Seeding);
         Assert.Equal(100, state.Torrents[0].Progress);
     }
 
@@ -126,12 +126,17 @@ public class EngineTests
         var stateDirectory = Path.Combine(directory, "state");
         var first = await TorrentEngineService.CreateAsync(stateDirectory);
         var added = await first.AddAsync(new AddTorrentRequest(metadata, payload));
+        Assert.True(await WaitForCompletion(first, added.Id));
+        var completed = Assert.Single((await first.GetStateAsync()).Torrents);
         await first.DisposeAsync();
 
         await using var second = await TorrentEngineService.CreateAsync(stateDirectory);
         var state = await second.GetStateAsync();
-        Assert.Single(state.Torrents);
-        Assert.Equal(added.Id, state.Torrents[0].Id);
+        var restored = Assert.Single(state.Torrents);
+        Assert.Equal(added.Id, restored.Id);
+        Assert.Equal("Stopped", restored.State);
+        Assert.Equal(100, restored.Progress);
+        Assert.Equal(completed.CompletedAt, restored.CompletedAt);
         Assert.True(File.Exists(Path.Combine(stateDirectory, "engine.state")));
         Assert.True(File.Exists(Path.Combine(stateDirectory, "torrents", added.Id + ".torrent")));
     }
@@ -162,13 +167,13 @@ public class EngineTests
         Assert.Equal(download, added.DownloadDirectory);
     }
 
-    private static async Task<bool> WaitForSeeding(TorrentEngineService service, string id)
+    private static async Task<bool> WaitForCompletion(TorrentEngineService service, string id)
     {
         for (var attempt = 0; attempt < 100; attempt++)
         {
             var state = await service.GetStateAsync();
             var torrent = state.Torrents.FirstOrDefault(item => item.Id == id);
-            if (torrent is { State: "Seeding", Progress: >= 100 }) return true;
+            if (torrent is { State: "Stopped", Progress: >= 100, CompletedAt: not null }) return true;
             await Task.Delay(100);
         }
         return false;

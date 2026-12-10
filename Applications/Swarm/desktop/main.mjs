@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, protocol, session, shell } from 'electron';
+import { app, dialog, ipcMain, Menu, protocol, session, shell } from 'electron';
 import { keepAppProfile } from '../../Shared/profile.mjs';
 import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from 'node:child_process';
@@ -71,6 +71,24 @@ function startBackend(token) {
 }
 
 function installNativeBridge() {
+  ipcMain.handle('swarm:transfer-menu', (event, action, x, y) => {
+    if (event.sender !== window?.webContents) return null;
+    return new Promise(resolve => {
+      const menu = Menu.buildFromTemplate([
+        action === 'start'
+          ? { label: 'Start', click: () => resolve('start') }
+          : { label: 'Stop', enabled: action === 'stop', click: () => resolve('stop') },
+        { type: 'separator' },
+        { label: 'Delete…', click: () => resolve('delete') },
+      ]);
+      menu.popup({
+        window,
+        x: Math.round(x),
+        y: Math.round(y),
+        callback: () => resolve(null),
+      });
+    });
+  });
   ipcMain.handle('swarm:renderer-ready', () => {
     rendererReady = true;
     const sources = pendingSources;
@@ -84,6 +102,14 @@ function installNativeBridge() {
       properties: ['openFile', 'multiSelections'],
     });
     return result.canceled ? [] : result.filePaths;
+  });
+  ipcMain.handle('swarm:pick-download-folder', async (_event, defaultPath) => {
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Choose download folder',
+      defaultPath: typeof defaultPath === 'string' && isAbsolute(defaultPath) ? defaultPath : undefined,
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return result.canceled ? null : result.filePaths[0] ?? null;
   });
 
   ipcMain.handle('swarm:open-path', async (_event, path) => {

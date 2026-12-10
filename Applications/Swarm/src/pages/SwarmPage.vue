@@ -37,7 +37,12 @@ const busy = ref(false);
 const notice = ref('');
 const noticeError = ref(false);
 const magnetText = ref('');
+const magnetFolder = ref<string>();
+const magnetFolderError = ref('');
+const magnetDestination = computed(() => magnetFolder.value ?? state.value.preferences.downloadDirectory);
 const removeData = ref(false);
+const removeTarget = ref<TorrentSummary | null>(null);
+const removing = ref(false);
 const trackerUri = ref('');
 const limits = ref({ downloadRate: 0, uploadRate: 0 });
 const limitsDirty = ref(false);
@@ -101,7 +106,27 @@ async function select(item: TorrentSummary): Promise<void> {
   selectedId.value = item.id;
 }
 
-async function addSources(sources: string[]): Promise<void> {
+async function openTransferMenu(event: MouseEvent, torrent: TorrentSummary): Promise<void> {
+  const row = event.currentTarget as HTMLButtonElement;
+  const bounds = row.getBoundingClientRect();
+  const x = event.button === 2 ? event.clientX : bounds.left;
+  const y = event.button === 2 ? event.clientY : bounds.bottom;
+  const action = ['Stopped', 'Paused', 'HashingPaused', 'Error'].includes(torrent.state)
+    ? 'start'
+    : torrent.state === 'Stopping' ? null : 'stop';
+  try
+  {
+    const choice = await window.swarm.showTransferMenu(action, x, y);
+    if (choice === 'delete') askRemove(torrent);
+    else if (choice) await change(torrent.id, choice);
+  }
+  catch (error)
+  {
+    showNotice(error instanceof Error ? error.message : 'Could not open the transfer menu.', true);
+  }
+}
+
+async function addSources(sources: string[], downloadDirectory?: string): Promise<void> {
   if (sources.length === 0) return;
   busy.value = true;
   let added = 0;
@@ -109,7 +134,7 @@ async function addSources(sources: string[]): Promise<void> {
   {
     try
     {
-      await api.add({ source });
+      await api.add({ source, downloadDirectory });
       added += 1;
     }
     catch (error)
@@ -163,7 +188,22 @@ async function onDrop(event: DragEvent): Promise<void> {
 
 function openMagnet(link?: string): void {
   magnetText.value = link ?? '';
+  magnetFolder.value = undefined;
+  magnetFolderError.value = '';
   magnetDialog.value?.showModal();
+}
+
+async function pickMagnetFolder(): Promise<void> {
+  magnetFolderError.value = '';
+  try
+  {
+    const folder = await window.swarm.pickDownloadFolder(magnetDestination.value);
+    if (folder) magnetFolder.value = folder;
+  }
+  catch (error)
+  {
+    magnetFolderError.value = error instanceof Error ? error.message : 'Could not choose a download folder.';
+  }
 }
 
 async function addMagnets(): Promise<void> {
@@ -174,7 +214,7 @@ async function addMagnets(): Promise<void> {
     return;
   }
   magnetDialog.value?.close();
-  await addSources(links);
+  await addSources(links, magnetFolder.value);
   magnetText.value = '';
 }
 
@@ -183,7 +223,6 @@ async function change(id: string, action: string): Promise<void> {
   {
     await api.action(id, action);
     await refresh();
-    if (details.value) details.value = await api.details(id);
   }
   catch (error)
   {
@@ -203,26 +242,32 @@ async function changeAll(action: string): Promise<void> {
   }
 }
 
-function askRemove(): void {
-  if (!selectedId.value) return;
+function askRemove(torrent: TorrentSummary): void {
+  removeTarget.value = torrent;
   removeData.value = false;
   removeDialog.value?.showModal();
 }
 
 async function removeSelected(): Promise<void> {
-  const id = selectedId.value;
-  if (!id) return;
+  const id = removeTarget.value?.id;
+  if (!id || removing.value) return;
+  const deleteFiles = removeData.value;
+  removing.value = true;
   try
   {
-    await api.remove(id, removeData.value);
+    await api.remove(id, deleteFiles);
     removeDialog.value?.close();
-    selectedId.value = null;
+    if (selectedId.value === id) selectedId.value = null;
     await refresh();
-    showNotice(removeData.value ? 'Transfer and files removed.' : 'Transfer removed, files kept.');
+    showNotice(deleteFiles ? 'Transfer and files removed.' : 'Transfer removed, files kept.');
   }
   catch (error)
   {
     showNotice(error instanceof Error ? error.message : 'Could not remove the transfer.', true);
+  }
+  finally
+  {
+    removing.value = false;
   }
 }
 
@@ -397,6 +442,7 @@ onUnmounted(() => {
             class="transfer-row"
             :class="{ selected: torrent.id === selectedId }"
             @click="select(torrent)"
+            @contextmenu.prevent="openTransferMenu($event, torrent)"
           >
             <span class="name-cell">
               <span class="status-dot" :class="statusTone(torrent.state)" aria-hidden="true"></span>
@@ -477,7 +523,7 @@ onUnmounted(() => {
               <button class="btn" @click="change(selected.id, 'recheck')">
                 <span class="material-symbols-outlined" aria-hidden="true">fact_check</span> Check files
               </button>
-              <button class="btn btn-danger" @click="askRemove">
+              <button class="btn btn-danger" @click="askRemove(selected)">
                 <span class="material-symbols-outlined" aria-hidden="true">delete</span> Remove
               </button>
               <button class="btn btn-quiet" @click="openPath(selected.downloadDirectory)">
@@ -546,6 +592,14 @@ onUnmounted(() => {
         <h2 id="magnet-title">Add magnet links</h2>
         <p class="hint">One link per line. Metadata arrives from peers after you add it.</p>
         <textarea v-model="magnetText" rows="5" placeholder="magnet:?xt=urn:btih:…" aria-label="Magnet links"></textarea>
+        <div class="field">
+          <label for="magnet-folder">Download folder</label>
+          <div class="field-row folder-picker">
+            <input id="magnet-folder" :value="magnetDestination" placeholder="Default download folder" readonly>
+            <button class="btn" type="button" @click="pickMagnetFolder">Browse…</button>
+          </div>
+          <small v-if="magnetFolderError" role="alert">{{ magnetFolderError }}</small>
+        </div>
         <div class="dialog-actions">
           <button class="btn" type="button" @click="magnetDialog?.close()">Cancel</button>
           <button class="btn btn-primary" type="submit" :disabled="busy">Add transfers</button>
@@ -579,14 +633,15 @@ onUnmounted(() => {
       </form>
     </dialog>
 
-    <dialog ref="removeDialog" aria-labelledby="remove-title">
+    <dialog ref="removeDialog" aria-labelledby="remove-title" @cancel="removing && $event.preventDefault()">
       <form method="dialog" class="dialog-form" @submit.prevent="removeSelected">
         <h2 id="remove-title">Remove this transfer?</h2>
+        <p v-if="removeTarget?.name" class="hint">{{ removeTarget.name }}</p>
         <p class="hint">The torrent itself is always removed from ATOMIC Downloader.</p>
-        <label class="check"><input v-model="removeData" type="checkbox"> Also delete downloaded files from disk</label>
+        <label class="check"><input v-model="removeData" type="checkbox" :disabled="removing"> Also delete downloaded files from disk</label>
         <div class="dialog-actions">
-          <button class="btn" type="button" @click="removeDialog?.close()">Cancel</button>
-          <button class="btn btn-danger" type="submit">Remove transfer</button>
+          <button class="btn" type="button" :disabled="removing" @click="removeDialog?.close()">Cancel</button>
+          <button class="btn btn-danger" type="submit" :disabled="removing">Remove transfer</button>
         </div>
       </form>
     </dialog>
@@ -697,6 +752,7 @@ onUnmounted(() => {
 .field small { color: var(--text-muted); font-size: 10px; }
 .field-row { display: flex; gap: 10px; }
 .field-row .field { flex: 1; }
+.folder-picker input { flex: 1; min-width: 0; }
 .check { display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--text-secondary); }
 .check input { min-height: 0; width: 16px; height: 16px; accent-color: var(--swarm-accent); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }

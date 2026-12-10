@@ -77,9 +77,20 @@ public sealed class TorrentEngineService : IAsyncDisposable
             }
         }
 
-        foreach (var manager in engine.Torrents)
-            if (store.Find(Identifier(manager))?.Paused != true)
-                await manager.StartAsync();
+        await service._gate.WaitAsync();
+        try
+        {
+            foreach (var manager in engine.Torrents)
+            {
+                var record = store.Find(Identifier(manager));
+                if (record?.CompletedAt is null && record?.Paused != true)
+                    await manager.StartAsync();
+            }
+        }
+        finally
+        {
+            service._gate.Release();
+        }
         service._saver = Task.Run(service.SaveLoopAsync);
         return service;
     }
@@ -354,10 +365,28 @@ public sealed class TorrentEngineService : IAsyncDisposable
 
     private void Track(TorrentManager manager, string id)
     {
-        manager.TorrentStateChanged += (_, args) =>
+        manager.TorrentStateChanged += async (_, args) =>
         {
-            if (args.NewState == TorrentState.Seeding && _store.Find(id)?.CompletedAt is null)
-                _store.MarkComplete(id, DateTimeOffset.UtcNow);
+            if (args.NewState != TorrentState.Seeding) return;
+
+            var completedAt = DateTimeOffset.UtcNow;
+            await _gate.WaitAsync();
+            try
+            {
+                if (_disposed || Find(id) != manager || manager.State != TorrentState.Seeding) return;
+
+                await manager.StopAsync(TimeSpan.FromSeconds(2));
+                _store.MarkComplete(id, completedAt);
+                await SaveAsync();
+            }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Trace.TraceError("Could not finish completed torrent {0}: {1}", id, exception);
+            }
+            finally
+            {
+                _gate.Release();
+            }
         };
     }
 
@@ -482,14 +511,16 @@ public sealed class TorrentEngineService : IAsyncDisposable
     /// <summary>Builds details for a manager while the caller holds <see cref="_gate"/>.</summary>
     private TorrentDetailsDto Details(TorrentManager manager)
     {
+        var summary = Snapshot(manager);
+        var restoredCompletion = HasRecordedCompletion(manager, summary.CompletedAt);
         var files = manager.HasMetadata
-            ? manager.Files.Select((file, index) => new TorrentFileDto(
-                index,
-                file.Path,
-                file.Length,
-                file.BytesDownloaded(),
-                file.Length > 0 ? Math.Clamp(100.0 * file.BytesDownloaded() / file.Length, 0, 100) : 0,
-                PriorityName(file.Priority)))
+            ? manager.Files.Select((file, index) =>
+            {
+                var downloaded = restoredCompletion ? file.Length : file.BytesDownloaded();
+                return new TorrentFileDto(index, file.Path, file.Length, downloaded,
+                    file.Length > 0 ? Math.Clamp(100.0 * downloaded / file.Length, 0, 100) : 0,
+                    PriorityName(file.Priority));
+            })
             .ToArray()
         : [];
 
@@ -503,7 +534,7 @@ public sealed class TorrentEngineService : IAsyncDisposable
             .ToArray();
 
         return new TorrentDetailsDto(
-            Snapshot(manager), files, trackers,
+            summary, files, trackers,
             manager.Settings.MaximumDownloadRate, manager.Settings.MaximumUploadRate,
             manager.Settings.MaximumConnections);
     }
@@ -513,7 +544,7 @@ public sealed class TorrentEngineService : IAsyncDisposable
         var id = Identifier(manager);
         var record = _store.Find(id);
         var size = manager.Torrent?.Size ?? manager.MagnetLink?.Size ?? 0;
-        var progress = Math.Clamp(manager.Progress, 0, 100);
+        var progress = HasRecordedCompletion(manager, record?.CompletedAt) ? 100 : Math.Clamp(manager.Progress, 0, 100);
         var downloaded = (long)Math.Round(size * progress / 100.0);
         var rate = manager.Monitor.DownloadRate;
         var trackers = manager.TrackerManager.Tiers
@@ -544,6 +575,10 @@ public sealed class TorrentEngineService : IAsyncDisposable
             manager.HasMetadata,
             trackers);
     }
+
+    // A completed manager stays offline on restore, so the engine has yet to load its piece state.
+    private static bool HasRecordedCompletion(TorrentManager manager, DateTimeOffset? completedAt) =>
+        completedAt is not null && manager.State == TorrentState.Stopped && !manager.HashChecked;
 
     private SwarmStatsDto Stats(IReadOnlyList<TorrentSummary> torrents) => new(
         _engine.TotalDownloadRate,
@@ -577,6 +612,7 @@ public sealed class TorrentEngineService : IAsyncDisposable
         }
         _engine.Dispose();
         _lifetime.Dispose();
-        _gate.Dispose();
+        // MonoTorrent can deliver queued state changes after the engine is disposed.
+        // Leave the managed semaphore available so those callbacks can observe _disposed.
     }
 }
