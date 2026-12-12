@@ -1,7 +1,11 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
+#if ATOMIC_TASKBAR
+namespace Atomic.Desktop.Taskbar;
+#else
 namespace Atomic.Desktop.Compositor;
+#endif
 
 /// <summary>A glyph drawn in quick settings.</summary>
 internal enum PowerGlyph
@@ -17,6 +21,7 @@ internal enum PowerGlyph
     ChevronRight,
     Check,
     Battery,
+    BatteryCharging,
 }
 
 /// <summary>
@@ -49,6 +54,11 @@ internal static class PowerIcons
     private const double ArrowSpread = 40 * Math.PI / 180;
 
     private static readonly ConcurrentDictionary<(PowerGlyph Glyph, int Pixels), Mask> Masks = new();
+    private static readonly (double X, double Y)[][] BatteryOutline =
+    [
+        [(2, 6), (19, 6), (19, 18), (2, 18), (2, 6)],
+        [(22, 10), (22, 14)],
+    ];
 
     internal static void ClearCache() => Masks.Clear();
 
@@ -196,11 +206,8 @@ internal static class PowerIcons
         PowerGlyph.ChevronLeft => [[(15, 5), (8, 12), (15, 19)]],
         PowerGlyph.ChevronRight => [[(9, 5), (16, 12), (9, 19)]],
         PowerGlyph.Check => [[(4, 12), (9, 17), (20, 6)]],
-        PowerGlyph.Battery =>
-        [
-            [(2, 6), (19, 6), (19, 18), (2, 18), (2, 6)],
-            [(22, 10), (22, 14)],
-        ],
+        PowerGlyph.Battery => BatteryOutline,
+        PowerGlyph.BatteryCharging => [.. BatteryOutline, [(12, 9), (8.5, 12), (12.5, 12), (9, 15)]],
         PowerGlyph.LogOut =>
         [
             // Doorway: a frame open on the right.

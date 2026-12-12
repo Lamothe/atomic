@@ -96,16 +96,23 @@ public class ShellChromeTests
     public void Draw_BatteryStatusReservesAndPaintsAnIconBeforeThePercentage()
     {
         const int width = 600, height = 100, stride = width * 4;
-        const string clock = "89% +  ·  Jan 2 21:05";
+        const string clock = "89%  ·  Jan 2 21:05";
+        const string chargingClock = "89% +  ·  Jan 2 21:05";
         var layout = Bar.ComputeLayout(width, height, clock, []);
+        var chargingLayout = Bar.ComputeLayout(width, height, chargingClock, []);
         var plainTextWidth = ShellText.Measure(clock, ShellText.BarEm).Width + 2 * Bar.Pad;
         Assert.True(layout.Clock.W > plainTextWidth);
+        Assert.Equal(layout.Clock, chargingLayout.Clock);
 
         var pixels = new byte[stride * height];
         Bar.Draw(pixels, width, height, stride, 1, layout, clock, focused: null);
         var iconX = layout.Clock.X + Bar.Pad;
         var iconY = layout.Clock.Y + layout.Clock.H / 2;
         Assert.NotEqual(PixelAt(pixels, stride, iconX, iconY), PixelAt(pixels, stride, iconX + 2, iconY));
+
+        var chargingPixels = new byte[stride * height];
+        Bar.Draw(chargingPixels, width, height, stride, 1, chargingLayout, chargingClock, focused: null);
+        Assert.NotEqual(PixelAt(pixels, stride, iconX + 7, iconY), PixelAt(chargingPixels, stride, iconX + 7, iconY));
     }
 
     [Fact]

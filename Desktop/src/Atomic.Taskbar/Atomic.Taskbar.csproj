@@ -17,6 +17,7 @@
     </Reference>
     <Compile Include="../Atomic.Compositor/Shell/TaskbarImplementation.cs" Link="TaskbarImplementation.cs" />
     <Compile Include="../Atomic.Compositor/Shell/Bar.cs" Link="Bar.cs" />
+    <Compile Include="../Atomic.Compositor/Shell/PowerIcons.cs" Link="PowerIcons.cs" />
     <Compile Include="../Atomic.Compositor/Shell/TaskbarIcons.cs" Link="TaskbarIcons.cs" />
     <Compile Include="../Atomic.Compositor/Shell/SettingsPanel.cs" Link="SettingsPanel.cs" />
     <Compile Include="../Atomic.Compositor/Shell/VolumePopupRenderer.cs" Link="VolumePopupRenderer.cs" />
