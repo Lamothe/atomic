@@ -24,7 +24,7 @@ Use **Playback output** beside **Recording input** to choose where ATOMIC Studio
 
 On Linux, **Recording input** can select the system input, change its port (for example, **Line In**), and adjust **System capture gain**. Choose the device under **Audio input** (single track) or **PipeWire input** (multitrack). If Audio Studio cannot match a single-track input to its system mixer device, choose that device in the **System mixer device** list. These controls use `pactl` with the system’s PulseAudio-compatible audio server. When testing a line input, start with low source volume and bring it up while checking the input peak.
 
-Turn on **Hear live output** in the toolbar to listen through the selected playback output, including during recording. Use headphones when monitoring a microphone. Single-track monitoring follows the selected input channels. PipeWire monitoring plays the first stereo pair, or the single channel of a mono device, while track assignments still control which channels are recorded.
+Use the **headphones button** in the toolbar to listen through the selected playback output, including during recording. Use headphones when monitoring a microphone. Single-track monitoring follows the selected input channels. PipeWire monitoring plays the first stereo pair, or the single channel of a mono device, while track assignments still control which channels are recorded.
 
 Use the **speaker button** in the metronome button group to listen without playing or recording, including in an empty project. Adjust BPM, beats per bar, and metronome volume while listening. Press the speaker button again or the transport **Stop** button to end the click; starting playback or recording also ends this preview.
 

@@ -1129,7 +1129,8 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
                       aria-hidden="true"
                 >stop</span>
               </button>
-              <button class="btn live-monitor"
+              <button class="btn icon-button"
+                      aria-label="Hear live output"
                       :class="{ active: hearingInput }"
                       :aria-pressed="hearingInput"
                       :disabled="!hearingInput && (busy || inputMixerLoading)"
@@ -1137,7 +1138,6 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
                       @click="toggleLiveOutput"
               >
                 <span class="material-symbols-outlined" aria-hidden="true">headphones</span>
-                Hear live output
               </button>
               <button aria-label="Return to start"
                       title="Return to start"
@@ -2181,7 +2181,6 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
 .audio-studio select option { color: #e1e8ea; background: #191d20; }
 .studio-status { position: absolute; right: 0; bottom: 5px; margin: 0; color: var(--studio-muted); font-size: 11px; }
 .studio-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; background: linear-gradient(120deg, #272e31, #222629); }
-.audio-studio .live-monitor { display: inline-flex; align-items: center; gap: 5px; }
 .system-input-controls { border-top: 1px solid var(--studio-border); padding-top: 14px; }
 .capture-gain { display: grid; grid-template-columns: 1fr 7em; gap: 10px; align-items: center; }
 .playback-controls, .transport-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
