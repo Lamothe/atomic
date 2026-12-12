@@ -38,10 +38,12 @@ public class EngineTests
     public async Task Add_StopsACompletedLocalTorrent()
     {
         var (directory, metadata, payload) = await Fixture();
-        await using var service = await TorrentEngineService.CreateAsync(Path.Combine(directory, "state"));
+        var completions = new List<string>();
+        await using var service = await TorrentEngineService.CreateAsync(Path.Combine(directory, "state"), completions.Add);
 
         var summary = await service.AddAsync(new AddTorrentRequest(metadata, payload));
         Assert.True(await WaitForCompletion(service, summary.Id));
+        Assert.Equal(summary.Name, Assert.Single(completions));
         Assert.Empty(summary.Trackers);
 
         var details = await service.GetDetailsAsync(summary.Id);

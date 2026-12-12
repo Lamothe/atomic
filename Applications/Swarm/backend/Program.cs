@@ -22,7 +22,8 @@ internal static class Program
             ?? throw new InvalidOperationException("No renderer directory was supplied.");
 
         Directory.CreateDirectory(stateDirectory);
-        var swarm = await TorrentEngineService.CreateAsync(stateDirectory);
+        var swarm = await TorrentEngineService.CreateAsync(stateDirectory, name =>
+            Console.WriteLine($"SWARM_COMPLETED {JsonSerializer.Serialize(name)}"));
 
         var builder = WebApplication.CreateBuilder(args);
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));

@@ -16,19 +16,23 @@ public sealed class TorrentEngineService : IAsyncDisposable
     private readonly SwarmStore _store;
     private readonly string _statePath;
     private readonly string _stateDirectory;
+    private readonly Action<string>? _onDownloadCompleted;
     private ClientEngine _engine;
     private Task? _saver;
     private bool _disposed;
 
-    private TorrentEngineService(ClientEngine engine, SwarmStore store, string stateDirectory)
+    private TorrentEngineService(ClientEngine engine, SwarmStore store, string stateDirectory,
+        Action<string>? onDownloadCompleted)
     {
         _engine = engine;
         _store = store;
         _stateDirectory = stateDirectory;
+        _onDownloadCompleted = onDownloadCompleted;
         _statePath = Path.Combine(stateDirectory, "engine.state");
     }
 
-    public static async Task<TorrentEngineService> CreateAsync(string stateDirectory)
+    public static async Task<TorrentEngineService> CreateAsync(string stateDirectory,
+        Action<string>? onDownloadCompleted = null)
     {
         Directory.CreateDirectory(stateDirectory);
         var store = new SwarmStore(stateDirectory);
@@ -53,7 +57,7 @@ public sealed class TorrentEngineService : IAsyncDisposable
             engine = new ClientEngine(settings);
         }
 
-        var service = new TorrentEngineService(engine, store, stateDirectory);
+        var service = new TorrentEngineService(engine, store, stateDirectory, onDownloadCompleted);
 
         // A state file written by an older session can miss a torrent whose
         // catalogue record survived, so reconcile the two before going online.
@@ -376,7 +380,8 @@ public sealed class TorrentEngineService : IAsyncDisposable
                 if (_disposed || Find(id) != manager || manager.State != TorrentState.Seeding) return;
 
                 await manager.StopAsync(TimeSpan.FromSeconds(2));
-                _store.MarkComplete(id, completedAt);
+                if (_store.MarkComplete(id, completedAt))
+                    _onDownloadCompleted?.Invoke(manager.Name ?? "Download");
                 await SaveAsync();
             }
             catch (Exception exception)

@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, Menu, protocol, session, shell } from 'electron';
+import { app, dialog, ipcMain, Menu, Notification, protocol, session, shell } from 'electron';
 import { keepAppProfile } from '../../Shared/profile.mjs';
 import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from 'node:child_process';
@@ -58,6 +58,21 @@ function startBackend(token) {
       }
     });
     createInterface({ input: backend.stdout }).on('line', line => {
+      const completionPrefix = 'SWARM_COMPLETED ';
+      if (line.startsWith(completionPrefix)) {
+        if (!quitting && Notification.isSupported()) {
+          try {
+            new Notification({
+              title: 'Download complete',
+              body: JSON.parse(line.slice(completionPrefix.length)),
+              icon: join(root, 'desktop/swarm.png'),
+            }).show();
+          } catch (error) {
+            console.error('Could not show download completion notification', error);
+          }
+        }
+        return;
+      }
       const match = /^SWARM_READY (http:\/\/127\.0\.0\.1:\d+)$/.exec(line);
       if (!match) {
         console.log(line);
