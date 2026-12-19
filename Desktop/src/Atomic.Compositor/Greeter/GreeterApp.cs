@@ -55,7 +55,7 @@ internal static class GreeterApp
 
         var defaultUser = GreeterUser.Default();
         var state = new GreeterState(defaultUser);
-        var screen = new GreeterScreen(state, GreeterWallpaper.LoadCurrent());
+        var screen = new GreeterScreen(state, GreeterWallpaper.LoadCurrent(), pointer: () => scene.Cursor);
         var screenPower = new ScreenPower();
         using var caretTimer = new Timer(_ =>
         {
@@ -93,7 +93,8 @@ internal static class GreeterApp
             seat,
             () => cancellation.Cancel(),
             screenPower: screenPower,
-            greeterKey: controller.Key);
+            greeterKey: controller.Key,
+            greeterClick: (x, y) => controller.Click(x, y, scene.OutputSize.Width, scene.OutputSize.Height));
 
         // greetd owns the VT, so there is no SessionSwitch here: the greeter user
         // cannot take VT_PROCESS. The evdev grab this process holds means

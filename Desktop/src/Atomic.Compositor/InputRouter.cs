@@ -22,6 +22,7 @@ internal sealed partial class InputRouter
     private readonly Shell? _shell;
     private readonly ScreenPower? _screenPower;
     private readonly Action<ushort, int>? _greeterKey;
+    private readonly Action<int, int>? _greeterClick;
     private readonly object _gate = new();
     private readonly HashSet<int> _pressedKeys = new();
     private readonly HashSet<int> _consumedKeys = new();
@@ -59,7 +60,7 @@ internal sealed partial class InputRouter
     private bool _desktopActive = true;
     private SurfaceHandler? _desktopFocus;
 
-    internal InputRouter(Scene scene, SeatState seat, Action quit, Shell? shell = null, ScreenPower? screenPower = null, Action<int>? switchVt = null, Action<ushort, int>? greeterKey = null)
+    internal InputRouter(Scene scene, SeatState seat, Action quit, Shell? shell = null, ScreenPower? screenPower = null, Action<int>? switchVt = null, Action<ushort, int>? greeterKey = null, Action<int, int>? greeterClick = null)
     {
         _scene = scene;
         _seat = seat;
@@ -68,6 +69,7 @@ internal sealed partial class InputRouter
         _screenPower = screenPower;
         _switchVt = switchVt;
         _greeterKey = greeterKey;
+        _greeterClick = greeterClick;
         _gestures = new TouchpadGestures(
             move: (dx, dy, time) => MoveCursor(
                 dx == 0 ? 0 : ScaleTouchpadX(dx),
@@ -379,11 +381,9 @@ internal sealed partial class InputRouter
                 _scene.MarkDirty();
             }
 
-            // A greeter has no clients and no pointer policy: its keyboard
-            // belongs to the login form. Everything else (motion, buttons,
-            // touchpad) is deliberately swallowed, so the pointer cannot
-            // drag a cursor across the card.
-            if (_greeterKey is { } greeterKey)
+            // Greeter keys go to the sign-in form. Pointer events reuse mouse
+            // movement and touchpad gestures, then stop before client routing.
+            if (_greeterKey is { } greeterKey && e.Type == InputConstants.EventKey && e.Code < 0x100)
             {
                 RouteGreeterKey(greeterKey, e);
                 return;
@@ -569,6 +569,13 @@ internal sealed partial class InputRouter
         var (outputWidth, outputHeight) = _scene.OutputSize;
         var current = (X: Math.Clamp(_cursorX + moveX, 0, Math.Max(0, outputWidth - 1)),
             Y: Math.Clamp(_cursorY + moveY, 0, Math.Max(0, outputHeight - 1)));
+        if (_greeterKey is not null)
+        {
+            (_cursorX, _cursorY) = current;
+            _scene.Cursor = current;
+            return;
+        }
+
         var dialogProcess = _scene.DashboardDialogProcess;
         var locked = false;
         var capture = dialogProcess == 0 ? _seat.ConstrainPointer(_scene, previous, ref current, out locked) : null;
@@ -699,6 +706,15 @@ internal sealed partial class InputRouter
 
     private void HandleButton(int code, bool pressed, uint time)
     {
+        if (_greeterKey is not null)
+        {
+            if (code == InputConstants.ButtonLeft && pressed)
+            {
+                _greeterClick?.Invoke(_cursorX, _cursorY);
+            }
+            return;
+        }
+
         // Any physical button suppresses the shake gesture while it is held,
         // and a press ends any stroke sequence: clicking must never add up to
         // a shake. A set, not a flag, so releasing one button of a chording
@@ -1735,7 +1751,7 @@ internal sealed partial class InputRouter
     /// </summary>
     private void SendTouchpadScroll(int dx, int dy, uint time)
     {
-        if (_shell?.Screenshot.IsSelecting == true)
+        if (_greeterKey is not null || _shell?.Screenshot.IsSelecting == true)
         {
             return;
         }

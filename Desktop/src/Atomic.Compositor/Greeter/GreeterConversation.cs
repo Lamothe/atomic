@@ -136,12 +136,6 @@ internal sealed class GreeterConversation
                     ? error.Description
                     : error.ErrorType == "auth_error" ? RejectedCredential : "greetd could not complete the sign-in.");
 
-                // Deployment note: greetd's session worker keeps root through
-                // pam_authenticate, so pam_exec reads /etc/atomic/pin (0600
-                // root:root) exactly as gdm-session-worker did and the PIN is
-                // accepted at this screen too. A rejected PIN and a rejected
-                // password are indistinguishable here, so this message must
-                // not pretend to know which of the two was typed.
                 return new GreeterStep(
                     error.ErrorType == "auth_error" ? GreeterStepKind.Retry : GreeterStepKind.Fatal,
                     Failure);

@@ -339,10 +339,11 @@ public class GreeterLayoutTests
     {
         var layout = GreeterLayout.Compute(1920, 1080, 1);
 
-        Assert.Equal(960, layout.SecretField.X + (layout.SecretField.W / 2));
-        Assert.Equal(540, (layout.Title.Y + layout.HintLine.Y + layout.HintLine.H) / 2);
+        Assert.Equal(960, (layout.SecretField.X + layout.Actions.X + layout.Actions.W) / 2);
+        Assert.True(layout.Actions.X > layout.SecretField.X + layout.SecretField.W);
+        Assert.Equal(540, (layout.Title.Y + layout.ModeSwitch.Y + layout.ModeSwitch.H) / 2);
         Assert.True(layout.Title.Y >= 0);
-        Assert.True(layout.HintLine.Y + layout.HintLine.H <= 1080);
+        Assert.True(layout.ModeSwitch.Y + layout.ModeSwitch.H <= 1080);
     }
 
     [Fact]
@@ -350,7 +351,7 @@ public class GreeterLayoutTests
     {
         Assert.Equal(GreeterLayout.Compute(1920, 1080, 1), GreeterLayout.Compute(3840, 2160, 2));
         var layout = GreeterLayout.Compute(2880, 1800, 2);
-        Assert.Equal(84, layout.SecretField.Scaled(2).H);
+        Assert.Equal(104, layout.SecretField.Scaled(2).H);
     }
 
     [Fact]
@@ -362,6 +363,14 @@ public class GreeterLayoutTests
         Assert.InRange(layout.SecretField.X + layout.SecretField.W, 120, 239);
         Assert.True(layout.SecretField.Y >= layout.UsernameField.Y + layout.UsernameField.H);
         Assert.True(layout.StatusLine.Y >= layout.SecretField.Y + layout.SecretField.H);
+        Assert.True(layout.ModeSwitch.Y + layout.ModeSwitch.H <= 240);
+
+        for (var index = 0; index < GreeterLayout.Keypad.Length; index++)
+        {
+            var key = layout.KeyBounds(index);
+            Assert.True(key.W > 0 && key.H > 0);
+            Assert.Equal(GreeterLayout.Keypad[index], layout.KeyAt(key.X + key.W / 2, key.Y + key.H / 2));
+        }
     }
 
     [Fact]
@@ -438,11 +447,12 @@ public class GreeterLayoutTests
         const int width = 800, height = 600, stride = width * 4;
         const uint caretColour = 0xFFE9ECF1;
         var state = new GreeterState("guest");
+        state.ToggleMode();
         long milliseconds = 0;
         var screen = new GreeterScreen(state, milliseconds: () => milliseconds);
         state.Dirty = screen.RestartCaretBlink;
         var pixels = new byte[stride * height];
-        var field = GreeterLayout.Compute(width, height, 1).SecretField;
+        var field = GreeterLayout.Compute(width, height, 1, keypad: false).SecretField;
 
         uint AtCaret()
         {
@@ -457,7 +467,7 @@ public class GreeterLayoutTests
         Assert.Equal(caretColour, AtCaret());
         milliseconds += GreeterScreen.CaretBlinkMilliseconds;
         Assert.NotEqual(caretColour, AtCaret());
-        Assert.True(state.Type('x'));
+        Assert.True(state.Type('1'));
         Assert.True(state.Backspace());
         Assert.Equal(caretColour, AtCaret());
     }
@@ -527,6 +537,35 @@ public class GreeterStateTests
         Assert.True(state.TrySubmit(out _, out var secret, out var answersPrompt));
         Assert.Equal("1", secret);
         Assert.True(answersPrompt);
+    }
+
+    [Fact]
+    public void PinIsNumericAndSwitchingToPasswordClearsIt()
+    {
+        var state = new GreeterState("michael");
+        Assert.Equal(GreeterMode.Pin, state.Snapshot().Mode);
+        Assert.False(state.Type('p'));
+        Assert.True(state.Type('0'));
+        Assert.False(state.TrySubmit(out _, out _, out _));
+
+        state.ToggleMode();
+        Assert.Empty(state.Snapshot().Secret);
+        Assert.False(state.Snapshot().HasKeypad);
+        Assert.True(state.Type('p'));
+        Assert.True(state.TrySubmit(out _, out var secret, out _));
+        Assert.Equal("p", secret);
+    }
+
+    [Fact]
+    public void FollowUpPromptAcceptsTextEvenInPinMode()
+    {
+        var state = new GreeterState("michael");
+        state.SetPrompt("Verification code", secretPrompt: false);
+        Assert.False(state.Snapshot().HasKeypad);
+        Assert.True(state.Type('a'));
+        Assert.True(state.TrySubmit(out _, out var response, out var answersPrompt));
+        Assert.True(answersPrompt);
+        Assert.Equal("a", response);
     }
 
     [Fact]
@@ -633,6 +672,42 @@ public class GreeterControllerTests
         Assert.Equal(
             ["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=atomic", "XDG_CURRENT_DESKTOP=ATOMIC"],
             StringArrayField(requests[2], "env"));
+    }
+
+    [Theory]
+    [InlineData(800, 600, 1)]
+    [InlineData(1920, 1080, 2)]
+    public void MouseKeypadEditsAndSubmitsThePinAtOutputScale(int width, int height, int scale)
+    {
+        var state = new GreeterState("michael");
+        var server = new ScriptedDuplex(
+            Prompt("secret", "PIN or password"),
+            "{\"type\":\"success\"}",
+            "{\"type\":\"success\"}");
+        using var quit = new ManualResetEventSlim();
+        using var controller = new GreeterController(state, server, transport: null, quit.Set);
+        var scene = new Scene { Scale = scale, OutputSize = (width, height) };
+        var input = new InputRouter(scene, new SeatState(), quit.Set, greeterKey: controller.Key,
+            greeterClick: (x, y) => controller.Click(x, y, width, height));
+        var layout = GreeterLayout.Compute(width * scale, height * scale, scale);
+
+        controller.Start();
+        foreach (var key in "0125<3>")
+        {
+            var bounds = layout.KeyBounds(GreeterLayout.Keypad.IndexOf(key));
+            var (x, y) = input.Cursor;
+            input.ProcessEvent(new InputEvent(0, 0, InputConstants.EventRelative, InputConstants.RelativeX,
+                (bounds.X + bounds.W / 2 - x) * scale));
+            input.ProcessEvent(new InputEvent(0, 0, InputConstants.EventRelative, InputConstants.RelativeY,
+                (bounds.Y + bounds.H / 2 - y) * scale));
+            input.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.ButtonLeft, InputConstants.KeyPressed));
+            input.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.ButtonLeft, InputConstants.KeyReleased));
+        }
+
+        Assert.True(quit.Wait(TimeSpan.FromSeconds(5)));
+        var requests = server.Requests();
+        Assert.Equal("0123", StringField(requests[1], "response"));
+        Assert.Equal("start_session", StringField(requests[2], "type"));
     }
 
     [Fact]

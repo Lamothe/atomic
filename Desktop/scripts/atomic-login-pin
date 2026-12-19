@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Enroll or change the PIN for one local ATOMIC account.
+set -euo pipefail
+umask 077
+
+user="${1:-${SUDO_USER:-}}"
+if (( EUID != 0 )) || (( $# > 1 )) || [[ ! "$user" =~ ^[a-zA-Z_][a-zA-Z0-9_.-]{0,31}$ ]]; then
+    printf 'Usage: sudo atomic-login-pin [local-user]\n' >&2
+    exit 2
+fi
+uid="$(getent -s files passwd "$user" | cut -d: -f3)"
+if [[ ! "$uid" =~ ^[0-9]+$ ]] || (( uid < 1000 || uid >= 60000 )); then
+    printf 'Choose a local login account.\n' >&2
+    exit 2
+fi
+
+pam=/etc/pam.d/greetd
+vendor=/usr/lib/pam.d/greetd
+marker='# ATOMIC local PIN enrollment'
+gate="auth [success=ignore default=1] pam_succeed_if.so quiet user = $user"
+test -x /usr/local/bin/atomic-pin
+exec 9>/etc/atomic/pin-enrollment.lock
+flock 9
+
+if [[ -e "$pam" || -L "$pam" ]]; then
+    if [[ ! -L "$pam" ]] && grep -Fxq "$marker" "$pam" && grep -Fxq "$gate" "$pam"; then
+        /usr/local/bin/atomic-pin --set
+        exit
+    fi
+
+    printf '%s already defines greetd authentication. Enroll through that configuration.\n' "$pam" >&2
+    exit 1
+fi
+
+# A valid PIN takes the permit branch and continues into the vendor keyring
+# hooks. Other attempts follow the vendor password substack.
+if [[ $(grep -Ec '^[[:space:]]*auth[[:space:]]+substack[[:space:]]+system-auth[[:space:]]*$' "$vendor") != 1 ]]; then
+    printf 'Could not find the Fedora greetd auth substack in %s.\n' "$vendor" >&2
+    exit 1
+fi
+
+stage="$(mktemp -p /etc/pam.d .atomic-pin-XXXXXXXX)"
+trap 'rm -f -- "$stage"' EXIT
+awk -v marker="$marker" -v gate="$gate" '
+    BEGIN { print "#%PAM-1.0"; print marker }
+    NR == 1 && /^#%PAM-1.0/ { next }
+    /^[[:space:]]*auth[[:space:]]+substack[[:space:]]+system-auth[[:space:]]*$/ {
+        print gate
+        print "auth [success=2 default=ignore] pam_exec.so quiet quiet_log expose_authtok type=auth /usr/bin/env -i /usr/local/bin/atomic-pin --greetd"
+        print
+        print "auth [success=1 default=ignore] pam_permit.so"
+        print "auth required pam_permit.so"
+        next
+    }
+    { print }
+' "$vendor" > "$stage"
+chmod 644 "$stage"
+restorecon "$stage"
+
+/usr/local/bin/atomic-pin --set
+# Publishing with a hard link refuses a concurrently created PAM override.
+ln -T -- "$stage" "$pam"
+printf 'PIN sign-in is enabled for %s.\n' "$user"

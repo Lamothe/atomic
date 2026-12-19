@@ -65,12 +65,12 @@ internal sealed class InputThread : IDisposable
     private int _pointerCount;
 
     internal InputThread(Scene scene, SeatState seat, Action quit, Shell? shell = null, ScreenPower? screenPower = null, Action<int>? switchVt = null, IDeviceSource? source = null, Action<ushort, int>? greeterKey = null,
-        (InputRouter Router, SeatState Seat)? secondary = null)
+        (InputRouter Router, SeatState Seat)? secondary = null, Action<int, int>? greeterClick = null)
     {
         _source = source ?? new EvdevDeviceSource();
         _handoverRole = greeterKey is null ? "desktop" : "greeter";
         _seats = secondary is { } other && other.Seat != seat ? [seat, other.Seat] : [seat];
-        _primaryRouter = new InputRouter(scene, seat, quit, shell, screenPower, switchVt, greeterKey);
+        _primaryRouter = new InputRouter(scene, seat, quit, shell, screenPower, switchVt, greeterKey, greeterClick);
         _secondaryRouter = secondary?.Router;
         _secondaryRouter?.SetDesktopActive(false);
         _activeRouter = _primaryRouter;

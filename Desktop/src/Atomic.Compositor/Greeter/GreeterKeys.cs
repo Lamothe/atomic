@@ -11,6 +11,7 @@ internal enum GreeterKeyAction
     Escape,
     Backspace,
     Tab,
+    ToggleMode,
 }
 
 /// <summary>One translated key: an action and, for Character, the text.</summary>
@@ -25,6 +26,7 @@ internal readonly record struct GreeterKey(GreeterKeyAction Action, char Charact
 internal static class GreeterKeys
 {
     // Codes the compositor does not already name in InputConstants.
+    private const ushort KeyF2 = 60;
     private const ushort KeyBackspace = 14;
     private const ushort KeySpace = 57;
     private const ushort KeyMinus = 12;
@@ -46,6 +48,7 @@ internal static class GreeterKeys
         InputConstants.KeyEnter => new GreeterKey(GreeterKeyAction.Enter),
         InputConstants.KeyEsc => new GreeterKey(GreeterKeyAction.Escape),
         InputConstants.KeyTab => new GreeterKey(GreeterKeyAction.Tab),
+        KeyF2 => new GreeterKey(GreeterKeyAction.ToggleMode),
         KeyBackspace => new GreeterKey(GreeterKeyAction.Backspace),
 
         // Number row.

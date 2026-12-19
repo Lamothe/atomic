@@ -174,6 +174,11 @@ shell = /bin/bash
         state.Type('i');
         state.Type('c');
         state.Type('e');
+        state.SwitchFocus();
+        foreach (var digit in "1234")
+        {
+            state.Type(digit);
+        }
 
         Assert.True(state.TrySubmit(out var username, out _, out _));
         Assert.Equal("alice", username);

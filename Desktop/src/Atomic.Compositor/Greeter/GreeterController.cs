@@ -131,6 +131,10 @@ internal sealed class GreeterController : IDisposable
                 _state.SwitchFocus();
                 break;
 
+            case GreeterKeyAction.ToggleMode when value == InputConstants.KeyPressed:
+                _state.ToggleMode();
+                break;
+
             case GreeterKeyAction.Enter when value == InputConstants.KeyPressed:
                 Submit();
                 break;
@@ -138,6 +142,56 @@ internal sealed class GreeterController : IDisposable
             case GreeterKeyAction.Escape when value == InputConstants.KeyPressed:
                 Escape();
                 break;
+        }
+    }
+
+    internal void Click(int x, int y, int width, int height)
+    {
+        var snapshot = _state.Snapshot();
+        if (snapshot.Busy && !snapshot.AwaitingInput)
+        {
+            return;
+        }
+
+        var layout = GreeterLayout.Compute(width, height, 1, snapshot.HasKeypad);
+        if (layout.ModeSwitch.Contains(x, y))
+        {
+            if (snapshot.AwaitingInput)
+            {
+                Enqueue(GreeterCommand.CancelSignIn);
+            }
+            else
+            {
+                _state.ToggleMode();
+            }
+        }
+        else if (layout.UsernameField.Contains(x, y))
+        {
+            _state.Focus(GreeterField.Username);
+        }
+        else if (layout.SecretField.Contains(x, y))
+        {
+            _state.Focus(GreeterField.Secret);
+        }
+        else if (snapshot.HasKeypad)
+        {
+            var key = layout.KeyAt(x, y);
+            switch (key)
+            {
+                case '<':
+                    _state.Backspace(fromKeypad: true);
+                    break;
+                case '>':
+                    Submit();
+                    break;
+                case not '\0':
+                    _state.Type(key, fromKeypad: true);
+                    break;
+            }
+        }
+        else if (layout.Actions.Contains(x, y))
+        {
+            Submit();
         }
     }
 
@@ -285,11 +339,11 @@ internal sealed class GreeterController : IDisposable
 
                 case GreeterStepKind.Respond:
                 {
-                    _state.SetPrompt(step.Text, step.Secret);
                     var response = pendingResponse;
                     pendingResponse = null;
                     if (response is null)
                     {
+                        _state.SetPrompt(step.Text, step.Secret);
                         response = WaitForAnswer();
                         if (response is null)
                         {

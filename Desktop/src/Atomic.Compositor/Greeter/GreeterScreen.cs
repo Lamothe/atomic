@@ -19,11 +19,12 @@ internal sealed class GreeterScreen : ISceneOverlay
     private const uint PlaceholderColour = 0xFFC6CED7;
     private const uint ErrorColour = 0xFFFFB4B4;
 
-    private const int TitleEm = 32;
+    private const int TitleEm = 38;
     private const int LabelEm = 14;
     private const int ValueEm = 20;
     private const int StatusEm = 15;
-    private const int HintEm = 13;
+    private const int KeyEm = 26;
+    private const int ActionEm = 16;
 
     /// <summary>Longest masked run drawn; a pasted 128-character secret must not escape the field.</summary>
     private const int MaxMask = 32;
@@ -33,14 +34,17 @@ internal sealed class GreeterScreen : ISceneOverlay
     private readonly GreeterState _state;
     private readonly IconImage? _wallpaper;
     private readonly Func<long> _milliseconds;
+    private readonly Func<(int X, int Y)>? _pointer;
     private long _caretEpoch;
     private (int Width, int Height, int Scale) _backdropSize;
     private uint[]? _backdrop;
 
-    internal GreeterScreen(GreeterState state, IconImage? wallpaper = null, Func<long>? milliseconds = null)
+    internal GreeterScreen(GreeterState state, IconImage? wallpaper = null, Func<long>? milliseconds = null,
+        Func<(int X, int Y)>? pointer = null)
     {
         _state = state;
         _wallpaper = wallpaper;
+        _pointer = pointer;
         _milliseconds = milliseconds ?? (() => Environment.TickCount64);
         RestartCaretBlink();
     }
@@ -65,7 +69,9 @@ internal sealed class GreeterScreen : ISceneOverlay
             return snapshot.SecretPrompt ? Mask(snapshot.Secret) : snapshot.Secret;
         }
 
-        return snapshot.AwaitingInput && !snapshot.SecretPrompt ? "Response" : "Password";
+        return snapshot.AwaitingInput
+            ? (snapshot.SecretPrompt ? "Response (hidden)" : "Response")
+            : snapshot.Mode == GreeterMode.Pin ? "PIN" : "Password";
     }
 
     public void Draw(Span<byte> pixels, int width, int height, int stride, int scale)
@@ -73,7 +79,9 @@ internal sealed class GreeterScreen : ISceneOverlay
         DrawBackdrop(pixels, width, height, stride, scale);
 
         var snapshot = _state.Snapshot();
-        var layout = GreeterLayout.Compute(width, height, scale);
+        var layout = GreeterLayout.Compute(width, height, scale, snapshot.HasKeypad);
+        var pointer = _pointer?.Invoke();
+        var damage = DamageRect.For(width, height);
 
         DrawText(pixels, width, height, stride, layout.Title, "ATOMIC", TitleColour, TitleEm, scale, centred: true);
 
@@ -98,15 +106,14 @@ internal sealed class GreeterScreen : ISceneOverlay
                 scale);
         }
 
-        // A secret prompt is echo-off; a visible prompt (an OTP, a printed
-        // code) is not, and greetd says which one this is.
+        var credentialText = SecretText(snapshot);
+        var hasCredential = snapshot.Secret.Length > 0;
+        var credentialColour = hasCredential ? TextColour : PlaceholderColour;
         DrawField(
             pixels, width, height, stride, layout.SecretField, secretFocused,
-            SecretText(snapshot),
-            snapshot.Secret.Length > 0 ? TextColour : PlaceholderColour,
-            showCaret && secretFocused,
-            snapshot.Secret.Length == 0,
-            scale);
+            credentialText, credentialColour,
+            showCaret && secretFocused && !snapshot.HasKeypad,
+            !hasCredential, scale, centred: snapshot.HasKeypad);
 
         var (status, statusColour) = StatusFor(snapshot);
         if (status.Length > 0)
@@ -117,12 +124,54 @@ internal sealed class GreeterScreen : ISceneOverlay
                 statusColour, StatusEm, scale, centred: true);
         }
 
-        var hint = snapshot.Busy
-            ? snapshot.AwaitingInput ? "Enter answer · Esc cancel" : "Signing in…"
-            : snapshot.Focus == GreeterField.Secret && snapshot.Username.Length > 0
-                ? "Enter to sign in · Tab to change user"
-                : "Enter to sign in · Tab to switch fields";
-        DrawText(pixels, width, height, stride, layout.HintLine, hint, MutedColour, HintEm, scale, centred: true);
+        void Button(Span<byte> frame, Rect bounds, string label, uint fill, uint hoverFill, int em = ActionEm)
+        {
+            var enabled = !snapshot.Busy || snapshot.AwaitingInput;
+            var hovered = enabled && pointer is { } point && bounds.Contains(point.X, point.Y);
+            var tint = hovered ? hoverFill : fill;
+            Chrome.BlendRoundedRect(frame, stride, bounds, Math.Min(14, bounds.H / 2),
+                enabled ? tint : 0x1AFFFFFF, scale, damage);
+            em = Math.Min(em, Math.Max(1, bounds.H - 4));
+            DrawText(frame, width, height, stride, bounds, Fit(label, em, bounds.W),
+                enabled ? TextColour : PlaceholderColour, em, scale, centred: true);
+        }
+
+        const uint keyFill = 0x36F5F7FF;
+        const uint keyHover = 0x60F5F7FF;
+        const uint submitFill = 0xF0265493;
+        const uint submitHover = 0xF03067AC;
+
+        var submit = snapshot.AwaitingInput ? "Continue" : "Sign in";
+        if (snapshot.HasKeypad)
+        {
+            for (var index = 0; index < GreeterLayout.Keypad.Length; index++)
+            {
+                var key = GreeterLayout.Keypad[index];
+                var label = key switch
+                {
+                    '<' => "Delete",
+                    '>' => submit,
+                    _ => key.ToString(),
+                };
+
+                var isSubmit = key == '>';
+                Button(pixels, layout.KeyBounds(index), label, isSubmit ? submitFill : keyFill,
+                    isSubmit ? submitHover : keyHover, char.IsAsciiDigit(key) ? KeyEm : ActionEm);
+            }
+        }
+        else
+        {
+            Button(pixels, layout.Actions, submit, submitFill, submitHover);
+        }
+
+        var modeLabel = snapshot.AwaitingInput ? "Cancel"
+            : snapshot.Mode == GreeterMode.Pin ? "Use password (F2)" : "Use PIN (F2)";
+        Button(pixels, layout.ModeSwitch, modeLabel, 0x1EFFFFFF, 0x40FFFFFF);
+
+        if (pointer is { } cursor)
+        {
+            CursorSprite.Draw(pixels, width, height, stride, cursor.X * scale, cursor.Y * scale, scale);
+        }
     }
 
     private void DrawBackdrop(Span<byte> pixels, int width, int height, int stride, int scale)
@@ -169,7 +218,7 @@ internal sealed class GreeterScreen : ISceneOverlay
             return (snapshot.Message, MutedColour);
         }
 
-        return (string.Empty, MutedColour);
+        return (snapshot.Busy && !snapshot.AwaitingInput ? "Signing in…" : string.Empty, MutedColour);
     }
 
     private static void DrawField(
@@ -183,10 +232,11 @@ internal sealed class GreeterScreen : ISceneOverlay
         uint textColour,
         bool caret,
         bool placeholder,
-        int scale)
+        int scale,
+        bool centred = false)
     {
         var damage = DamageRect.For(width, height);
-        var radius = Math.Min(field.H / 2, field.W / 2);
+        var radius = Math.Min(16, Math.Min(field.H, field.W) / 2);
         var bounds = field.ToDamage(scale);
         var visible = bounds.Intersect(damage);
         var fadeHeight = Math.Max(1, bounds.H - 1);
@@ -200,7 +250,7 @@ internal sealed class GreeterScreen : ISceneOverlay
 
         var inset = new Rect(field.X + FieldInset, field.Y, Math.Max(0, field.W - (2 * FieldInset)), field.H);
         var visibleText = Fit(text, ValueEm, inset.W);
-        DrawText(pixels, width, height, stride, inset, visibleText, textColour, ValueEm, scale);
+        DrawText(pixels, width, height, stride, inset, visibleText, textColour, ValueEm, scale, centred);
 
         if (!caret)
         {

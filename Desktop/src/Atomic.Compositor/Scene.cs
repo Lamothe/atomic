@@ -1261,10 +1261,7 @@ public sealed class Scene
 
         // The greeter's overlay paints the entire frame — background, card
         // and fields — so a partial damage region still yields a complete
-        // picture and nothing below it (desktop, windows, cursor) belongs on
-        // screen. The cost is a full repaint per keystroke, which is the
-        // right trade for a login screen and keeps it independent of the
-        // damage tracker's seeding.
+        // picture without drawing any of the desktop under it.
         if (Overlay is { } overlay)
         {
             overlay.Draw(pixels, width, height, stride, scale);

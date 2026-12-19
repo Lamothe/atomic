@@ -1,6 +1,6 @@
 # ATOMIC login
 
-The ATOMIC compositor draws the login form directly over the blurred wallpaper. Fedora's `greetd` service authenticates through its packaged PAM configuration and launches ATOMIC. Press Enter to sign in or Tab to edit the username.
+The ATOMIC compositor draws the login form directly over the blurred wallpaper. Fedora's `greetd` service authenticates through its packaged PAM configuration and launches ATOMIC. The greeter opens in PIN mode. Click the on-screen digits with a mouse or touchpad, then click **Sign in**. A physical keyboard also works. Select **Use password** or press **F2** to switch. Press **Tab** or click the username to edit it.
 
 The desktop publishes its current wallpaper to `/var/cache/atomic/login-wallpaper.jpg`. The dedicated greeter account reads that image and blurs it for the login screen. The installer’s wallpaper at `/etc/atomic/login-wallpaper.jpg` remains the fallback.
 
@@ -16,7 +16,21 @@ From the `Desktop/` directory, pass a local wallpaper to the installer.
 ./scripts/install-greeter.sh /path/to/wallpaper.jpg
 ```
 
-The installer builds ATOMIC before asking for administrator authentication once. It registers the desktop and the login screen and keeps the current default login manager. Fedora's packaged PAM configuration accepts your account password. Machines already configured for PIN login through greetd can keep using their existing PAM configuration.
+The installer builds ATOMIC before asking for administrator authentication once. It registers the desktop and the login screen and keeps the current default login manager.
+
+## Set a PIN
+
+After installing ATOMIC, run this from your account in a terminal.
+
+```sh
+sudo atomic-login-pin
+```
+
+Enter the same 4–12 digit PIN twice. This enrolls your local account for greetd and keeps Fedora's existing password sign-in available. Run the same command again to change your PIN. Five failed PIN attempts pause PIN verification for five minutes. You can still use your account password during the wait. To unlock your Login keyring at PIN sign-in, set its password to the same PIN in [Passwords and Keys](login-and-pin.md#unlock-the-login-keyring-at-sign-in).
+
+If your machine already has a customized greetd PAM configuration, keep using its existing PIN setup. The enrollment command preserves local PAM overrides.
+
+If the login screen asks for a username and you need to sign in using only the keypad, set `user = your-username` in `/etc/atomic/greeter.conf` ahead of time. ATOMIC preselects the account automatically when it finds only one eligible local user.
 
 ## Switch at the next boot
 

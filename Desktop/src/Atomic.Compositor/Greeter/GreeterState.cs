@@ -9,6 +9,12 @@ internal enum GreeterField
     Secret,
 }
 
+internal enum GreeterMode
+{
+    Pin,
+    Password,
+}
+
 /// <summary>One render's view of the form, taken atomically.</summary>
 internal sealed record GreeterSnapshot(
     string Username,
@@ -19,7 +25,11 @@ internal sealed record GreeterSnapshot(
     bool Busy,
     bool AwaitingInput,
     bool SecretPrompt,
-    GreeterField Focus);
+    GreeterField Focus,
+    GreeterMode Mode = GreeterMode.Pin)
+{
+    internal bool HasKeypad => Mode == GreeterMode.Pin && !AwaitingInput;
+}
 
 /// <summary>
 /// The login form's state: what is typed, which field has focus, the current
@@ -33,6 +43,8 @@ internal sealed class GreeterState
     internal const int MaxUsernameLength = 32;
 
     internal const int MaxSecretLength = 128;
+    internal const int MinPinLength = 4;
+    internal const int MaxPinLength = 12;
 
     private readonly object _gate = new();
     private readonly StringBuilder _secret = new();
@@ -43,11 +55,12 @@ internal sealed class GreeterState
     private bool _busy;
     private bool _awaitingInput;
     private bool _secretPrompt = true;
+    private GreeterMode _mode;
     private GreeterField _focus = GreeterField.Username;
 
     internal GreeterState(string? defaultUsername = null)
     {
-        // Open on the password field when the account is known. Tab reaches
+        // Open on the credential field when the account is known. Tab reaches
         // the username, and Esc clears it so another account can sign in.
         if (defaultUsername is not null && GreeterUser.IsValidName(defaultUsername))
         {
@@ -71,7 +84,7 @@ internal sealed class GreeterState
     }
 
     /// <summary>Appends one character to the focused field. False when nothing changed.</summary>
-    internal bool Type(char character)
+    internal bool Type(char character, bool fromKeypad = false)
     {
         var changed = false;
         lock (_gate)
@@ -83,7 +96,12 @@ internal sealed class GreeterState
                 return false;
             }
 
-            if (_focus == GreeterField.Username)
+            if (fromKeypad && (_busy || _mode != GreeterMode.Pin))
+            {
+                return false;
+            }
+
+            if (!fromKeypad && _focus == GreeterField.Username)
             {
                 if (_busy || _username.Length >= MaxUsernameLength || character is ' ' or ':' or '/')
                 {
@@ -93,8 +111,16 @@ internal sealed class GreeterState
                 _username += character;
                 changed = true;
             }
-            else if (_secret.Length < MaxSecretLength)
+            else
             {
+                var pin = !_awaitingInput && _mode == GreeterMode.Pin;
+                if (_secret.Length >= (pin ? MaxPinLength : MaxSecretLength)
+                    || (pin && !char.IsAsciiDigit(character)))
+                {
+                    return false;
+                }
+
+                _focus = GreeterField.Secret;
                 _secret.Append(character);
                 changed = true;
             }
@@ -109,7 +135,7 @@ internal sealed class GreeterState
     }
 
     /// <summary>Removes the last character of the focused field.</summary>
-    internal bool Backspace()
+    internal bool Backspace(bool fromKeypad = false)
     {
         var changed = false;
         lock (_gate)
@@ -119,7 +145,12 @@ internal sealed class GreeterState
                 return false;
             }
 
-            if (_focus == GreeterField.Username)
+            if (fromKeypad && (_busy || _mode != GreeterMode.Pin))
+            {
+                return false;
+            }
+
+            if (!fromKeypad && _focus == GreeterField.Username)
             {
                 if (_username.Length > 0)
                 {
@@ -129,6 +160,7 @@ internal sealed class GreeterState
             }
             else if (_secret.Length > 0)
             {
+                _focus = GreeterField.Secret;
                 _secret.Length--;
                 changed = true;
             }
@@ -176,6 +208,40 @@ internal sealed class GreeterState
         return changed;
     }
 
+    internal void ToggleMode()
+    {
+        lock (_gate)
+        {
+            if (_busy)
+            {
+                return;
+            }
+
+            _mode = _mode == GreeterMode.Pin ? GreeterMode.Password : GreeterMode.Pin;
+            _focus = _username.Length == 0 ? GreeterField.Username : GreeterField.Secret;
+            _secret.Clear();
+            _message = string.Empty;
+            _messageIsError = false;
+        }
+
+        Dirty?.Invoke();
+    }
+
+    internal void Focus(GreeterField field)
+    {
+        lock (_gate)
+        {
+            if (_busy || _focus == field)
+            {
+                return;
+            }
+
+            _focus = field;
+        }
+
+        Dirty?.Invoke();
+    }
+
     /// <summary>Tab: username or secret, never while an answer is in flight.</summary>
     internal bool SwitchFocus()
     {
@@ -218,6 +284,13 @@ internal sealed class GreeterState
                 _message = "Enter your username.";
                 _messageIsError = true;
                 _focus = GreeterField.Username;
+                changed = true;
+            }
+            else if (!_busy && _mode == GreeterMode.Pin && _secret.Length < MinPinLength)
+            {
+                _message = $"Enter a {MinPinLength}–{MaxPinLength} digit PIN.";
+                _messageIsError = true;
+                _focus = GreeterField.Secret;
                 changed = true;
             }
             else
@@ -365,7 +438,8 @@ internal sealed class GreeterState
                 _busy,
                 _awaitingInput,
                 _secretPrompt,
-                _focus);
+                _focus,
+                _mode);
         }
     }
 }

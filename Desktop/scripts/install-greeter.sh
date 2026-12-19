@@ -16,6 +16,7 @@ if [ "${1:-}" = --install-published ]; then
         dnf install greetd
     fi
     test -x /usr/bin/agreety
+    test -x "$stage/publish/pin/atomic-pin"
     if ! id atomic-greeter >/dev/null 2>&1; then
         useradd --system --user-group --no-create-home --home-dir /run/atomic-greeter \
             --shell /usr/sbin/nologin --groups video,input,render atomic-greeter
@@ -23,7 +24,8 @@ if [ "${1:-}" = --install-published ]; then
 
     "$root/scripts/install-session.sh" --install-published "$stage/publish" "$seat_user"
     install -d -m 755 /etc/atomic
-    install -m 755 "$root/scripts/atomic-greeter" /usr/local/bin/atomic-greeter
+    install -m 755 "$root/scripts/"{atomic-greeter,atomic-login-pin} /usr/local/bin/
+    ln -sTf /usr/local/lib/atomic/pin/atomic-pin /usr/local/bin/atomic-pin
     install -m 644 "$wallpaper" /etc/atomic/login-wallpaper.jpg
     install -d -m 755 -o root -g root /var/cache/atomic
     login_image="$wallpaper"
@@ -59,6 +61,9 @@ dotnet publish "$root/src/Atomic.Compositor/Atomic.Compositor.csproj" \
     -c Release --self-contained -o "$stage/publish" --nologo -m:1
 test -x "$stage/publish/Atomic.Compositor"
 test -f "$stage/publish/libcoreclr.so"
+dotnet publish "$root/tools/Atomic.Pin/Atomic.Pin.csproj" \
+    -c Release --self-contained -o "$stage/publish/pin" --nologo -m:1
+test -x "$stage/publish/pin/atomic-pin"
 "$root/scripts/publish-taskbar.sh" "$stage/publish"
 "$root/scripts/publish-dashboard.sh" "$stage/publish"
 "$root/scripts/publish-window-chrome.sh" "$stage/publish"

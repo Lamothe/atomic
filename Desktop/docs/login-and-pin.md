@@ -1,20 +1,18 @@
 # ATOMIC PIN and keyring
 
-ATOMIC's greeter sends the sign-in secret to Fedora's greetd PAM service. The
-packaged PAM stack enables account password sign-in. PIN sign-in requires a
-local PAM override for the intended account that calls ATOMIC's PIN verifier,
-retains Fedora's password authentication and lockout policy, and preserves the
-GNOME Keyring auth and session hooks.
+ATOMIC opens in PIN mode with an on-screen keypad. Select **Use password**
+or press **F2** for account password sign-in.
 
-On a machine configured for PIN sign-in, set or change the PIN from a terminal:
+On a new install, enroll your local account from a terminal:
 
 ```sh
-sudo atomic-pin --set
-sudo atomic-pin --check
+sudo atomic-login-pin
 ```
 
+If greetd already has a local configuration for your PIN, use
+`sudo atomic-pin --set` to change the PIN in that configuration.
 The helper prompts twice and stores its verifier in `/etc/atomic/pin`, readable
-only by root. Enter the PIN in the greeter's password field.
+only by root. To check whether a PIN is set, run `sudo atomic-pin --check`.
 
 ## Unlock the Login keyring at sign-in
 

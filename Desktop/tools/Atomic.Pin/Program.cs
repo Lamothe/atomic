@@ -3,6 +3,7 @@ namespace Atomic.Desktop.Pin;
 internal enum Mode
 {
     Verify,
+    VerifyGreetd,
     Set,
     Check,
     SelfTest,
@@ -51,7 +52,7 @@ internal static class Program
             return ExitOk;
         }
 
-        if (options.Mode is Mode.Verify or Mode.Set && !Crypt.Available)
+        if (options.Mode is Mode.Verify or Mode.VerifyGreetd or Mode.Set && !Crypt.Available)
         {
             Console.Error.WriteLine("atomic-pin: libxcrypt is not available (libcrypt.so.2 / libcrypt.so.1)");
             return ExitError;
@@ -62,6 +63,7 @@ internal static class Program
             return options.Mode switch
             {
                 Mode.Set => SetPin(options),
+                Mode.VerifyGreetd => VerifyGreetd(),
                 Mode.Check => Check(options),
                 Mode.SelfTest => SelfTest(),
                 _ => VerifyPin(options),
@@ -80,6 +82,25 @@ internal static class Program
     {
         var secret = Prompt.ReadSecret(string.Empty);
         return VerifySecret(options.Path, secret);
+    }
+
+    private static int VerifyGreetd()
+    {
+        if (!PinFile.IsPrivileged || !Console.IsInputRedirected)
+        {
+            return ExitError;
+        }
+
+        var secret = Prompt.ReadSecret(string.Empty);
+        if (secret is null || !Validate(secret, out _))
+        {
+            return ExitMismatch;
+        }
+
+        const string directory = "/run/atomic-pin";
+        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return PinAttempts.Verify(Path.Combine(directory, "attempts"),
+            () => VerifySecret(PinFile.DefaultPath, secret), Environment.TickCount64);
     }
 
     /// <summary>
@@ -350,6 +371,19 @@ internal static class Program
             File.SetUnixFileMode(sha512Path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             Expect("$6$ fixture verifies a mismatched secret", VerifySecret(sha512Path, "nope") == ExitMismatch);
 
+            var attemptsPath = Path.Combine(directory, "attempts");
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                Expect($"wrong PIN attempt {attempt + 1} is checked",
+                    PinAttempts.Verify(attemptsPath, () => 1, attempt) == 1);
+            }
+            Expect("correct PIN is blocked after five guesses",
+                PinAttempts.Verify(attemptsPath, () => 0, 35) == 1);
+            Expect("correct PIN succeeds after the cooldown",
+                PinAttempts.Verify(attemptsPath, () => 0, 300_004) == 0);
+            Expect("success resets the PIN attempt count",
+                new FileInfo(attemptsPath).Length == 0);
+
             var help = Options.Parse(["--help"]);
             Expect("--help is not an error", help.Error is null && help.Options?.Mode == Mode.Help);
             Expect("unknown argument is an error", Options.Parse(["--nope"]).Error is not null);
@@ -400,6 +434,9 @@ internal static class Program
             {
                 switch (args[index])
                 {
+                    case "--greetd":
+                        mode = Mode.VerifyGreetd;
+                        break;
                     case "--set":
                         mode = Mode.Set;
                         break;
