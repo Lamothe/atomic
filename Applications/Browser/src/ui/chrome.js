@@ -293,6 +293,9 @@ async function loadAccounts() {
   $('cloud-sync').disabled = !details.available || !details.cloudFolder;
   $('cloud-folder').textContent = details.cloudFolder || 'No folder selected';
   $('cloud-folder').title = details.cloudFolder || '';
+  $('bookmark-sync').checked = details.bookmarkSync;
+  $('bookmark-sync').disabled = !details.cloudFolder && !details.bookmarkSync;
+  $('bookmark-sync-path').textContent = details.bookmarkSync ? details.bookmarkSyncPath : '';
   $('login-description').textContent = details.accounts.length
     ? `Choose a login for ${details.origin}.`
     : 'Open an HTTPS sign-in page with a matching saved login.';
@@ -325,6 +328,7 @@ function setSection(next) {
 
 function render(next) {
   if (!next) return;
+  $('bookmark-sync-status').textContent = next.bookmarkSyncStatus;
   const previous = state;
   state = next;
   document.body.classList.toggle('page-fullscreen', next.pageFullscreen);
@@ -538,6 +542,12 @@ $('password-autofill').addEventListener('change', async event => {
 });
 $('choose-cloud-folder').addEventListener('click', async () => {
   if (await send('password:cloud-folder') !== undefined) await loadAccounts();
+});
+$('bookmark-sync').addEventListener('change', async event => {
+  const control = event.currentTarget;
+  control.disabled = true;
+  await send('bookmarks:sync', control.checked);
+  await loadAccounts();
 });
 $('cloud-form').addEventListener('submit', async event => {
   event.preventDefault();

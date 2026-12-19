@@ -45,7 +45,11 @@ class Preferences {
   }
 
   set(key, value) {
-    const updated = { ...this.data, [key]: value };
+    this.update({ [key]: value });
+  }
+
+  update(changes) {
+    const updated = { ...this.data, ...changes };
     privateWrite(this.filename, JSON.stringify(updated, null, 2));
     this.data = updated;
   }

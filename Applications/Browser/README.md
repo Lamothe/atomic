@@ -35,6 +35,13 @@ Use the address-bar star to save the current page. Open a new tab to find bookma
 
 Drag a bookmark or folder between tiles to reorder it. Drop it onto the center of a folder tile to move it inside, or onto a folder in the path above the grid to move it back up. Choose **New folder** to create a folder. Use the pencil next to a tile's title to rename or delete it, or to change a bookmark's web address.
 
+To sync bookmarks, choose the same cloud folder on both devices under
+**Settings → Passwords**, then enable **Sync bookmarks through the cloud folder**.
+ATOMIC merges existing bookmarks on the first sync and checks for changes every
+30 seconds while the browser is open. Offline changes sync when the folder
+becomes available again. Bookmark titles, links, and folder structure are stored
+as JSON in `ATOMIC Bookmarks` inside the selected cloud folder.
+
 ## Passwords
 
 Open **Settings → Passwords** to import a CSV exported from Google Password Manager. ATOMIC encrypts the local vault using the operating-system credential store and requires a supported keyring. The CSV contains plaintext passwords. Remove that export after checking the import.
@@ -49,7 +56,7 @@ ATOMIC automatically fills a single saved login on a compatible sign-in page in 
 2. Enter a vault passphrase of at least 12 characters and select **Sync now**. ATOMIC writes an authenticated, encrypted file named `atomic-vault.encrypted`.
 3. At the other device, wait for the folder to finish syncing, select the same folder in ATOMIC, and use the same passphrase.
 
-ATOMIC merges updates and deletions by site and account. For devices backed by a folder-sync service, let the provider finish uploading one device’s changes before syncing from another. Each sync requires the passphrase. A cloud-provider copy cannot recover that passphrase. Only the encrypted file belongs in the cloud folder.
+ATOMIC merges updates and deletions by site and account. For devices backed by a folder-sync service, let the provider finish uploading one device’s changes before syncing from another. Each password sync requires the passphrase. A cloud-provider copy cannot recover that passphrase.
 
 ## Plugins
 

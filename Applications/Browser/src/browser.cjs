@@ -397,6 +397,7 @@ class Browser {
       zoomPercent: zoomSite ? this.zoomPercent(zoomSite) : null,
       bookmarks: tab?.home ? this.bookmarkIcons.forDisplay(this.bookmarks.items) : [],
       bookmarkRevision: this.bookmarks.revision + this.bookmarkIcons.revision,
+      bookmarkSyncStatus: this.bookmarkSync?.status || '',
       siteAppearance: appearance && {
         label: appearance.label, enabled: siteStyleEnabled(appearance, this.preferences.data.siteStyles)
       },

@@ -3,6 +3,7 @@ const { existsSync, mkdirSync, readFileSync, rmSync } = require('node:fs');
 const path = require('node:path');
 const { Blocker } = require('./blocker.cjs');
 const { Bookmarks, stageChromeBookmarks, applyStagedChromeBookmarks } = require('./bookmarks.cjs');
+const { BookmarkSync } = require('./bookmark-sync.cjs');
 const { BookmarkIcons } = require('./bookmark-icons.cjs');
 const { Browser, chromeUrl } = require('./browser.cjs');
 const { Preferences, profileDirectory } = require('./profile.cjs');
@@ -66,6 +67,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => {
+    browser?.bookmarkSync?.stop();
     if (bridge) void bridge.close().catch(() => {});
   });
   app.whenReady().then(start).catch(error => {
@@ -110,6 +112,11 @@ function start() {
   browser.profile = session.fromPartition('persist:atomic-web');
   browser.configureSession(browser.profile);
   browser.addTab();
+  browser.bookmarkSync = new BookmarkSync(browser.bookmarks, () => {
+    bookmarkIcons.retain(browser.bookmarks.origins());
+    browser.publish();
+  });
+  browser.bookmarkSync.start();
 
   ipcMain.handle('chrome:command', async (event, action, payload) => {
     if (event.sender !== browser.window.webContents ||
@@ -160,6 +167,9 @@ async function command(action, data) {
       browser.bookmarkIcons.retain(browser.bookmarks.origins());
       browser.publish();
       return true;
+    case 'bookmarks:sync':
+      await browser.bookmarkSync.configure(preferences.data.cloudFolder, data === true);
+      return true;
     case 'shield:toggle':
       browser.blocker.toggle(browser.addressOf(active));
       browser.setPanel('');
@@ -180,6 +190,8 @@ async function command(action, data) {
         available: vault.available(),
         automatic: preferences.data.passwordAutofill !== false,
         cloudFolder: preferences.data.cloudFolder || '',
+        bookmarkSync: preferences.data.bookmarkSync?.enabled === true,
+        bookmarkSyncPath: preferences.data.bookmarkSync?.directory || '',
         accounts: active.aiOrigin || active.error || active.pending ? [] : vault.accounts(active.contents.getURL()),
         origin: active.aiOrigin ? '' : webUrl(active.contents.getURL())?.origin
       };

@@ -220,6 +220,14 @@ class Bookmarks {
     this.revision++;
   }
 
+  applySync(items, bookmarkSync, changed) {
+    this.preferences.update({ bookmarks: items, bookmarkSync });
+    if (changed) {
+      this.items = items;
+      this.revision++;
+    }
+  }
+
   has(url) {
     const address = webUrl(url)?.href;
     return Boolean(address && find(this.items, item => item.url === address));
