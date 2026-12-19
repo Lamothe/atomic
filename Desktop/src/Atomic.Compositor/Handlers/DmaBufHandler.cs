@@ -240,6 +240,10 @@ internal sealed class DmaBufBuffer(
     public int Height => height;
     public uint Format => fourcc == DmaBufReader.Argb8888 ? ShmFormats.Argb8888 : ShmFormats.Xrgb8888;
 
+    internal GpuWindowImage? Snapshot() => DmaBufNative.WaitForProducer((int)fd.DangerousGetHandle())
+        ? reader.Snapshot(image, width, height, invertY)
+        : null;
+
     public byte[]? ReadPixels(byte[]? reusable)
     {
         if (DmaBufNative.WaitForProducer((int)fd.DangerousGetHandle()) &&

@@ -1,0 +1,2 @@
+! The Guardian reserves a sticky wrapper above the real masthead for its banner ad.
+theguardian.com##div:has(~ header):has(.top-banner-ad-container):not(:has(header, nav, main))

@@ -1,0 +1,24 @@
+[
+  {
+    "id": "guardian-crosswords",
+    "label": "Dark appearance for Guardian crosswords",
+    "hosts": ["theguardian.com", "www.theguardian.com"],
+    "pathPrefix": "/crosswords",
+    "stylesheet": "guardian-crosswords.css",
+    "enabledByDefault": true
+  },
+  {
+    "id": "connections-game",
+    "label": "Dark appearance for Connections",
+    "hosts": ["connectionsgame.org", "www.connectionsgame.org"],
+    "stylesheet": "connections-game.css",
+    "enabledByDefault": true
+  },
+  {
+    "id": "strands-game",
+    "label": "Dark appearance for Strands",
+    "hosts": ["strandsgame.net", "www.strandsgame.net"],
+    "stylesheet": "strands-game.css",
+    "enabledByDefault": true
+  }
+]

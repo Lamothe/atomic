@@ -131,6 +131,20 @@ public sealed unsafe class DrmDevice : IDisposable
         throw new DrmException("GETRESOURCES kept changing", 0);
     }
 
+    public uint GetConnectorStatus(uint connectorId, bool forceProbe = false)
+    {
+        // Zero modes requests detection and an EDID refresh on the DRM master fd.
+        var mode = new DrmModeModeInfo();
+        var native = new DrmModeGetConnector
+        {
+            ConnectorId = connectorId,
+            CountModes = forceProbe ? 0u : 1u,
+            ModesPtr = (ulong)(&mode),
+        };
+        Ioctl(DrmConstants.IoctlModeGetConnector, ref native);
+        return native.Connection;
+    }
+
     public DrmConnector GetConnector(uint connectorId)
     {
         for (var pass = 0; pass < MaxPasses; pass++)
@@ -296,6 +310,47 @@ public sealed unsafe class DrmDevice : IDisposable
         var id = framebufferId;
         Ioctl(DrmConstants.IoctlModeRemoveFb, ref id);
     }
+
+    /// <summary>Registers a single-plane DMA-BUF for scanout on this DRM file.</summary>
+    public uint AddDmaBufFramebuffer(uint width, uint height, uint format, int fd, uint pitch, uint offset, ulong modifier)
+    {
+        var result = drmPrimeFDToHandle(_fd, fd, out var handle);
+        if (result != 0)
+        {
+            throw new DrmException("DMA-BUF PRIME import", Marshal.GetLastPInvokeError());
+        }
+
+        try
+        {
+            uint* handles = stackalloc uint[] { handle, 0, 0, 0 };
+            uint* pitches = stackalloc uint[] { pitch, 0, 0, 0 };
+            uint* offsets = stackalloc uint[] { offset, 0, 0, 0 };
+            ulong* modifiers = stackalloc ulong[] { modifier, 0, 0, 0 };
+            const ulong invalidModifier = 0x00FFFFFFFFFFFFFF;
+            const uint modifierFlag = 1 << 1;
+            result = drmModeAddFB2WithModifiers(_fd, width, height, format, handles, pitches, offsets,
+                modifier == invalidModifier ? null : modifiers, out var id, modifier == invalidModifier ? 0 : modifierFlag);
+            if (result != 0)
+            {
+                throw new DrmException("DMA-BUF framebuffer registration", Marshal.GetLastPInvokeError());
+            }
+
+            return id;
+        }
+        finally
+        {
+            // KMS holds its own reference once the framebuffer has been created.
+            drmCloseBufferHandle(_fd, handle);
+        }
+    }
+
+    [DllImport("libdrm.so.2", SetLastError = true)]
+    private static extern int drmPrimeFDToHandle(int fd, int primeFd, out uint handle);
+    [DllImport("libdrm.so.2", SetLastError = true)]
+    private static extern int drmModeAddFB2WithModifiers(int fd, uint width, uint height, uint format, uint* handles,
+        uint* pitches, uint* offsets, ulong* modifiers, out uint id, uint flags);
+    [DllImport("libdrm.so.2")]
+    private static extern int drmCloseBufferHandle(int fd, uint handle);
 
     /// <summary>Schedules a page flip to <paramref name="framebufferId"/>; completion arrives from <see cref="ReadEvents"/>.</summary>
     public void PageFlip(uint crtcId, uint framebufferId, ulong userData)

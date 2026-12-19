@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+project=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+launcher="$project/sdk/Atomic.Desktop/bin/Release/net10.0/Atomic.Desktop"
+if [ -x "$launcher" ]; then
+    exec "$launcher" "$@"
+fi
+exec dotnet run --project "$project/sdk/Atomic.Desktop" -c Release -- "$@"

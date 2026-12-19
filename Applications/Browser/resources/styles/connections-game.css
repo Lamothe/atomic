@@ -1,0 +1,100 @@
+:root {
+  color-scheme: dark !important;
+  --atomic-page: #191919;
+  --atomic-panel: #232323;
+  --atomic-tile: #303030;
+  --atomic-text: #ededed;
+  --atomic-muted: #b8b8b8;
+  --atomic-border: #595959;
+  --atomic-accent: #cecece;
+  --atomic-selected: #646464;
+}
+
+html, body, .main-container, .container:has(#grid), .gamebottomad {
+  background-color: var(--atomic-page) !important;
+  color: var(--atomic-text) !important;
+}
+
+.top-menu, :has(> .chakra-container .game-logo), #bottom-container,
+.section--grey, .section--yellow, .footer2, .game-item2, .faq li,
+.result-popup, .popup-container, [role="dialog"], .sports-picker,
+th, .css-172ai11 {
+  background-color: var(--atomic-panel) !important;
+  border-color: var(--atomic-border) !important;
+  color: var(--atomic-text) !important;
+}
+
+.game-logo img {
+  filter: invert(1) hue-rotate(180deg) contrast(.76) brightness(1.25) !important;
+}
+
+.top-menu__btnText, #message, .wordle-text h2, .spelling-bee-text :is(h2, h3),
+.headline__title, .game-item__title, .faq :is(h2, h3), .result-popup .close-button {
+  color: var(--atomic-text) !important;
+}
+
+#createdAt, .footer, .footer2, .footer2 a, .footer__copir, .footer__message,
+.game-item__text, .faq p, .wordle-text :is(p, li), .spellbee-container p,
+.spelling-bee-text .ol :is(li, span) {
+  color: var(--atomic-muted) !important;
+}
+
+.spelling-bee-text .ol li::before {
+  background-color: var(--atomic-tile) !important;
+  color: var(--atomic-accent) !important;
+}
+
+.spelling-bee-text .ol img { filter: brightness(.75) !important; }
+
+#grid .word:not(.correct, .yellow, .green, .blue, .purple) {
+  background-color: var(--atomic-tile) !important;
+  color: var(--atomic-text) !important;
+}
+
+#grid .word.selected:not(.correct, .yellow, .green, .blue, .purple) {
+  background-color: var(--atomic-selected) !important;
+}
+
+/* Keep the original solved-group fills and their dark lettering. */
+#grid .word:is(.correct, .yellow, .green, .blue, .purple), .group-text {
+  color: #191919 !important;
+}
+
+.mistake-dot:not(.used) { background-color: #a0a0a0 !important; }
+.mistake-dot.used { background-color: transparent !important; box-shadow: inset 0 0 0 1px #a0a0a0 !important; }
+
+.container button, .difficulty-wrapper-1 button, .popup-buttons button,
+.popup-container button, .filters .filter-button, .pagination button,
+.game-item__play, .sports-item, .sports-toggle-btn {
+  background: var(--atomic-panel) !important;
+  color: var(--atomic-text) !important;
+  border-color: var(--atomic-border) !important;
+}
+
+.container button:hover:not(:disabled), .popup-buttons button:hover,
+.filters .filter-button:hover, .game-item__play:hover, .sports-item:hover,
+.sports-toggle-btn:hover, .pagination button:hover:not(:disabled) {
+  background: var(--atomic-tile) !important;
+}
+
+.container button:is(#checkConnections, #gameContinuePlayingButton, #gameTryNextPuzzleButton):not(:disabled),
+.popup-buttons button:is(#popupContinuePlayingButton, #popupPlayAnotherButton),
+.container .difficulty-wrapper-1 .selectedmode, .filters .filter-button.active,
+a.create, a.btn {
+  background: var(--atomic-accent) !important;
+  border-color: var(--atomic-accent) !important;
+  color: var(--atomic-page) !important;
+}
+
+.container button:disabled, .pagination button:disabled {
+  color: var(--atomic-muted) !important;
+}
+
+th, td { border-color: var(--atomic-border) !important; }
+tr.solved { background-color: #3c3c3c !important; }
+tr.not-solved { background-color: #292929 !important; }
+
+:is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--atomic-accent) !important;
+  outline-offset: 2px !important;
+}

@@ -6,8 +6,8 @@ namespace Atomic.Desktop.Compositor;
 internal readonly record struct DmaBufFormat(uint Fourcc, ulong Modifier);
 internal readonly record struct DmaBufPlane(int Fd, uint Offset, uint Stride, ulong Modifier);
 
-/// <summary>Imports GPU client buffers into an EGL context and snapshots them for the CPU scene.</summary>
-internal sealed unsafe class DmaBufReader : IDisposable
+/// <summary>Owns the EGL context used for GPU client buffers and software readback.</summary>
+internal sealed unsafe partial class DmaBufReader : IDisposable
 {
     internal const uint Xrgb8888 = 0x34325258;
     internal const uint Argb8888 = 0x34325241;
@@ -299,47 +299,10 @@ internal sealed unsafe class DmaBufReader : IDisposable
                     glClear(0x4000);
                 }
 
-                glGetIntegerv(0x8B9B, out var preferredFormat);
-                glGetIntegerv(0x8B9A, out var preferredType);
-                var format = preferredFormat == Bgra && preferredType == UnsignedByte ? Bgra : Rgba;
-                var length = checked(width * height * 4);
-                var pixels = reusable?.Length == length ? reusable : GC.AllocateUninitializedArray<byte>(length);
-                fixed (byte* data = pixels)
+                var pixels = ReadBoundFramebuffer(width, height, invertY, reusable);
+                if (pixels is null)
                 {
-                    glReadPixels(0, 0, width, height, format, UnsignedByte, data);
-                }
-
-                error = glGetError();
-                if (error != 0)
-                {
-                    if (probe)
-                    {
-                        Console.Error.WriteLine($"atomic: DMA-BUF glReadPixels error 0x{error:X}");
-                    }
                     return null;
-                }
-
-                if (format == Rgba)
-                {
-                    var packedPixels = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan());
-                    foreach (ref var pixel in packedPixels)
-                    {
-                        pixel = (pixel & 0xFF00FF00) | ((pixel & 0xFF) << 16) | ((pixel >> 16) & 0xFF);
-                    }
-                }
-
-                if (invertY)
-                {
-                    var stride = width * 4;
-                    var scratch = new byte[stride];
-                    for (var y = 0; y < height / 2; y++)
-                    {
-                        var top = pixels.AsSpan(y * stride, stride);
-                        var bottom = pixels.AsSpan((height - y - 1) * stride, stride);
-                        top.CopyTo(scratch);
-                        bottom.CopyTo(top);
-                        scratch.CopyTo(bottom);
-                    }
                 }
 
                 if (!probe && !_reportedReadback)
@@ -357,6 +320,49 @@ internal sealed unsafe class DmaBufReader : IDisposable
                 eglMakeCurrent(_display, 0, 0, 0);
             }
         }
+    }
+
+    private static byte[]? ReadBoundFramebuffer(int width, int height, bool invertY, byte[]? reusable)
+    {
+        glGetIntegerv(0x8B9B, out var preferredFormat);
+        glGetIntegerv(0x8B9A, out var preferredType);
+        var format = preferredFormat == Bgra && preferredType == UnsignedByte ? Bgra : Rgba;
+        var length = checked(width * height * 4);
+        var pixels = reusable?.Length == length ? reusable : GC.AllocateUninitializedArray<byte>(length);
+        fixed (byte* data = pixels)
+        {
+            glReadPixels(0, 0, width, height, format, UnsignedByte, data);
+        }
+
+        var error = glGetError();
+        if (error != 0)
+        {
+            return null;
+        }
+
+        if (format == Rgba)
+        {
+            var packedPixels = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan());
+            foreach (ref var pixel in packedPixels)
+            {
+                pixel = (pixel & 0xFF00FF00) | ((pixel & 0xFF) << 16) | ((pixel >> 16) & 0xFF);
+            }
+        }
+
+        if (invertY)
+        {
+            var stride = width * 4;
+            var scratch = new byte[stride];
+            for (var y = 0; y < height / 2; y++)
+            {
+                var top = pixels.AsSpan(y * stride, stride);
+                var bottom = pixels.AsSpan((height - y - 1) * stride, stride);
+                top.CopyTo(scratch);
+                bottom.CopyTo(top);
+                scratch.CopyTo(bottom);
+            }
+        }
+        return pixels;
     }
 
     public void ReportReadError(int width, int height)

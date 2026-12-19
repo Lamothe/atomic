@@ -1,0 +1,56 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Reflection;
+using Atomic.Vault;
+
+if (args is ["cloud-vault"])
+{
+    try
+    {
+        var input = await Console.In.ReadLineAsync();
+        var request = JsonSerializer.Deserialize<CloudRequest>(input ?? "null", CloudVault.Json)
+            ?? throw new InvalidOperationException("A vault request is required.");
+        var local = CloudVault.Sync(request);
+        Console.WriteLine(JsonSerializer.Serialize(new { local }, CloudVault.Json));
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(new { error = error.Message }, CloudVault.Json));
+        return 1;
+    }
+    return 0;
+}
+
+var project = FindProject();
+if (project is null)
+{
+    Console.Error.WriteLine("Could not find ATOMIC's Electron files. Run npm ci and npm run setup in the project folder.");
+    return 1;
+}
+
+var start = new ProcessStartInfo("node") { UseShellExecute = false, WorkingDirectory = project };
+start.ArgumentList.Add(Path.Combine(project, "node_modules", "electron", "cli.js"));
+start.ArgumentList.Add(".");
+foreach (var argument in args)
+    start.ArgumentList.Add(argument);
+start.Environment["ATOMIC_DESKTOP_CORE"] = Assembly.GetExecutingAssembly().Location;
+
+using var electron = Process.Start(start) ?? throw new InvalidOperationException("Electron could not start.");
+Console.CancelKeyPress += (_, eventArgs) =>
+{
+    eventArgs.Cancel = true;
+    if (!electron.HasExited) electron.Kill(entireProcessTree: true);
+};
+await electron.WaitForExitAsync();
+return electron.ExitCode;
+
+static string? FindProject()
+{
+    for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+    {
+        if (File.Exists(Path.Combine(folder.FullName, "src", "main.cjs")) &&
+            File.Exists(Path.Combine(folder.FullName, "node_modules", "electron", "cli.js")))
+            return folder.FullName;
+    }
+    return null;
+}

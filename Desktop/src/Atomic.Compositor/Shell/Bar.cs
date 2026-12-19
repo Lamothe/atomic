@@ -265,7 +265,7 @@ internal static class Bar
                 SettingsPalette.Fill(pixels, clipW, clipH, stride, button.Rect, 10, light ? 0x29FFFFFF : TaskFocusedBackground, scale);
             }
 
-            var zoom = animation?.Zoom(button.Launcher, hovered) ?? (hovered ? 1d : 0d);
+            var zoom = animation?.Zoom(button.Launcher, button.Rect, pointer) ?? (hovered ? 1d : 0d);
             DrawIcon(pixels, clipW, clipH, stride, scale, button, hovered, zoom, icons);
             if (button.Running)
             {
@@ -285,7 +285,7 @@ internal static class Bar
             }
 
             var hovered = pointer is { } point && rect.Contains(point.X, point.Y);
-            var zoom = animation?.Zoom(task.Surface, hovered) ?? (hovered ? 1d : 0d);
+            var zoom = animation?.Zoom(task.Surface, rect, pointer) ?? (hovered ? 1d : 0d);
             var resting = IconRect(rect).Scaled(scale);
             var box = ZoomedIconRect(resting, scale, zoom);
             var hoverIcon = hovered || zoom > 0

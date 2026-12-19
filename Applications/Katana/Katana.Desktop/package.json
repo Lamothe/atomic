@@ -1,6 +1,7 @@
 {
   "name": "katana-desktop",
   "productName": "ATOMIC Katana",
+  "desktopName": "katana.desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",

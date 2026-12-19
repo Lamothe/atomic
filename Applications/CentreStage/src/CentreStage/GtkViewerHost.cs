@@ -161,6 +161,7 @@ internal sealed class GtkViewerHost : IDisposable
     {
         ApplyDesktopColourScheme();
         _top = gtk_window_new(0);
+        gtk_window_set_wmclass(_top, Program.DesktopAppId, Program.DesktopAppId);
         _header = gtk_header_bar_new();
         gtk_header_bar_set_show_close_button(_header, 1);
         if (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP")?.Split(':').Contains("ATOMIC") == true ||
@@ -512,6 +513,7 @@ internal sealed class GtkViewerHost : IDisposable
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern nint gtk_settings_get_default();
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern int gtk_init_check(nint argc, nint argv);
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern nint gtk_window_new(int type);
+    [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern void gtk_window_set_wmclass(nint window, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string windowClass);
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern void gtk_window_set_title(nint window, [MarshalAs(UnmanagedType.LPUTF8Str)] string title);
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern void gtk_window_set_titlebar(nint window, nint titlebar);
     [DllImport(Gtk, CallingConvention = CallingConvention.Cdecl)] private static extern void gtk_window_set_default_size(nint window, int width, int height);

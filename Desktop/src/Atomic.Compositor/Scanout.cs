@@ -26,6 +26,9 @@ internal sealed class Scanout : IDisposable
     private readonly uint[] _framebuffers = new uint[2];
     private readonly byte[] _compositePixels;
     private readonly bool _streamingScanout;
+    private readonly GpuWindowCompositor? _gpuWindows;
+    private volatile uint _displayFramebuffer;
+    private bool _loggedGpuFlip;
     private bool _disposed;
     private bool _initialized;
 
@@ -47,8 +50,22 @@ internal sealed class Scanout : IDisposable
 
     /// <summary>Set when the loop must re-modeset (a failed acquire retry).</summary>
     private volatile bool _remodeset;
+    private int _hotplugPending;
+    private bool _connectorDisconnected;
+    private bool _reconnectPending;
+    private bool _reconnectFailureLogged;
 
-    public Scanout(DrmDevice device, DrmOutput output, Scene scene, ScreenPower? screenPower = null, DrmFlipQueue? flips = null)
+    internal void NotifyHotplug(uint? connectorId)
+    {
+        if (connectorId is null || connectorId == _output.Connector.Id)
+        {
+            Interlocked.Exchange(ref _hotplugPending, 1);
+            _scene.MarkDirty();
+        }
+    }
+
+    public Scanout(DrmDevice device, DrmOutput output, Scene scene, ScreenPower? screenPower = null, DrmFlipQueue? flips = null,
+        DmaBufReader? gpuReader = null)
     {
         _device = device;
         _output = output;
@@ -77,6 +94,12 @@ internal sealed class Scanout : IDisposable
         {
             Dispose();
             throw;
+        }
+
+        if (gpuReader is not null)
+        {
+            _gpuWindows = GpuWindowCompositor.TryCreate(device, gpuReader, output.Mode.HDisplay, output.Mode.VDisplay);
+            scene.GpuWindows = _gpuWindows is not null;
         }
 
         if (screenPower is not null)
@@ -435,13 +458,48 @@ internal sealed class Scanout : IDisposable
                 continue;
             }
 
+            if (Interlocked.Exchange(ref _hotplugPending, 0) != 0)
+            {
+                ProbeHotplug();
+            }
+
+            // Keep the desktop and its buffers alive while the display is away.
+            if (_connectorDisconnected)
+            {
+                ServePendingDiagnostics();
+                _scene.WaitForDirty(TimeSpan.FromSeconds(30), token);
+                continue;
+            }
+
+            // Keep this output in step with its idle policy. The render loop
+            // owns DRM changes, and the BRAVIA worker handles its network requests.
+            _screenPower?.Tick(_scene.IdleInhibited());
+            var wantBlank = _screenPower?.IsBlanked == true;
+
+            if (_reconnectPending && !wantBlank)
+            {
+                // A sleeping BRAVIA must receive its network wake before KMS can drive it.
+                if (_blanked && _bravia is not null)
+                {
+                    SetBlanked(false);
+                }
+                if (!RestoreReconnectedOutput())
+                {
+                    ServePendingDiagnostics();
+                    token.WaitHandle.WaitOne(PowerRetryDelay);
+                    continue;
+                }
+                _age.MarkFull();
+                _scene.MarkDirty();
+            }
+
             // A failed acquire needs the modeset retried; the device work
             // belongs here, on the loop that owns the device.
-            if (_remodeset)
+            if (_remodeset && !_reconnectPending)
             {
                 try
                 {
-                    SetOutputMode(_framebuffers[_front]);
+                    SetOutputMode(_displayFramebuffer);
                     _remodeset = false;
                 }
                 catch (DrmException exception)
@@ -459,11 +517,6 @@ internal sealed class Scanout : IDisposable
                     continue;
                 }
             }
-            // Keep this output in step with its idle policy. The render loop
-            // owns DRM changes, and the BRAVIA worker handles its network requests.
-            _screenPower?.Tick(_scene.IdleInhibited());
-            var wantBlank = _screenPower?.IsBlanked == true;
-
             // Put up a black frame first, while scanout is still active. The
             // latch keeps it up if the hardware transition needs a retry.
             if (blankState.NeedsBlackFlip(wantBlank))
@@ -493,6 +546,11 @@ internal sealed class Scanout : IDisposable
             if (!_scene.WaitForDirty(wait, token))
             {
                 break;
+            }
+
+            if (Volatile.Read(ref _hotplugPending) != 0)
+            {
+                continue;
             }
 
             if (blanked)
@@ -536,13 +594,37 @@ internal sealed class Scanout : IDisposable
 
             ServePendingDiagnostics();
             var renderStarted = Stopwatch.GetTimestamp();
-            RenderDamage(back, frame, repaint[..repaintCount]);
+            uint gpuFramebuffer = 0;
+            if (_scene.GpuWindows)
+            {
+                try
+                {
+                    gpuFramebuffer = _gpuWindows!.Render(back, _scene, _compositePixels, frame);
+                }
+                catch (InvalidOperationException exception)
+                {
+                    DisableGpuWindows(exception);
+                    repaint[0] = DamageRect.For(width, height);
+                    repaintCount = 1;
+                }
+            }
+            if (gpuFramebuffer == 0)
+            {
+                RenderDamage(back, frame, repaint[..repaintCount]);
+            }
+            else
+            {
+                // The software buffers did not receive this frame.
+                _age.MarkFull();
+            }
+
+            var framebuffer = gpuFramebuffer == 0 ? _framebuffers[back] : gpuFramebuffer;
             var flipStarted = Stopwatch.GetTimestamp();
             using var wakeDeadline = _restoringBravia ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
             wakeDeadline?.CancelAfter(TimeSpan.FromSeconds(1));
             try
             {
-                var flip = QueueFlip(back, frame);
+                var flip = QueueFlip(framebuffer, frame);
                 // Let clients prepare the next frame while KMS waits for vblank.
                 _scene.CompleteFrame();
                 WaitForFlip(frame, flip, wakeDeadline?.Token ?? token);
@@ -557,12 +639,29 @@ internal sealed class Scanout : IDisposable
                 RetryBraviaScanout(exception, token);
                 continue;
             }
+            catch (DrmException) when (NoteDisconnectAfterFlipFailure())
+            {
+                _age.MarkFull();
+                frame++;
+                continue;
+            }
+            catch (DrmException exception) when (gpuFramebuffer != 0)
+            {
+                DisableGpuWindows(exception);
+                frame++;
+                continue;
+            }
             catch (TimeoutException) when (!token.IsCancellationRequested)
             {
                 if (!recoveringFlip)
                 {
                     Console.Error.WriteLine($"atomic: flip timed out on CRTC {_output.CrtcId}; restoring scanout");
                 }
+                if (gpuFramebuffer != 0)
+                {
+                    DisableGpuWindows(null);
+                }
+
                 recoveringFlip = true;
                 // The completion event may have been lost after scanout
                 // switched buffers. Re-establish the known front buffer
@@ -575,10 +674,95 @@ internal sealed class Scanout : IDisposable
             }
             var app = _scene.FocusedWindow?.MainSurface.XdgRole?.RootToplevelSurface?.XdgRole?.Toplevel?.AppId;
             timing.Record(renderStarted, flipStarted, app, repaint[..repaintCount]);
+            if (gpuFramebuffer != 0 && !_loggedGpuFlip)
+            {
+                _loggedGpuFlip = true;
+                Console.Error.WriteLine($"atomic: GPU window compositing presented on {GnomeConnectorName(_output.Connector)}");
+            }
+
             front = back;
             _front = back;
+            _displayFramebuffer = framebuffer;
             frame++;
         }
+    }
+
+    private void DisableGpuWindows(Exception? error)
+    {
+        _scene.GpuWindows = false;
+        _age.MarkFull();
+        _remodeset = true;
+        _scene.MarkDirty();
+        Console.Error.WriteLine($"atomic: using software composition after GPU failure: {error?.Message ?? "flip timed out"}");
+    }
+
+    private void ProbeHotplug()
+    {
+        try
+        {
+            var status = _device.GetConnectorStatus(_output.Connector.Id, forceProbe: true);
+            if (status == DrmConstants.ConnectorDisconnected)
+            {
+                NoteDisconnect();
+            }
+            else if (status == DrmConstants.ConnectorConnected)
+            {
+                _connectorDisconnected = false;
+            }
+        }
+        catch (DrmException exception)
+        {
+            Console.Error.WriteLine($"atomic: could not probe {GnomeConnectorName(_output.Connector)} after hotplug: {exception.Message}");
+        }
+    }
+
+    private bool NoteDisconnectAfterFlipFailure()
+    {
+        if (_device.GetConnectorStatus(_output.Connector.Id) != DrmConstants.ConnectorDisconnected)
+        {
+            // The kernel event may already be queued even if its status is stale.
+            return Volatile.Read(ref _hotplugPending) != 0;
+        }
+
+        NoteDisconnect();
+        return true;
+    }
+
+    private void NoteDisconnect()
+    {
+        if (!_connectorDisconnected)
+        {
+            Console.WriteLine($"atomic: {GnomeConnectorName(_output.Connector)} disconnected");
+        }
+        _connectorDisconnected = true;
+        _reconnectPending = true;
+    }
+
+    private bool RestoreReconnectedOutput()
+    {
+        try
+        {
+            // The driver may still have the old mode committed. Disable the
+            // CRTC first so the following modeset brings up a fresh link.
+            _device.DisableCrtc(_output.CrtcId);
+            SetOutputMode(_displayFramebuffer);
+        }
+        catch (DrmException exception)
+        {
+            if (!_reconnectFailureLogged)
+            {
+                Console.Error.WriteLine($"atomic: could not restore {GnomeConnectorName(_output.Connector)} after reconnect: {exception.Message}; retrying");
+                _reconnectFailureLogged = true;
+            }
+            return false;
+        }
+
+        _crtcDisabled = false;
+        _remodeset = false;
+        _reconnectPending = false;
+        _reconnectFailureLogged = false;
+        Console.WriteLine($"atomic: {GnomeConnectorName(_output.Connector)} scanout restored after reconnect");
+        return true;
     }
 
     internal void Initialize()
@@ -590,6 +774,7 @@ internal sealed class Scanout : IDisposable
 
         RenderDamage(0, frame: 0, [DamageRect.For(OutputSize.Width, OutputSize.Height)]);
         SetOutputMode(_framebuffers[0]);
+        _displayFramebuffer = _framebuffers[0];
         _initialized = true;
     }
 
@@ -855,16 +1040,31 @@ internal sealed class Scanout : IDisposable
             _dumpRequested = false;
         }
 
-        if (capture != null)
+        try
         {
-            var frontBuffer = _buffers[_front];
-            capture.TrySetResult(FrameDump.EncodePpm(
-                _output.Mode.HDisplay, _output.Mode.VDisplay, frontBuffer.Pitch, frontBuffer.Pixels));
-        }
+            var (width, height) = OutputSize;
+            var index = _front;
+            var front = _buffers[index];
+            var ppm = _displayFramebuffer != _framebuffers[index] && _gpuWindows is not null
+                ? FrameDump.EncodePpm(width, height, (uint)width * 4, _gpuWindows.ReadFront(index))
+                : FrameDump.EncodePpm(width, height, front.Pitch, front.Pixels);
+            capture?.TrySetResult(ppm);
 
-        if (fileDump)
+            if (fileDump)
+            {
+                const string path = "/tmp/atomic-frame.ppm";
+                File.WriteAllBytes(path, ppm);
+                Console.Error.WriteLine($"atomic: frame dumped to {path}");
+                foreach (var line in _scene.DescribeSurfaces())
+                {
+                    Console.Error.WriteLine($"atomic: {line}");
+                }
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            DumpFrame("/tmp/atomic-frame.ppm");
+            capture?.TrySetException(exception);
+            Console.Error.WriteLine($"atomic: {exception.Message}");
         }
     }
 
@@ -921,22 +1121,6 @@ internal sealed class Scanout : IDisposable
     }
 
     /// <summary>
-    /// Dumps what is on screen right now to a PPM file (diagnostics: the
-    /// ground truth for visual reports — may tear mid-flip, which is fine
-    /// for its purpose). Must be called from the render loop thread.
-    /// </summary>
-    internal void DumpFrame(string path)
-    {
-        var buffer = _buffers[_front];
-        FrameDump.WritePpm(path, _output.Mode.HDisplay, _output.Mode.VDisplay, buffer.Pitch, buffer.Pixels);
-        Console.Error.WriteLine($"atomic: frame dumped to {path}");
-        foreach (var line in _scene.DescribeSurfaces())
-        {
-            Console.Error.WriteLine($"atomic: {line}");
-        }
-    }
-
-    /// <summary>
     /// Stops this output's loop before the VT handover restores the card.
     /// </summary>
     internal void Park()
@@ -962,7 +1146,7 @@ internal sealed class Scanout : IDisposable
         _screenPower?.MarkActivity();
         try
         {
-            SetOutputMode(_framebuffers[_front]);
+            SetOutputMode(_displayFramebuffer);
         }
         catch (DrmException exception)
         {
@@ -970,6 +1154,11 @@ internal sealed class Scanout : IDisposable
             _remodeset = true;
         }
 
+        if (_connectorDisconnected)
+        {
+            // A hotplug may have completed while another VT had DRM master.
+            NotifyHotplug(_output.Connector.Id);
+        }
         _switchGate.EndRelease();
         _scene.MarkDirty();
     }
@@ -991,6 +1180,7 @@ internal sealed class Scanout : IDisposable
 
         _bravia?.Dispose();
         Restore();
+        _gpuWindows?.Dispose();
 
         for (var i = 0; i < 2; i++)
         {
@@ -1051,7 +1241,7 @@ internal sealed class Scanout : IDisposable
         Task? flip;
         try
         {
-            flip = QueueFlip(back, frame);
+            flip = QueueFlip(_framebuffers[back], frame);
         }
         catch (DrmException exception)
         {
@@ -1076,6 +1266,7 @@ internal sealed class Scanout : IDisposable
 
         front = back;
         _front = back;
+        _displayFramebuffer = _framebuffers[back];
         frame++;
     }
 
@@ -1101,7 +1292,7 @@ internal sealed class Scanout : IDisposable
         {
             if (_crtcDisabled)
             {
-                SetOutputMode(_framebuffers[_front]);
+                SetOutputMode(_displayFramebuffer);
                 _crtcDisabled = false;
             }
             else if (!_device.SetDpms(_output.Connector.Id, !blank))
@@ -1152,15 +1343,15 @@ internal sealed class Scanout : IDisposable
 
     private ulong FlipCookie(long frame) => ((ulong)_output.CrtcId << 32) | (uint)frame;
 
-    private Task? QueueFlip(int buffer, long frame)
+    private Task? QueueFlip(uint framebuffer, long frame)
     {
         var cookie = FlipCookie(frame);
         if (_flips is not null)
         {
-            return _flips.Submit(_output.CrtcId, _framebuffers[buffer], cookie);
+            return _flips.Submit(_output.CrtcId, framebuffer, cookie);
         }
 
-        _device.PageFlip(_output.CrtcId, _framebuffers[buffer], cookie);
+        _device.PageFlip(_output.CrtcId, framebuffer, cookie);
         return null;
     }
 

@@ -19,7 +19,7 @@ internal sealed class DesktopSession : IDisposable
     internal DrmOutput Output { get; }
 
     internal DesktopSession(DrmDevice device, DrmOutput output, string socketPath, Action quit,
-        DmaBufReader? dmaBuf, DrmFlipQueue? flips, SeatState? sharedSeat = null, bool secondary = false)
+        DmaBufReader? dmaBuf, DrmFlipQueue? flips, SeatState? sharedSeat = null, bool secondary = false, DmaBufReader? gpuReader = null)
     {
         Output = output;
         Seat = sharedSeat ?? new SeatState();
@@ -80,7 +80,7 @@ internal sealed class DesktopSession : IDisposable
         _server = new DisplayServer(socketPath, factory.Globals, factory);
         try
         {
-            Scanout = new Scanout(device, output, Scene, Power, flips);
+            Scanout = new Scanout(device, output, Scene, Power, flips, gpuReader);
         }
         catch
         {

@@ -28,7 +28,7 @@ rm -rf "$HOME/.local/share/glbview" "$HOME/.local/share/onstage"
 rm -f "$APPDIR/glbview.desktop" "$ICONDIR/glbview.svg"
 rm -f "$APPDIR/onstage.desktop" "$ICONDIR/onstage.svg"
 
-install -Dm644 "$REPO/linux/centrestage.svg" "$ICONDIR/centrestage.svg"
+install -Dm644 "$REPO/linux/centrestage.svg" "$ICONDIR/atomic-3d-viewer.svg"
 
 # Make the demonstration model search self-contained: the app looks in
 # ~/.local/share/dlss5-demo first (then the dlss5-linux checkout). EDSR-base
@@ -48,7 +48,8 @@ install -d "$APPDIR"
 # parses; a home path containing quotes or backslashes would need
 # Desktop-Entry-layer escaping and is not handled.
 escaped=$(printf '%s' "$BINDIR" | sed -e 's/[\\&|]/\\&/g')
-sed -e "s|@BINDIR@|$escaped|" "$REPO/linux/centrestage.desktop" > "$APPDIR/centrestage.desktop"
+sed -e "s|@BINDIR@|$escaped|" "$REPO/linux/atomic-3d-viewer.desktop" > "$APPDIR/atomic-3d-viewer.desktop"
+rm -f "$APPDIR/centrestage.desktop"
 
 if command -v update-desktop-database >/dev/null; then
     update-desktop-database "$APPDIR"
@@ -57,7 +58,7 @@ fi
 # Claim the glTF MIME types from whatever owns them (e.g. Exhibit).
 if command -v xdg-mime >/dev/null; then
     for mime in model/gltf-binary model/gltf+json; do
-        xdg-mime default centrestage.desktop "$mime"
+        xdg-mime default atomic-3d-viewer.desktop "$mime"
     done
 
     echo "installed. glb/gltf files now open with ATOMIC 3D Viewer:"

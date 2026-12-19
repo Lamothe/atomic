@@ -13,6 +13,7 @@ namespace Atomic.CentreStage;
 
 internal static class Program
 {
+    internal const string DesktopAppId = "atomic-3d-viewer";
     internal const string AppName = "ATOMIC 3D Viewer";
 
     private static void Main(string[] args)
@@ -218,14 +219,14 @@ internal static class Program
 
     private static void PrintUsage()
     {
-        Console.WriteLine("usage: CentreStage <model.glb|model.gltf> [--inspect]\n       CentreStage <scene.ply> [--inspect | --capture out.png]");
-        Console.WriteLine("       CentreStage --inspect <model.glb>");
+        Console.WriteLine("usage: CentreStage <model.glb|model.gltf|model.fbx> [--inspect]\n       CentreStage <scene.ply> [--inspect | --capture out.png]");
+        Console.WriteLine("       CentreStage --inspect <model.glb|model.gltf|model.fbx>");
         Console.WriteLine("       CentreStage <snapshot.glb> --scene-pairs <new-directory>");
         Console.WriteLine("       CentreStage <snapshot.glb> --scene-face-pairs <new-directory>");
         Console.WriteLine("       CentreStage <snapshot.glb> --scene-neural-demo <scene-model.pt>");
         Console.WriteLine("       CentreStage <snapshot.glb> --face-neural-demo <face-model.pt>");
-        Console.WriteLine("       CentreStage <model.glb> --capture out.png [--frames N]");
-        Console.WriteLine("       CentreStage <model.glb> --dlss-demo outdir   (unattended: live + processed evidence)");
+        Console.WriteLine("       CentreStage <model.glb|model.gltf|model.fbx> --capture out.png [--frames N]");
+        Console.WriteLine("       CentreStage <model.glb|model.gltf|model.fbx> --dlss-demo outdir   (unattended: live + processed evidence)");
         Console.WriteLine("viewer: F8 toggles appearance controls (lighting, skin scattering and colour)");
         Console.WriteLine("viewer: F9 processes one frame through the dlss5-linux native host (frame-by-frame,");
         Console.WriteLine("        not real-time; the demo report records the transform label (\"not DLSS5 -");
@@ -257,8 +258,8 @@ internal static class Program
                 RedirectStandardOutput = true,
             };
             psi.ArgumentList.Add("--file-selection");
-            psi.ArgumentList.Add("--title=Open a glTF model");
-            psi.ArgumentList.Add("--file-filter=3D models and Gaussian splats | *.glb *.gltf *.GLB *.GLTF *.ply *.PLY");
+            psi.ArgumentList.Add("--title=Open a 3D model");
+            psi.ArgumentList.Add("--file-filter=3D models and Gaussian splats | *.glb *.gltf *.GLB *.GLTF *.fbx *.fbX *.fBx *.fBX *.Fbx *.FbX *.FBx *.FBX *.ply *.PLY");
             psi.ArgumentList.Add("--file-filter=All files | *");
 
             using var proc = Process.Start(psi);
@@ -535,6 +536,7 @@ internal static class Program
         var options = WindowOptions.Default with
         {
             Size = new Vector2D<int>(1280, 800),
+            WindowClass = DesktopAppId,
             Title = $"{AppName} — loading {Path.GetFileName(path)}…",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
             VSync = true,

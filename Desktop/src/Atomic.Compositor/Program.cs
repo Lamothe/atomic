@@ -102,21 +102,27 @@ internal static class Program
         };
 
         var xWaylandHelper = XWaylandSession.FindHelper();
-        var nativeDmaBuf = Environment.GetEnvironmentVariable("ATOMIC_DMABUF") == "1";
+        var gpuWindows = Environment.GetEnvironmentVariable("ATOMIC_GPU_COMPOSITING") switch
+        {
+            null => AppContext.TryGetSwitch("Atomic.Desktop.GpuCompositing", out var enabled) && enabled,
+            "1" => true,
+            _ => false,
+        };
+        var nativeDmaBuf = gpuWindows || Environment.GetEnvironmentVariable("ATOMIC_DMABUF") == "1";
         using var renderReader = nativeDmaBuf || xWaylandHelper is not null
             ? DmaBufReader.TryOpen(DmaBufReader.FindRenderNode(device.Path))
             : null;
         var dmaBuf = nativeDmaBuf ? renderReader : null;
         using var flips = displays.Outputs.Length > 1 ? new DrmFlipQueue(device) : null;
         IconLoader.InitializeLocalVfs();
-        using var primary = new DesktopSession(device, ResolutionPicker.Select(displays.Outputs[0]), socketPath, cancellation.Cancel, dmaBuf, flips);
+        using var primary = new DesktopSession(device, ResolutionPicker.Select(displays.Outputs[0]), socketPath, cancellation.Cancel, dmaBuf, flips, gpuReader: gpuWindows ? renderReader : null);
 
         DesktopSession? CreateDellDesktop(DrmOutput output)
         {
             try
             {
                 var secondaryPath = Path.Combine(runtimeDirectory, $"{displayName}-dell");
-                return new DesktopSession(device, output, secondaryPath, cancellation.Cancel, dmaBuf, flips, primary.Seat, secondary: true);
+                return new DesktopSession(device, output, secondaryPath, cancellation.Cancel, dmaBuf, flips, primary.Seat, secondary: true, gpuReader: gpuWindows ? renderReader : null);
             }
             catch (Exception exception) when (exception is DrmException or IOException or SocketException or InvalidOperationException)
             {
@@ -268,6 +274,24 @@ internal static class Program
         Scanout[] scanouts = secondary is null ? [primary.Scanout] : [primary.Scanout, secondary.Scanout];
         var exitCode = 0;
 
+        void WatchHotplug()
+        {
+            try
+            {
+                DrmHotplug.Watch(device.Path, connector =>
+                {
+                    foreach (var scanout in scanouts)
+                    {
+                        scanout.NotifyHotplug(connector);
+                    }
+                }, cancellation.Token);
+            }
+            catch (Exception exception) when (exception is IOException or DllNotFoundException or EntryPointNotFoundException)
+            {
+                Console.Error.WriteLine($"atomic: display hotplug monitoring unavailable: {exception.Message}");
+            }
+        }
+
         void Run(Scanout scanout)
         {
             try
@@ -288,6 +312,8 @@ internal static class Program
             }
         }
 
+        var hotplug = Task.Factory.StartNew(WatchHotplug, CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
             sessionSwitch.Attach(device, scanouts, input);
@@ -308,6 +334,8 @@ internal static class Program
         }
         finally
         {
+            cancellation.Cancel();
+            hotplug.GetAwaiter().GetResult();
             InputHandoverLog.Write("desktop", "scanout stopped; beginning session handover");
             Volatile.Write(ref runningInput, null);
             sessionSwitch.Detach();

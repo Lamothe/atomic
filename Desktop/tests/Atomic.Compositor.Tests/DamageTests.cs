@@ -395,6 +395,8 @@ public class DamageTests
             ],
         };
         scene.Shell = shell;
+        // Measure pointer damage without the animation timer's full repaints.
+        shell.Settings.Dirty = null;
         scene.Cursor = (0, height - 1);
         var outputWidth = width * scale;
         var outputHeight = height * scale;

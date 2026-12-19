@@ -45,7 +45,7 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
 
     // Shell prompts can be standalone Wayland windows with their own app ID.
     private bool UsesNaturalSize => IsKeyringPrompt || (!_fullscreen &&
-        (_parent is { IsMapped: true } || AppId is "zenity" or "org.gnome.Zenity" or "org.atomic.Uninstall" or ShellDialog.AppId or "xdg-desktop-portal-gtk"));
+        (_parent is { IsMapped: true } || AppId is "zenity" or "org.gnome.Zenity" or "org.atomic.Uninstall" or "org.atomic.GtaViPicker" or ShellDialog.AppId or "xdg-desktop-portal-gtk"));
 
     /// <summary>Whether the window holds keyboard focus (xdg state 4, activated).</summary>
     internal bool Activated { get; set; }

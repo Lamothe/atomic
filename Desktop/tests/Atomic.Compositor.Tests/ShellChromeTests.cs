@@ -484,6 +484,49 @@ public class ShellChromeTests
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Draw_PinnedIconZoomStaysSteadyAcrossTheTileEdge(int scale)
+    {
+        const int width = 600, height = 100;
+        const string clock = "12:34";
+        const uint artwork = 0xFFFFFFFF;
+        var pin = Pin("Test") with { Icon = new IconImage([artwork], 1, 1) };
+        var layout = Bar.ComputeLayout(width, height, clock, [], [pin]);
+        var cell = Assert.Single(layout.Pinned).Rect;
+        var animation = new TaskbarHoverAnimation();
+        var stride = width * scale * 4;
+        var pixels = new byte[stride * height * scale];
+        var y = cell.Y + cell.H / 2;
+        var edge = cell.X + cell.W;
+        var zoomedPixel = (X: (Bar.IconRect(cell).X - 3) * scale, Y: y * scale);
+
+        Assert.NotEqual(artwork, DrawAt(1000, edge));
+        Assert.NotEqual(artwork, DrawAt(1140, edge));
+        Assert.NotEqual(artwork, DrawAt(1150, edge - 1));
+        Assert.Equal(artwork, DrawAt(1290, edge - 1));
+
+        // Jitter across the edge, then pause just outside it.
+        Assert.Equal(artwork, DrawAt(1300, edge));
+        Assert.Equal(artwork, DrawAt(1340, edge - 1));
+        Assert.Equal(artwork, DrawAt(1350, edge));
+        Assert.Equal(artwork, DrawAt(1490, edge + 1));
+
+        Assert.Equal(artwork, DrawAt(1500, edge + 4));
+        Assert.NotEqual(artwork, DrawAt(1640, edge + 4));
+        Assert.NotEqual(artwork, DrawAt(1650, edge));
+        Assert.NotEqual(artwork, DrawAt(1790, edge));
+
+        uint DrawAt(long now, int x)
+        {
+            animation.BeginFrame(now);
+            Bar.Draw(pixels, width, height, stride, scale, layout, clock, null, (x, y), animation: animation);
+            animation.EndFrame();
+            return PixelAt(pixels, stride, zoomedPixel.X, zoomedPixel.Y);
+        }
+    }
+
     // --- Icon padding: the icons breathe instead of butting together ----
 
     [Fact]

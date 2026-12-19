@@ -86,6 +86,8 @@ public sealed class GltfModel
     {
         if (PlyModel.IsPly(path))
             return PlyModel.LoadMesh(path);
+        if (FbxImport.IsFbx(path))
+            return FbxImport.Load(path);
         var bytes = File.ReadAllBytes(path);
         return Load(bytes, Path.GetDirectoryName(Path.GetFullPath(path)));
     }

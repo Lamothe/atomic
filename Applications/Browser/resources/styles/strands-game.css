@@ -1,0 +1,108 @@
+:root {
+  color-scheme: dark !important;
+  --atomic-page: #191919;
+  --atomic-panel: #232323;
+  --atomic-raised: #303030;
+  --atomic-text: #ededed;
+  --atomic-muted: #b8b8b8;
+  --atomic-border: #595959;
+  --atomic-accent: #cecece;
+  --atomic-trace: #464646;
+  --main-palette-color_1: var(--atomic-text) !important;
+  --main-palette-color_1_hl_1: var(--atomic-accent) !important;
+  --main-palette-color_1_hl_2: #b0b0b0 !important;
+  --main-palette-color_2: var(--atomic-panel) !important;
+  --main-palette-color_3: #646464 !important;
+  --main-palette-color_3_hl_1: #dedede !important;
+  --main-palette-color_3_hl_2: #a6a6a6 !important;
+  --main-palette-color_4: #bcbcbc !important;
+  --main-palette-color_4_hl_1: #c8c8c8 !important;
+  --main-palette-color_5: var(--atomic-trace) !important;
+  --main-palette-color_5_hl_1: var(--atomic-muted) !important;
+  --main-palette-color_6: #515151 !important;
+  --main-palette-color_7: var(--atomic-border) !important;
+}
+
+html, body, .main-container {
+  background-color: var(--atomic-page) !important;
+  color: var(--atomic-text) !important;
+}
+
+.header, .themeTabs, .section--yellow, .guide-box, .tips-box, .love-box,
+.help-dialog, .feedback-dialog, .result-popup, .archive-footer-sticky,
+.site-footer, .guide-card, .guide-highlight, .faq-card, .faq-contact,
+.love-card, .archive-item, th {
+  background-color: var(--atomic-panel) !important;
+  border-color: var(--atomic-border) !important;
+  color: var(--atomic-text) !important;
+}
+
+.themeTabs__tabs, .mode-pill, .archive-word, .tips-number {
+  background-color: var(--atomic-raised) !important;
+  border-color: var(--atomic-border) !important;
+  color: var(--atomic-accent) !important;
+}
+
+.themeTabs__name, .matrix__letter, .guide-heading, .faq-card-title,
+.archive-day, .result-popup .close-button, .help-dialog .close-btn,
+.feedback-dialog .close-btn, .header .icon, .form-group label {
+  color: var(--atomic-text) !important;
+}
+
+.themeTabs__meta, .game-number, .pbar__txt, .help-content, .help-content p,
+.guide-list, .faq-card-text, .faq-contact-text, .archive-date, .archive-status,
+.pill-btn {
+  color: var(--atomic-muted) !important;
+}
+
+.header .icon svg { fill: currentColor !important; }
+.logo-container .logo-icon { filter: drop-shadow(0 0 1px var(--atomic-muted)) !important; }
+.help-dialog img { filter: brightness(.75) !important; }
+
+/* The site uses its palette for found words and inline styles for path links. */
+.matrix { isolation: isolate !important; }
+.matrix__cell.is-gray { background-color: var(--atomic-trace) !important; }
+.matrix__link:not([style*="background"]) { background-color: var(--atomic-trace) !important; }
+.matrix__cell[class*="game-matrix_cell_type_yellow__"] .matrix__letter {
+  color: var(--atomic-page) !important;
+}
+.pbar__dot:not(.solved) { background-color: var(--atomic-border) !important; }
+.pbar__dot.solved { background-color: var(--atomic-accent) !important; }
+
+.hint-btn, .reset-btn, .reveal-btn, .button-secondary, .popup-buttons .share-button,
+.filters .filter-button, .form-group :is(input, select, textarea) {
+  background-color: var(--atomic-raised) !important;
+  border-color: var(--atomic-border) !important;
+  color: var(--atomic-text) !important;
+}
+
+.hint-btn__fill { background-color: var(--atomic-trace) !important; }
+.hint-btn__text { color: var(--atomic-text) !important; }
+.hint-btn--disabled .hint-btn__text { color: var(--atomic-muted) !important; }
+
+.newgame-btn, .menu-link.create, .create-link-btn, .archive-link-btn, .archive-full-btn,
+.button-primary:not(:disabled), .faq-button, .popup-buttons button#popupPlayAnotherButton,
+.pill-btn.active, .filters .filter-button.active, .pagination button:not(:disabled) {
+  background-color: var(--atomic-accent) !important;
+  border-color: var(--atomic-accent) !important;
+  color: var(--atomic-page) !important;
+}
+
+.archive-item:is(.current, :hover) { border-color: var(--atomic-accent) !important; }
+th, td { border-color: var(--atomic-border) !important; }
+tr.solved { background-color: #363636 !important; }
+
+#st-2 .st-btn[data-network]:not([data-network="snapchat"]),
+#st-2 :is(.st-toggle, .st-total) {
+  background-color: var(--atomic-raised) !important;
+  color: var(--atomic-text) !important;
+}
+
+#st-2 .st-btn[data-network]:not([data-network="snapchat"]) > span {
+  color: var(--atomic-text) !important;
+}
+
+:is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--atomic-accent) !important;
+  outline-offset: 2px !important;
+}

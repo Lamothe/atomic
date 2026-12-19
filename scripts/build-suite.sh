@@ -129,6 +129,11 @@ build_electron_app Katana/Katana.Desktop katana katana.png
 install_js SmartHome/SmartHome/UI
 build_electron_app SmartHome/SmartHome.Desktop smart-home smart-home.png
 
+
+printf '\nBuilding ATOMIC Browser\n'
+"$applications/Browser/stage.sh" "$release"
+register_launcher local.atomic.Browser 'ATOMIC Browser' Browser/resources/atomic-launcher.png
+
 printf '\nBuilding ATOMIC 3D Viewer\n'
 centre="$release/Applications/CentreStage"
 dotnet publish "$applications/CentreStage/src/CentreStage/CentreStage.csproj" \
@@ -136,14 +141,14 @@ dotnet publish "$applications/CentreStage/src/CentreStage/CentreStage.csproj" \
 test -x "$centre/CentreStage"
 install -m 755 "$applications/CentreStage/linux/run-centrestage.sh" "$centre/"
 install -m 644 "$applications/CentreStage/linux/centrestage.svg" "$centre/"
-cat > "$release/bin/centrestage" <<'LAUNCH'
+cat > "$release/bin/atomic-3d-viewer" <<'LAUNCH'
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/CentreStage/run-centrestage.sh" "$@"
 LAUNCH
-chmod 755 "$release/bin/centrestage"
-register_launcher centrestage 'ATOMIC 3D Viewer' CentreStage/centrestage.svg '%F' 'model/gltf-binary;model/gltf+json;'
+chmod 755 "$release/bin/atomic-3d-viewer"
+register_launcher atomic-3d-viewer 'ATOMIC 3D Viewer' CentreStage/centrestage.svg '%F' 'model/gltf-binary;model/gltf+json;'
 
 printf '\nStaging ATOMIC ComfyUI Launcher\n'
 mkdir -p "$release/Applications/ComfyUILauncher"

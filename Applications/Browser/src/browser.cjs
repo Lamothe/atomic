@@ -1,0 +1,727 @@
+const { Menu, WebContentsView, dialog } = require('electron');
+const { randomUUID } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
+const path = require('node:path');
+const { existsSync } = require('node:fs');
+const { addressTarget, siteKey, webUrl } = require('./urls.cjs');
+const { Bookmarks } = require('./bookmarks.cjs');
+const { runPasswordFill } = require('./password-fill.cjs');
+const { loadSiteStyles, findSiteStyle, siteStyleEnabled } = require('./site-styles.cjs');
+
+const chromeOrigin = 'atomic://ui';
+const chromeUrl = chromeOrigin + '/index.html';
+const loadingBackground = '#151515';
+const suiteWindowChrome = path.join(__dirname, '..', '..', 'Shared', 'WindowChrome', 'window.mjs');
+const preparedWindowChrome = path.join(__dirname, '..', 'resources', 'WindowChrome', 'window.mjs');
+const { createAppWindow } = require(existsSync(suiteWindowChrome) ? suiteWindowChrome : preparedWindowChrome);
+const toolbarHeight = 102;
+const zoomPercents = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
+const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false };
+const knownPermissions = new Map([
+  ['media', 'your microphone or camera'],
+  ['geolocation', 'your location'],
+  ['notifications', 'notifications']
+]);
+
+class Browser {
+  constructor(preferences, blocker, vault, bookmarkIcons) {
+    this.preferences = preferences;
+    this.bookmarks = new Bookmarks(preferences);
+    this.bookmarkIcons = bookmarkIcons;
+    this.blocker = blocker;
+    this.vault = vault;
+    try {
+      this.siteStyles = loadSiteStyles();
+    } catch (error) {
+      console.error('Could not load site styles:', error.message);
+      this.siteStyles = [];
+    }
+    this.tabs = new Map();
+    this.byContents = new Map();
+    this.nextId = 1;
+    this.active = null;
+    this.fullscreenTab = null;
+    this.panel = '';
+    this.closed = false;
+    this.window = createAppWindow({
+      title: 'ATOMIC Browser',
+      icon: path.join(__dirname, '..', 'resources', 'atomic-launcher.png'),
+      width: 1240,
+      height: 800,
+      minWidth: 660,
+      minHeight: 440,
+      backgroundColor: loadingBackground,
+      autoHideMenuBar: true,
+      webPreferences: {
+        ...webPreferences,
+        preload: path.join(__dirname, 'chrome-preload.cjs')
+      }
+    }, { origin: chromeOrigin, color: '#171717', symbolColor: '#ededed' });
+    const chrome = this.window.webContents;
+    chrome.setWindowOpenHandler(() => ({ action: 'deny' }));
+    chrome.on('will-navigate', event => event.preventDefault());
+    chrome.on('will-frame-navigate', event => event.preventDefault());
+    chrome.on('did-finish-load', () => this.publish());
+    this.attachShortcuts(chrome);
+    this.window.on('resize', () => this.layout());
+    this.window.on('focus', () => this.watchLogin(this.active));
+    this.window.on('enter-full-screen', () => this.layout());
+    this.window.on('leave-full-screen', () => this.layout());
+    this.window.on('closed', () => {
+      this.closed = true;
+      for (const tab of this.tabs.values()) tab.contents.close();
+      this.tabs.clear();
+      this.byContents.clear();
+    });
+    void this.window.loadURL(chromeUrl);
+  }
+
+  configureSession(profile, ai = false) {
+    const grants = new Set();
+    profile.setPermissionCheckHandler((contents, permission, origin) => {
+      const tab = this.byContents.get(contents?.id);
+      if (ai || !tab) return false;
+      if (permission === 'fullscreen') return tab === this.active && !this.panel;
+      return grants.has(JSON.stringify([origin, permission]));
+    });
+    profile.setPermissionRequestHandler((contents, permission, callback, details) => {
+      const url = webUrl(details.requestingUrl);
+      const tab = this.byContents.get(contents?.id);
+      if (ai || tab !== this.active || !url) return callback(false);
+      if (permission === 'fullscreen') return callback(!this.panel);
+      if (!details.isMainFrame || !knownPermissions.has(permission) || url.protocol !== 'https:') return callback(false);
+      const key = JSON.stringify([url.origin, permission]);
+      if (grants.has(key)) return callback(true);
+      dialog.showMessageBox(this.window, {
+        type: 'question',
+        message: `Allow ${url.hostname} to use ${knownPermissions.get(permission)}?`,
+        buttons: ['Block', 'Allow for this session'], defaultId: 0, cancelId: 0
+      }).then(({ response }) => {
+        const allowed = response === 1 && this.active === tab && webUrl(tab.contents.getURL())?.origin === url.origin;
+        if (allowed) grants.add(key);
+        callback(allowed);
+      }, () => callback(false));
+    });
+
+    if (ai) profile.on('will-download', event => event.preventDefault());
+    profile.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+      const tab = this.byContents.get(details.webContentsId);
+      if (ai && !this.permitsAiRequest(details, tab)) return callback({ cancel: true });
+      if (!tab) return callback({});
+      const topUrl = tab.pending || tab.contents.getURL();
+      try {
+        if (this.blocker.match(details, topUrl)) {
+          tab.blocked++;
+          if (tab === this.active) this.schedulePublish();
+          return callback({ cancel: true });
+        }
+      } catch {
+        // Ignore frames that disappear while Chromium is handling the request.
+      }
+      callback({});
+    });
+  }
+
+  permitsAiRequest(details, tab) {
+    const url = webUrl(details.url);
+    if (!tab || !url || url.origin !== tab.aiOrigin) return false;
+    return ['GET', 'HEAD'].includes(details.method);
+  }
+
+  addTab(url, { aiOrigin = '', profile = this.profile, activate = true } = {}) {
+    if (this.tabs.size >= 40) throw new Error('Close a tab before opening another.');
+    const view = new WebContentsView({
+      webPreferences: { ...webPreferences, session: profile }
+    });
+    view.setBackgroundColor(loadingBackground);
+    const contents = view.webContents;
+    contents.setZoomMode('isolated');
+    const foreground = activate || this.active === null;
+    // An unseen tab must not start playback before the user selects it.
+    const deferredUrl = !foreground && !aiOrigin ? url : undefined;
+    const tab = {
+      id: this.nextId++, view, contents, aiOrigin, home: !url,
+      deferredUrl, pending: '', blocked: 0, error: '', title: ''
+    };
+    this.tabs.set(tab.id, tab);
+    this.byContents.set(contents.id, tab);
+    view.setVisible(false);
+    this.window.contentView.addChildView(view);
+
+    const mayNavigate = address => {
+      const target = webUrl(address);
+      return target && (!aiOrigin || target.origin === aiOrigin);
+    };
+    for (const name of ['will-navigate', 'will-redirect', 'will-frame-navigate']) {
+      contents.on(name, event => {
+        if ((name === 'will-navigate' || event.isMainFrame || aiOrigin) && !mayNavigate(event.url)) {
+          event.preventDefault();
+        }
+      });
+    }
+    contents.setWindowOpenHandler(({ url: target, disposition }) => {
+      if (!aiOrigin && mayNavigate(target) && this.tabs.size < 40 &&
+          ['foreground-tab', 'background-tab', 'new-window', 'default'].includes(disposition)) {
+        this.addTab(target, { activate: disposition !== 'background-tab' });
+      }
+      return { action: 'deny' };
+    });
+
+    contents.on('did-start-navigation', event => {
+      if (!event.isMainFrame || event.isSameDocument) return;
+      tab.pending = event.url;
+      tab.passwordForm = null;
+      tab.error = '';
+      tab.blocked = 0;
+      this.publish();
+    });
+    contents.on('did-redirect-navigation', event => {
+      if (event.isMainFrame) tab.pending = event.url;
+    });
+    contents.on('did-navigate', () => {
+      tab.home = false;
+      tab.pending = '';
+      tab.error = '';
+      tab.title = '';
+      tab.faviconUrls = [];
+      tab.siteAppearance = undefined;
+      const rule = findSiteStyle(contents.getURL(), this.siteStyles);
+      tab.appearanceLoad = rule && siteStyleEnabled(rule, this.preferences.data.siteStyles) ? {} : null;
+      view.setBackgroundColor(loadingBackground);
+      this.applyZoom(tab);
+      this.publish();
+    });
+    contents.on('did-navigate-in-page', (_, _url, isMainFrame) => {
+      if (!isMainFrame) return;
+      this.applySiteAppearance(tab);
+      this.publish();
+      this.watchLogin(tab);
+    });
+    contents.on('did-start-loading', () => this.schedulePublish());
+    contents.on('did-stop-loading', () => {
+      if (!tab.home && !tab.pending && !tab.appearanceLoad) view.setBackgroundColor('#ffffff');
+      this.publish();
+    });
+    contents.on('enter-html-full-screen', () => {
+      if (tab !== this.active || this.panel) return this.exitPageFullscreen(tab);
+      this.fullscreenTab = tab;
+      this.publish();
+    });
+    contents.on('leave-html-full-screen', () => {
+      if (this.fullscreenTab !== tab) return;
+      this.fullscreenTab = null;
+      this.publish();
+    });
+    contents.on('zoom-changed', (_, direction) => {
+      if (this.active === tab && ['in', 'out'].includes(direction)) this.zoom(direction === 'in' ? 1 : -1);
+    });
+    contents.on('page-title-updated', (_, title) => {
+      tab.title = title;
+      this.publish();
+    });
+    contents.on('page-favicon-updated', (_, icons) => {
+      tab.faviconUrls = icons;
+      this.captureBookmarkIcon(tab);
+    });
+    contents.on('did-finish-load', () => {
+      this.captureBookmarkIcon(tab);
+      this.watchLogin(tab);
+    });
+    contents.on('did-fail-load', (_, errorCode, description, url, main) => {
+      if (main && errorCode !== -3) this.fail(tab, url, description);
+    });
+    contents.on('render-process-gone', () => {
+      if (this.fullscreenTab === tab) {
+        this.fullscreenTab = null;
+        this.window.setFullScreen(false);
+      }
+      tab.failedUrl = tab.pending || contents.getURL();
+      tab.error = 'The page stopped responding.';
+      this.publish();
+    });
+    contents.on('dom-ready', () => {
+      const styles = this.blocker.stylesheet(contents.getURL());
+      if (styles) void contents.insertCSS(styles, { cssOrigin: 'user' }).catch(() => {});
+      const loading = tab.appearanceLoad;
+      const appearance = this.applySiteAppearance(tab);
+      if (loading) {
+        // Keep the loading surface visible while the first dark stylesheet is applied.
+        void Promise.resolve(appearance).then(() => {
+          if (contents.isDestroyed() || tab.appearanceLoad !== loading) return;
+          view.setBackgroundColor('#ffffff');
+          tab.appearanceLoad = null;
+          this.layout();
+        });
+      }
+    });
+
+    this.attachShortcuts(contents);
+    contents.on('context-menu', (_, details) => {
+      const target = webUrl(details.linkURL);
+      const items = [];
+      if (target && !tab.aiOrigin && this.tabs.size < 40) {
+        items.push({ label: 'Open link in new tab', click: () => this.addTab(target.href) });
+      }
+      if (details.selectionText) items.push({ role: 'copy' });
+      if (details.isEditable) items.push({ role: 'paste' });
+      if (items.length) Menu.buildFromTemplate(items).popup({ window: this.window });
+    });
+
+    if (foreground) this.select(tab.id);
+    else this.publish();
+    if (url && !deferredUrl) void this.navigate(tab, url);
+    return tab;
+  }
+
+  fail(tab, url, description) {
+    tab.home = false;
+    tab.pending = '';
+    tab.failedUrl = url;
+    tab.error = description.startsWith('ERR_') ? description.slice(4).replaceAll('_', ' ').toLowerCase() : description;
+    this.publish();
+  }
+
+  async navigate(tab, input) {
+    const url = webUrl(input);
+    if (!url || tab.aiOrigin && url.origin !== tab.aiOrigin) throw new Error('The address is outside the allowed HTTPS origin.');
+    tab.home = false;
+    tab.deferredUrl = undefined;
+    tab.pending = url.href;
+    tab.error = '';
+    this.publish();
+    try {
+      await tab.contents.loadURL(url.href);
+    } catch (error) {
+      if (!tab.contents.isDestroyed() && error.code !== 'ERR_ABORTED' && !tab.error) {
+        this.fail(tab, url.href, typeof error.code === 'string' ? error.code : 'The page could not be loaded.');
+      }
+    }
+  }
+
+  select(id) {
+    const tab = this.tabs.get(id);
+    if (!tab) return;
+    if (this.fullscreenTab && this.fullscreenTab !== tab) this.exitPageFullscreen();
+    this.active = tab;
+    this.panel = '';
+    if (tab.deferredUrl) void this.navigate(tab, tab.deferredUrl);
+    else this.publish();
+    if (tab.home) this.window.webContents.send('chrome:focus-address', 'start');
+    else if (!tab.error) tab.contents.focus();
+    this.watchLogin(tab);
+  }
+
+  async closeTab(id) {
+    const tab = this.tabs.get(id);
+    if (!tab) return;
+    if (this.fullscreenTab === tab) {
+      // Let Chromium exit fullscreen before destroying the player and its document.
+      await Promise.race([this.exitPageFullscreen(tab), delay(1000, undefined, { ref: false })]);
+      if (!this.tabs.has(id)) return;
+      if (this.fullscreenTab === tab) {
+        this.fullscreenTab = null;
+        this.window.setFullScreen(false);
+      }
+    }
+    const ids = [...this.tabs.keys()];
+    this.tabs.delete(id);
+    this.byContents.delete(tab.contents.id);
+    this.window.contentView.removeChildView(tab.view);
+    tab.contents.close();
+    if (this.active !== tab) return this.publish();
+    const adjacent = ids[ids.indexOf(id) + 1] ?? ids[ids.indexOf(id) - 1];
+    this.active = null;
+    if (adjacent === undefined) this.addTab();
+    else this.select(adjacent);
+  }
+
+  address(input) {
+    if (typeof input !== 'string' || input.length > 8192) return;
+    const target = addressTarget(input);
+    if (!target) return;
+    if (this.active.aiOrigin) return this.addTab(target);
+    return this.navigate(this.active, target);
+  }
+
+  refresh() {
+    const tab = this.active;
+    if (tab.error) return this.navigate(tab, tab.failedUrl || tab.contents.getURL());
+    if (tab.contents.isLoading()) tab.contents.stop();
+    else if (!tab.home) tab.contents.reload();
+  }
+
+  history(direction) {
+    const tab = this.active;
+    if (this.panel) return this.setPanel('');
+    if (tab.home) return;
+    const history = tab.contents.navigationHistory;
+    if (direction < 0 && history.canGoBack()) history.goBack();
+    if (direction > 0 && history.canGoForward()) history.goForward();
+  }
+
+  setPanel(panel) {
+    this.panel = this.panel === panel ? '' : panel;
+    if (this.panel && this.fullscreenTab) this.exitPageFullscreen();
+    this.publish();
+    if (this.panel) this.window.webContents.focus();
+    else if (!this.active.home && !this.active.error) this.active.contents.focus();
+    if (!this.panel) this.watchLogin(this.active);
+  }
+
+  addressOf(tab) {
+    return tab && !tab.home ? tab.deferredUrl || tab.pending || (tab.error ? tab.failedUrl : tab.contents.getURL()) || '' : '';
+  }
+
+  summarize(tab) {
+    return {
+      id: tab.id, url: this.addressOf(tab), title: tab.title || (tab.home ? 'New tab' : webUrl(this.addressOf(tab))?.hostname || 'Page'),
+      loading: tab.contents.isLoading(), error: tab.error || '', ai: Boolean(tab.aiOrigin)
+    };
+  }
+
+  state() {
+    const tab = this.active;
+    const url = this.addressOf(tab);
+    const history = tab?.contents.navigationHistory;
+    const zoomSite = this.zoomSite(tab);
+    const appearance = tab && !tab.error ? findSiteStyle(tab.contents.getURL(), this.siteStyles) : null;
+    return {
+      active: tab?.id,
+      tabs: [...this.tabs.values()].map(item => this.summarize(item)),
+      home: tab?.home, error: tab?.error, panel: this.panel,
+      pageFullscreen: Boolean(tab && tab === this.fullscreenTab && !this.panel),
+      back: history?.canGoBack(), forward: history?.canGoForward(),
+      site: siteKey(url), blocking: this.blocker.enabled(url), blocked: tab?.blocked || 0,
+      bookmarked: this.bookmarks.has(url),
+      loginChoices: !this.panel && tab?.passwordForm?.url === url ? tab.passwordForm.choices : 0,
+      zoomPercent: zoomSite ? this.zoomPercent(zoomSite) : null,
+      bookmarks: tab?.home ? this.bookmarkIcons.forDisplay(this.bookmarks.items) : [],
+      bookmarkRevision: this.bookmarks.revision + this.bookmarkIcons.revision,
+      siteAppearance: appearance && {
+        label: appearance.label, enabled: siteStyleEnabled(appearance, this.preferences.data.siteStyles)
+      },
+      bypassedSites: this.preferences.data.bypassedSites,
+      filterMode: this.preferences.data.filterMode,
+      filterDate: this.blocker.lastModified,
+      plugins: this.preferences.data.plugins,
+      mcpOrigin: this.mcpOrigin || ''
+    };
+  }
+
+  layout() {
+    if (this.closed) return;
+    const [width, height] = this.window.getContentSize();
+    for (const tab of this.tabs.values()) {
+      const show = tab === this.active && !tab.home && !tab.error && !tab.appearanceLoad && !this.panel;
+      if (show) {
+        const y = tab === this.fullscreenTab ? 0 : toolbarHeight;
+        tab.view.setBounds({ x: 0, y, width, height: Math.max(0, height - y) });
+      }
+      tab.view.setVisible(show);
+    }
+  }
+
+  publish() {
+    if (this.closed) return;
+    clearTimeout(this.updateTimer);
+    this.updateTimer = null;
+    this.layout();
+    this.window.webContents.send('chrome:state', this.state());
+  }
+
+  schedulePublish() {
+    if (!this.updateTimer) this.updateTimer = setTimeout(() => this.publish(), 120);
+  }
+
+  exitPageFullscreen(tab = this.fullscreenTab) {
+    if (!tab || tab.contents.isDestroyed()) return;
+    return tab.contents.executeJavaScriptInIsolatedWorld(1004, [{
+      code: 'document.fullscreenElement ? document.exitFullscreen() : undefined'
+    }]).catch(() => {});
+  }
+
+  attachShortcuts(contents) {
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || input.isAutoRepeat) return;
+      const command = process.platform === 'darwin' ? input.meta : input.control;
+      const key = input.key.toLowerCase();
+      const shortcuts = {
+        l: async () => {
+          if (this.fullscreenTab) await this.exitPageFullscreen();
+          if (this.closed) return;
+          this.window.webContents.focus();
+          this.window.webContents.send('chrome:focus-address', 'address');
+        },
+        t: () => this.addTab(),
+        w: () => this.closeTab(this.active.id),
+        r: () => this.refresh(),
+        ',': () => this.setPanel('settings')
+      };
+      let action = command && !input.alt && !input.shift ? shortcuts[key] : null;
+      if (key === 'escape' && this.fullscreenTab?.contents === contents) action = () => this.exitPageFullscreen();
+      if (command && !input.alt) {
+        if (['+', '=', 'add'].includes(key) || input.code === 'NumpadAdd') action = () => this.zoom(1);
+        if (['-', 'subtract'].includes(key) || input.code === 'NumpadSubtract') action = () => this.zoom(-1);
+        if (key === '0' && !input.shift) action = () => this.zoom(0);
+      }
+      if (key === 'f5') action = () => this.refresh();
+      if (input.alt && key === 'arrowleft') action = () => this.history(-1);
+      if (input.alt && key === 'arrowright') action = () => this.history(1);
+      if (command && key === 'tab') action = () => {
+        const ids = [...this.tabs.keys()];
+        this.select(ids[(ids.indexOf(this.active.id) + ids.length + (input.shift ? -1 : 1)) % ids.length]);
+      };
+      if (!action) return;
+      event.preventDefault();
+      try { action(); } catch { /* Shortcut can hit the tab limit. */ }
+    });
+  }
+
+  bookmark() {
+    const url = this.addressOf(this.active);
+    if (!webUrl(url) || this.active.aiOrigin) return;
+    const saved = this.bookmarks.toggle(url, this.summarize(this.active).title);
+    if (saved) this.captureBookmarkIcon(this.active);
+    else this.bookmarkIcons.retain(this.bookmarks.origins());
+    this.publish();
+    return saved;
+  }
+
+  captureBookmarkIcon(tab) {
+    if (tab.home || tab.aiOrigin || tab.pending || tab.error || tab.contents.isDestroyed()) return;
+    const origin = webUrl(tab.contents.getURL())?.origin;
+    if (!origin || !this.bookmarks.origins().has(origin)) return;
+    void this.bookmarkIcons.remember(tab.contents, origin, tab.faviconUrls || [],
+      () => this.bookmarks.origins().has(origin))
+      .then(saved => { if (saved) this.publish(); })
+      .catch(() => {});
+  }
+
+  passwordPage(tab) {
+    if (!tab || tab !== this.active || tab.aiOrigin || tab.home || tab.pending || tab.error || tab.contents.isDestroyed()) return null;
+    const url = webUrl(tab.contents.getURL());
+    return url?.protocol === 'https:' ? url : null;
+  }
+
+  watchLogin(tab) {
+    const url = this.passwordPage(tab);
+    if (!url || this.panel || !this.window.isFocused()) return;
+    if (tab.passwordForm?.url !== url.href) tab.passwordForm = { url: url.href, choices: 0 };
+    const form = tab.passwordForm;
+    if (form.watching || form.handled || form.choices) return;
+    let accounts;
+    try { accounts = this.vault.accounts(url.href); } catch { return; }
+    if (!accounts.length) return;
+
+    form.watching = true;
+    const ready = async found => {
+      if (!found || tab.passwordForm !== form || this.passwordPage(tab)?.href !== url.href ||
+          this.panel || !this.window.isFocused()) return;
+      const matches = this.vault.accounts(url.href);
+      if (matches.length === 1 && this.preferences.data.passwordAutofill !== false) {
+        form.handled = await this.fillPassword(tab, matches[0], url.href, 'automatic');
+      } else if (matches.length) {
+        form.choices = matches.length;
+        this.publish();
+      }
+    };
+    void runPasswordFill(tab.contents, { origin: url.origin, url: url.href, automatic: true, waitForForm: true })
+      .then(ready).catch(() => {}).finally(() => { form.watching = false; });
+  }
+
+  async fillPassword(tab, username, expectedUrl, mode = 'manual') {
+    const url = this.passwordPage(tab);
+    if (!url || (expectedUrl && expectedUrl !== url.href) || typeof username !== 'string') {
+      throw new Error('Open the matching HTTPS site before filling a login.');
+    }
+    const credential = this.vault.credential(url.origin, username);
+    if (!credential) throw new Error('No matching login was found.');
+    if (mode === 'manual' && this.panel) this.setPanel('');
+    const filled = await runPasswordFill(tab.contents, {
+      origin: url.origin, url: url.href, automatic: mode !== 'manual', chosen: mode === 'picker', credential
+    });
+    if (!filled && mode !== 'automatic') throw new Error('No compatible sign-in form was found on this page.');
+    return filled;
+  }
+
+  choosePassword(anchor) {
+    const tab = this.active;
+    const url = this.passwordPage(tab);
+    if (!url || !tab.passwordForm?.choices) return;
+    const accounts = this.vault.accounts(url.href);
+    if (!accounts.length) return;
+    return new Promise((resolve, reject) => {
+      let picked = false;
+      const items = accounts.map(username => ({
+        label: username.replaceAll('&', '&&') || 'Password only',
+        click: () => {
+          picked = true;
+          this.fillPassword(tab, username, url.href, 'picker').then(resolve, reject);
+        }
+      }));
+      items.push({ type: 'separator' }, { label: 'Manage logins', click: () => this.setPanel('passwords') });
+      const [width, height] = this.window.getContentSize();
+      Menu.buildFromTemplate(items).popup({
+        window: this.window,
+        x: Number.isInteger(anchor?.x) ? Math.max(0, Math.min(width, anchor.x)) : undefined,
+        y: Number.isInteger(anchor?.y) ? Math.max(0, Math.min(height, anchor.y)) : undefined,
+        callback: () => setImmediate(() => { if (!picked) resolve(); })
+      });
+    });
+  }
+
+  zoomSite(tab) {
+    return tab && !tab.home && !tab.error && !tab.pending ? siteKey(tab.contents.getURL()) : null;
+  }
+
+  zoomPercent(site) {
+    const saved = this.preferences.data.siteZoom?.[site];
+    return zoomPercents.includes(saved) ? saved : 100;
+  }
+
+  applyZoom(tab) {
+    const site = this.zoomSite(tab);
+    if (site) tab.contents.setZoomFactor(this.zoomPercent(site) / 100);
+  }
+
+  zoom(direction) {
+    const site = this.zoomSite(this.active);
+    if (!site) return;
+    const current = this.zoomPercent(site);
+    const next = zoomPercents[Math.max(0, Math.min(zoomPercents.length - 1, zoomPercents.indexOf(current) + direction))];
+    const percent = direction ? next : 100;
+    if (percent === current) return;
+    const values = { ...this.preferences.data.siteZoom, [site]: percent };
+    if (percent === 100) delete values[site];
+    this.preferences.set('siteZoom', values);
+    for (const tab of this.tabs.values()) if (this.zoomSite(tab) === site) this.applyZoom(tab);
+    this.publish();
+  }
+
+  zoomMenu() {
+    const site = this.zoomSite(this.active);
+    if (!site) return;
+    const percent = this.zoomPercent(site);
+    Menu.buildFromTemplate([
+      { label: `Page zoom: ${percent}%`, enabled: false },
+      { type: 'separator' },
+      { label: 'Zoom in', enabled: percent < zoomPercents.at(-1), click: () => this.zoom(1) },
+      { label: 'Zoom out', enabled: percent > zoomPercents[0], click: () => this.zoom(-1) },
+      { label: 'Reset to 100%', enabled: percent !== 100, click: () => this.zoom(0) }
+    ]).popup({ window: this.window });
+  }
+
+  toggleSiteAppearance() {
+    const rule = this.active && !this.active.error && findSiteStyle(this.active.contents.getURL(), this.siteStyles);
+    if (!rule) return;
+    const overrides = this.preferences.data.siteStyles;
+    this.preferences.set('siteStyles', { ...overrides, [rule.id]: !siteStyleEnabled(rule, overrides) });
+    for (const tab of this.tabs.values()) this.applySiteAppearance(tab);
+    this.publish();
+  }
+
+  reloadSiteStyles() {
+    // Read and validate the complete set before replacing any live styles.
+    this.siteStyles = loadSiteStyles();
+    for (const tab of this.tabs.values()) this.applySiteAppearance(tab);
+    this.publish();
+    return true;
+  }
+
+  applySiteAppearance(tab) {
+    const contents = tab.contents;
+    if (contents.isDestroyed()) return;
+    const rule = findSiteStyle(contents.getURL(), this.siteStyles);
+    const activeRule = rule && siteStyleEnabled(rule, this.preferences.data.siteStyles) ? rule : null;
+    const previous = tab.siteAppearance;
+    if (!activeRule) {
+      tab.siteAppearance = undefined;
+      if (previous?.key) void contents.removeInsertedCSS(previous.key).catch(() => {});
+      return;
+    }
+    if (previous?.rule?.id === activeRule.id && previous.rule.css === activeRule.css) return previous.ready;
+    const appearance = { rule: activeRule, key: previous?.key };
+    tab.siteAppearance = appearance;
+    appearance.ready = contents.insertCSS(activeRule.css, { cssOrigin: 'user' }).then(key => {
+      if (contents.isDestroyed()) return;
+      if (tab.siteAppearance !== appearance) {
+        void contents.removeInsertedCSS(key).catch(() => {});
+        return;
+      }
+      if (appearance.key) void contents.removeInsertedCSS(appearance.key).catch(() => {});
+      appearance.key = key;
+    }).catch(() => { appearance.rule = null; });
+    return appearance.ready;
+  }
+
+  startAi(origin, createSession) {
+    this.mcpOrigin = origin;
+    this.aiProfile = createSession(`ai-${randomUUID()}`, { cache: false });
+    this.configureSession(this.aiProfile, true);
+  }
+
+  async stopAi() {
+    this.mcpOrigin = '';
+    const profile = this.aiProfile;
+    this.aiProfile = null;
+    for (const tab of this.tabs.values()) if (tab.aiOrigin) this.closeTab(tab.id);
+    this.publish();
+    if (profile) await profile.clearStorageData();
+  }
+
+  async aiControl(method, args) {
+    if (!this.mcpOrigin) throw new Error('AI browsing is disabled.');
+    const aiTabs = [...this.tabs.values()].filter(tab => tab.aiOrigin);
+    if (method === 'list_tabs') return { origin: this.mcpOrigin, tabs: aiTabs.map(tab => this.summarize(tab)) };
+    if (['open_tab', 'navigate_tab'].includes(method)) {
+      if (webUrl(args?.url)?.origin !== this.mcpOrigin) throw new Error('The address is outside the user-approved origin.');
+    }
+    if (method === 'open_tab') {
+      if (aiTabs.length >= 8) throw new Error('Close an AI tab before opening another.');
+      const tab = this.addTab(args.url, { aiOrigin: this.mcpOrigin, profile: this.aiProfile, activate: false });
+      return this.summarize(tab);
+    }
+
+    const tab = aiTabs.find(item => item.id === args?.tabId);
+    if (!tab) throw new Error('AI tab not found.');
+    switch (method) {
+      case 'close_tab':
+        this.closeTab(tab.id);
+        return { closed: tab.id };
+      case 'navigate_tab':
+        void this.navigate(tab, args.url);
+        return this.summarize(tab);
+      case 'go_back':
+        if (tab.contents.navigationHistory.canGoBack()) tab.contents.navigationHistory.goBack();
+        return this.summarize(tab);
+      case 'read_page':
+        return this.readAiPage(tab);
+      default:
+        throw new Error('Unknown browser control.');
+    }
+  }
+
+  async readAiPage(tab) {
+    const contents = tab.contents;
+    if (tab.error || contents.isLoading() || webUrl(contents.getURL())?.origin !== tab.aiOrigin) {
+      throw new Error('The AI page has not finished loading successfully.');
+    }
+    const payload = await contents.executeJavaScriptInIsolatedWorld(1002, [{
+      code: `(() => {
+        if (location.origin !== ${JSON.stringify(tab.aiOrigin)}) return null;
+        const links = [];
+        for (const link of document.querySelectorAll('a[href]')) {
+          if (links.length === 30) break;
+          const href = new URL(link.href, location.href);
+          if (href.origin !== location.origin || !link.getClientRects().length || !link.innerText.trim()) continue;
+          links.push({ text: link.innerText.trim().slice(0, 200), url: href.href.slice(0, 2048) });
+        }
+        return { text: document.body?.innerText.slice(0, 12_000) ?? '', links };
+      })()`
+    }]);
+    if (!payload || !this.aiProfile || !this.tabs.has(tab.id)) throw new Error('The AI tab is no longer available.');
+    return { ...this.summarize(tab), ...payload };
+  }
+}
+
+module.exports = { Browser, chromeUrl };

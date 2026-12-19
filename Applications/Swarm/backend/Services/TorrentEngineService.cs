@@ -63,6 +63,8 @@ public sealed class TorrentEngineService : IAsyncDisposable
         // catalogue record survived, so reconcile the two before going online.
         foreach (var record in store.Records)
         {
+            if (record.CompletedAt is not null) continue;
+
             var restored = engine.Torrents.FirstOrDefault(manager => Identifier(manager) == record.Id);
             if (restored is not null)
             {
@@ -84,12 +86,24 @@ public sealed class TorrentEngineService : IAsyncDisposable
         await service._gate.WaitAsync();
         try
         {
-            foreach (var manager in engine.Torrents)
+            foreach (var manager in engine.Torrents.ToArray())
             {
                 var record = store.Find(Identifier(manager));
-                if (record?.CompletedAt is null && record?.Paused != true)
+                if (record is null || record.CompletedAt is not null)
+                {
+                    // Drop removed transfers and completed entries from older versions.
+                    await manager.StopAsync();
+                    await engine.RemoveAsync(manager, RemoveMode.KeepAllData);
+                    continue;
+                }
+
+                if (!record.Paused)
                     await manager.StartAsync();
             }
+            foreach (var record in store.Records.Where(record => record.CompletedAt is not null).ToArray())
+                store.Forget(record.Id);
+
+            await service.SaveAsync();
         }
         finally
         {
@@ -373,16 +387,16 @@ public sealed class TorrentEngineService : IAsyncDisposable
         {
             if (args.NewState != TorrentState.Seeding) return;
 
-            var completedAt = DateTimeOffset.UtcNow;
             await _gate.WaitAsync();
             try
             {
                 if (_disposed || Find(id) != manager || manager.State != TorrentState.Seeding) return;
 
                 await manager.StopAsync(TimeSpan.FromSeconds(2));
-                if (_store.MarkComplete(id, completedAt))
-                    _onDownloadCompleted?.Invoke(manager.Name ?? "Download");
+                await _engine.RemoveAsync(manager, RemoveMode.KeepAllData);
+                _store.Forget(id);
                 await SaveAsync();
+                _onDownloadCompleted?.Invoke(manager.Name ?? "Download");
             }
             catch (Exception exception)
             {

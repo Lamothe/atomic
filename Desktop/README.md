@@ -111,6 +111,11 @@ ATOMIC advertises DMA-BUF after verifying EGL import and readback on the
 display GPU. It continues accepting shared-memory buffers. GPU client frames
 are copied back to the CPU for compositing and scanout.
 
+Use `ATOMIC_GPU_COMPOSITING=1 atomic` to try compositing opaque DMA-BUF windows
+into GPU-backed scanout buffers. ATOMIC uses the software compositor for
+unsupported buffers, overlapping software content, and shell overlays such as
+Quick Settings and screenshots. A rejected GPU flip falls back to software.
+
 For a development session with live code updates, run `ATOMIC_DMABUF=1 atomic --live`
 from the VT. This uses the .NET SDK and Python 3. Saving a supported C# edit
 updates the running compositor and redraws the desktop. The watcher covers

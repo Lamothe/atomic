@@ -37,6 +37,19 @@ CENTRESTAGE_SCENE_LIBRARY="$PWD/src/CentreStage/runtimes/linux-x64/native/libsce
   dotnet run --project src/CentreStage -- <snapshot.glb> --face-neural-demo <trusted-face-model.pt>
 ```
 
+### FBX files
+
+Select an `.fbx` in the launcher's file picker or pass its path on the command line.
+FBX import requires Blender on `PATH`. The viewer runs Blender in the background
+to import the FBX and convert it to a temporary GLB, then opens it in the
+standard viewer. Keep any external textures alongside the FBX in their original
+relative locations. Material appearance and animation depend on the conversion.
+Blender’s FBX importer requires binary FBX.
+
+```
+dotnet run --project src/CentreStage -- model.fbx --inspect
+```
+
 ### PLY files
 
 ATOMIC 3D Viewer reads the PLY header to choose a viewer. Indexed triangle meshes

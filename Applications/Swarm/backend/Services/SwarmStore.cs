@@ -42,18 +42,6 @@ public sealed class SwarmStore
         }
     }
 
-    public bool MarkComplete(string id, DateTimeOffset completedAt)
-    {
-        lock (_gate)
-        {
-            var record = Find(id);
-            if (record is null || record.CompletedAt is not null) return false;
-            record.CompletedAt = completedAt;
-            Save();
-            return true;
-        }
-    }
-
     public void Forget(string id)
     {
         lock (_gate)

@@ -35,32 +35,27 @@ public class EngineTests
     }
 
     [Fact]
-    public async Task Add_StopsACompletedLocalTorrent()
+    public async Task Add_RemovesACompletedLocalTorrentAndKeepsItsFiles()
     {
         var (directory, metadata, payload) = await Fixture();
         var completions = new List<string>();
         await using var service = await TorrentEngineService.CreateAsync(Path.Combine(directory, "state"), completions.Add);
 
         var summary = await service.AddAsync(new AddTorrentRequest(metadata, payload));
-        Assert.True(await WaitForCompletion(service, summary.Id));
+        Assert.True(await WaitForRemoval(service, summary.Id));
         Assert.Equal(summary.Name, Assert.Single(completions));
         Assert.Empty(summary.Trackers);
 
-        var details = await service.GetDetailsAsync(summary.Id);
-        Assert.NotNull(details);
-        Assert.Single(details!.Files);
-        Assert.Equal(20000, details.Files[0].Length);
-
-        var state = await service.GetStateAsync();
-        Assert.Equal(1, state.Stats.Total);
-        Assert.Equal(0, state.Stats.Seeding);
-        Assert.Equal(100, state.Torrents[0].Progress);
+        Assert.Null(await service.GetDetailsAsync(summary.Id));
+        Assert.Empty((await service.GetStateAsync()).Torrents);
+        Assert.Equal(20000, new FileInfo(Path.Combine(payload, "note.txt")).Length);
     }
 
     [Fact]
     public async Task Add_RejectsTheSameTorrentTwice()
     {
-        var (directory, metadata, payload) = await Fixture();
+        var (directory, metadata, _) = await Fixture();
+        var payload = Path.Combine(directory, "incomplete");
         await using var service = await TorrentEngineService.CreateAsync(Path.Combine(directory, "state"));
         await service.AddAsync(new AddTorrentRequest(metadata, payload));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -72,6 +67,7 @@ public class EngineTests
     {
         var (directory, metadata, payload) = await Fixture();
         var file = Path.Combine(payload, "note.txt");
+        await File.WriteAllTextAsync(file, new string('x', 20000));
         await using var service = await TorrentEngineService.CreateAsync(Path.Combine(directory, "state"));
 
         var first = await service.AddAsync(new AddTorrentRequest(metadata, payload));
@@ -87,7 +83,8 @@ public class EngineTests
     [Fact]
     public async Task Details_MutationsReturnUpdatedDetails()
     {
-        var (directory, metadata, payload) = await Fixture();
+        var (directory, metadata, _) = await Fixture();
+        var payload = Path.Combine(directory, "incomplete");
         await using var service = await TorrentEngineService.CreateAsync(Path.Combine(directory, "state"));
         var added = await service.AddAsync(new AddTorrentRequest(metadata, payload));
 
@@ -122,31 +119,50 @@ public class EngineTests
     }
 
     [Fact]
-    public async Task State_SurvivesARestart()
+    public async Task CompletedTransfer_StaysRemovedAfterRestart()
     {
         var (directory, metadata, payload) = await Fixture();
         var stateDirectory = Path.Combine(directory, "state");
         var first = await TorrentEngineService.CreateAsync(stateDirectory);
         var added = await first.AddAsync(new AddTorrentRequest(metadata, payload));
-        Assert.True(await WaitForCompletion(first, added.Id));
-        var completed = Assert.Single((await first.GetStateAsync()).Torrents);
+        Assert.True(await WaitForRemoval(first, added.Id));
         await first.DisposeAsync();
 
         await using var second = await TorrentEngineService.CreateAsync(stateDirectory);
-        var state = await second.GetStateAsync();
-        var restored = Assert.Single(state.Torrents);
-        Assert.Equal(added.Id, restored.Id);
-        Assert.Equal("Stopped", restored.State);
-        Assert.Equal(100, restored.Progress);
-        Assert.Equal(completed.CompletedAt, restored.CompletedAt);
-        Assert.True(File.Exists(Path.Combine(stateDirectory, "engine.state")));
-        Assert.True(File.Exists(Path.Combine(stateDirectory, "torrents", added.Id + ".torrent")));
+        Assert.Empty((await second.GetStateAsync()).Torrents);
+        Assert.True(File.Exists(Path.Combine(payload, "note.txt")));
+    }
+
+    [Fact]
+    public async Task Startup_RemovesPreviouslyCompletedTransferAndKeepsItsFiles()
+    {
+        var (directory, metadata, payload) = await Fixture();
+        var stateDirectory = Path.Combine(directory, "state");
+        var first = await TorrentEngineService.CreateAsync(stateDirectory);
+        var file = Path.Combine(payload, "note.txt");
+        var contents = await File.ReadAllTextAsync(file);
+        await File.WriteAllTextAsync(file, new string('x', contents.Length));
+        var added = await first.AddAsync(new AddTorrentRequest(metadata, payload));
+        await first.DisposeAsync();
+        await File.WriteAllTextAsync(file, contents);
+
+        var store = new SwarmStore(stateDirectory);
+        Assert.Single(store.Records).CompletedAt = DateTimeOffset.UtcNow;
+        store.SetPaused(added.Id, false);
+
+        var completions = new List<string>();
+        await using var second = await TorrentEngineService.CreateAsync(stateDirectory, completions.Add);
+        Assert.Empty((await second.GetStateAsync()).Torrents);
+        Assert.Empty(new SwarmStore(stateDirectory).Records);
+        Assert.Empty(completions);
+        Assert.Equal(contents, await File.ReadAllTextAsync(file));
     }
 
     [Fact]
     public async Task PausedTransfer_StaysStoppedAfterRestart()
     {
-        var (directory, metadata, payload) = await Fixture();
+        var (directory, metadata, _) = await Fixture();
+        var payload = Path.Combine(directory, "incomplete");
         var stateDirectory = Path.Combine(directory, "state");
         var first = await TorrentEngineService.CreateAsync(stateDirectory);
         var added = await first.AddAsync(new AddTorrentRequest(metadata, payload));
@@ -169,13 +185,12 @@ public class EngineTests
         Assert.Equal(download, added.DownloadDirectory);
     }
 
-    private static async Task<bool> WaitForCompletion(TorrentEngineService service, string id)
+    private static async Task<bool> WaitForRemoval(TorrentEngineService service, string id)
     {
         for (var attempt = 0; attempt < 100; attempt++)
         {
             var state = await service.GetStateAsync();
-            var torrent = state.Torrents.FirstOrDefault(item => item.Id == id);
-            if (torrent is { State: "Stopped", Progress: >= 100, CompletedAt: not null }) return true;
+            if (state.Torrents.All(item => item.Id != id)) return true;
             await Task.Delay(100);
         }
         return false;

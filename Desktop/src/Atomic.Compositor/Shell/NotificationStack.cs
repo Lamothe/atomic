@@ -28,6 +28,11 @@ internal sealed class NotificationStack
     internal Action? Dirty { get; set; }
     internal Action<uint, NotificationCloseReason>? Closed { get; set; }
 
+    internal bool HasVisible
+    {
+        get { lock (_gate) { return _toasts.Count != 0; } }
+    }
+
     internal NotificationKey Show(NotificationKey key, string app, string title, string body, int timeout,
         bool showInDashboard = false, NotificationSource? source = null, Action<uint>? defaultAction = null)
     {

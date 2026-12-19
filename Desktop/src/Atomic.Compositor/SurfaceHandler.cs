@@ -56,6 +56,33 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
     private BufferHandler? _pendingBuffer;
     private bool _pendingAttach;
     private byte[]? _content;
+    private GpuWindowImage? _gpuContent;
+    private bool HasContent => _content is not null || _gpuContent is not null;
+
+    private byte[]? SoftwareContent()
+    {
+        return _content ??= _gpuContent?.Read();
+    }
+
+    private void DropGpuContent()
+    {
+        _gpuContent?.Release();
+        _gpuContent = null;
+    }
+
+    internal GpuWindowImage? AcquireOpaqueGpuImage()
+    {
+        lock (_state)
+        {
+            if (_gpuContent is not { } image || !IsOpaqueContent || _viewport.Source is not null)
+            {
+                return null;
+            }
+
+            image.Acquire();
+            return image;
+        }
+    }
     // The previous displayed copy can become the next commit's staging array.
     // Current content and queued synchronized commits never share this storage.
     private byte[]? _recycledContent;
@@ -221,7 +248,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         {
             lock (_state)
             {
-                return _content is null ? _unmapVersion : 0;
+                return HasContent ? 0 : _unmapVersion;
             }
         }
     }
@@ -249,7 +276,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         {
             lock (_state)
             {
-                return _content is not null;
+                return HasContent;
             }
         }
     }
@@ -260,7 +287,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         {
             lock (_state)
             {
-                return _pendingBuffer is not null || _content is not null;
+                return _pendingBuffer is not null || HasContent;
             }
         }
     }
@@ -325,7 +352,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         {
             lock (_state)
             {
-                if (_content is null)
+                if (!HasContent)
                 {
                     return false;
                 }
@@ -434,7 +461,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         {
             lock (_state)
             {
-                return _content;
+                return SoftwareContent();
             }
         }
     }
@@ -456,12 +483,13 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
 
     private void UnmapContentLocked()
     {
-        if (_content is not null)
+        if (HasContent)
         {
             _unmapVersion++;
         }
 
         _content = null;
+        DropGpuContent();
         _recycledContent = null;
         _patchPixels = null;
         _width = 0;
@@ -767,7 +795,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
     {
         lock (_state)
         {
-            if (_content is null)
+            if (!HasContent)
             {
                 return;
             }
@@ -796,7 +824,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
     {
         lock (_state)
         {
-            if (_content is null || Gone || _hidden || IsCursorSurface || !IsOpaqueContent)
+            if (!HasContent || Gone || _hidden || IsCursorSurface || !IsOpaqueContent)
             {
                 return false;
             }
@@ -804,6 +832,11 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
             var position = Position;
             var bounds = new DamageRect(position.X * scale, position.Y * scale, Width * scale, Height * scale);
             if (!bounds.Contains(region))
+            {
+                return false;
+            }
+
+            if (SoftwareContent() is null)
             {
                 return false;
             }
@@ -825,7 +858,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
     {
         lock (_state)
         {
-            if (_content is null)
+            if (!HasContent)
             {
                 return;
             }
@@ -853,8 +886,11 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
             crop = new ViewportSource(source.X * _bufferScale, source.Y * _bufferScale,
                 source.Width * _bufferScale, source.Height * _bufferScale);
         }
-        Blitter.Blit(pixels, width, height, stride, _content, _width, _height, _width * 4, format,
-            x, y, destinationWidth, destinationHeight, clip, crop);
+        if (SoftwareContent() is { } content)
+        {
+            Blitter.Blit(pixels, width, height, stride, content, _width, _height, _width * 4, format,
+                x, y, destinationWidth, destinationHeight, clip, crop);
+        }
     }
 
     /// <summary>Session end: leave the scene and drop state without sending.</summary>
@@ -871,6 +907,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
 
             _pendingAttach = false;
             _content = null;
+            DropGpuContent();
             _recycledContent = null;
             _patchPixels = null;
             _pendingCallbacks.Clear();
@@ -931,6 +968,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
     {
         bool contentChanged;
         byte[]? newContent;
+        GpuWindowImage? newGpu = null;
         PixelPatch? patch = null;
         (long X, long Y, long Right, long Bottom, bool Buffer)[] damage;
         bool damageOverflow;
@@ -941,6 +979,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         var viewport = PendingViewport;
         var viewportId = ViewportId;
         BufferHandler? attachedBuffer = null;
+        var captureGpu = false;
         byte[]? dmaBufDestination = null;
         ServerObject[] releaseCallbacks = [];
         DrmTimelinePoint? acquire;
@@ -979,6 +1018,13 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
                     newWidth = buffer.Buffer.Width;
                     newHeight = buffer.Buffer.Height;
                     newFormat = buffer.Buffer.Format;
+                    var nextOpaqueRegion = _hasPendingOpaque ? _pendingOpaque : _opaqueRegion;
+                    captureGpu = Scene.GpuWindows && !IsCursorSurface && !IsDragIcon &&
+                        XdgRole?.Toplevel is not null && viewport.Source is null &&
+                        (newFormat == ShmFormats.Xrgb8888 || (viewport == default
+                            ? nextOpaqueRegion?.Covers(newWidth, newHeight, newBufferScale) == true
+                            : nextOpaqueRegion?.Covers(viewport.Width(newWidth, newBufferScale),
+                                viewport.Height(newHeight, newBufferScale), 1) == true));
                     if (buffer.Buffer is ShmBuffer shared && _content is not null && XdgRole?.Toplevel is not null && !IsCursorSurface
                         && viewport == default && _viewport == default && !damageOverflow && damage.Length == 1
                         && newWidth == _width && newHeight == _height && newFormat == _format && newBufferScale == _bufferScale
@@ -1024,9 +1070,17 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
                     // can keep showing the previous snapshot while we wait.
                     if (acquire is null || acquire.Wait())
                     {
-                        newContent = attachedBuffer.Buffer.ReadPixels(dmaBufDestination);
+                        if (captureGpu && attachedBuffer.Buffer is DmaBufBuffer dmaBuf)
+                        {
+                            newGpu = dmaBuf.Snapshot();
+                        }
+
+                        if (newGpu is null)
+                        {
+                            newContent = attachedBuffer.Buffer.ReadPixels(dmaBufDestination);
+                        }
                     }
-                    contentChanged = newContent is not null;
+                    contentChanged = newContent is not null || newGpu is not null;
                 }
             }
             finally
@@ -1062,6 +1116,8 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
 
         void Cancel()
         {
+            newGpu?.Release();
+            newGpu = null;
             lock (_state)
             {
                 foreach (var callback in callbacks)
@@ -1078,11 +1134,19 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         return new CachedSurfaceCommit(
             () =>
             {
-                ApplyCommit(contentChanged, newContent, patch, newWidth, newHeight, newFormat, newBufferScale, viewport, viewportId,
-                    hasOpaque, opaque, hasInputRegion, inputRegion, callbacks, damage, damageOverflow);
-                constraint?.ApplyRegion(constraintRegion);
+                try
+                {
+                    ApplyCommit(contentChanged, newContent, newGpu, patch, newWidth, newHeight, newFormat, newBufferScale, viewport, viewportId,
+                        hasOpaque, opaque, hasInputRegion, inputRegion, callbacks, damage, damageOverflow);
+                    constraint?.ApplyRegion(constraintRegion);
+                }
+                finally
+                {
+                    newGpu?.Release();
+                    newGpu = null;
+                }
             }, Cancel,
-            contentChanged ? (patch?.Pixels.LongLength ?? newContent?.LongLength ?? 0) : 0);
+            contentChanged ? (patch?.Pixels.LongLength ?? newContent?.LongLength ?? (newGpu is null ? 0 : (long)newWidth * newHeight * 4)) : 0);
     }
 
     private static DamageRect? SmallBufferDamage(
@@ -1097,7 +1161,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         return !rect.IsEmpty && rect.Area <= (long)width * height / 4 ? rect : null;
     }
 
-    private void ApplyCommit(bool contentChanged, byte[]? newContent, PixelPatch? patch, int newWidth, int newHeight, uint newFormat,
+    private void ApplyCommit(bool contentChanged, byte[]? newContent, GpuWindowImage? newGpu, PixelPatch? patch, int newWidth, int newHeight, uint newFormat,
         int newBufferScale, ViewportState viewport, uint viewportId, bool hasOpaque, RegionSnapshot? opaque, bool hasInputRegion, RegionSnapshot? inputRegion,
         List<ServerObject> callbacks,
         (long X, long Y, long Right, long Bottom, bool Buffer)[] damage, bool damageOverflow)
@@ -1111,11 +1175,12 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         var oldContentHeight = ContentHeight;
         var oldBufferScale = BufferScale;
         var viewportChanged = _viewport != viewport;
+        var mapped = newContent is not null || newGpu is not null;
         if (!contentChanged)
         {
             lock (_state)
             {
-                newContent = _content;
+                mapped = HasContent;
                 newWidth = _width;
                 newHeight = _height;
                 newFormat = _format;
@@ -1131,7 +1196,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         _role?.OnCommit(
             this,
             contentChanged,
-            newContent is not null,
+            mapped,
             viewport.Width(newWidth, newBufferScale),
             viewport.Height(newHeight, newBufferScale));
 
@@ -1140,7 +1205,10 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         {
             if (contentChanged)
             {
-                unmapped = _content is not null && newContent is null;
+                unmapped = HasContent && !mapped;
+                DropGpuContent();
+                newGpu?.Acquire();
+                _gpuContent = newGpu;
                 if (patch is { } update)
                 {
                     update.Apply(newContent!, newWidth * 4);
@@ -1289,6 +1357,7 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
 
             _pendingAttach = false;
             _content = null;
+            DropGpuContent();
             _recycledContent = null;
             _patchPixels = null;
 

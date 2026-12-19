@@ -16,6 +16,7 @@ internal static class SplatScene
         var count = data.Length / 13;
         var windowOptions = WindowOptions.Default with
         {
+            WindowClass = Program.DesktopAppId,
             Size = new Vector2D<int>(1280, (int)MathF.Round(1280 / aspect)),
             Title = $"{Program.AppName} • {Path.GetFileName(path)} • WASD move · drag look · R reset",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core,

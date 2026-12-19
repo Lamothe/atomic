@@ -1,0 +1,27 @@
+{
+  "name": "atomic-browser",
+  "productName": "ATOMIC Browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Privacy-focused Chromium browser with C# plugins and local MCP controls",
+  "main": "src/main.cjs",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "dotnet run --project sdk/Atomic.Desktop -c Release --",
+    "build:plugins": "dotnet build sdk/Atomic.PluginHost -c Release && dotnet build sdk/samples/PageTitle -c Release",
+    "mcp": "node src/mcp-server.mjs",
+    "test": "dotnet build sdk/Atomic.Desktop -c Release --nologo && node --test",
+    "setup": "install-electron"
+  },
+  "dependencies": {
+    "@ghostery/adblocker": "2.20.3",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "tldts-experimental": "7.6.9",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ATOMIC Browser</title>
+  <link rel="stylesheet" href="chrome.css">
+  <script src="chrome.js" defer></script>
+</head>
+<body class="browser-chrome">
+  <header class="chrome">
+    <div class="tabbar">
+      <div id="tabs" class="tabs" aria-label="Tabs"></div>
+      <button class="icon-button" id="new-tab" type="button" data-icon="plus" aria-label="New tab" title="New tab"></button>
+    </div>
+    <div class="toolbar">
+      <div class="nav-buttons">
+        <button class="icon-button" id="back" data-icon="left" aria-label="Back" title="Back"></button>
+        <button class="icon-button" id="forward" data-icon="right" aria-label="Forward" title="Forward"></button>
+        <button class="icon-button" id="refresh" data-icon="refresh" aria-label="Reload" title="Reload"></button>
+      </div>
+      <form id="address-form" class="address">
+        <span id="address-icon" data-icon="search" aria-hidden="true"></span>
+        <input id="address" type="text" aria-label="Search or enter an address" placeholder="Search or enter an address" autocomplete="off" spellcheck="false">
+        <button class="icon-button" id="bookmark" type="button" data-icon="star" aria-label="Bookmark this page" title="Bookmark this page"></button>
+      </form>
+      <div class="tools">
+        <button id="zoom" class="icon-button" type="button" data-icon="zoom" aria-label="Page zoom" aria-haspopup="menu" hidden><span id="zoom-percent" hidden></span></button>
+        <button id="shield" class="icon-button accent" data-icon="shield" aria-label="Ad blocking" title="Ad blocking"><span id="block-count"></span></button>
+        <button id="site-appearance" class="icon-button" type="button" data-icon="moon" aria-label="Site appearance" hidden></button>
+        <button id="passwords" class="icon-button" data-icon="key" aria-label="Passwords" title="Passwords"><span id="login-choices" hidden></span></button>
+        <button id="settings" class="icon-button" data-icon="settings" aria-label="Settings" title="Settings"></button>
+      </div>
+    </div>
+  </header>
+  <div id="toast" role="status" hidden></div>
+  <main>
+    <section id="home" class="home" aria-label="New tab" hidden>
+      <div class="hero">
+        <img class="hero-mark" src="atomic-icon.png" alt="">
+        <form id="start-form" class="search">
+          <span data-icon="search" aria-hidden="true"></span>
+          <input id="start-search" aria-label="Search or enter an address" type="text" placeholder="Search or enter an address" autocomplete="off" spellcheck="false">
+          <button type="submit" class="search-submit" aria-label="Go" data-icon="right"></button>
+        </form>
+        <section id="bookmarks-area" class="bookmarks-area" aria-label="Bookmarks">
+          <div class="bookmark-toolbar">
+            <nav id="bookmark-path" class="bookmark-path" aria-label="Bookmark folders"></nav>
+            <button id="bookmark-folder" type="button" class="bookmark-action">New folder</button>
+          </div>
+          <div id="bookmarks" class="bookmarks"></div>
+          <p id="bookmarks-empty" class="bookmarks-empty" hidden>This folder is empty.</p>
+        </section>
+      </div>
+      <dialog id="bookmark-dialog" aria-labelledby="bookmark-dialog-title">
+        <form id="bookmark-form">
+          <h2 id="bookmark-dialog-title"></h2>
+          <label id="bookmark-name-field">Title<input id="bookmark-name" maxlength="120" autocomplete="off" required></label>
+          <label id="bookmark-address-field" hidden>Address<input id="bookmark-address" type="url" autocomplete="off" spellcheck="false" required disabled></label>
+          <p id="bookmark-delete-message" hidden></p>
+          <div class="actions">
+            <button id="bookmark-delete" class="quiet" type="button" hidden>Delete</button>
+            <button id="bookmark-cancel" class="quiet" type="button">Cancel</button>
+            <button id="bookmark-save" class="primary" type="submit"></button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+    <section id="error-screen" class="error-screen" hidden>
+      <span class="panel-icon" data-icon="globe" aria-hidden="true"></span>
+      <h1>This page couldn’t load</h1>
+      <p id="load-error"></p>
+      <button id="try-again" class="primary" type="button">Try again</button>
+    </section>
+    <section id="panel" class="panel" hidden>
+      <header class="panel-header">
+        <div>
+          <div id="panel-subtitle" class="panel-subtitle">ATOMIC Browser</div>
+          <h1 id="panel-title">Settings</h1>
+        </div>
+        <button id="close-panel" data-icon="close" class="icon-button close-panel" aria-label="Close panel" title="Close panel"></button>
+      </header>
+      <div id="shield-panel" hidden>
+        <article class="card">
+          <div class="card-title"><span class="panel-icon" data-icon="shield"></span><h2>Site protection</h2></div>
+          <p id="shield-description"></p>
+          <div class="badge" id="shield-count"></div>
+          <div class="actions"><button id="shield-toggle" class="primary" type="button"></button></div>
+        </article>
+      </div>
+      <div id="password-panel" hidden>
+        <article class="card">
+          <div class="card-title"><span class="panel-icon" data-icon="key"></span><h2>Saved logins for this site</h2></div>
+          <p id="login-description"></p>
+          <div id="accounts" class="rows"></div>
+          <div class="actions"><button id="password-settings" class="quiet" type="button">Password settings</button></div>
+        </article>
+      </div>
+      <div id="settings-panel" hidden>
+        <nav class="sections" aria-label="Settings sections">
+          <button data-section="privacy" aria-current="page">Privacy</button>
+          <button data-section="appearance">Appearance</button>
+          <button data-section="vault">Passwords</button>
+          <button data-section="plugins">Plugins</button>
+          <button data-section="ai">AI browsing</button>
+        </nav>
+        <article class="card settings-card" data-card="privacy">
+          <div class="card-title"><span class="panel-icon" data-icon="shield"></span><h2>Ad and tracker blocking</h2></div>
+          <p>Choose a protection level. Use the shield in the address bar to pause blocking for a site if a feature stops working.</p>
+          <label for="filter-mode">Protection level</label>
+          <select id="filter-mode">
+            <option value="balanced">Ads and trackers</option>
+            <option value="ads">Ads only</option>
+          </select>
+          <div class="actions filter-actions"><button id="update-filters" class="quiet" type="button">Update filters</button><span id="filter-date" class="fine-print"></span></div>
+          <div id="exception-list" hidden>
+            <h3>Paused sites</h3>
+            <div id="exceptions" class="rows"></div>
+          </div>
+        </article>
+        <article class="card settings-card" data-card="appearance" hidden>
+          <div class="card-title"><span class="panel-icon" data-icon="moon"></span><h2>Site styles</h2></div>
+          <p>Read the local style files again and apply updates to open tabs without reloading the pages.</p>
+          <button id="reload-site-styles" class="primary" type="button">Reload site styles</button>
+        </article>
+        <div data-card="vault" class="card-group" hidden>
+          <article class="card settings-card">
+            <div class="card-title"><span class="panel-icon" data-icon="key"></span><h2>Google Password Manager</h2></div>
+            <p>Open your Google vault in your default browser, or import a Google CSV export for local autofill.</p>
+            <label class="autofill-option"><input id="password-autofill" type="checkbox"> Fill a single saved login automatically</label>
+            <div class="actions">
+              <button id="import-passwords" class="primary" type="button">Import Google CSV</button>
+              <button id="google-passwords" class="quiet" type="button">Open Google vault <span data-icon="external"></span></button>
+            </div>
+            <p id="vault-state" class="fine-print"></p>
+          </article>
+          <article class="card settings-card">
+            <div class="card-title"><span class="panel-icon" data-icon="cloud"></span><h2>Encrypted cloud sync</h2></div>
+            <p>Choose a folder your cloud provider syncs. ATOMIC encrypts the vault with your passphrase before writing it to that folder.</p>
+            <div class="actions"><button id="choose-cloud-folder" class="quiet" type="button">Choose cloud folder</button><span id="cloud-folder" class="path"></span></div>
+            <form id="cloud-form" class="inline-form">
+              <label for="cloud-passphrase">Vault passphrase</label>
+              <div class="input-row">
+                <input id="cloud-passphrase" type="password" minlength="12" maxlength="256" required autocomplete="off" placeholder="At least 12 characters">
+                <button id="cloud-sync" class="primary" type="submit">Sync now</button>
+              </div>
+            </form>
+            <p class="fine-print">Use the same passphrase on each device. Sync runs when you select Sync now.</p>
+          </article>
+        </div>
+        <article class="card settings-card" data-card="plugins" hidden>
+          <div class="card-title"><span class="panel-icon" data-icon="code"></span><h2>Browser plugins</h2></div>
+          <p>Load a JavaScript, TypeScript, or .NET module and run it against the current page. Plugins run with your operating system permissions.</p>
+          <div class="actions">
+            <button id="add-plugin" class="primary" type="button">Load plugin</button>
+            <button id="add-sample" class="quiet" type="button">Add JavaScript sample</button>
+          </div>
+          <div id="plugin-list" class="rows"></div>
+          <div id="plugin-result" class="plugin-result" hidden>
+            <pre id="plugin-text"></pre>
+            <button id="copy-plugin" class="quiet" type="button">Copy result</button>
+          </div>
+        </article>
+        <article class="card settings-card" data-card="ai" hidden>
+          <div class="card-title"><span class="panel-icon" data-icon="spark"></span><h2>MCP server</h2></div>
+          <p>Give a local AI client a temporary browser session on one HTTPS origin. It can open pages, navigate, and read page text or links.</p>
+          <span id="mcp-state" class="badge"></span>
+          <form id="mcp-form" class="inline-form">
+            <label for="ai-origin">Allowed HTTPS origin</label>
+            <div class="input-row">
+              <input id="ai-origin" type="url" required autocomplete="off" spellcheck="false" placeholder="https://example.org">
+              <button id="mcp-enable" class="primary" type="submit">Enable AI browsing</button>
+            </div>
+          </form>
+          <div class="actions">
+            <button id="mcp-disable" class="quiet" type="button" hidden>End AI session</button>
+            <button id="mcp-config" class="quiet" type="button">Copy MCP client config</button>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,133 @@
+:root {
+  color-scheme: dark !important;
+  --atomic-crossword-page: #191919;
+  --atomic-crossword-panel: #232323;
+  --atomic-crossword-cell: #2c2c2c;
+  --atomic-crossword-word: #535353;
+  --atomic-crossword-active: #424242;
+  --atomic-crossword-text: #ededed;
+  --atomic-crossword-muted: #b8b8b8;
+  --atomic-crossword-border: #595959;
+  --atomic-crossword-link: #d3d3d3;
+  --atomic-crossword-focus: #bcbcbc;
+  --front-page-background: var(--atomic-crossword-page) !important;
+  --front-container-background: var(--atomic-crossword-page) !important;
+  --card-background-hover: #303030 !important;
+  --card-border-supporting: var(--atomic-crossword-border) !important;
+  --card-border-top: var(--atomic-crossword-border) !important;
+  --card-headline: var(--atomic-crossword-text) !important;
+  --card-kicker-text: var(--atomic-crossword-link) !important;
+  --card-footer-text: var(--atomic-crossword-muted) !important;
+  --card-trail-text: var(--atomic-crossword-muted) !important;
+  --card-media-background: var(--atomic-crossword-panel) !important;
+  --card-media-sublinks-background: var(--atomic-crossword-panel) !important;
+  --card-sublinks-background: var(--atomic-crossword-panel) !important;
+  --masthead-nav-background: var(--atomic-crossword-panel) !important;
+  --masthead-nav-border: var(--atomic-crossword-border) !important;
+  --masthead-nav-lines: var(--atomic-crossword-border) !important;
+  --masthead-nav-link-text-hover: var(--atomic-crossword-link) !important;
+  --masthead-top-bar-background: var(--atomic-crossword-page) !important;
+  --masthead-top-bar-vertical-divider: var(--atomic-crossword-border) !important;
+  --masthead-veggie-burger-background: var(--atomic-crossword-focus) !important;
+  --masthead-veggie-burger-background-hover: var(--atomic-crossword-link) !important;
+  --masthead-veggie-burger-icon: var(--atomic-crossword-page) !important;
+  --nav-reader-revenue-link-text: var(--atomic-crossword-link) !important;
+  --footer-border: var(--atomic-crossword-border) !important;
+  --article-background: var(--atomic-crossword-page) !important;
+  --article-section-background: var(--atomic-crossword-page) !important;
+  --article-border: var(--atomic-crossword-border) !important;
+  --article-meta-lines: var(--atomic-crossword-border) !important;
+  --article-section-border: var(--atomic-crossword-border) !important;
+  --article-text: var(--atomic-crossword-text) !important;
+  --article-section-title: var(--atomic-crossword-text) !important;
+  --article-section-secondary-title: var(--atomic-crossword-muted) !important;
+  --article-section-link-text: var(--atomic-crossword-link) !important;
+  --article-link-text: var(--atomic-crossword-link) !important;
+  --article-link-text-hover: #f1f1f1 !important;
+  --headline-colour: var(--atomic-crossword-text) !important;
+  --headline-border: var(--atomic-crossword-border) !important;
+  --crossword-text: var(--atomic-crossword-text) !important;
+  --crossword-anagram-helper-background: var(--atomic-crossword-panel) !important;
+  --crossword-clues-header-border-bottom: var(--atomic-crossword-border) !important;
+  --crossword-clues-header-border-top: var(--atomic-crossword-focus) !important;
+  --puzzles-promotion-background: var(--atomic-crossword-panel) !important;
+  --discussion-background: var(--atomic-crossword-panel) !important;
+  --discussion-section-background: var(--atomic-crossword-page) !important;
+  --discussion-text: var(--atomic-crossword-text) !important;
+  --discussion-link: var(--atomic-crossword-link) !important;
+  --discussion-subdued: var(--atomic-crossword-muted) !important;
+  --comment-count-fill: var(--atomic-crossword-link) !important;
+  --comment-count-mobile-fill: var(--atomic-crossword-link) !important;
+  --share-button: var(--atomic-crossword-link) !important;
+  --share-button-border-meta: var(--atomic-crossword-border) !important;
+}
+html, body {
+  background-color: var(--atomic-crossword-page) !important;
+  color: var(--atomic-crossword-text) !important;
+}
+
+header > section { background-color: var(--atomic-crossword-page) !important; }
+header nav, footer, footer > div, footer > div > div {
+  background-color: var(--atomic-crossword-panel) !important;
+}
+
+main [data-gu-name="dateline"], main [data-gu-name="dateline"] time {
+  color: var(--atomic-crossword-muted) !important;
+}
+main a { color: var(--atomic-crossword-link) !important; }
+main :is(h1, h2, h3, h4) { color: var(--atomic-crossword-text) !important; }
+main :is(h1, h2, h3, h4) :is(a, span, strong) { color: inherit !important; }
+main :is(p, time), main time span { color: var(--atomic-crossword-muted) !important; }
+main img:is([src*="api.nextgen.guardianapps.co.uk/crosswords/"], [srcset*="api.nextgen.guardianapps.co.uk/crosswords/"]),
+main picture:has(> source[srcset*="api.nextgen.guardianapps.co.uk/crosswords/"]) img {
+  filter: grayscale(1) brightness(.38) !important;
+}
+main [data-gu-name="share-button"] { color: var(--atomic-crossword-link) !important; }
+main button:is([data-testid$="-this"], [data-testid$="-all"], [data-testid="show-anagram-helper"]) {
+  background-color: var(--atomic-crossword-panel) !important;
+  border-color: var(--atomic-crossword-border) !important;
+  color: var(--atomic-crossword-text) !important;
+}
+main button:is([data-testid$="-this"], [data-testid$="-all"], [data-testid="show-anagram-helper"]):hover {
+  background-color: var(--atomic-crossword-active) !important;
+}
+
+/* A playable cell contains the SVG rectangle and its HTML input. */
+main svg[role="grid"] { background-color: #131313 !important; }
+main svg[role="grid"] g:has(> foreignObject) > rect:first-child {
+  fill: var(--atomic-crossword-cell) !important;
+  stroke: var(--atomic-crossword-border) !important;
+  stroke-width: .65px !important;
+}
+/* Guardian marks every cell in the selected answer with its yellow fill class. */
+main svg[role="grid"] g:has(> foreignObject) > rect:first-child.dcr-txzku7 {
+  fill: var(--atomic-crossword-word) !important;
+}
+main svg[role="grid"] g:has(> foreignObject):focus-within > rect:first-child {
+  fill: var(--atomic-crossword-active) !important;
+}
+/* Guardian draws a separate rounded white and blue SVG pair for the active cell. */
+main svg[role="grid"] rect[fill="none"][rx="4"][stroke-width="2"]:is([stroke="#ffffff" i], [stroke="#0077b6" i]) {
+  stroke: none !important;
+}
+main svg[role="grid"]:not(:focus-within) rect[fill="none"][rx="4"][stroke-width="2"][stroke="#0077b6" i] {
+  stroke: var(--atomic-crossword-focus) !important;
+  stroke-width: 1px !important;
+  rx: 0 !important;
+}
+main svg[role="grid"] g:not(:has(> foreignObject)) > rect[role="presentation"] {
+  opacity: .35 !important;
+}
+main svg[role="grid"] text {
+  fill: var(--atomic-crossword-text) !important;
+}
+main input[data-testid^="cell-test-id-"] {
+  color: var(--atomic-crossword-text) !important;
+  caret-color: var(--atomic-crossword-link) !important;
+  -webkit-text-fill-color: var(--atomic-crossword-text) !important;
+}
+main input[data-testid^="cell-test-id-"]:focus {
+  outline: none !important;
+  border-radius: 0 !important;
+  box-shadow: inset 0 0 0 1.5px var(--atomic-crossword-focus) !important;
+}

@@ -50,6 +50,7 @@ public sealed class Scene
     private readonly DamageTracker _damage = new();
 
     internal bool AnimateShell { get; init; }
+    internal volatile bool GpuWindows;
     private ShellTransition _dockSlide;
     private ShellTransition _dashboardFade;
     private const int DashboardOpenMilliseconds = 180;
@@ -1409,7 +1410,14 @@ public sealed class Scene
             return cost;
         }
 
-        var (cursorX, cursorY) = Cursor;
+        DrawPointer(pixels, width, height, stride, scale, region, Cursor);
+        return cost;
+    }
+
+    private void DrawPointer(Span<byte> pixels, int width, int height, int stride, int scale,
+        in DamageRect region, (int X, int Y) position)
+    {
+        var (cursorX, cursorY) = position;
         if (Seat?.Drag.Icon is { IsMapped: true, Gone: false } dragIcon && dragIcon.Scene == this)
         {
             dragIcon.BlitAt(pixels, width, height, stride, cursorX * scale, cursorY * scale,
@@ -1481,7 +1489,113 @@ public sealed class Scene
             CursorSprite.Draw(viewport, region.W, region.H, stride, (cursorX * scale) - region.X, (cursorY * scale) - region.Y, scale * factor);
         }
 
-        return cost;
+    }
+
+    // Complex shell overlays sample the scene or can cross multiple windows.
+    // Use the existing software renderer while they are visible.
+    internal bool AllowsGpuWindows => Overlay is null && _dashboardOpacity == 0 &&
+        (Shell is not { } shell || (!shell.Dashboard.IsOpen && !shell.Settings.IsOpen &&
+         !shell.Screenshot.IsSelecting && !shell.Switcher.IsOpen && shell.DockMenu is null &&
+         !shell.Notifications.HasVisible && shell.VolumePopup.UntilExpiry() is null));
+
+    internal void CollectGpuWindows(int width, int height, List<GpuWindow> windows)
+    {
+        var scale = Math.Max(1, Scale);
+        var screen = DamageRect.For(width, height);
+        var dockOnScreen = Shell is { } shell && (AnimateShell
+            ? shell.DockSlideOffset < Atomic.Desktop.Compositor.Shell.BarHeight
+            : shell.DockVisible);
+        var dock = dockOnScreen
+            ? new DamageRect(0, height - Atomic.Desktop.Compositor.Shell.BarHeight * scale,
+                width, Atomic.Desktop.Compositor.Shell.BarHeight * scale)
+            : default;
+
+        lock (_gate)
+        {
+            var above = new List<DamageRect>();
+            var ordered = OrderedSurfaces().ToArray();
+            for (var index = ordered.Length - 1; index >= 0; index--)
+            {
+                var surface = ordered[index];
+                if (!surface.IsMapped || surface.IsCursorSurface || surface.Hidden)
+                {
+                    continue;
+                }
+
+                var clip = WindowRect(surface, scale).Intersect(screen);
+                var chrome = WindowChrome.Bounds(surface).ToDamage(scale);
+                if (!clip.IsEmpty && !clip.Intersects(dock) && !clip.Intersects(chrome) &&
+                    !above.Exists(region => region.Intersects(clip)) &&
+                    surface.AcquireOpaqueGpuImage() is { } image)
+                {
+                    var bounds = new DamageRect(surface.Position.X * scale, surface.Position.Y * scale,
+                        surface.Width * scale, surface.Height * scale);
+                    windows.Add(new GpuWindow(image, bounds, clip));
+                }
+                else if (!clip.IsEmpty)
+                {
+                    // Software surfaces above a GPU window may blend with its pixels.
+                    // Keep the ordinary scene renderer in charge of that overlap.
+                    above.Add(clip);
+                }
+
+                if (!chrome.IsEmpty)
+                {
+                    above.Add(chrome);
+                }
+            }
+        }
+
+        windows.Reverse();
+    }
+
+    internal DamageRect PaintGpuPointer(byte[] scratch, ref byte[] cursorPixels, int width, int height)
+    {
+        if (!_desktopActive)
+        {
+            return default;
+        }
+
+        var position = Cursor;
+        var region = CursorDamage(position, CursorFootprint(Magnified)).Intersect(DamageRect.For(width, height));
+        if (region.IsEmpty)
+        {
+            return default;
+        }
+
+        var rowBytes = region.W * 4;
+        var stride = width * 4;
+        var length = rowBytes * region.H;
+        if (cursorPixels.Length < length)
+        {
+            cursorPixels = GC.AllocateUninitializedArray<byte>(length);
+        }
+
+        // Recover premultiplied RGB and alpha from black and white backgrounds.
+        // This also handles legacy shell drawing helpers that always write opaque alpha.
+        for (var row = 0; row < region.H; row++)
+        {
+            scratch.AsSpan((region.Y + row) * stride + region.X * 4, rowBytes).Clear();
+        }
+        DrawPointer(scratch, width, height, stride, Math.Max(1, Scale), region, position);
+        for (var row = 0; row < region.H; row++)
+        {
+            var slice = scratch.AsSpan((region.Y + row) * stride + region.X * 4, rowBytes);
+            slice.CopyTo(cursorPixels.AsSpan(row * rowBytes, rowBytes));
+            slice.Fill(255);
+        }
+        DrawPointer(scratch, width, height, stride, Math.Max(1, Scale), region, position);
+        for (var row = 0; row < region.H; row++)
+        {
+            var white = scratch.AsSpan((region.Y + row) * stride + region.X * 4, rowBytes);
+            var black = cursorPixels.AsSpan(row * rowBytes, rowBytes);
+            for (var pixel = 0; pixel < rowBytes; pixel += 4)
+            {
+                black[pixel + 3] = (byte)Math.Clamp(255 - white[pixel] + black[pixel], 0, 255);
+            }
+        }
+
+        return region;
     }
 
     private RenderCost DrawDashboardDialog(Span<byte> pixels, int width, int height, int stride, int scale,

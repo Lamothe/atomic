@@ -50,6 +50,7 @@ internal sealed class TaskbarImplementation : ITaskbarModule
 internal sealed class TaskbarHoverAnimation
 {
     private const double DurationMs = 140;
+    private const int ExitMargin = 3;
     private readonly Dictionary<object, Transition> _transitions = new(ReferenceEqualityComparer.Instance);
     private long _now;
     private bool _moving;
@@ -60,9 +61,14 @@ internal sealed class TaskbarHoverAnimation
         _moving = false;
     }
 
-    internal double Zoom(object icon, bool hovered)
+    internal double Zoom(object icon, Rect cell, (int X, int Y)? pointer)
     {
-        if (!_transitions.TryGetValue(icon, out var transition))
+        _transitions.TryGetValue(icon, out var transition);
+        // Keep an active zoom through small pointer movements across the cell edge.
+        var margin = transition?.Hovered == true ? ExitMargin : 0;
+        var hoverBounds = new Rect(cell.X - margin, cell.Y - margin, cell.W + 2 * margin, cell.H + 2 * margin);
+        var hovered = pointer is { } point && hoverBounds.Contains(point.X, point.Y);
+        if (transition is null)
         {
             if (!hovered)
             {
