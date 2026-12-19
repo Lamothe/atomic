@@ -62,8 +62,7 @@ internal static class Program
         // moment it releases them, and the keyboard would die while the desktop
         // kept showing. Refuse to be either half of that pair.
         var controlPath = ControlClient.DefaultSocketPath;
-        var previousControlPath = Path.Combine(Path.GetDirectoryName(controlPath)!, "rosella-control.sock");
-        if (ControlServer.ListenerPresent(controlPath) || ControlServer.ListenerPresent(previousControlPath))
+        if (ControlServer.ListenerPresent(controlPath))
         {
             Console.Error.WriteLine("atomic: refusing to start — another compositor is already running");
             return 1;

@@ -26,6 +26,9 @@ test -f "$release/session/libcoreclr.so"
 dotnet publish "$repo/Desktop/tools/Atomic.Driver/Atomic.Driver.csproj" \
     -c Release --self-contained -o "$release/driver" --nologo -m:1
 test -x "$release/driver/atomic-driver"
+dotnet publish "$repo/Desktop/tools/Atomic.Pin/Atomic.Pin.csproj" \
+    -c Release --self-contained -o "$release/pin" --nologo -m:1
+test -x "$release/pin/atomic-pin"
 install -m 755 "$repo/Desktop/scripts/"{atomic-session,atomic-greeter} "$release/session/"
 install -m 755 "$repo/Desktop/scripts/atomic-askpass" "$system/atomic-askpass"
 install -m 644 "$repo/Desktop/scripts/atomic.desktop" "$system/atomic.desktop"

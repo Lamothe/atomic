@@ -10,6 +10,7 @@ enable_greeter="$3"
 test -x "$tree/release/session/Atomic.Compositor"
 test -x "$tree/release/electron/electron"
 test -x "$tree/release/bin/atomic-slicer"
+test -x "$tree/release/pin/atomic-pin"
 
 base=/usr/local/lib/atomic-suite
 mkdir -p "$base/releases"
@@ -41,6 +42,10 @@ cat > "$registration/atomic-driver" <<'WRAPPER'
 #!/usr/bin/env bash
 exec /usr/local/lib/atomic-suite/current/driver/atomic-driver "$@"
 WRAPPER
+cat > "$registration/atomic-pin" <<'WRAPPER'
+#!/usr/bin/env bash
+exec /usr/local/lib/atomic-suite/current/pin/atomic-pin "$@"
+WRAPPER
 
 install -d /var/cache/atomic
 if [[ ! -e /var/cache/atomic/login-wallpaper.jpg ]]; then
@@ -70,7 +75,7 @@ install -m 644 "$registration/greetd.toml" /etc/atomic/greetd.toml
 ln -s "releases/${next##*/}" "$registration/current"
 mv -Tf -- "$registration/current" "$base/current"
 published=1
-install -m 755 "$registration/"{atomic-session,atomic-greeter,atomic-driver} "$tree/system/atomic-askpass" /usr/local/bin/
+install -m 755 "$registration/"{atomic-session,atomic-greeter,atomic-driver,atomic-pin} "$tree/system/atomic-askpass" /usr/local/bin/
 install -m 644 "$tree/system/atomic.desktop" /usr/share/wayland-sessions/atomic.desktop
 install -m 644 "$tree/system/applications/"*.desktop /usr/local/share/applications/
 update-desktop-database /usr/local/share/applications

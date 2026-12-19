@@ -24,13 +24,6 @@ if [ "${1:-}" = --install-published ]; then
     install -m 755 "$root/scripts/atomic-askpass" /usr/local/bin/atomic-askpass
     install -m 644 "$root/scripts/atomic.desktop" /usr/share/wayland-sessions/atomic.desktop
 
-    # Archive the previous GDM entry once the renamed entry is registered.
-    legacy_entry=/usr/share/wayland-sessions/rosella.desktop
-    if [ -f "$legacy_entry" ] && grep -qx 'Name=ATOMIC' "$legacy_entry" \
-        && grep -qx 'Exec=/usr/local/bin/rosella-session' "$legacy_entry"; then
-        mv -- "$legacy_entry" /usr/local/lib/atomic/previous-session.desktop
-    fi
-
     usermod -aG input "$seat_user"
     echo "Registered the ATOMIC Desktop Environment session."
     exit 0
