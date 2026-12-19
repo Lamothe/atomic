@@ -15,7 +15,14 @@ const { aiOrigin, siteKey, webUrl } = require('./urls.cjs');
 const profile = profileDirectory();
 mkdirSync(profile, { recursive: true, mode: 0o700 });
 app.setName('ATOMIC Browser');
-if (process.platform === 'linux') app.setDesktopName('local.atomic.Browser.desktop');
+if (process.platform === 'linux') {
+  app.setDesktopName('local.atomic.Browser.desktop');
+  const desktops = (process.env.XDG_CURRENT_DESKTOP || '').toUpperCase().split(':');
+  // Chromium does not recognize ATOMIC, even though the session provides Secret Service.
+  if (desktops.includes('ATOMIC') && !app.commandLine.hasSwitch('password-store')) {
+    app.commandLine.appendSwitch('password-store', 'gnome-libsecret');
+  }
+}
 app.setPath('userData', profile);
 app.enableSandbox();
 app.commandLine.appendSwitch('disable-background-networking');
