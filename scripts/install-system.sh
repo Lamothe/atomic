@@ -78,6 +78,13 @@ published=1
 install -m 755 "$registration/"{atomic-session,atomic-greeter,atomic-driver,atomic-pin} "$tree/system/"{atomic-askpass,atomic-login-pin} /usr/local/bin/
 install -m 644 "$tree/system/atomic.desktop" /usr/share/wayland-sessions/atomic.desktop
 install -m 644 "$tree/system/applications/"*.desktop /usr/local/share/applications/
+
+# Older suite releases registered the viewer under a different desktop ID.
+legacy_viewer=/usr/local/share/applications/centrestage.desktop
+if [[ -f "$legacy_viewer" ]] &&
+    grep -Fxq 'Exec=/usr/local/lib/atomic-suite/current/bin/centrestage %F' "$legacy_viewer"; then
+    rm -- "$legacy_viewer"
+fi
 update-desktop-database /usr/local/share/applications
 
 if (( enable_greeter )); then
