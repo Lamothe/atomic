@@ -134,6 +134,9 @@ install_js SmartHome/SmartHome/UI
 build_electron_app SmartHome/SmartHome.Desktop smart-home smart-home.png
 
 
+printf '\nBuilding ATOMIC Files\n'
+"$applications/Files/stage.sh" "$tree"
+
 printf '\nBuilding ATOMIC Browser\n'
 "$applications/Browser/stage.sh" "$release"
 register_launcher local.atomic.Browser 'ATOMIC Browser' Browser/resources/atomic-launcher.png

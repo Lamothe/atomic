@@ -1,0 +1,466 @@
+namespace Atomic.Files;
+
+internal sealed class BrowserTab
+{
+    private readonly FileWindow owner;
+    private readonly Preferences preferences;
+    private readonly Gtk.Stack view = Gtk.Stack.New();
+    private readonly Gtk.CustomFilter visibility;
+    private readonly Gtk.CustomSorter ordering;
+    private readonly Gtk.FilterListModel filtered;
+    private readonly Gio.ListStore empty = Gio.ListStore.New(Gio.FileInfo.GetGType());
+    private readonly Gtk.SortListModel sorted;
+    private readonly Gtk.MultiSelection selection;
+    private readonly Gtk.GridView grid;
+    private readonly Gtk.ColumnView list;
+    private readonly Adw.StatusPage status = Adw.StatusPage.New();
+    private readonly Gtk.Spinner loading = Gtk.Spinner.New();
+    private readonly List<Gio.File> history = [];
+    private Gtk.DirectoryList? directory;
+    private Gio.Cancellable? mountCancellation;
+    private Gio.Cancellable? searchCancellation;
+    private Gio.ListStore? searchResults;
+    private SortMode sort = SortMode.Name;
+    private bool descending;
+    private int historyIndex = -1;
+
+    public BrowserTab(FileWindow owner, Preferences preferences)
+    {
+        this.owner = owner;
+        this.preferences = preferences;
+        visibility = Gtk.CustomFilter.New(item => preferences.ShowHidden || !FileSystem.IsHidden((Gio.FileInfo)item));
+        ordering = Gtk.CustomSorter.New<Gio.FileInfo>(Compare);
+        filtered = Gtk.FilterListModel.New(empty, visibility);
+        sorted = Gtk.SortListModel.New(filtered, ordering);
+        selection = Gtk.MultiSelection.New(sorted);
+
+        grid = Gtk.GridView.New(selection, EntryFactory(gridMode: true));
+        grid.MaxColumns = 20;
+        grid.MinColumns = 1;
+        grid.EnableRubberband = true;
+        grid.AddCssClass("files-grid");
+        grid.OnActivate += (_, args) => Activate(args.Position);
+        FileDragDrop.EnableDrop(grid, () => IsVirtual ? null : Location, owner.CopyDropped);
+
+        list = Gtk.ColumnView.New(selection);
+        list.EnableRubberband = true;
+        list.OnActivate += (_, args) => Activate(args.Position);
+        FileDragDrop.EnableDrop(list, () => IsVirtual ? null : Location, owner.CopyDropped);
+        AddColumn("Name", EntryFactory(gridMode: false), SortMode.Name, expand: true);
+        AddColumn("Size", TextFactory(info => FileSystem.IsDirectory(info) || !info.HasAttribute("standard::size") ? "—" :
+            GLib.Functions.FormatSizeForDisplay(FileSystem.Size(info))), SortMode.Size);
+        AddColumn("Type", TextFactory(info => info.GetContentType() is { } type
+            ? Gio.Functions.ContentTypeGetDescription(type) : "—"), SortMode.Type);
+        AddColumn("Modified", TextFactory(FileSystem.FormatModified), SortMode.Modified);
+        list.AddCssClass("files-list");
+
+        view.AddNamed(Widgets.Scroll(grid), "grid");
+        view.AddNamed(Widgets.Scroll(list), "list");
+        view.AddNamed(status, "status");
+        var loadingBox = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
+        loadingBox.Halign = loadingBox.Valign = Gtk.Align.Center;
+        loadingBox.Append(loading);
+        loadingBox.Append(Gtk.Label.New("Loading…"));
+        view.AddNamed(loadingBox, "loading");
+
+        sorted.OnItemsChanged += (_, _) => UpdateView();
+        selection.OnSelectionChanged += (_, _) => owner.UpdateSelection(this);
+        var backgroundClick = Gtk.GestureClick.New();
+        backgroundClick.Button = 3;
+        backgroundClick.OnPressed += (_, args) =>
+        {
+            if (Selected().Length == 0)
+                owner.ShowContext(view, args.X, args.Y);
+        };
+        view.AddController(backgroundClick);
+    }
+
+    public Gtk.Widget Widget => view;
+    public Gio.File Location => historyIndex < 0 ? FileSystem.Home : history[historyIndex];
+    public bool CanBack => historyIndex > 0;
+    public bool CanForward => historyIndex >= 0 && historyIndex + 1 < history.Count;
+    public string Query { get; private set; } = "";
+    public bool IsVirtual => Location.GetUriScheme() is "recent" or "network" or "trash" or "atomic-starred";
+    public uint Count => sorted.GetNItems();
+
+    public void Navigate(Gio.File target, bool connect = false)
+    {
+        if (historyIndex < 0 || !Location.Equal(target))
+        {
+            history.RemoveRange(historyIndex + 1, history.Count - historyIndex - 1);
+            history.Add(target);
+            historyIndex = history.Count - 1;
+        }
+        OpenLocation(connect);
+    }
+
+    public void Step(int direction)
+    {
+        if (historyIndex + direction < 0 || historyIndex + direction >= history.Count)
+            return;
+        historyIndex += direction;
+        OpenLocation(connect: false);
+    }
+
+    public void Refresh() => OpenLocation(connect: false);
+
+    public void Detach()
+    {
+        var previousMount = mountCancellation;
+        var previousSearch = searchCancellation;
+        mountCancellation = null;
+        searchCancellation = null;
+        previousMount?.Cancel();
+        previousSearch?.Cancel();
+        if (directory is not null)
+            directory.Monitored = false;
+        directory = null;
+        filtered.Model = empty;
+    }
+
+    public void PreferencesChanged()
+    {
+        visibility.Changed(Gtk.FilterChange.Different);
+        if (Location.GetUriScheme() == "atomic-starred")
+            ShowStarred();
+        else
+            UpdateView();
+    }
+
+    public Gio.FileInfo[] Selected()
+    {
+        using var positions = selection.GetSelection();
+        var items = new List<Gio.FileInfo>();
+        for (uint index = 0; index < positions.GetSize(); index++)
+            if (sorted.GetObject(positions.GetNth(index)) is Gio.FileInfo info)
+                items.Add(info);
+        return items.ToArray();
+    }
+
+    public void SelectAll() => selection.SelectAll();
+
+    public void SelectOnly(uint position) => selection.SelectItem(position, true);
+
+    public void OpenSelected()
+    {
+        if (Selected().FirstOrDefault() is { } info)
+            owner.OpenEntry(this, info);
+    }
+
+    public void OpenSelectedInNewTab()
+    {
+        if (Selected().FirstOrDefault() is { } info && FileSystem.IsDirectory(info))
+            owner.NewTab(FileSystem.DestinationOf(info));
+    }
+
+    public void SetSort(SortMode mode, bool reverse = false)
+    {
+        sort = mode;
+        descending = reverse;
+        ordering.Changed(Gtk.SorterChange.Different);
+    }
+
+    public async void Search(string query)
+    {
+        Query = query.Trim();
+        searchCancellation?.Cancel();
+        searchCancellation = null;
+        if (Query.Length == 0)
+        {
+            filtered.Model = (Gio.ListModel?)directory ?? searchResults ?? empty;
+            UpdateView();
+            return;
+        }
+
+        // Virtual views already describe a collection. Filter the entries themselves.
+        if (IsVirtual)
+        {
+            visibility.SetFilterFunc(item =>
+            {
+                var info = (Gio.FileInfo)item;
+                return (preferences.ShowHidden || !FileSystem.IsHidden(info)) &&
+                    info.GetDisplayName().Contains(Query, StringComparison.CurrentCultureIgnoreCase);
+            });
+            UpdateView();
+            return;
+        }
+
+        var cancellation = Gio.Cancellable.New();
+        searchCancellation = cancellation;
+        var location = Location;
+        var text = Query;
+        var hidden = preferences.ShowHidden;
+        SetLoading();
+        try
+        {
+            var results = await Task.Run(() => FileSystem.Search(location, text, hidden, cancellation));
+            if (searchCancellation != cancellation || cancellation.IsCancelled())
+                return;
+            searchCancellation = null;
+            var entries = Gio.ListStore.New(Gio.FileInfo.GetGType());
+            entries.Splice(0, 0, results.ToArray(), (uint)results.Count);
+            filtered.Model = entries;
+            UpdateView();
+        }
+        catch (Exception error) when (error is GLib.GException or IOException)
+        {
+            if (searchCancellation == cancellation && !cancellation.IsCancelled())
+            {
+                searchCancellation = null;
+                SetStatus("Search failed", error.Message, "dialog-error-symbolic");
+            }
+        }
+        finally
+        {
+            cancellation.Dispose();
+        }
+    }
+
+    private void OpenLocation(bool connect)
+    {
+        Detach();
+        Query = "";
+        searchResults = null;
+        visibility.SetFilterFunc(item => preferences.ShowHidden || !FileSystem.IsHidden((Gio.FileInfo)item));
+        selection.UnselectAll();
+        owner.LocationChanged(this);
+        if (Location.GetUriScheme() == "atomic-starred")
+        {
+            ShowStarred();
+            return;
+        }
+        if (connect && FileSystem.IsServer(Location))
+        {
+            MountAndOpen(Location, remember: true);
+            return;
+        }
+        ReadLocation(tryMount: true);
+    }
+
+    private void ShowStarred()
+    {
+        searchResults = Gio.ListStore.New(Gio.FileInfo.GetGType());
+        foreach (var favorite in preferences.Starred)
+        {
+            var file = Gio.FileHelper.NewForUri(favorite.Uri);
+            var entry = FileSystem.MakeEntry(file, favorite.Name, "starred-symbolic", Gio.FileType.Shortcut);
+            entry.SetAttributeString("standard::target-uri", favorite.Uri);
+            searchResults.Append(entry);
+        }
+        filtered.Model = searchResults;
+        UpdateView();
+    }
+
+    private void ReadLocation(bool tryMount)
+    {
+        SetLoading();
+        var source = Gtk.DirectoryList.New(FileSystem.Attributes, Location);
+        directory = source;
+        source.Monitored = true;
+        void Finish()
+        {
+            if (source != directory || source.IsLoading())
+                return;
+            if (source.GetError() is { } error && tryMount && FileSystem.IsServer(Location) &&
+                error.Matches(Gio.Functions.IoErrorQuark(), (int)Gio.IOErrorEnum.NotMounted))
+            {
+                MountAndOpen(Location, remember: false);
+                return;
+            }
+            UpdateView();
+        }
+
+        source.OnNotify += (_, args) =>
+        {
+            if (args.Pspec.GetName() == "loading")
+                Finish();
+        };
+        filtered.Model = source;
+        Finish();
+    }
+
+    private async void MountAndOpen(Gio.File location, bool remember)
+    {
+        mountCancellation?.Cancel();
+        var cancellation = Gio.Cancellable.New();
+        mountCancellation = cancellation;
+        SetLoading();
+        try
+        {
+            await VolumeAccess.Mount(location, owner.Window, cancellation);
+            if (mountCancellation != cancellation)
+                return;
+
+            mountCancellation = null;
+            ReadLocation(tryMount: false);
+            if (remember)
+                preferences.RememberServer(location);
+        }
+        catch (OperationCanceledException)
+        {
+            if (mountCancellation == cancellation)
+            {
+                mountCancellation = null;
+                SetStatus("Connection stopped", "Use Connect to Server to try again.", "network-server-symbolic");
+            }
+        }
+        catch (Exception error)
+        {
+            if (mountCancellation == cancellation)
+            {
+                mountCancellation = null;
+                SetStatus("Could not connect", error.Message, "network-error-symbolic");
+            }
+        }
+        finally
+        {
+            cancellation.Dispose();
+        }
+    }
+
+    private void Activate(uint position)
+    {
+        if (sorted.GetObject(position) is Gio.FileInfo entry)
+            owner.OpenEntry(this, entry);
+    }
+
+    private void SetLoading()
+    {
+        loading.Start();
+        view.VisibleChildName = "loading";
+    }
+
+    private void SetStatus(string title, string? description, string icon)
+    {
+        loading.Stop();
+        status.Title = title;
+        status.Description = description;
+        status.IconName = icon;
+        view.VisibleChildName = "status";
+        owner.UpdateSelection(this);
+    }
+
+    private void UpdateView()
+    {
+        if (mountCancellation is not null || searchCancellation is not null)
+            return;
+        if (directory is { } source && Query.Length == 0)
+        {
+            if (source.IsLoading() && Count == 0)
+                return;
+            if (source.GetError() is { } error && Count == 0)
+            {
+                SetStatus("Could not open folder", error.Message, "dialog-error-symbolic");
+                return;
+            }
+        }
+        if (Count == 0)
+        {
+            SetStatus(Query.Length > 0 ? "No Results Found" : "Folder is Empty",
+                null, Query.Length > 0 ? "edit-find-symbolic" : "folder-symbolic");
+            return;
+        }
+        loading.Stop();
+        view.VisibleChildName = preferences.ListView ? "list" : "grid";
+        owner.UpdateSelection(this);
+    }
+
+    private void AddColumn(string label, Gtk.ListItemFactory factory, SortMode mode, bool expand = false)
+    {
+        var column = Gtk.ColumnViewColumn.New(label, factory);
+        column.Expand = expand;
+        column.Resizable = true;
+        var sortMenu = Widgets.Menu([("Sort Ascending", $"sort-{mode.ToString().ToLowerInvariant()}"),
+            ("Sort Descending", $"sort-{mode.ToString().ToLowerInvariant()}-reverse")]);
+        column.HeaderMenu = sortMenu;
+        list.AppendColumn(column);
+    }
+
+    private int Compare(Gio.FileInfo left, Gio.FileInfo right)
+    {
+        var directories = FileSystem.IsDirectory(right).CompareTo(FileSystem.IsDirectory(left));
+        if (directories != 0)
+            return directories;
+        var order = sort switch
+        {
+            SortMode.Size => FileSystem.Size(left).CompareTo(FileSystem.Size(right)),
+            SortMode.Type => string.Compare(left.GetContentType(), right.GetContentType(), StringComparison.Ordinal),
+            SortMode.Modified => left.GetAttributeUint64("time::modified").CompareTo(right.GetAttributeUint64("time::modified")),
+            _ => 0
+        };
+        if (order == 0)
+            order = FileSystem.CompareNames(left, right);
+        return descending ? -Math.Sign(order) : order;
+    }
+
+    private Gtk.SignalListItemFactory EntryFactory(bool gridMode) => Widgets.Factory(
+        item =>
+        {
+            var cell = Gtk.Box.New(gridMode ? Gtk.Orientation.Vertical : Gtk.Orientation.Horizontal, gridMode ? 8 : 10);
+            var image = Gtk.Image.New();
+            image.PixelSize = gridMode ? 72 : 24;
+            cell.Append(image);
+            var label = Widgets.EllipsizedLabel();
+            label.Hexpand = true;
+            if (gridMode)
+            {
+                cell.WidthRequest = 110;
+                label.Xalign = 0.5f;
+                label.Wrap = true;
+                label.WrapMode = Pango.WrapMode.WordChar;
+                label.Lines = 2;
+                label.MaxWidthChars = 16;
+                Widgets.Margins(cell, 8, 12);
+            }
+            cell.Append(label);
+            var rightClick = Gtk.GestureClick.New();
+            rightClick.Button = 3;
+            rightClick.OnPressed += (_, args) =>
+            {
+                var position = item.Position;
+                if (!selection.IsSelected(position))
+                    SelectOnly(position);
+                owner.ShowContext(cell, args.X, args.Y);
+            };
+            cell.AddController(rightClick);
+            FileDragDrop.EnableDrag(cell, () =>
+            {
+                if (Location.HasUriScheme("trash"))
+                    return null;
+                if (!selection.IsSelected(item.Position))
+                    SelectOnly(item.Position);
+                return Selected().Select(FileSystem.DestinationOf).ToArray();
+            });
+            FileDragDrop.EnableDrop(cell,
+                () => !IsVirtual && item.Item is Gio.FileInfo info && FileSystem.IsDirectory(info)
+                    ? FileSystem.DestinationOf(info) : null,
+                owner.CopyDropped);
+            return cell;
+        },
+        (item, widget) =>
+        {
+            if (item.Item is not Gio.FileInfo entry || widget.GetFirstChild() is not Gtk.Image image ||
+                widget.GetLastChild() is not Gtk.Label label)
+                return;
+            Widgets.SetIcon(image, entry.GetIcon(), FileSystem.IsDirectory(entry) ? "folder" : "text-x-generic");
+            // GTK/GVfs supplies a validated thumbnail when the desktop already has one.
+            if (gridMode && entry.GetAttributeBoolean("thumbnail::is-valid") &&
+                entry.GetAttributeFilePath("thumbnail::path") is { Length: > 0 } thumbnail)
+                image.SetFromFile(thumbnail);
+
+            label.SetText(entry.GetDisplayName());
+            widget.TooltipText = Query.Length > 0
+                ? FileSystem.FileOf(entry).GetParseName()
+                : entry.GetDisplayName();
+        });
+
+    private static Gtk.SignalListItemFactory TextFactory(Func<Gio.FileInfo, string> format) =>
+        Widgets.Factory(_ => Widgets.EllipsizedLabel(),
+            (item, widget) =>
+            {
+                if (item.Item is Gio.FileInfo info)
+                    ((Gtk.Label)widget).SetText(format(info));
+            });
+
+    public enum SortMode { Name, Size, Type, Modified }
+}

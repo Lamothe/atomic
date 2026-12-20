@@ -28,7 +28,7 @@ public class PinnedAppsTests
         Assert.Equal(
             ["org.gnome.Ptyxis.desktop", "org.gnome.Console.desktop", "gnome-terminal.desktop", "org.gnome.Terminal.desktop"],
             PinnedApps.Table[2].DesktopIds);
-        Assert.Equal(["org.gnome.Nautilus.desktop", "nautilus.desktop"], PinnedApps.Table[3].DesktopIds);
+        Assert.Equal(["local.atomic.Files.desktop", "org.gnome.Nautilus.desktop", "nautilus.desktop"], PinnedApps.Table[3].DesktopIds);
         Assert.Equal(["com.visualstudio.code.desktop", "com.microsoft.VSCode.desktop", "code.desktop", "code-oss.desktop"], PinnedApps.Table[4].DesktopIds);
         Assert.Equal(["net.nokyan.Resources.desktop", "org.gnome.World.Resources.desktop", "resources.desktop"], PinnedApps.Table[5].DesktopIds);
     }

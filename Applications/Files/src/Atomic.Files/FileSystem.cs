@@ -1,0 +1,261 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+namespace Atomic.Files;
+
+internal static class FileSystem
+{
+    private static readonly Gio.FileProgressCallback IgnoreProgress = (_, _, _) => { };
+
+    public const string FileAttribute = "standard::file";
+    public const string Attributes =
+        "standard::name,standard::display-name,standard::type,standard::is-hidden," +
+        "standard::is-backup,standard::is-symlink,standard::icon,standard::symbolic-icon," +
+        "standard::content-type,standard::size,standard::target-uri,time::modified," +
+        "thumbnail::path,thumbnail::is-valid,trash::orig-path";
+
+    public static Gio.File Home => Gio.FileHelper.NewForPath(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+
+    public static Gio.File FromAddress(string value, Gio.File? relativeTo = null)
+    {
+        var address = value.Trim();
+        if (address == "~")
+            return Home;
+        if (address.StartsWith("~/", StringComparison.Ordinal))
+            return Home.ResolveRelativePath(address[2..]);
+        // GIO parses native paths and URI schemes using their respective escaping rules.
+        if (Path.IsPathRooted(address))
+            return Gio.FileHelper.NewForPath(address);
+        if (Uri.TryCreate(address, UriKind.Absolute, out var uri))
+        {
+            if (uri.UserInfo.Contains(':'))
+                throw new ArgumentException("Enter the password when prompted instead of putting it in the address.");
+            return Gio.FileHelper.NewForUri(address);
+        }
+
+        return (relativeTo ?? Home).ResolveRelativePath(address);
+    }
+
+    public static bool IsServer(Gio.File location) => location.GetUriScheme() is
+        "smb" or "sftp" or "ssh" or "ftp" or "ftps" or "dav" or "davs" or "afp" or "nfs";
+
+    public static Gio.File FileOf(Gio.FileInfo info) =>
+        info.GetAttributeObject(FileAttribute) as Gio.File
+        ?? throw new IOException("The file's location is unavailable.");
+
+    public static Gio.File DestinationOf(Gio.FileInfo info) =>
+        info.GetFileType() is Gio.FileType.Shortcut or Gio.FileType.Mountable &&
+        info.GetAttributeString("standard::target-uri") is { Length: > 0 } target
+            ? Gio.FileHelper.NewForUri(target)
+            : FileOf(info);
+
+    public static bool IsDirectory(Gio.FileInfo info) =>
+        info.GetFileType() is Gio.FileType.Directory or Gio.FileType.Mountable;
+
+    public static bool IsHidden(Gio.FileInfo info) =>
+        info.GetAttributeBoolean("standard::is-hidden") || info.GetAttributeBoolean("standard::is-backup");
+
+    public static long Size(Gio.FileInfo info) =>
+        (long)Math.Min(info.GetAttributeUint64("standard::size"), (ulong)long.MaxValue);
+
+    public static string Label(Gio.File file)
+    {
+        if (file.Equal(Home))
+            return "Home";
+        return file.GetUri() switch
+        {
+            "file:///" => "File System",
+            "network:///" => "Network",
+            "recent:///" => "Recent",
+            "trash:///" => "Trash",
+            "atomic-starred:///" => "Starred",
+            _ => file.GetBasename() is { Length: > 0 } name && name != "/"
+                ? name : file.GetParseName()
+        };
+    }
+
+    public static Gio.FileInfo MakeEntry(Gio.File file, string label, string icon, Gio.FileType type)
+    {
+        var entry = Gio.FileInfo.New();
+        entry.SetDisplayName(label);
+        entry.SetName(file.GetBasename() ?? label);
+        entry.SetFileType(type);
+        entry.SetIcon(Gio.ThemedIcon.New(icon));
+        entry.SetSymbolicIcon(Gio.ThemedIcon.New(icon));
+        SetFile(entry, file);
+        return entry;
+    }
+
+    public static int CompareNames(Gio.FileInfo left, Gio.FileInfo right) =>
+        string.CompareOrdinal(
+            GLib.Functions.Utf8CollateKeyForFilename(left.GetDisplayName(), -1),
+            GLib.Functions.Utf8CollateKeyForFilename(right.GetDisplayName(), -1));
+
+    public static bool IsWithin(Gio.File location, Gio.File root) =>
+        location.Equal(root) || location.HasPrefix(root);
+
+    public static string ValidateName(string name)
+    {
+        if (name.Length == 0 || name is "." or ".." || name.Contains('/') || name.Contains('\0'))
+            throw new ArgumentException("Enter a name without slashes.");
+        return name;
+    }
+
+    public static List<Gio.FileInfo> Search(
+        Gio.File root, string query, bool showHidden, Gio.Cancellable cancellation)
+    {
+        var results = new List<Gio.FileInfo>();
+        var pending = new Queue<Gio.File>();
+        pending.Enqueue(root);
+        var recursive = root.IsNative();
+        while (pending.TryDequeue(out var directory) && results.Count < 1000)
+        {
+            if (cancellation.IsCancelled())
+                break;
+            try
+            {
+                VisitChildren(directory, cancellation, (child, info) =>
+                {
+                    if (!showHidden && IsHidden(info))
+                        return true;
+                    if (info.GetDisplayName().Contains(query, StringComparison.CurrentCultureIgnoreCase))
+                    {
+                        SetFile(info, child);
+                        results.Add(info);
+                    }
+                    if (recursive && info.GetFileType() == Gio.FileType.Directory && !info.GetAttributeBoolean("standard::is-symlink"))
+                        pending.Enqueue(child);
+                    return results.Count < 1000;
+                });
+            }
+            catch (GLib.GException) when (!directory.Equal(root) && !cancellation.IsCancelled())
+            {
+                // A search can still return results from other directories.
+            }
+        }
+
+        return results;
+    }
+
+    public static void Transfer(Gio.File source, Gio.File folder, bool move)
+    {
+        var name = source.GetBasename() ?? throw new IOException("The source file has no name.");
+        var destination = folder.GetChild(name);
+        if (source.Equal(destination) && move)
+            return;
+        if (IsWithin(destination, source) ||
+            (source.IsNative() && folder.IsNative() && source.QueryFileType(Gio.FileQueryInfoFlags.NofollowSymlinks, null) == Gio.FileType.Directory
+             && IsWithinLocalDirectory(folder, source)))
+            throw new IOException("A folder cannot be copied or moved into itself.");
+
+        if (move)
+        {
+            // GIO handles normal moves and same-backend renames, without overwriting.
+            source.Move(destination, Gio.FileCopyFlags.NofollowSymlinks, null, IgnoreProgress);
+            return;
+        }
+
+        var created = new List<Gio.File>();
+        try
+        {
+            Copy(source, destination, created);
+        }
+        catch
+        {
+            // Existing files never enter this list. Clean up entries created by this copy.
+            for (var index = created.Count - 1; index >= 0; index--)
+            {
+                try { created[index].Delete(null); }
+                catch (GLib.GException) { }
+            }
+            throw;
+        }
+    }
+
+    public static void Delete(Gio.File file)
+    {
+        if (file.QueryFileType(Gio.FileQueryInfoFlags.NofollowSymlinks, null) == Gio.FileType.Directory)
+            VisitChildren(file, null, (child, _) => { Delete(child); return true; });
+        file.Delete(null);
+    }
+
+    public static void Restore(Gio.FileInfo info)
+    {
+        var originalPath = info.GetAttributeByteString("trash::orig-path")
+            ?? throw new IOException("The original location is unavailable.");
+        FileOf(info).Move(Gio.FileHelper.NewForPath(originalPath), Gio.FileCopyFlags.NofollowSymlinks, null, IgnoreProgress);
+    }
+
+    public static string FormatModified(Gio.FileInfo info)
+    {
+        var seconds = info.GetAttributeUint64("time::modified");
+        return seconds == 0 || seconds > 253402300799
+            ? "—"
+            : DateTimeOffset.FromUnixTimeSeconds((long)seconds).LocalDateTime.ToString("g");
+    }
+
+    private static bool IsWithinLocalDirectory(Gio.File folder, Gio.File source)
+    {
+        var parent = CanonicalPath(folder.GetPath()!);
+        var root = CanonicalPath(source.GetPath()!);
+        return string.Equals(parent, root, StringComparison.Ordinal) ||
+               parent.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + "/", StringComparison.Ordinal);
+    }
+
+    private static string CanonicalPath(string path)
+    {
+        var pointer = RealPath(path, IntPtr.Zero);
+        if (pointer == IntPtr.Zero)
+            throw new IOException($"Could not resolve “{path}”.", new Win32Exception(Marshal.GetLastPInvokeError()));
+        try { return Marshal.PtrToStringUTF8(pointer)!; }
+        finally { Free(pointer); }
+    }
+
+    [DllImport("libc.so.6", EntryPoint = "realpath", SetLastError = true)]
+    private static extern IntPtr RealPath([MarshalAs(UnmanagedType.LPUTF8Str)] string path, IntPtr resolved);
+
+    [DllImport("libc.so.6", EntryPoint = "free")]
+    private static extern void Free(IntPtr pointer);
+
+    private static void SetFile(Gio.FileInfo info, Gio.File file) =>
+        info.SetAttributeObject(FileAttribute, (GObject.Object)file);
+
+    private static void Copy(Gio.File source, Gio.File destination, List<Gio.File> created)
+    {
+        if (source.QueryFileType(Gio.FileQueryInfoFlags.NofollowSymlinks, null) != Gio.FileType.Directory)
+        {
+            source.Copy(destination, Gio.FileCopyFlags.NofollowSymlinks, null, IgnoreProgress);
+            created.Add(destination);
+            return;
+        }
+
+        destination.MakeDirectory(null);
+        created.Add(destination);
+        VisitChildren(source, null, (child, info) =>
+        {
+            Copy(child, destination.GetChild(info.GetName()), created);
+            return true;
+        });
+    }
+
+    private static void VisitChildren(
+        Gio.File directory, Gio.Cancellable? cancellation, Func<Gio.File, Gio.FileInfo, bool> visit)
+    {
+        using var enumerator = directory.EnumerateChildren(
+            Attributes, Gio.FileQueryInfoFlags.NofollowSymlinks, cancellation);
+        while (enumerator.NextFile(cancellation) is { } info)
+            if (!visit(enumerator.GetChild(info), info))
+                break;
+    }
+
+    public static string UriList(IEnumerable<Gio.File> locations) =>
+        string.Join("\r\n", locations.Select(location => location.GetUri())) + "\r\n";
+
+    public static Gio.File[] ParseUriList(string data) =>
+        data.Split(['\r', '\n', '\0'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => !line.StartsWith('#') && Uri.TryCreate(line, UriKind.Absolute, out var uri)
+                && uri.Scheme.Length > 1 && !uri.UserInfo.Contains(':'))
+            .Select(Gio.FileHelper.NewForUri)
+            .ToArray();
+}

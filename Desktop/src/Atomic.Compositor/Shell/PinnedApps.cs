@@ -12,7 +12,7 @@ internal static class PinnedApps
         ("Google Chrome", ["google-chrome.desktop", "google-chrome-stable.desktop", "com.google.Chrome.desktop"], []),
         ("Firefox", ["org.mozilla.firefox.desktop", "firefox.desktop"], []),
         ("Terminal", ["org.gnome.Ptyxis.desktop", "org.gnome.Console.desktop", "gnome-terminal.desktop", "org.gnome.Terminal.desktop"], []),
-        ("Files", ["org.gnome.Nautilus.desktop", "nautilus.desktop"], []),
+        ("Files", ["local.atomic.Files.desktop", "org.gnome.Nautilus.desktop", "nautilus.desktop"], []),
         ("Visual Studio Code", ["com.visualstudio.code.desktop", "com.microsoft.VSCode.desktop", "code.desktop", "code-oss.desktop"], []),
         ("Resources", ["net.nokyan.Resources.desktop", "org.gnome.World.Resources.desktop", "resources.desktop"], []),
         ("ChatGPT", ["chatgpt.desktop"], ["--ozone-platform=wayland"]),
@@ -175,6 +175,8 @@ internal static class PinnedApps
                 icon,
                 isChrome ? argv => ChromeProfile.Prepare(argv, display, secondary) : desktopId switch
                 {
+                    // Keep the shared GVfs mounts and open the window on this display.
+                    "local.atomic.Files.desktop" when secondary => argv => ["env", "ATOMIC_FILES_NEW_INSTANCE=1", .. argv],
                     // The shared bus activates file handlers on the primary
                     // desktop. Keep secondary Files windows on their own display.
                     "org.gnome.Nautilus.desktop" or "nautilus.desktop" when secondary => PreparePrivateBus,
