@@ -106,7 +106,7 @@
         </nav>
         <article class="card settings-card" data-card="privacy">
           <div class="card-title"><span class="panel-icon" data-icon="shield"></span><h2>Ad and tracker blocking</h2></div>
-          <p>Choose a protection level. Use the shield in the address bar to pause blocking for a site if a feature stops working.</p>
+          <p>EasyList blocks ads across sites. EasyPrivacy adds tracker blocking in the default mode. Use the address-bar shield to pause blocking for a site.</p>
           <label for="filter-mode">Protection level</label>
           <select id="filter-mode">
             <option value="balanced">Ads and trackers</option>
@@ -119,9 +119,20 @@
           </div>
         </article>
         <article class="card settings-card" data-card="appearance" hidden>
-          <div class="card-title"><span class="panel-icon" data-icon="moon"></span><h2>Site styles</h2></div>
-          <p>Read the local style files again and apply updates to open tabs without reloading the pages.</p>
-          <button id="reload-site-styles" class="primary" type="button">Reload site styles</button>
+          <div class="card-title"><span class="panel-icon" data-icon="moon"></span><h2>Site customisations</h2></div>
+          <div id="site-rule-list" class="rows" role="list" aria-label="Site rules"></div>
+          <p id="site-rule-empty" hidden>No site rules loaded.</p>
+          <h3>Shared rules</h3>
+          <p>Choose the same cloud-synced folder on each ATOMIC Browser. Edit <code>atomic-site-rules.json</code> there to add or update rules.</p>
+          <p class="fine-print">Use a folder only trusted people can edit. Shared JavaScript can read and change matching webpages.</p>
+          <div class="actions">
+            <button id="choose-site-rules-folder" class="quiet" type="button">Choose shared folder</button>
+            <button id="show-site-rules-file" class="quiet" type="button" hidden>Show rule file</button>
+            <button id="disconnect-site-rules" class="quiet" type="button" hidden>Disconnect</button>
+            <button id="reload-site-styles" class="quiet" type="button">Reload rules</button>
+          </div>
+          <p id="site-rule-path" class="path" hidden></p>
+          <p id="site-rule-status" class="fine-print" role="status"></p>
         </article>
         <div data-card="vault" class="card-group" hidden>
           <article class="card settings-card">

@@ -6,7 +6,7 @@ const { existsSync } = require('node:fs');
 const { addressTarget, siteKey, webUrl } = require('./urls.cjs');
 const { Bookmarks } = require('./bookmarks.cjs');
 const { runPasswordFill } = require('./password-fill.cjs');
-const { loadSiteStyles, findSiteStyle, siteStyleEnabled } = require('./site-styles.cjs');
+const { findSiteStyle, siteStyleEnabled, siteScripts } = require('./site-styles.cjs');
 
 const chromeOrigin = 'atomic://ui';
 const chromeUrl = chromeOrigin + '/index.html';
@@ -24,18 +24,13 @@ const knownPermissions = new Map([
 ]);
 
 class Browser {
-  constructor(preferences, blocker, vault, bookmarkIcons) {
+  constructor(preferences, blocker, vault, bookmarkIcons, siteRuleSync) {
     this.preferences = preferences;
     this.bookmarks = new Bookmarks(preferences);
     this.bookmarkIcons = bookmarkIcons;
     this.blocker = blocker;
     this.vault = vault;
-    try {
-      this.siteStyles = loadSiteStyles();
-    } catch (error) {
-      console.error('Could not load site styles:', error.message);
-      this.siteStyles = [];
-    }
+    this.siteRuleSync = siteRuleSync;
     this.tabs = new Map();
     this.byContents = new Map();
     this.nextId = 1;
@@ -185,7 +180,9 @@ class Browser {
       tab.title = '';
       tab.faviconUrls = [];
       tab.siteAppearance = undefined;
-      const rule = findSiteStyle(contents.getURL(), this.siteStyles);
+      tab.blockingStyle = undefined;
+      tab.ranSiteScripts = null;
+      const rule = this.siteAppearanceFor(tab);
       tab.appearanceLoad = rule && siteStyleEnabled(rule, this.preferences.data.siteStyles) ? {} : null;
       view.setBackgroundColor(loadingBackground);
       this.applyZoom(tab);
@@ -194,6 +191,7 @@ class Browser {
     contents.on('did-navigate-in-page', (_, _url, isMainFrame) => {
       if (!isMainFrame) return;
       this.applySiteAppearance(tab);
+      this.applySiteScripts(tab);
       this.publish();
       this.watchLogin(tab);
     });
@@ -240,8 +238,9 @@ class Browser {
       this.publish();
     });
     contents.on('dom-ready', () => {
-      const styles = this.blocker.stylesheet(contents.getURL());
-      if (styles) void contents.insertCSS(styles, { cssOrigin: 'user' }).catch(() => {});
+      tab.ranSiteScripts = new Set();
+      this.applyBlockingStyles(tab);
+      this.applySiteScripts(tab);
       const loading = tab.appearanceLoad;
       const appearance = this.applySiteAppearance(tab);
       if (loading) {
@@ -384,7 +383,7 @@ class Browser {
     const url = this.addressOf(tab);
     const history = tab?.contents.navigationHistory;
     const zoomSite = this.zoomSite(tab);
-    const appearance = tab && !tab.error ? findSiteStyle(tab.contents.getURL(), this.siteStyles) : null;
+    const appearance = tab && !tab.error ? this.siteAppearanceFor(tab) : null;
     return {
       active: tab?.id,
       tabs: [...this.tabs.values()].map(item => this.summarize(item)),
@@ -398,6 +397,7 @@ class Browser {
       bookmarks: tab?.home ? this.bookmarkIcons.forDisplay(this.bookmarks.items) : [],
       bookmarkRevision: this.bookmarks.revision + this.bookmarkIcons.revision,
       bookmarkSyncStatus: this.bookmarkSync?.status || '',
+      siteRuleRegistry: this.panel === 'settings' ? this.siteRuleSync.state() : null,
       siteAppearance: appearance && {
         label: appearance.label, enabled: siteStyleEnabled(appearance, this.preferences.data.siteStyles)
       },
@@ -613,7 +613,7 @@ class Browser {
   }
 
   toggleSiteAppearance() {
-    const rule = this.active && !this.active.error && findSiteStyle(this.active.contents.getURL(), this.siteStyles);
+    const rule = this.active && !this.active.error && this.siteAppearanceFor(this.active);
     if (!rule) return;
     const overrides = this.preferences.data.siteStyles;
     this.preferences.set('siteStyles', { ...overrides, [rule.id]: !siteStyleEnabled(rule, overrides) });
@@ -621,38 +621,70 @@ class Browser {
     this.publish();
   }
 
-  reloadSiteStyles() {
-    // Read and validate the complete set before replacing any live styles.
-    this.siteStyles = loadSiteStyles();
-    for (const tab of this.tabs.values()) this.applySiteAppearance(tab);
+  siteRulesFor(tab) {
+    return tab.aiOrigin ? this.siteRuleSync.bundled : this.siteRuleSync.rules;
+  }
+
+  siteAppearanceFor(tab) {
+    return findSiteStyle(tab.contents.getURL(), this.siteRulesFor(tab));
+  }
+
+  siteRulesChanged(changed) {
+    if (changed) {
+      for (const tab of this.tabs.values()) {
+        if (!tab.ranSiteScripts || tab.pending || tab.error) continue;
+        this.applySiteAppearance(tab);
+        this.applyBlockingStyles(tab);
+      }
+    }
     this.publish();
-    return true;
   }
 
   applySiteAppearance(tab) {
+    const rule = this.siteAppearanceFor(tab);
+    const css = rule && siteStyleEnabled(rule, this.preferences.data.siteStyles) ? rule.css : '';
+    return this.applyPageStyle(tab, 'siteAppearance', css);
+  }
+
+  applyBlockingStyles(tab) {
+    const css = this.blocker.stylesheet(tab.contents.getURL(), this.siteRulesFor(tab));
+    return this.applyPageStyle(tab, 'blockingStyle', css);
+  }
+
+  applyPageStyle(tab, slot, css) {
     const contents = tab.contents;
     if (contents.isDestroyed()) return;
-    const rule = findSiteStyle(contents.getURL(), this.siteStyles);
-    const activeRule = rule && siteStyleEnabled(rule, this.preferences.data.siteStyles) ? rule : null;
-    const previous = tab.siteAppearance;
-    if (!activeRule) {
-      tab.siteAppearance = undefined;
+    const previous = tab[slot];
+    if (!css) {
+      tab[slot] = undefined;
       if (previous?.key) void contents.removeInsertedCSS(previous.key).catch(() => {});
       return;
     }
-    if (previous?.rule?.id === activeRule.id && previous.rule.css === activeRule.css) return previous.ready;
-    const appearance = { rule: activeRule, key: previous?.key };
-    tab.siteAppearance = appearance;
-    appearance.ready = contents.insertCSS(activeRule.css, { cssOrigin: 'user' }).then(key => {
+    if (previous?.css === css) return previous.ready;
+    const appearance = { css, key: previous?.key };
+    tab[slot] = appearance;
+    appearance.ready = contents.insertCSS(css, { cssOrigin: 'user' }).then(key => {
       if (contents.isDestroyed()) return;
-      if (tab.siteAppearance !== appearance) {
+      if (tab[slot] !== appearance) {
         void contents.removeInsertedCSS(key).catch(() => {});
         return;
       }
       if (appearance.key) void contents.removeInsertedCSS(appearance.key).catch(() => {});
       appearance.key = key;
-    }).catch(() => { appearance.rule = null; });
+    }).catch(() => { appearance.css = null; });
     return appearance.ready;
+  }
+
+  applySiteScripts(tab) {
+    if (tab.aiOrigin || tab.pending || tab.error || !tab.ranSiteScripts) return;
+    const contents = tab.contents;
+    for (const { id, code } of siteScripts(contents.getURL(), this.siteRuleSync.rules)) {
+      if (tab.ranSiteScripts.has(id)) continue;
+      tab.ranSiteScripts.add(id);
+      void contents.executeJavaScriptInIsolatedWorld(1005, [{ code }]).catch(() => {
+        console.warn('Site script failed:', id);
+      });
+    }
   }
 
   startAi(origin, createSession) {

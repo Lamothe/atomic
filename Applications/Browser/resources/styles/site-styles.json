@@ -20,5 +20,12 @@
     "hosts": ["strandsgame.net", "www.strandsgame.net"],
     "stylesheet": "strands-game.css",
     "enabledByDefault": true
+  },
+  {
+    "id": "guardian-masthead",
+    "label": "Hide the empty Guardian banner ad wrapper",
+    "hosts": ["theguardian.com"],
+    "cosmeticSelector": "div:has(~ header):has(.top-banner-ad-container):not(:has(header, nav, main))",
+    "enabledByDefault": true
   }
 ]

@@ -41,6 +41,7 @@ let bookmarkDrag;
 let bookmarkDrop;
 let renderedPlugins;
 let renderedExceptions;
+let renderedSiteRules;
 
 function notify(message, error = false) {
   const toast = $('toast');
@@ -251,6 +252,7 @@ function drawSettings(current) {
   $('mcp-state').textContent = current.mcpOrigin ? `Enabled · ${current.mcpOrigin}` : 'Disabled';
   $('mcp-form').hidden = Boolean(current.mcpOrigin);
   $('mcp-disable').hidden = !current.mcpOrigin;
+  if (current.siteRuleRegistry) drawSiteRules(current.siteRuleRegistry);
   const exceptions = JSON.stringify(current.bypassedSites);
   if (exceptions !== renderedExceptions) {
     renderedExceptions = exceptions;
@@ -279,6 +281,26 @@ function drawSettings(current) {
       return item;
     }));
   }
+}
+
+function drawSiteRules({ filename, status, rules }) {
+  $('site-rule-path').textContent = filename;
+  const statusLine = $('site-rule-status');
+  if (statusLine.textContent !== status) statusLine.textContent = status;
+  for (const id of ['site-rule-path', 'show-site-rules-file', 'disconnect-site-rules']) $(id).hidden = !filename;
+  $('site-rule-empty').hidden = Boolean(rules.length);
+  const key = JSON.stringify(rules);
+  if (key === renderedSiteRules) return;
+  renderedSiteRules = key;
+  $('site-rule-list').replaceChildren(...rules.map(rule => {
+    const scope = rule.hosts.map(host => host + (rule.pathPrefix || '')).join(', ');
+    const item = row(rule.label, scope);
+    item.setAttribute('role', 'listitem');
+    const detail = document.createElement('small');
+    detail.textContent = [rule.id, rule.type, rule.source, rule.enabled ? 'Enabled' : 'Disabled'].join(' · ');
+    item.querySelector('.label').append(detail);
+    return item;
+  }));
 }
 
 async function loadAccounts() {
@@ -496,8 +518,11 @@ $('bookmarks-area').addEventListener('drop', event => {
   if (target) void send('bookmarks:move', { id, destinationId: target.destinationId, beforeId: target.beforeId });
 });
 $('reload-site-styles').addEventListener('click', async () => {
-  if (await send('appearance:reload')) notify('Site styles reloaded.');
+  if (await send('appearance:reload') && !state?.siteRuleRegistry?.filename) notify('Bundled site rules reloaded.');
 });
+$('choose-site-rules-folder').addEventListener('click', () => send('appearance:folder'));
+$('show-site-rules-file').addEventListener('click', () => send('appearance:show-file'));
+$('disconnect-site-rules').addEventListener('click', () => send('appearance:disconnect'));
 
 for (const name of ['shield', 'settings']) $(name).addEventListener('click', () => send('panel', name));
 $('passwords').addEventListener('click', async event => {

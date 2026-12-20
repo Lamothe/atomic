@@ -4,6 +4,7 @@ const path = require('node:path');
 const { Blocker } = require('./blocker.cjs');
 const { Bookmarks, stageChromeBookmarks, applyStagedChromeBookmarks } = require('./bookmarks.cjs');
 const { BookmarkSync } = require('./bookmark-sync.cjs');
+const { SiteRuleSync } = require('./site-rule-sync.cjs');
 const { BookmarkIcons } = require('./bookmark-icons.cjs');
 const { Browser, chromeUrl } = require('./browser.cjs');
 const { Preferences, profileDirectory } = require('./profile.cjs');
@@ -75,6 +76,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => {
     browser?.bookmarkSync?.stop();
+    browser?.siteRuleSync.stop();
     if (bridge) void bridge.close().catch(() => {});
   });
   app.whenReady().then(start).catch(error => {
@@ -113,7 +115,9 @@ function start() {
   rmSync(descriptorPath(profile), { force: true });
   Menu.setApplicationMenu(null);
   const preferences = new Preferences(profile);
-  browser = new Browser(preferences, new Blocker(preferences, profile), new Vault(profile, safeStorage), bookmarkIcons);
+  const siteRuleSync = new SiteRuleSync(preferences, profile);
+  browser = new Browser(preferences, new Blocker(preferences, profile, siteRuleSync.bundled),
+    new Vault(profile, safeStorage), bookmarkIcons, siteRuleSync);
   applyStagedChromeBookmarks(profile, browser.bookmarks);
   bookmarkIcons.retain(browser.bookmarks.origins());
   browser.profile = session.fromPartition('persist:atomic-web');
@@ -124,6 +128,7 @@ function start() {
     browser.publish();
   });
   browser.bookmarkSync.start();
+  siteRuleSync.start(changed => browser.siteRulesChanged(changed));
 
   ipcMain.handle('chrome:command', async (event, action, payload) => {
     if (event.sender !== browser.window.webContents ||
@@ -153,7 +158,23 @@ async function command(action, data) {
       return;
     case 'bookmark': return browser.bookmark();
     case 'appearance:toggle': return browser.toggleSiteAppearance();
-    case 'appearance:reload': return browser.reloadSiteStyles();
+    case 'appearance:reload': return browser.siteRuleSync.reload();
+    case 'appearance:folder': {
+      const choice = await dialog.showOpenDialog(browser.window, {
+        title: 'Choose a trusted folder for shared site rules',
+        defaultPath: preferences.data.siteRulesFile ? path.dirname(preferences.data.siteRulesFile) : preferences.data.cloudFolder,
+        properties: ['openDirectory']
+      });
+      if (!choice.canceled) await browser.siteRuleSync.connect(choice.filePaths[0]);
+      return;
+    }
+    case 'appearance:disconnect': return browser.siteRuleSync.disconnect();
+    case 'appearance:show-file': {
+      const filename = browser.siteRuleSync.source.filename;
+      if (filename && existsSync(filename)) shell.showItemInFolder(filename);
+      else throw new Error('The shared rule file is unavailable.');
+      return;
+    }
     case 'bookmarks:folder': {
       const id = browser.bookmarks.createFolder(data?.parentId, data?.name);
       browser.publish();

@@ -27,7 +27,32 @@ ATOMIC keeps regular browsing data in a local Chromium profile. Its app code inc
 
 Use the page zoom control or **Ctrl +**, **Ctrl −**, and **Ctrl 0** to zoom in, out, or reset. Use **Command** on macOS. ATOMIC remembers the zoom for each site. Guardian crosswords, Connections, and Strands open in dark mode. Use the moon button to switch between dark mode and the site's appearance. ATOMIC remembers each site's choice.
 
-Site appearance rules live in [site-styles.json](resources/styles/site-styles.json). To add a style, place its CSS alongside the manifest and give the rule a unique ID, a label, the exact hosts it matches, and its default on/off state. An optional path prefix limits the style to one section of the site. Put specific rules before broader ones, since ATOMIC uses the first match. After editing these files, choose **Settings → Appearance → Reload site styles** to apply changes to open tabs without refreshing them. The ad blocker's compatibility rules are separate in [site-fixes.txt](resources/filters/site-fixes.txt).
+## Site customisations
+
+**Settings → Appearance** lists each rule's ID, sites, type, source and enabled state. The register includes the site-specific rules ATOMIC ships, such as the Guardian masthead fix. EasyList and EasyPrivacy are maintained under **Settings → Privacy**.
+
+To share rules across ATOMIC Browsers, choose the same cloud-synced folder on each device under **Settings → Appearance → Choose shared folder**. ATOMIC creates `atomic-site-rules.json` if needed and checks it every 30 seconds. Use **Show rule file** to find it and edit it in a text editor. **Reload rules** checks it immediately. ATOMIC keeps the last valid copy on each device for offline use. Choose **Disconnect** to return to bundled rules on that device.
+
+Add a rule to the shared file as follows. Keep the ID stable when updating a rule. A shared rule with the same ID as a bundled rule takes its place. Removing the shared entry restores the bundled rule if one exists. Keep the same browser release on each device for matching bundled rules. The moon button's per-site choice is saved separately on each device.
+
+```json
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "example-reading",
+      "label": "Use a comfortable reading width",
+      "hosts": ["example.org"],
+      "pathPrefix": "/reading",
+      "css": "article { max-width: 70ch; margin-inline: auto; }"
+    }
+  ]
+}
+```
+
+Each rule has one payload, `css`, `js`, or `cosmeticSelector`. Use lowercase, exact hosts for appearance CSS and JavaScript. An optional `pathPrefix` matches a page and its descendants. Put specific appearance rules before broader ones because the first matching appearance rule controls the moon button. Rules default to enabled. Set `enabledByDefault` to `false` to start a rule disabled. A `cosmeticSelector` hides matching elements for the listed domains and their subdomains while the shield is on. CSS changes apply to open pages. JavaScript runs once per matching page document on HTTPS, in an isolated browser context. Reload a page to apply JavaScript edits or clear the previous script's effects. Use only a shared folder whose writers you trust with matching webpages.
+
+Bundled definitions live in [site-styles.json](resources/styles/site-styles.json). Place bundled CSS and JavaScript files beside the manifest and refer to them with `stylesheet` and `script` respectively.
 
 ## Bookmarks
 

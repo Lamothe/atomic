@@ -4,15 +4,16 @@ const { FiltersEngine, Request } = require('@ghostery/adblocker');
 const { getDomain } = require('tldts-experimental');
 const { siteKey, webUrl } = require('./urls.cjs');
 const { privateWrite } = require('./profile.cjs');
+const { loadSiteStyles, siteCosmeticStyles } = require('./site-styles.cjs');
 
 const listLimit = 8 * 1024 * 1024;
 
 class Blocker {
-  constructor(preferences, profile) {
+  constructor(preferences, profile, bundledSiteRules = loadSiteStyles()) {
     this.preferences = preferences;
     this.filename = profile && path.join(profile, 'content-filters.json');
     const read = name => readFileSync(path.join(__dirname, '..', 'resources', 'filters', name), 'utf8');
-    this.siteFixes = read('site-fixes.txt');
+    this.bundledSiteRules = bundledSiteRules;
     this.compile(read('easylist.txt'), read('easyprivacy.txt'));
     if (!this.filename) return;
     try {
@@ -24,8 +25,8 @@ class Blocker {
   }
 
   compile(ads, privacy) {
-    const engine = FiltersEngine.parse([ads, this.siteFixes].join('\n'));
-    const balanced = FiltersEngine.parse([ads, privacy, this.siteFixes].join('\n'));
+    const engine = FiltersEngine.parse(ads);
+    const balanced = FiltersEngine.parse([ads, privacy].join('\n'));
     this.ads = engine;
     this.balanced = balanced;
     this.lastModified = /^! Last modified: (.*)$/m.exec(ads)?.[1] || '';
@@ -77,12 +78,12 @@ class Blocker {
     return result.match && !result.redirect;
   }
 
-  stylesheet(input) {
+  stylesheet(input, siteRules = this.bundledSiteRules) {
     const url = webUrl(input);
     if (!url || !this.enabled(url.href)) return '';
     const hostname = url.hostname;
     const domain = getDomain(hostname, { allowPrivateDomains: true }) || hostname;
-    return this.engine.getCosmeticsFilters({
+    const styles = this.engine.getCosmeticsFilters({
       url: url.href,
       hostname,
       domain,
@@ -92,6 +93,8 @@ class Blocker {
       getRulesFromDOM: false,
       getExtendedRules: false
     }).styles;
+    const custom = siteCosmeticStyles(hostname, siteRules);
+    return [styles, custom].filter(Boolean).join('\n');
   }
 }
 
