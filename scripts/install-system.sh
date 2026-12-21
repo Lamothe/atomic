@@ -35,8 +35,16 @@ for launcher in atomic-session atomic-greeter; do
 set -euo pipefail
 root="\$(readlink -f $base/current)"
 export ATOMIC_COMPOSITOR_PATH="\$root/session/Atomic.Compositor"
-exec "\$root/session/$launcher" "\$@"
 WRAPPER
+    if [[ "$launcher" == atomic-session ]]; then
+        cat >> "$registration/$launcher" <<'WRAPPER'
+user_release="${XDG_DATA_HOME:-$HOME/.local/share}/atomic/updater/current/desktop/session"
+if [[ -x "$user_release/Atomic.Compositor" && -f "$user_release/libcoreclr.so" ]]; then
+    export ATOMIC_COMPOSITOR_PATH="$(cd -- "$user_release" && pwd -P)/Atomic.Compositor"
+fi
+WRAPPER
+    fi
+    printf 'exec "$root/session/%s" "$@"\n' "$launcher" >> "$registration/$launcher"
 done
 cat > "$registration/atomic-driver" <<'WRAPPER'
 #!/usr/bin/env bash

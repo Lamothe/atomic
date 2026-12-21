@@ -16,14 +16,14 @@
 # A Wayland desktop application may start without DISPLAY in its environment.
 # In that case, keep the session's native platform and socket.
 #
-# Usage: run-centrestage.sh [args...]   (same args as the CentreStage binary,
+# Usage: run-centrestage.sh [args...]   (same args as atomic-3d-viewer,
 # e.g. run-centrestage.sh /path/to/model.glb)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-bin="$here/CentreStage"
+bin="$here/atomic-3d-viewer"
 if [[ ! -x "$bin" ]]; then
-  bin="$here/../src/CentreStage/bin/Release/net10.0/CentreStage"
+  bin="$here/../src/CentreStage/bin/Release/net10.0/atomic-3d-viewer"
 fi
 
 if [[ ! -x "$bin" ]]; then

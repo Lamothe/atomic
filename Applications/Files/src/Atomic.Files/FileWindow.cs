@@ -6,9 +6,6 @@ internal sealed class FileWindow
     private readonly Adw.Application application;
     private readonly Preferences preferences;
     private readonly Adw.OverlaySplitView split = Adw.OverlaySplitView.New();
-    private readonly Adw.ViewStack sidebar = Adw.ViewStack.New();
-    private readonly Gtk.ListBox places = Gtk.ListBox.New();
-    private readonly Dictionary<Gtk.ListBoxRow, Gio.File> placeLocations = [];
     private readonly Adw.TabView tabs = Adw.TabView.New();
     private readonly Dictionary<Adw.TabPage, BrowserTab> browsers = [];
     private readonly Dictionary<string, Gio.SimpleAction> selectionActions = [];
@@ -27,10 +24,13 @@ internal sealed class FileWindow
     private readonly Gtk.Button viewButton;
     private readonly Gtk.Button sidebarButton;
     private readonly Gtk.MenuButton mainMenu = Gtk.MenuButton.New();
+    private readonly Gio.Menu iconSizeMenu = Gio.Menu.New();
+    private readonly Gio.Menu savedLocations = Gio.Menu.New();
+    private readonly Gio.Settings? desktopInterface;
+    private bool? iconSizeMenuForList;
     private readonly FileClipboard clipboard;
     private Gtk.PopoverMenu? contextMenu;
     private bool updatingSearch;
-    private bool applyingPreferences;
     private bool closed;
     private bool mutating;
 
@@ -43,8 +43,14 @@ internal sealed class FileWindow
         Window.SetDefaultSize(930, 590);
         Window.SetSizeRequest(360, 320);
         clipboard = new FileClipboard(Window.GetClipboard());
+        if (Gio.SettingsSchemaSource.GetDefault()?.Lookup("org.gnome.desktop.interface", true) is { } schema &&
+            schema.HasKey("clock-format"))
+        {
+            desktopInterface = Gio.Settings.NewFull(schema, null, null);
+            desktopInterface.OnChanged += OnDesktopInterfaceChanged;
+        }
 
-        tree = new FolderTree(preferences, location => Navigate(location), CopyDropped);
+        tree = new FolderTree(preferences, location => Navigate(location), CopyDropped, Disconnect);
         back = Widgets.IconButton("go-previous-symbolic", "Back", () => Active?.Step(-1));
         forward = Widgets.IconButton("go-next-symbolic", "Forward", () => Active?.Step(1));
         viewButton = Widgets.IconButton("view-list-symbolic", "List View", ToggleView);
@@ -81,6 +87,8 @@ internal sealed class FileWindow
             closed = true;
             CloseContext();
             preferences.Changed -= ApplyPreferences;
+            if (desktopInterface is not null)
+                desktopInterface.OnChanged -= OnDesktopInterfaceChanged;
             volumes.OnMountAdded -= OnMountAdded;
             volumes.OnMountChanged -= OnMountChanged;
             volumes.OnMountRemoved -= OnMountRemoved;
@@ -89,9 +97,12 @@ internal sealed class FileWindow
             return false;
         };
         ApplyPreferences();
+        RefreshMounts();
     }
 
     public Adw.ApplicationWindow Window { get; }
+
+    public bool Uses24HourClock => desktopInterface?.GetString("clock-format") != "12h";
 
     private BrowserTab? Active => tabs.SelectedPage is { } page ? browsers.GetValueOrDefault(page) : null;
 
@@ -137,7 +148,6 @@ internal sealed class FileWindow
         forward.Sensitive = tab.CanForward;
         networkBar.Visible = location.HasUriScheme("network");
         tree.Follow(location);
-        SyncPlace(location);
         UpdateSelection(tab);
     }
 
@@ -231,43 +241,25 @@ internal sealed class FileWindow
 
         mainMenu.IconName = "open-menu-symbolic";
         mainMenu.TooltipText = "Main Menu";
-        mainMenu.MenuModel = Widgets.Menu(
+        var menu = Widgets.Menu(
             [("New Window", "new-window"), ("New Tab", "new-tab"), ("New Folder", "new-folder")],
             [("Connect to Server…", "connect"), ("Add to Bookmarks", "bookmark")],
             [("Show Hidden Files", "hidden"), ("Sidebar", "sidebar"), ("Parent Folder", "up"), ("Reload", "refresh")],
             [("Close Tab", "close-tab")]);
+        var locations = Gio.Menu.New();
+        AddLocation(locations, "Recent", "recent:///");
+        AddLocation(locations, "Starred", "atomic-starred:///");
+        AddLocation(locations, "Network", "network:///");
+        AddLocation(locations, "Trash", "trash:///");
+        locations.AppendSection(null, savedLocations);
+        menu.InsertSubmenu(1, "Go To", locations);
+        mainMenu.MenuModel = menu;
         header.PackEnd(mainMenu);
         toolbar.AddTopBar(header);
 
-        var content = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
-        var switcher = Adw.InlineViewSwitcher.New();
-        switcher.Stack = sidebar;
-        switcher.DisplayMode = Adw.InlineViewSwitcherDisplayMode.Labels;
-        switcher.Homogeneous = true;
-        Widgets.Margins(switcher, 8, 4);
-        content.Append(switcher);
-        sidebar.AddTitled(Widgets.Scroll(places), "places", "Places");
-        sidebar.AddTitled(tree.Widget, "folders", "Folders");
-        sidebar.Vexpand = true;
-        sidebar.OnNotify += (_, args) =>
-        {
-            if (args.Pspec.GetName() != "visible-child-name" || applyingPreferences)
-                return;
-            preferences.FoldersSidebar = sidebar.VisibleChildName == "folders";
-            preferences.Save();
-        };
-        content.Append(sidebar);
-        toolbar.Content = content;
-
-        places.AddCssClass("navigation-sidebar");
-        places.SelectionMode = Gtk.SelectionMode.Single;
-        places.ActivateOnSingleClick = true;
-        places.OnRowActivated += (_, args) =>
-        {
-            if (placeLocations.TryGetValue(args.Row, out var location))
-                Navigate(location);
-        };
+        toolbar.Content = tree.Widget;
         split.Sidebar = toolbar;
+        split.MinSidebarWidth = 256;
         split.SidebarWidthFraction = 0.22;
     }
 
@@ -307,10 +299,12 @@ internal sealed class FileWindow
         var menu = Gtk.MenuButton.New();
         menu.IconName = "pan-down-symbolic";
         menu.TooltipText = "View Options";
-        menu.MenuModel = Widgets.Menu([("Grid View", "grid"), ("List View", "list")],
+        var options = Widgets.Menu([("Grid View", "grid"), ("List View", "list")],
             [("Sort by Name", "sort-name"), ("Sort by Size", "sort-size"), ("Sort by Type", "sort-type"),
              ("Sort by Modified", "sort-modified"), ("Name, Descending", "sort-name-reverse")],
             [("Show Hidden Files", "hidden")]);
+        options.InsertSubmenu(1, "Icon Size", iconSizeMenu);
+        menu.MenuModel = options;
         header.PackEnd(menu);
         header.PackEnd(viewButton);
         header.PackEnd(Widgets.IconButton("tab-new-symbolic", "New Tab", () => NewTab(Active?.Location ?? FileSystem.Home)));
@@ -373,12 +367,31 @@ internal sealed class FileWindow
         Action("forward", () => Active?.Step(1), "<Alt>Right");
         Action("up", GoUp, "<Alt>Up");
         Action("home", () => Navigate(FileSystem.Home), "<Alt>Home");
+        var openLocation = Gio.SimpleAction.New("open-location", GLib.VariantType.New("s"));
+        openLocation.OnActivate += (sender, args) =>
+        {
+            if (args.Parameter is { } uri)
+                OpenAddress(uri.GetString(out _), serverOnly: false);
+        };
+        Window.AddAction(openLocation);
         Action("address", ShowAddress, "<Control>l");
         Action("search", ShowSearch, "<Control>f");
         Action("refresh", () => Active?.Refresh(), "F5", "<Control>r");
         Action("connect", ConnectToServer, "<Control>k");
         Action("grid", () => SetView(false), "<Control>1");
         Action("list", () => SetView(true), "<Control>2");
+        var iconSize = Gio.SimpleAction.NewStateful("icon-size", GLib.VariantType.New("i"),
+            GLib.Variant.NewInt32(preferences.GetIconSize(preferences.ListView)));
+        iconSize.OnActivate += (_, args) =>
+        {
+            if (args.Parameter is { } value)
+                SetIconSize(value.GetInt32());
+        };
+        Window.AddAction(iconSize);
+        selectionActions.Add("icon-size", iconSize);
+        Action("zoom-in", () => StepIconSize(1), "<Control>equal", "<Control>plus", "<Control>KP_Add");
+        Action("zoom-out", () => StepIconSize(-1), "<Control>minus", "<Control>KP_Subtract");
+        Action("zoom-reset", () => SetIconSize(Preferences.DefaultIconSize(preferences.ListView)), "<Control>0");
         Action("hidden", () =>
         {
             preferences.ShowHidden = !preferences.ShowHidden;
@@ -437,121 +450,83 @@ internal sealed class FileWindow
     {
         if (closed)
             return;
-        applyingPreferences = true;
-        sidebar.VisibleChildName = preferences.FoldersSidebar ? "folders" : "places";
-        split.MinSidebarWidth = preferences.FoldersSidebar ? 256 : 178;
         viewButton.IconName = preferences.ListView ? "view-grid-symbolic" : "view-list-symbolic";
         viewButton.TooltipText = preferences.ListView ? "Grid View" : "List View";
+        UpdateIconSizeMenu();
         selectionActions["hidden"].SetState(GLib.Variant.NewBoolean(preferences.ShowHidden));
         tree.UpdateHidden();
         foreach (var tab in browsers.Values)
             tab.PreferencesChanged();
-        PopulatePlaces();
-        applyingPreferences = false;
+        UpdateSavedLocations();
     }
 
-    private void PopulatePlaces()
+    private void UpdateIconSizeMenu()
     {
-        while (places.GetFirstChild() is { } child)
-            places.Remove(child);
-        placeLocations.Clear();
-        AddPlace("Recent", "document-open-recent-symbolic", Gio.FileHelper.NewForUri("recent:///"));
-        AddPlace("Starred", "starred-symbolic", Gio.FileHelper.NewForUri("atomic-starred:///"));
-        AddPlace("Home", "user-home-symbolic", FileSystem.Home);
-        var homeFolders = new (string Label, string Icon, Environment.SpecialFolder Directory)[]
+        var listView = preferences.ListView;
+        var sizes = Preferences.IconSizes(listView);
+        var size = preferences.GetIconSize(listView);
+        selectionActions["icon-size"].SetState(GLib.Variant.NewInt32(size));
+        Enable("zoom-in", size < sizes[^1]);
+        Enable("zoom-out", size > sizes[0]);
+        if (iconSizeMenuForList == listView)
+            return;
+
+        iconSizeMenuForList = listView;
+        iconSizeMenu.RemoveAll();
+        foreach (var option in sizes)
         {
-            ("Desktop", "user-desktop-symbolic", Environment.SpecialFolder.DesktopDirectory),
-            ("Documents", "folder-documents-symbolic", Environment.SpecialFolder.MyDocuments),
-            ("Music", "folder-music-symbolic", Environment.SpecialFolder.MyMusic),
-            ("Pictures", "folder-pictures-symbolic", Environment.SpecialFolder.MyPictures),
-            ("Videos", "folder-videos-symbolic", Environment.SpecialFolder.MyVideos)
-        };
-        var downloads = GLib.Functions.GetUserSpecialDir(GLib.UserDirectory.DirectoryDownload);
-        if (!string.IsNullOrEmpty(downloads) && Directory.Exists(downloads))
-            AddPlace("Downloads", "folder-download-symbolic", Gio.FileHelper.NewForPath(downloads));
-        foreach (var (label, icon, directory) in homeFolders)
-        {
-            var folder = Environment.GetFolderPath(directory);
-            if (!string.IsNullOrEmpty(folder))
-                AddPlace(label, icon, Gio.FileHelper.NewForPath(folder));
+            var row = Gio.MenuItem.New($"{option} px", null);
+            row.SetActionAndTargetValue("win.icon-size", GLib.Variant.NewInt32(option));
+            iconSizeMenu.AppendItem(row);
         }
+    }
 
-        AddPlace("File System", "drive-harddisk-symbolic", Gio.FileHelper.NewForPath("/"));
-        AddPlace("Network", "network-workgroup-symbolic", Gio.FileHelper.NewForUri("network:///"));
-        AddPlace("Trash", "user-trash-symbolic", Gio.FileHelper.NewForUri("trash:///"));
+    private void OnDesktopInterfaceChanged(Gio.Settings sender, Gio.Settings.ChangedSignalArgs args)
+    {
+        if (args.Key == "clock-format")
+        {
+            foreach (var tab in browsers.Values)
+                tab.ClockFormatChanged();
+        }
+    }
 
-        AddSection("Bookmarks", preferences.Bookmarks, "folder-symbolic");
-        AddSection("Recent Servers", preferences.Servers, "folder-remote-symbolic");
+    private void UpdateSavedLocations()
+    {
+        savedLocations.RemoveAll();
+        AddSavedLocationMenu("Bookmarks", preferences.Bookmarks);
+        AddSavedLocationMenu("Recent Servers", preferences.Servers);
+    }
+
+    private void AddSavedLocationMenu(string title, List<Bookmark> locations)
+    {
+        if (locations.Count == 0)
+            return;
+
+        var menu = Gio.Menu.New();
+        foreach (var location in locations)
+            AddLocation(menu, location.Name, location.Uri);
+        savedLocations.AppendSubmenu(title, menu);
+    }
+
+    private static void AddLocation(Gio.Menu menu, string label, string uri)
+    {
+        var item = Gio.MenuItem.New(label, null);
+        item.SetActionAndTargetValue("win.open-location", GLib.Variant.NewString(uri));
+        menu.AppendItem(item);
+    }
+
+    private void RefreshMounts()
+    {
         var mounts = VolumeAccess.GetMounts(volumes)
             .Where(mount => !mount.IsShadowed() && mount.GetRoot().GetUri() != "file:///")
-            .OrderBy(mount => mount.GetName(), StringComparer.CurrentCultureIgnoreCase).ToArray();
-        if (mounts.Length > 0)
-        {
-            AddHeading("Mounted Locations");
-            foreach (var mount in mounts)
-                AddPlace(mount.GetName(), FileSystem.IsServer(mount.GetRoot()) ? "folder-remote-symbolic"
-                    : "drive-harddisk-symbolic", mount.GetRoot(), mount);
-        }
+            .OrderBy(mount => mount.GetName(), StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
         tree.UpdateMounts(mounts);
-        if (Active is { } tab)
-            SyncPlace(tab.Location);
     }
 
-    private void AddSection(string heading, List<Bookmark> entries, string icon)
-    {
-        if (entries.Count == 0)
-            return;
-        AddHeading(heading);
-        foreach (var entry in entries)
-            AddPlace(entry.Name, icon, Gio.FileHelper.NewForUri(entry.Uri));
-    }
+    private void OnMountAdded(Gio.VolumeMonitor monitor, Gio.VolumeMonitor.MountAddedSignalArgs args) => RefreshMounts();
 
-    private void AddHeading(string heading)
-    {
-        var label = Widgets.EllipsizedLabel(heading);
-        label.AddCssClass("heading");
-        label.AddCssClass("dim-label");
-        Widgets.Margins(label, 8, 6);
-        var row = Gtk.ListBoxRow.New();
-        row.Child = label;
-        row.Activatable = row.Selectable = false;
-        places.Append(row);
-    }
-
-    private void AddPlace(string name, string icon, Gio.File location, Gio.Mount? mount = null)
-    {
-        if (mount is null && placeLocations.Values.Any(existing => existing.Equal(location)))
-            return;
-        var row = Gtk.ListBoxRow.New();
-        var content = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
-        content.Append(Gtk.Image.NewFromIconName(icon));
-        var label = Widgets.EllipsizedLabel(name);
-        label.Hexpand = true;
-        content.Append(label);
-        if (mount is not null && mount.CanUnmount())
-        {
-            var eject = Widgets.IconButton("media-eject-symbolic", $"Disconnect {name}", () => Disconnect(mount));
-            eject.AddCssClass("flat");
-            content.Append(eject);
-        }
-        row.Child = content;
-        row.TooltipText = name;
-        placeLocations.Add(row, location);
-        places.Append(row);
-    }
-
-    private void SyncPlace(Gio.File location)
-    {
-        var row = placeLocations.FirstOrDefault(item => item.Value.Equal(location)).Key;
-        if (row is not null)
-            places.SelectRow(row);
-        else
-            places.UnselectAll();
-    }
-
-    private void OnMountAdded(Gio.VolumeMonitor monitor, Gio.VolumeMonitor.MountAddedSignalArgs args) => PopulatePlaces();
-
-    private void OnMountChanged(Gio.VolumeMonitor monitor, Gio.VolumeMonitor.MountChangedSignalArgs args) => PopulatePlaces();
+    private void OnMountChanged(Gio.VolumeMonitor monitor, Gio.VolumeMonitor.MountChangedSignalArgs args) => RefreshMounts();
 
     private void OnMountRemoved(Gio.VolumeMonitor monitor, Gio.VolumeMonitor.MountRemovedSignalArgs args)
     {
@@ -559,7 +534,7 @@ internal sealed class FileWindow
         foreach (var browser in browsers.Values)
             if (FileSystem.IsWithin(browser.Location, root))
                 browser.Navigate(FileSystem.Home);
-        PopulatePlaces();
+        RefreshMounts();
     }
 
     private async void Disconnect(Gio.Mount mount)
@@ -607,7 +582,18 @@ internal sealed class FileWindow
             caption.MaxWidthChars = ancestors.Count == 0 ? 22 : 11;
             if (ancestors.Count == 0)
                 caption.WidthChars = Math.Min(name.Length, 14);
-            crumb.Child = caption;
+            var iconName = BreadcrumbIcon(folder);
+            if (iconName is not null)
+            {
+                var content = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+                content.Append(Gtk.Image.NewFromIconName(iconName));
+                content.Append(caption);
+                crumb.Child = content;
+            }
+            else
+            {
+                crumb.Child = caption;
+            }
             crumb.TooltipText = name;
             crumb.AddCssClass("flat");
             if (ancestors.Count == 0)
@@ -617,6 +603,7 @@ internal sealed class FileWindow
             }
             else
             {
+                crumb.AddCssClass("dim-label");
                 crumb.OnClicked += (_, _) => Navigate(folder);
             }
             breadcrumbs.Append(crumb);
@@ -627,6 +614,22 @@ internal sealed class FileWindow
                 breadcrumbs.Append(separator);
             }
         }
+    }
+
+    private static string? BreadcrumbIcon(Gio.File location)
+    {
+        if (location.Equal(FileSystem.Home))
+            return "user-home-symbolic";
+
+        return location.GetUri() switch
+        {
+            "file:///" => "drive-harddisk-symbolic",
+            "recent:///" => "document-open-recent-symbolic",
+            "atomic-starred:///" => "starred-symbolic",
+            "trash:///" => "user-trash-symbolic",
+            "network:///" => "folder-remote-symbolic",
+            _ => null
+        };
     }
 
     private void ShowAddress()
@@ -677,6 +680,26 @@ internal sealed class FileWindow
             "smb://server/share", "Connect");
         if (location is not null)
             OpenAddress(location, serverOnly: true);
+    }
+
+    private void StepIconSize(int step)
+    {
+        var sizes = Preferences.IconSizes(preferences.ListView);
+        var index = sizes.IndexOf(preferences.GetIconSize(preferences.ListView));
+        SetIconSize(sizes[Math.Clamp(index + step, 0, sizes.Length - 1)]);
+    }
+
+    private void SetIconSize(int size)
+    {
+        var listView = preferences.ListView;
+        if (!Preferences.IconSizes(listView).Contains(size) || size == preferences.GetIconSize(listView))
+            return;
+
+        if (listView)
+            preferences.ListIconSize = size;
+        else
+            preferences.GridIconSize = size;
+        preferences.Save();
     }
 
     private void ToggleView() => SetView(!preferences.ListView);
@@ -856,7 +879,7 @@ internal sealed class FileWindow
         var size = FileSystem.IsDirectory(entry) || !entry.HasAttribute("standard::size")
             ? "" : $"\nSize: {GLib.Functions.FormatSizeForDisplay(FileSystem.Size(entry))}";
         var properties = Adw.AlertDialog.New(entry.GetDisplayName(),
-            $"Location: {location.GetParseName()}\nModified: {FileSystem.FormatModified(entry)}{size}");
+            $"Location: {location.GetParseName()}\nModified: {FileSystem.FormatModified(entry, Uses24HourClock)}{size}");
         properties.AddResponse("close", "Close");
         properties.CloseResponse = properties.DefaultResponse = "close";
         properties.Present(Window);

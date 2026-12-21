@@ -1,6 +1,7 @@
 {
-  "name": "smart-home-desktop",
+  "name": "atomic-home",
   "productName": "ATOMIC Home",
+  "desktopName": "atomic-home.desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +9,7 @@
   "scripts": {
     "setup:electron": "install-electron",
     "build": "dotnet publish ../SmartHome/SmartHome.csproj -c Release -o dist/backend && npm --prefix ../SmartHome/UI run build -- --outDir ../../SmartHome.Desktop/dist/backend/wwwroot",
-    "start": "electron ."
+    "start": "electron --class=\"$npm_package_name\" ."
   },
   "devDependencies": {
     "electron": "45.4.1"

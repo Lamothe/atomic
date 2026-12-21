@@ -9,11 +9,13 @@ internal sealed class FolderTree
     private readonly Gtk.SingleSelection selection;
     private readonly Gtk.ListView list;
     private Gio.File? followed;
-    private string[] mountUris = [];
+    private IReadOnlyList<Gio.Mount> mounts = [];
+    private (string Uri, string Name, bool CanUnmount)[] mountRows = [];
     private bool expandPath;
     private uint pendingReveal;
 
-    public FolderTree(Preferences preferences, Action<Gio.File> navigate, Action<Gio.File, Gio.File[]> copy)
+    public FolderTree(Preferences preferences, Action<Gio.File> navigate, Action<Gio.File, Gio.File[]> copy,
+        Action<Gio.Mount> disconnect)
     {
         roots.Append(FileSystem.MakeEntry(FileSystem.Home, "Home", "user-home-symbolic", Gio.FileType.Directory));
         roots.Append(FileSystem.MakeEntry(Gio.FileHelper.NewForPath("/"), "File System",
@@ -31,12 +33,23 @@ internal sealed class FolderTree
         selection.Autoselect = false;
         selection.CanUnselect = true;
         selection.Selected = uint.MaxValue;
+        tree.GetChildRow(0)?.SetExpanded(true);
         list = Gtk.ListView.New(selection, Widgets.Factory(
             item =>
             {
                 var row = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
                 row.Append(Gtk.Image.New());
-                row.Append(Widgets.EllipsizedLabel());
+                var label = Widgets.EllipsizedLabel();
+                label.Hexpand = true;
+                row.Append(label);
+                var eject = Widgets.IconButton("media-eject-symbolic", "Disconnect", () =>
+                {
+                    if (FindMount(item) is { } mount && mount.CanUnmount())
+                        disconnect(mount);
+                });
+                eject.AddCssClass("flat");
+                eject.Visible = false;
+                row.Append(eject);
                 var expander = Gtk.TreeExpander.New();
                 expander.Child = row;
                 FileDragDrop.EnableDrop(expander,
@@ -50,12 +63,14 @@ internal sealed class FolderTree
                 var expander = (Gtk.TreeExpander)widget;
                 if (item.Item is not Gtk.TreeListRow row || row.GetItem() is not Gio.FileInfo entry ||
                     expander.Child is not Gtk.Box content || content.GetFirstChild() is not Gtk.Image image ||
-                    content.GetLastChild() is not Gtk.Label label)
+                    image.GetNextSibling() is not Gtk.Label label || content.GetLastChild() is not Gtk.Button eject)
                     return;
                 expander.ListRow = row;
                 Widgets.SetIcon(image, entry.GetSymbolicIcon(), "folder-symbolic");
                 label.SetText(entry.GetDisplayName());
                 expander.TooltipText = entry.GetDisplayName();
+                eject.Visible = FindMount(item)?.CanUnmount() == true;
+                eject.TooltipText = $"Disconnect {entry.GetDisplayName()}";
             },
             widget => ((Gtk.TreeExpander)widget).SetListRow(null)));
         list.AddCssClass("navigation-sidebar");
@@ -100,16 +115,30 @@ internal sealed class FolderTree
 
     public void UpdateMounts(IReadOnlyList<Gio.Mount> mounts)
     {
-        var navigable = mounts.Where(mount => FileSystem.IsServer(mount.GetRoot())).ToArray();
-        var uris = navigable.Select(mount => mount.GetRoot().GetUri()).ToArray();
-        if (mountUris.SequenceEqual(uris))
+        this.mounts = mounts;
+        var rows = mounts.Select(mount => (mount.GetRoot().GetUri(), mount.GetName(), mount.CanUnmount())).ToArray();
+        if (mountRows.SequenceEqual(rows))
             return;
 
-        mountUris = uris;
-        var entries = navigable.Select(mount => FileSystem.MakeEntry(mount.GetRoot(), mount.GetName(),
-            "folder-remote-symbolic", Gio.FileType.Directory)).ToArray();
+        mountRows = rows;
+        var entries = mounts.Select(mount =>
+        {
+            var location = mount.GetRoot();
+            var icon = FileSystem.IsServer(location) ? "folder-remote-symbolic" : "drive-harddisk-symbolic";
+            return FileSystem.MakeEntry(location, mount.GetName(), icon, Gio.FileType.Directory);
+        }).ToArray();
         roots.Splice(2, roots.GetNItems() - 2, entries, (uint)entries.Length);
         QueueReveal();
+    }
+
+    private Gio.Mount? FindMount(Gtk.ListItem item)
+    {
+        if (item.Item is not Gtk.TreeListRow row || row.GetDepth() != 0 ||
+            row.GetItem() is not Gio.FileInfo entry)
+            return null;
+
+        var location = FileSystem.FileOf(entry);
+        return mounts.FirstOrDefault(mount => mount.GetRoot().Equal(location));
     }
 
     private void QueueReveal()
@@ -135,20 +164,28 @@ internal sealed class FolderTree
         {
             var children = parent is null ? roots : parent.GetChildren();
             Gtk.TreeListRow? match = null;
+            Gio.File? bestMatch = null;
             for (uint index = 0; children is not null && index < children.GetNItems(); index++)
             {
                 var row = parent is null ? tree.GetChildRow(index) : parent.GetChildRow(index);
-                if (row?.GetItem() is Gio.FileInfo entry && FileSystem.IsWithin(followed, FileSystem.FileOf(entry)))
-                {
-                    match = row;
+                if (row?.GetItem() is not Gio.FileInfo entry)
+                    continue;
+
+                var location = FileSystem.FileOf(entry);
+                if (!FileSystem.IsWithin(followed, location) ||
+                    (bestMatch is not null && !location.HasPrefix(bestMatch)))
+                    continue;
+
+                match = row;
+                bestMatch = location;
+                if (parent is not null || followed.Equal(location))
                     break;
-                }
             }
 
-            if (match?.GetItem() is not Gio.FileInfo found)
+            if (match is null || bestMatch is null)
                 return;
 
-            if (followed.Equal(FileSystem.FileOf(found)))
+            if (followed.Equal(bestMatch))
             {
                 var position = match.GetPosition();
                 selection.Selected = position;

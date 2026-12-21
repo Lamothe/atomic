@@ -1,6 +1,7 @@
 {
-  "name": "home-theatre",
+  "name": "atomic-videos",
   "productName": "ATOMIC Videos",
+  "desktopName": "atomic-videos.desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +9,7 @@
   "scripts": {
     "setup:electron": "install-electron",
     "build": "vue-tsc --noEmit && vite build && dotnet build backend/HomeTheatre.Backend.csproj -c Release",
-    "start": "npm run build && electron ."
+    "start": "npm run build && electron --class=\"$npm_package_name\" ."
   },
   "dependencies": {
     "material-symbols": "0.49.0",

@@ -77,6 +77,7 @@ internal static class FaceNeuralDemo
         var options = WindowOptions.Default with
         {
             Size = new Vector2D<int>(1400, 1100),
+            WindowClass = Program.DesktopAppId,
             Title = $"{Program.AppName} — face close-up: full render vs scene-trained neural output",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core,
                 ContextFlags.ForwardCompatible, new APIVersion(3, 3)),

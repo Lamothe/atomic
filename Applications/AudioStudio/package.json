@@ -1,6 +1,7 @@
 {
-  "name": "audio-studio",
+  "name": "atomic-studio",
   "productName": "ATOMIC Studio",
+  "desktopName": "atomic-studio.desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +9,7 @@
   "scripts": {
     "setup:electron": "install-electron",
     "build": "vue-tsc --noEmit && vite build && dotnet build backend/AudioStudio.Backend.csproj -c Release",
-    "start": "npm run build && electron ."
+    "start": "npm run build && electron --class=\"$npm_package_name\" ."
   },
   "dependencies": {
     "idb": "8.0.3",

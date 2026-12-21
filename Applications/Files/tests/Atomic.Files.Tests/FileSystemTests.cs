@@ -80,6 +80,55 @@ public sealed class FileSystemTests : IDisposable
         Assert.Equal(2, all.Count);
     }
 
+    [Fact]
+    public void FolderSizeCountsImmediateItemsAndHonorsHiddenFiles()
+    {
+        var folder = CreateFolder("folder");
+        var nested = Directory.CreateDirectory(Path.Combine(folder, "nested")).FullName;
+        System.IO.File.WriteAllText(Path.Combine(nested, "deep.txt"), "");
+        System.IO.File.WriteAllText(Path.Combine(folder, "visible.txt"), "");
+        System.IO.File.WriteAllText(Path.Combine(folder, ".hidden"), "");
+        System.IO.File.WriteAllText(Path.Combine(folder, "backup~"), "");
+
+        using var cancellation = Gio.Cancellable.New();
+        Assert.Equal(2L, FileSystem.CountDirectoryItems(Local(folder), false, cancellation));
+        Assert.Equal(4L, FileSystem.CountDirectoryItems(Local(folder), true, cancellation));
+    }
+
+    [Fact]
+    public void FolderSizeSkipsNonNativeShares()
+    {
+        using var cancellation = Gio.Cancellable.New();
+        var remote = Gio.FileHelper.NewForUri("smb://server/share");
+        Assert.Null(FileSystem.CountDirectoryItems(remote, false, cancellation));
+    }
+
+    [Theory]
+    [InlineData(0, true, "Today, 02:45")]
+    [InlineData(1, true, "Yesterday, 02:45")]
+    [InlineData(3, true, "3 days ago")]
+    [InlineData(7, true, "Last week")]
+    [InlineData(31, true, "Last month")]
+    [InlineData(365, true, "Last year")]
+    [InlineData(-1, false, "Tomorrow, 2:45 AM")]
+    public void ModifiedDatesAreRelativeToTheLocalCalendarDay(int daysAgo, bool use24Hour, string expected)
+    {
+        using var culture = new CultureScope(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+        var localNow = new DateTime(2026, 12, 21, 1, 0, 0);
+        var modified = localNow.Date.AddDays(-daysAgo).AddHours(2).AddMinutes(45);
+        Assert.Equal(expected, FileSystem.FormatRelativeDate(modified, localNow, use24Hour));
+    }
+
+    private sealed class CultureScope : IDisposable
+    {
+        private readonly System.Globalization.CultureInfo previous = System.Globalization.CultureInfo.CurrentCulture;
+
+        public CultureScope(System.Globalization.CultureInfo culture) =>
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+
+        public void Dispose() => System.Globalization.CultureInfo.CurrentCulture = previous;
+    }
+
     public void Dispose() => Directory.Delete(root, recursive: true);
 
     private static Gio.File Local(string path) => Gio.FileHelper.NewForPath(path);

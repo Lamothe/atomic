@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Atomic.Files;
 
 internal sealed class BrowserTab
@@ -13,6 +15,9 @@ internal sealed class BrowserTab
     private readonly Gtk.MultiSelection selection;
     private readonly Gtk.GridView grid;
     private readonly Gtk.ColumnView list;
+    private readonly Gtk.ColumnViewColumn nameColumn;
+    private readonly Gtk.ColumnViewColumn modifiedColumn;
+    private readonly Gtk.ColumnViewColumn sizeColumn;
     private readonly Adw.StatusPage status = Adw.StatusPage.New();
     private readonly Gtk.Spinner loading = Gtk.Spinner.New();
     private readonly List<Gio.File> history = [];
@@ -23,6 +28,9 @@ internal sealed class BrowserTab
     private SortMode sort = SortMode.Name;
     private bool descending;
     private int historyIndex = -1;
+    private int gridIconSize;
+    private int listIconSize;
+    private bool countHiddenItems;
 
     public BrowserTab(FileWindow owner, Preferences preferences)
     {
@@ -34,7 +42,10 @@ internal sealed class BrowserTab
         sorted = Gtk.SortListModel.New(filtered, ordering);
         selection = Gtk.MultiSelection.New(sorted);
 
-        grid = Gtk.GridView.New(selection, EntryFactory(gridMode: true));
+        gridIconSize = preferences.GetIconSize(listView: false);
+        listIconSize = preferences.GetIconSize(listView: true);
+        countHiddenItems = preferences.ShowHidden;
+        grid = Gtk.GridView.New(selection, EntryFactory(gridMode: true, gridIconSize));
         grid.MaxColumns = 20;
         grid.MinColumns = 1;
         grid.EnableRubberband = true;
@@ -46,12 +57,11 @@ internal sealed class BrowserTab
         list.EnableRubberband = true;
         list.OnActivate += (_, args) => Activate(args.Position);
         FileDragDrop.EnableDrop(list, () => IsVirtual ? null : Location, owner.CopyDropped);
-        AddColumn("Name", EntryFactory(gridMode: false), SortMode.Name, expand: true);
-        AddColumn("Size", TextFactory(info => FileSystem.IsDirectory(info) || !info.HasAttribute("standard::size") ? "—" :
-            GLib.Functions.FormatSizeForDisplay(FileSystem.Size(info))), SortMode.Size);
+        nameColumn = AddColumn("Name", EntryFactory(gridMode: false, listIconSize), SortMode.Name, expand: true);
+        sizeColumn = AddColumn("Size", SizeFactory(), SortMode.Size);
         AddColumn("Type", TextFactory(info => info.GetContentType() is { } type
             ? Gio.Functions.ContentTypeGetDescription(type) : "—"), SortMode.Type);
-        AddColumn("Modified", TextFactory(FileSystem.FormatModified), SortMode.Modified);
+        modifiedColumn = AddColumn("Modified", ModifiedFactory(), SortMode.Modified);
         list.AddCssClass("files-list");
 
         view.AddNamed(Widgets.Scroll(grid), "grid");
@@ -120,6 +130,23 @@ internal sealed class BrowserTab
 
     public void PreferencesChanged()
     {
+        var gridSize = preferences.GetIconSize(listView: false);
+        var listSize = preferences.GetIconSize(listView: true);
+        if (gridIconSize != gridSize)
+        {
+            gridIconSize = gridSize;
+            grid.Factory = EntryFactory(gridMode: true, gridSize);
+        }
+        if (listIconSize != listSize)
+        {
+            listIconSize = listSize;
+            nameColumn.Factory = EntryFactory(gridMode: false, listSize);
+        }
+        if (countHiddenItems != preferences.ShowHidden)
+        {
+            countHiddenItems = preferences.ShowHidden;
+            sizeColumn.Factory = SizeFactory();
+        }
         visibility.Changed(Gtk.FilterChange.Different);
         if (Location.GetUriScheme() == "atomic-starred")
             ShowStarred();
@@ -365,7 +392,9 @@ internal sealed class BrowserTab
         owner.UpdateSelection(this);
     }
 
-    private void AddColumn(string label, Gtk.ListItemFactory factory, SortMode mode, bool expand = false)
+    public void ClockFormatChanged() => modifiedColumn.Factory = ModifiedFactory();
+
+    private Gtk.ColumnViewColumn AddColumn(string label, Gtk.ListItemFactory factory, SortMode mode, bool expand = false)
     {
         var column = Gtk.ColumnViewColumn.New(label, factory);
         column.Expand = expand;
@@ -374,6 +403,7 @@ internal sealed class BrowserTab
             ("Sort Descending", $"sort-{mode.ToString().ToLowerInvariant()}-reverse")]);
         column.HeaderMenu = sortMenu;
         list.AppendColumn(column);
+        return column;
     }
 
     private int Compare(Gio.FileInfo left, Gio.FileInfo right)
@@ -393,24 +423,30 @@ internal sealed class BrowserTab
         return descending ? -Math.Sign(order) : order;
     }
 
-    private Gtk.SignalListItemFactory EntryFactory(bool gridMode) => Widgets.Factory(
+    private Gtk.SignalListItemFactory EntryFactory(bool gridMode, int iconSize) => Widgets.Factory(
         item =>
         {
             var cell = Gtk.Box.New(gridMode ? Gtk.Orientation.Vertical : Gtk.Orientation.Horizontal, gridMode ? 8 : 10);
             var image = Gtk.Image.New();
-            image.PixelSize = gridMode ? 72 : 24;
+            image.PixelSize = iconSize;
             cell.Append(image);
             var label = Widgets.EllipsizedLabel();
             label.Hexpand = true;
             if (gridMode)
             {
-                cell.WidthRequest = 110;
+                cell.WidthRequest = Math.Max(110, iconSize);
                 label.Xalign = 0.5f;
+                label.Justify = Gtk.Justification.Center;
                 label.Wrap = true;
                 label.WrapMode = Pango.WrapMode.WordChar;
-                label.Lines = 2;
+                label.Lines = 3;
+                label.Ellipsize = Pango.EllipsizeMode.Middle;
                 label.MaxWidthChars = 16;
                 Widgets.Margins(cell, 8, 12);
+            }
+            else
+            {
+                Widgets.Margins(cell, 14, 2);
             }
             cell.Append(label);
             var rightClick = Gtk.GestureClick.New();
@@ -443,15 +479,60 @@ internal sealed class BrowserTab
                 widget.GetLastChild() is not Gtk.Label label)
                 return;
             Widgets.SetIcon(image, entry.GetIcon(), FileSystem.IsDirectory(entry) ? "folder" : "text-x-generic");
-            // GTK/GVfs supplies a validated thumbnail when the desktop already has one.
-            if (gridMode && entry.GetAttributeBoolean("thumbnail::is-valid") &&
+            if (iconSize >= 32 && entry.GetAttributeBoolean("thumbnail::is-valid") &&
                 entry.GetAttributeFilePath("thumbnail::path") is { Length: > 0 } thumbnail)
-                image.SetFromFile(thumbnail);
+            {
+                try
+                {
+                    using var preview = GdkPixbuf.Pixbuf.NewFromFileAtScale(thumbnail, iconSize, iconSize, true);
+                    if (preview is not null)
+                        image.SetFromPixbuf(preview);
+                }
+                catch (GLib.GException)
+                {
+                    // The cache can change between reading the metadata and loading the thumbnail.
+                }
+            }
 
             label.SetText(entry.GetDisplayName());
             widget.TooltipText = Query.Length > 0
                 ? FileSystem.FileOf(entry).GetParseName()
                 : entry.GetDisplayName();
+        });
+
+    private Gtk.SignalListItemFactory SizeFactory()
+    {
+        var cells = new ConditionalWeakTable<Gtk.Widget, FolderSizeCell>();
+        return Widgets.Factory(_ =>
+        {
+            var label = Widgets.EllipsizedLabel();
+            cells.Add(label, new FolderSizeCell(label));
+            return label;
+        }, (item, widget) =>
+        {
+            if (item.Item is Gio.FileInfo info && cells.TryGetValue(widget, out var cell))
+                cell.Bind(info, countHiddenItems);
+        }, widget =>
+        {
+            if (cells.TryGetValue(widget, out var cell))
+                cell.Unbind();
+        });
+    }
+
+    private Gtk.SignalListItemFactory ModifiedFactory() =>
+        Widgets.Factory(_ =>
+        {
+            var label = Widgets.EllipsizedLabel();
+            label.Xalign = 1;
+            label.AddCssClass("dim-label");
+            return label;
+        }, (item, widget) =>
+        {
+            if (item.Item is Gio.FileInfo info && widget is Gtk.Label label)
+            {
+                label.SetText(FileSystem.FormatModifiedRelative(info, owner.Uses24HourClock));
+                label.TooltipText = FileSystem.FormatModified(info, owner.Uses24HourClock);
+            }
         });
 
     private static Gtk.SignalListItemFactory TextFactory(Func<Gio.FileInfo, string> format) =>

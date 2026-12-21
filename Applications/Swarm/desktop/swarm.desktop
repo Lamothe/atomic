@@ -2,9 +2,9 @@
 Type=Application
 Name=ATOMIC Downloader
 Comment=Download and share files with BitTorrent
-Exec="/home/michael/Projects/atomic/Applications/Swarm/node_modules/electron/dist/electron" --ozone-platform=wayland --class=swarm "/home/michael/Projects/atomic/Applications/Swarm" %U
+Exec="/home/michael/Projects/atomic/Applications/Swarm/node_modules/electron/dist/electron" --ozone-platform=wayland --class=atomic-downloader "/home/michael/Projects/atomic/Applications/Swarm" %U
 Icon=/home/michael/Projects/atomic/Applications/Swarm/desktop/swarm.png
 Terminal=false
-StartupWMClass=swarm
+StartupWMClass=atomic-downloader
 Categories=Network;FileTransfer;P2P;
 MimeType=x-scheme-handler/magnet;application/x-bittorrent;

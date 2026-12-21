@@ -60,6 +60,7 @@ internal static class SceneNeuralDemo
         var options = WindowOptions.Default with
         {
             Size = new Vector2D<int>(1320, 772),
+            WindowClass = Program.DesktopAppId,
             Title = $"{Program.AppName} — scene-trained neural rendering demo",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core,
                 ContextFlags.ForwardCompatible, new APIVersion(3, 3)),

@@ -6,18 +6,34 @@ internal sealed record Bookmark(string Uri, string Name);
 
 internal sealed class Preferences
 {
+    private const int DefaultListIconSize = 64;
+    private const int DefaultGridIconSize = 96;
+    private static readonly int[] ListIconSizes = [16, 32, 64];
+    private static readonly int[] GridIconSizes = [48, 64, 96, 168, 256];
+
     private static readonly string DirectoryPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "atomic", "files");
     private static readonly string SettingsPath = Path.Combine(DirectoryPath, "settings.json");
 
-    public bool FoldersSidebar { get; set; } = true;
     public bool ShowHidden { get; set; }
     public bool ListView { get; set; }
+    public int ListIconSize { get; set; } = DefaultListIconSize;
+    public int GridIconSize { get; set; } = DefaultGridIconSize;
     public List<Bookmark> Bookmarks { get; set; } = [];
     public List<Bookmark> Starred { get; set; } = [];
     public List<Bookmark> Servers { get; set; } = [];
 
     public event Action? Changed;
+
+    public static ReadOnlySpan<int> IconSizes(bool listView) => listView ? ListIconSizes : GridIconSizes;
+
+    public static int DefaultIconSize(bool listView) => listView ? DefaultListIconSize : DefaultGridIconSize;
+
+    public int GetIconSize(bool listView)
+    {
+        var size = listView ? ListIconSize : GridIconSize;
+        return IconSizes(listView).Contains(size) ? size : DefaultIconSize(listView);
+    }
 
     public static Preferences Load()
     {

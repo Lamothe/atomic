@@ -1,0 +1,12 @@
+desktop	ATOMIC Desktop	-
+files	ATOMIC Files	local.atomic.Files
+browser	ATOMIC Browser	local.atomic.Browser
+downloader	ATOMIC Downloader	swarm
+studio	ATOMIC Studio	audio-studio
+videos	ATOMIC Videos	home-theatre
+slicer	ATOMIC Slicer	atomic-slicer
+viewer	ATOMIC 3D Viewer	atomic-3d-viewer
+comfyui	ATOMIC ComfyUI Launcher	comfyui-launcher
+home	ATOMIC Home	smart-home
+katana	ATOMIC Katana	katana
+updater	ATOMIC Updater	local.atomic.Updater

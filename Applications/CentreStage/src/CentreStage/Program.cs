@@ -35,7 +35,7 @@ internal static class Program
                     || model.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase));
             if (!looksLikeModel || checkpoint is null || !File.Exists(model) || !File.Exists(checkpoint))
             {
-                Console.Error.WriteLine("usage: CentreStage <snapshot.glb> --scene-neural-demo <trusted-checkpoint.pt>");
+                Console.Error.WriteLine($"usage: {DesktopAppId} <snapshot.glb> --scene-neural-demo <trusted-checkpoint.pt>");
                 Environment.ExitCode = 1;
                 return;
             }
@@ -52,7 +52,7 @@ internal static class Program
                     || model.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase));
             if (!looksLikeModel || checkpoint is null || !File.Exists(model) || !File.Exists(checkpoint))
             {
-                Console.Error.WriteLine("usage: CentreStage <snapshot.glb> --face-neural-demo <face-checkpoint.pt>");
+                Console.Error.WriteLine($"usage: {DesktopAppId} <snapshot.glb> --face-neural-demo <face-checkpoint.pt>");
                 Environment.ExitCode = 1;
                 return;
             }
@@ -219,14 +219,14 @@ internal static class Program
 
     private static void PrintUsage()
     {
-        Console.WriteLine("usage: CentreStage <model.glb|model.gltf|model.fbx> [--inspect]\n       CentreStage <scene.ply> [--inspect | --capture out.png]");
-        Console.WriteLine("       CentreStage --inspect <model.glb|model.gltf|model.fbx>");
-        Console.WriteLine("       CentreStage <snapshot.glb> --scene-pairs <new-directory>");
-        Console.WriteLine("       CentreStage <snapshot.glb> --scene-face-pairs <new-directory>");
-        Console.WriteLine("       CentreStage <snapshot.glb> --scene-neural-demo <scene-model.pt>");
-        Console.WriteLine("       CentreStage <snapshot.glb> --face-neural-demo <face-model.pt>");
-        Console.WriteLine("       CentreStage <model.glb|model.gltf|model.fbx> --capture out.png [--frames N]");
-        Console.WriteLine("       CentreStage <model.glb|model.gltf|model.fbx> --dlss-demo outdir   (unattended: live + processed evidence)");
+        Console.WriteLine($"usage: {DesktopAppId} <model.glb|model.gltf|model.fbx> [--inspect]\n       {DesktopAppId} <scene.ply> [--inspect | --capture out.png]");
+        Console.WriteLine($"       {DesktopAppId} --inspect <model.glb|model.gltf|model.fbx>");
+        Console.WriteLine($"       {DesktopAppId} <snapshot.glb> --scene-pairs <new-directory>");
+        Console.WriteLine($"       {DesktopAppId} <snapshot.glb> --scene-face-pairs <new-directory>");
+        Console.WriteLine($"       {DesktopAppId} <snapshot.glb> --scene-neural-demo <scene-model.pt>");
+        Console.WriteLine($"       {DesktopAppId} <snapshot.glb> --face-neural-demo <face-model.pt>");
+        Console.WriteLine($"       {DesktopAppId} <model.glb|model.gltf|model.fbx> --capture out.png [--frames N]");
+        Console.WriteLine($"       {DesktopAppId} <model.glb|model.gltf|model.fbx> --dlss-demo outdir   (unattended: live + processed evidence)");
         Console.WriteLine("viewer: F8 toggles appearance controls (lighting, skin scattering and colour)");
         Console.WriteLine("viewer: F9 processes one frame through the dlss5-linux native host (frame-by-frame,");
         Console.WriteLine("        not real-time; the demo report records the transform label (\"not DLSS5 -");
@@ -355,6 +355,7 @@ internal static class Program
         var options = WindowOptions.Default with
         {
             Size = new Vector2D<int>(1280, 800),
+            WindowClass = DesktopAppId,
             Title = $"{AppName} capture",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
             VSync = false,

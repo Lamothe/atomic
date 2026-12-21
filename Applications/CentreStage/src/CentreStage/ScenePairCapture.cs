@@ -111,7 +111,7 @@ internal static class ScenePairCapture
             if (view is null || args[0].StartsWith('-') || args[2].StartsWith('-'))
             {
                 throw new ArgumentException(
-                    "usage: CentreStage <snapshot.glb> --scene-pairs|--scene-face-pairs <new-directory>");
+                    $"usage: {Program.DesktopAppId} <snapshot.glb> --scene-pairs|--scene-face-pairs <new-directory>");
             }
             RejectDiagnosticVariables();
             if (!OperatingSystem.IsLinux())
@@ -185,7 +185,9 @@ internal static class ScenePairCapture
         var manifests = view.Groups.ToDictionary(g => g.Split, _ => new StringBuilder());
         var options = WindowOptions.Default with
         {
-            Size = new Vector2D<int>(width, height), Title = $"{Program.AppName} scene pairs",
+            Size = new Vector2D<int>(width, height),
+            WindowClass = Program.DesktopAppId,
+            Title = $"{Program.AppName} scene pairs",
             API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
             VSync = false, IsVisible = false, ShouldSwapAutomatically = false,
         };

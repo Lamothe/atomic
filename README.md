@@ -21,11 +21,14 @@ ComfyUI uses an existing configured installation in `~/Projects/ComfyUI` when pr
 
 The greeter uses Fedora's `greetd` and PAM. **Ctrl+Alt+Esc** opens the text login from the greeter. From a virtual console or SSH, `sudo systemctl set-default multi-user.target` restores text boot on the next restart. See [ATOMIC login](Desktop/docs/atomic-login.md) for recovery if you already use GDM.
 
+Open **ATOMIC Updater** to build and publish updates for individual ATOMIC apps or the full suite. See [ATOMIC Updater](Applications/Updater/README.md) for setup on an existing installation.
+
 ## Projects
 
 | Project | Source | Purpose |
 | --- | --- | --- |
 | [ATOMIC Desktop](Desktop/README.md) | `Desktop/` | Wayland desktop environment and compositor |
+| [ATOMIC Updater](Applications/Updater/README.md) | `Applications/Updater/` | Fetch, build, and publish updates for the ATOMIC suite |
 | [ATOMIC Files](Applications/Files/README.md) | `Applications/Files/` | Native file manager with a folder tree and network share browsing |
 | [ATOMIC Browser](Applications/Browser/README.md) | `Applications/Browser/` | Chromium browser with built-in tracking protection, site customisations, and local AI browsing |
 | [ATOMIC Downloader](Applications/Swarm/README.md) | `Applications/Swarm/` | BitTorrent downloads and transfers |

@@ -75,7 +75,7 @@ if ! python3 -c "import PIL" 2>/dev/null; then
 fi
 
 # Launch the executable directly, so APP_PID is the owned window process.
-APP="$ROOT/src/CentreStage/bin/Release/net10.0/CentreStage"
+APP="$ROOT/src/CentreStage/bin/Release/net10.0/atomic-3d-viewer"
 if [ ! -x "$APP" ]; then echo "error: build Release first" >&2; exit 2; fi
 RUN_DIR="$(mktemp -d "$OUT/.run-XXXXXXXX")" || exit 2
 cc -std=c11 -Wall -Wextra -Werror "$ROOT/linux/owned-process.c" -o "$RUN_DIR/owner" || exit 2

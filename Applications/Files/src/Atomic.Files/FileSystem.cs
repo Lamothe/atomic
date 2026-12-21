@@ -56,6 +56,29 @@ internal static class FileSystem
     public static bool IsHidden(Gio.FileInfo info) =>
         info.GetAttributeBoolean("standard::is-hidden") || info.GetAttributeBoolean("standard::is-backup");
 
+    public static long? CountDirectoryItems(Gio.File directory, bool showHidden, Gio.Cancellable cancellation)
+    {
+        if (!directory.IsNative())
+            return null;
+
+        using var filesystem = directory.QueryFilesystemInfo("filesystem::remote,filesystem::type", cancellation);
+        if (filesystem.GetAttributeBoolean("filesystem::remote") ||
+            filesystem.GetAttributeString("filesystem::type") is "autofs" or "fuse.gvfsd-fuse")
+            return null;
+
+        using var entries = directory.EnumerateChildren(
+            "standard::name,standard::is-hidden,standard::is-backup",
+            Gio.FileQueryInfoFlags.NofollowSymlinks, cancellation);
+        long count = 0;
+        while (entries.NextFile(cancellation) is { } entry)
+        {
+            using (entry)
+                if (showHidden || !IsHidden(entry))
+                    count++;
+        }
+        return count;
+    }
+
     public static long Size(Gio.FileInfo info) =>
         (long)Math.Min(info.GetAttributeUint64("standard::size"), (ulong)long.MaxValue);
 
@@ -187,12 +210,54 @@ internal static class FileSystem
         FileOf(info).Move(Gio.FileHelper.NewForPath(originalPath), Gio.FileCopyFlags.NofollowSymlinks, null, IgnoreProgress);
     }
 
-    public static string FormatModified(Gio.FileInfo info)
+    public static string FormatModified(Gio.FileInfo info, bool use24Hour)
     {
-        var seconds = info.GetAttributeUint64("time::modified");
-        return seconds == 0 || seconds > 253402300799
-            ? "—"
-            : DateTimeOffset.FromUnixTimeSeconds((long)seconds).LocalDateTime.ToString("g");
+        return GetModifiedTime(info) is { } modified
+            ? $"{modified:d} {FormatClockTime(modified, use24Hour)}"
+            : "—";
+    }
+
+    public static string FormatModifiedRelative(Gio.FileInfo info, bool use24Hour)
+    {
+        return GetModifiedTime(info) is { } modified
+            ? FormatRelativeDate(modified, DateTime.Now, use24Hour)
+            : "—";
+    }
+
+    internal static string FormatRelativeDate(DateTime modified, DateTime localNow, bool use24Hour)
+    {
+        // Work in local calendar days so a change of UTC offset does not move an entry across a day boundary.
+        var days = (localNow.Date - modified.Date).Days;
+        if (days is >= -1 and <= 1)
+        {
+            var day = days switch { -1 => "Tomorrow", 0 => "Today", _ => "Yesterday" };
+            return $"{day}, {FormatClockTime(modified, use24Hour)}";
+        }
+
+        var distance = Math.Abs(days);
+        var (count, unit) = distance switch
+        {
+            < 7 => (distance, "day"),
+            < 31 => (distance / 7, "week"),
+            < 365 => (Math.Max(1, (int)(distance / 30.4)), "month"),
+            _ => (Math.Max(1, (int)(distance / 365.25)), "year")
+        };
+
+        if (count == 1)
+            return days > 0 ? $"Last {unit}" : $"Next {unit}";
+        return days > 0 ? $"{count} {unit}s ago" : $"In {count} {unit}s";
+    }
+
+    private static string FormatClockTime(DateTime time, bool use24Hour) =>
+        time.ToString(use24Hour ? "HH:mm" : "h:mm tt");
+
+    private static DateTime? GetModifiedTime(Gio.FileInfo info)
+    {
+        const string attribute = "time::modified";
+        var seconds = info.GetAttributeUint64(attribute);
+        return !info.HasAttribute(attribute) || seconds > 253402300799
+            ? null
+            : DateTimeOffset.FromUnixTimeSeconds((long)seconds).LocalDateTime;
     }
 
     private static bool IsWithinLocalDirectory(Gio.File folder, Gio.File source)

@@ -12,6 +12,7 @@ mkdir -p "$destination" "$release/bin" "$tree/system/applications"
 dotnet publish "$app/src/Atomic.Files/Atomic.Files.csproj" \
     -c Release --self-contained -o "$destination" --nologo -m:1
 test -x "$destination/Atomic.Files"
+install -m 644 "$app/desktop/atomic-files.png" "$destination/atomic-files.png"
 
 cat > "$release/bin/$id" <<'LAUNCH'
 #!/usr/bin/env bash
@@ -27,7 +28,7 @@ Name=ATOMIC Files
 Comment=Browse files and network shares
 Exec=$install_root/bin/$id %U
 TryExec=$install_root/bin/$id
-Icon=system-file-manager
+Icon=$install_root/Applications/Files/atomic-files.png
 Terminal=false
 StartupNotify=true
 StartupWMClass=$id

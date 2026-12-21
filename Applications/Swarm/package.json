@@ -1,6 +1,7 @@
 {
-  "name": "swarm",
+  "name": "atomic-downloader",
   "productName": "ATOMIC Downloader",
+  "desktopName": "atomic-downloader.desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +9,7 @@
   "scripts": {
     "setup:electron": "install-electron",
     "build": "vue-tsc --noEmit && vite build && dotnet build backend/Swarm.Backend.csproj -c Release",
-    "start": "npm run build && electron .",
+    "start": "npm run build && electron --class=\"$npm_package_name\" .",
     "test": "node --experimental-strip-types --test tests/*.test.ts tests/*.test.mjs"
   },
   "dependencies": {
