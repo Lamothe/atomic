@@ -836,9 +836,35 @@ internal sealed class FileWindow
     {
         try
         {
-            var launcher = Gtk.FileLauncher.New(location);
-            launcher.AlwaysAsk = alwaysAsk;
-            await launcher.LaunchAsync(Window);
+            using var context = Window.GetDisplay().GetAppLaunchContext();
+            if (!alwaysAsk && await FileApps.LaunchDefault(location, context))
+                return;
+            if (closed)
+                return;
+
+            using var info = await Task.Run(() => location.QueryInfo("standard::display-name,standard::content-type",
+                Gio.FileQueryInfoFlags.None, null));
+            var choices = info.GetContentType() is { } type ? FileApps.ForType(type) : [];
+            try
+            {
+                if (closed)
+                    return;
+                if (choices.Length == 0)
+                {
+                    var launcher = Gtk.FileLauncher.New(location);
+                    launcher.AlwaysAsk = true;
+                    await launcher.LaunchAsync(Window);
+                }
+                else if (await OpenWithDialog.Choose(Window, info.GetDisplayName(), choices) is { } app && !closed)
+                {
+                    FileApps.Launch(app, location, context);
+                }
+            }
+            finally
+            {
+                foreach (var app in choices)
+                    app.Dispose();
+            }
         }
         catch (Exception error) { Notify(error.Message); }
     }
