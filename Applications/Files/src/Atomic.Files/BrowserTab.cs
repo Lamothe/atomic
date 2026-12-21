@@ -281,9 +281,11 @@ internal sealed class BrowserTab
     private void ReadLocation(bool tryMount)
     {
         SetLoading();
-        var source = Gtk.DirectoryList.New(FileSystem.Attributes, Location);
+        var location = Location;
+        var trashRoot = location.GetUri() == FileSystem.TrashUri;
+        var source = Gtk.DirectoryList.New(FileSystem.Attributes, trashRoot ? null : location);
         directory = source;
-        source.Monitored = true;
+        source.Monitored = !trashRoot;
         void Finish()
         {
             if (source != directory || source.IsLoading())
@@ -294,6 +296,13 @@ internal sealed class BrowserTab
                 MountAndOpen(Location, remember: false);
                 return;
             }
+            if (trashRoot && !source.Monitored && source.GetError() is null)
+            {
+                // GVfs can emit an initial creation event for every item while listing Trash.
+                // Enabling the monitor now reloads the model after those events.
+                source.Monitored = true;
+                filtered.Model = source;
+            }
             UpdateView();
         }
 
@@ -302,7 +311,10 @@ internal sealed class BrowserTab
             if (args.Pspec.GetName() == "loading")
                 Finish();
         };
-        filtered.Model = source;
+        if (trashRoot)
+            source.SetFile(location);
+        else
+            filtered.Model = source;
         Finish();
     }
 
