@@ -23,7 +23,7 @@ internal readonly record struct SearchFilters(
         if (Type == SearchFileType.Any)
             return true;
         if (FileSystem.IsDirectory(file))
-            return Type == SearchFileType.Folders;
+            return Type == SearchFileType.Folders || Type == SearchFileType.Custom && MatchesMime("inode/directory");
 
         var mime = file.GetContentType() ?? file.GetAttributeString("standard::fast-content-type") ?? "";
         if (acceptUnknownType && mime is "" or "application/octet-stream")
@@ -41,12 +41,14 @@ internal readonly record struct SearchFilters(
             SearchFileType.Archives => mime is "application/zip" or "application/x-tar" or "application/gzip" or
                 "application/x-bzip2" or "application/x-xz" or "application/x-7z-compressed" or
                 "application/vnd.rar" or "application/x-rar" or "application/zstd",
-            SearchFileType.Custom => MimeType is { } pattern && (pattern.EndsWith("/*", StringComparison.Ordinal)
-                ? mime.StartsWith(pattern[..^1], StringComparison.OrdinalIgnoreCase)
-                : mime.Equals(pattern, StringComparison.OrdinalIgnoreCase)),
+            SearchFileType.Custom => MatchesMime(mime),
             _ => false
         };
     }
+
+    private bool MatchesMime(string mime) => MimeType is { } pattern && (pattern.EndsWith("/*", StringComparison.Ordinal)
+        ? mime.StartsWith(pattern[..^1], StringComparison.OrdinalIgnoreCase)
+        : mime.Equals(pattern, StringComparison.OrdinalIgnoreCase));
 
     private bool IncludesDate(DateOnly day) => (!From.HasValue || day >= From) && (!Through.HasValue || day <= Through);
 

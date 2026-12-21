@@ -53,7 +53,7 @@ internal sealed class FileWindow
         }
 
         tree = new FolderTree(preferences, location => Navigate(location), CopyDropped, Disconnect, ShowTreeContext);
-        findFilters = new FindFiltersPopover(ApplyFindFilters);
+        findFilters = new FindFiltersPopover(Window, ApplyFindFilters);
         back = Widgets.IconButton("go-previous-symbolic", "Back", () => Active?.Step(-1));
         forward = Widgets.IconButton("go-next-symbolic", "Forward", () => Active?.Step(1));
         viewButton = Widgets.IconButton("view-list-symbolic", "List View", ToggleView);
@@ -753,7 +753,11 @@ internal sealed class FileWindow
             tab.Search(query, tab.Filters);
     }
 
-    private void ApplyFindFilters(SearchFilters filters) => Active?.Search(search.GetText(), filters);
+    private void ApplyFindFilters(SearchFilters filters)
+    {
+        if (path.VisibleChildName == "search")
+            Active?.Search(search.GetText(), filters);
+    }
 
     private void StopSearch()
     {
