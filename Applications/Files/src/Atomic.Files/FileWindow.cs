@@ -1,3 +1,5 @@
+using Atomic.Shared.WindowChrome;
+
 namespace Atomic.Files;
 
 internal sealed class FileWindow
@@ -321,6 +323,8 @@ internal sealed class FileWindow
         var toolbar = Adw.ToolbarView.New();
         var header = Adw.HeaderBar.New();
         header.ShowStartTitleButtons = false;
+        if (GtkWindowChrome.DecorationLayout is { } layout)
+            header.DecorationLayout = layout;
         header.PackStart(sidebarButton);
         header.PackStart(back);
         header.PackStart(forward);
