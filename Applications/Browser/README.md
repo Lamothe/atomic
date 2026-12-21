@@ -1,6 +1,6 @@
 # ATOMIC Browser
 
-ATOMIC is a desktop Chromium browser with a .NET 10 host, an Electron interface, built-in ad and tracker blocking, a password vault, trusted plugins, and a local MCP server.
+ATOMIC is a desktop Chromium browser with a .NET 10 host, an Electron interface, built-in ad and tracker blocking, a password vault, site customisations, and a local MCP server.
 
 ## Run the desktop app
 
@@ -9,11 +9,10 @@ Use Node.js 24 or later and the .NET 10 SDK. On Linux, use a graphical session a
 ```sh
 npm ci
 npm run setup
-npm run build:plugins
 npm start
 ```
 
-`npm run setup` installs the pinned Electron runtime. `npm run build:plugins` is needed for C# plugins and their sample. JavaScript and TypeScript plugins can run after setup. The prepared Linux workspace already has the dependencies and both sample plugin runtimes built. From this directory, run `./launch-atomic` on Linux or `npm start` to build and launch through .NET.
+`npm run setup` installs the pinned Electron runtime. From this directory, run `./launch-atomic` on Linux or `npm start` to build and launch through .NET.
 
 Open **ATOMIC Browser** from the application menu after installing the suite or the prepared workspace launcher.
 
@@ -27,32 +26,21 @@ ATOMIC keeps regular browsing data in a local Chromium profile. Its app code inc
 
 Use the page zoom control or **Ctrl +**, **Ctrl −**, and **Ctrl 0** to zoom in, out, or reset. Use **Command** on macOS. ATOMIC remembers the zoom for each site. Guardian crosswords, Connections, and Strands open in dark mode. Use the moon button to switch between dark mode and the site's appearance. ATOMIC remembers each site's choice.
 
-## Site customisations
+## Site customisation
 
-**Settings → Appearance** lists each rule's ID, sites, type, source and enabled state. The register includes the site-specific rules ATOMIC ships, such as the Guardian masthead fix. EasyList and EasyPrivacy are maintained under **Settings → Privacy**.
+Open **Settings → Site customisation** to see the rules that match the current page and the other saved rules. Select **Edit** to inspect or change a rule's CSS and JavaScript. **Add rule** starts with the current hostname when a webpage is open. Enter exact hosts and an optional path prefix, or choose **All websites** for a rule such as:
 
-To share rules across ATOMIC Browsers, choose the same cloud-synced folder on each device under **Settings → Appearance → Choose shared folder**. ATOMIC creates `atomic-site-rules.json` if needed and checks it every 30 seconds. Use **Show rule file** to find it and edit it in a text editor. **Reload rules** checks it immediately. ATOMIC keeps the last valid copy on each device for offline use. Choose **Disconnect** to return to bundled rules on that device.
-
-Add a rule to the shared file as follows. Keep the ID stable when updating a rule. A shared rule with the same ID as a bundled rule takes its place. Removing the shared entry restores the bundled rule if one exists. Keep the same browser release on each device for matching bundled rules. The moon button's per-site choice is saved separately on each device.
-
-```json
-{
-  "version": 1,
-  "rules": [
-    {
-      "id": "example-reading",
-      "label": "Use a comfortable reading width",
-      "hosts": ["example.org"],
-      "pathPrefix": "/reading",
-      "css": "article { max-width: 70ch; margin-inline: auto; }"
-    }
-  ]
-}
+```css
+google.ad { display: none; }
 ```
 
-Each rule has one payload, `css`, `js`, or `cosmeticSelector`. Use lowercase, exact hosts for appearance CSS and JavaScript. An optional `pathPrefix` matches a page and its descendants. Put specific appearance rules before broader ones because the first matching appearance rule controls the moon button. Rules default to enabled. Set `enabledByDefault` to `false` to start a rule disabled. A `cosmeticSelector` hides matching elements for the listed domains and their subdomains while the shield is on. CSS changes apply to open pages. JavaScript runs once per matching page document on HTTPS, in an isolated browser context. Reload a page to apply JavaScript edits or clear the previous script's effects. Use only a shared folder whose writers you trust with matching webpages.
+CSS changes apply to open pages. ATOMIC applies enabled all-websites CSS alongside the first site-specific appearance rule that matches. The moon button controls the site-specific style on that device. JavaScript runs once per matching HTTPS document in an isolated browser context. Reload a page to run changes to its script or clear its previous effects.
 
-Bundled definitions live in [site-styles.json](resources/styles/site-styles.json). Place bundled CSS and JavaScript files beside the manifest and refer to them with `stylesheet` and `script` respectively.
+Editing a bundled rule saves a personal override. Use **Restore bundled rule** to remove the override. The Guardian masthead rule applies while ad blocking is on for that site. EasyList and EasyPrivacy are managed under **Settings → Privacy**.
+
+To sync edits, select the same trusted cloud-synced folder on each browser. ATOMIC starts a new `atomic-site-rules.json` with your local rules or uses the existing shared file. Changes saved in the editor write to that file while connected. ATOMIC checks for changes every 30 seconds and keeps the last valid copy if the shared file is unavailable. **Disconnect** switches back to the rules saved on this device.
+
+Bundled definitions live in [site-styles.json](resources/styles/site-styles.json). Place bundled CSS and JavaScript beside the manifest and refer to the files with `stylesheet` and `script`. The shared file uses inline `css` and `js` fields, with `["*"]` in `hosts` for an all-websites rule.
 
 ## Bookmarks
 
@@ -83,25 +71,6 @@ ATOMIC automatically fills a single saved login on a compatible sign-in page in 
 
 ATOMIC merges updates and deletions by site and account. For devices backed by a folder-sync service, let the provider finish uploading one device’s changes before syncing from another. Each password sync requires the passphrase. A cloud-provider copy cannot recover that passphrase.
 
-## Plugins
-
-Use **Settings → Plugins** and select **Add JavaScript sample** to try the API. For an installed plugin, open an ordinary webpage, select **Run**, and copy the result if needed. Plugins run in a separate OS process with your user permissions. Install modules you trust.
-
-A JavaScript or TypeScript plugin exports one object. ATOMIC passes the page title and origin to its `run` method when you select **Run**.
-
-```ts
-export default {
-  id: 'yourname.page-origin',
-  name: 'Show current origin',
-  description: 'Displays the page origin.',
-  run(page: { title: string; origin: string }) {
-    return page.origin;
-  }
-};
-```
-
-Use `.mjs` for JavaScript or `.mts` for TypeScript. Node runs TypeScript using native type stripping. Build TypeScript features that require code generation to JavaScript first. C# plugins implement `IAtomicPlugin` from `sdk/Atomic.PluginSdk` and target .NET 10. Build a managed DLL and keep its private dependencies beside it. A working C# example is in `sdk/samples/PageTitle`.
-
 ## MCP
 
 1. Open **Settings → AI browsing** and enter an HTTPS origin, such as `https://example.org`.
@@ -114,9 +83,8 @@ The tool set includes `list_tabs`, `open_tab`, `navigate_tab`, `go_back`, `read_
 
 - `sdk/Atomic.Desktop` launches the desktop app and exposes the vault worker used by the Electron process.
 - `sdk/Atomic.Vault` contains the reusable C# encrypted-cloud format and merge logic.
-- `sdk/Atomic.PluginSdk` and `sdk/Atomic.PluginHost` define and run C# plugins.
-- `src` contains the Electron browser, interface, JavaScript plugin runner, and MCP transport. The browser uses the suite’s shared WindowChrome for the tab-row window controls.
+- `src` contains the Electron browser, interface, site rule editor, and MCP transport. The browser uses the suite’s shared WindowChrome for the tab-row window controls.
 
-Run `npm test` to build the .NET code and test protection, password import, cloud vault merges, plugins, and the local MCP connection. The browser was exercised on Linux. Mobile would need its own UI, browser engine integration, and keyring adapter. The C# cloud vault library is independent of Electron. [Electron platform support](https://www.electronjs.org/docs/latest)
+Run `npm test` to build the .NET code and test protection, password import, cloud vault merges, site rules, and the local MCP connection. The browser was exercised on Linux. Mobile would need its own UI, browser engine integration, and keyring adapter. The C# cloud vault library is independent of Electron. [Electron platform support](https://www.electronjs.org/docs/latest)
 
 Filters are by [the EasyList authors](https://easylist.to/) and bundled under [CC BY-SA 3.0](resources/filters/CC-BY-SA-3.0.txt). [EasyList licensing](https://easylist.to/pages/licence.html)

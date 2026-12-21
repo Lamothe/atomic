@@ -5,7 +5,6 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { Blocker } = require('../src/blocker.cjs');
 const { startBridge, callBrowser } = require('../src/mcp-bridge.cjs');
-const { invokePlugin, jsSample } = require('../src/plugins.cjs');
 const { addressTarget, aiOrigin, siteKey } = require('../src/urls.cjs');
 const { loadSiteStyles, findSiteStyle, siteStyleEnabled } = require('../src/site-styles.cjs');
 const { Preferences } = require('../src/profile.cjs');
@@ -42,7 +41,7 @@ test('site styles match exact hosts and path boundaries, with independent settin
   assert.equal(siteStyleEnabled(connections, { [connections.id]: false }), false);
   assert.equal(siteStyleEnabled(strands, { [connections.id]: false }), true);
 
-  const reading = { id: 'example-reading', hosts: ['example.org'], pathPrefix: '/reading', enabledByDefault: false };
+  const reading = { id: 'example-reading', hosts: ['example.org'], pathPrefix: '/reading', css: 'article { color: red; }', enabledByDefault: false };
   const rules = [reading, guardian];
   assert.equal(findSiteStyle('https://example.org/reading?a=1', rules), reading);
   assert.equal(findSiteStyle('https://example.org/reading/chapter', rules), reading);
@@ -111,23 +110,6 @@ test('the MCP bridge is opt-in and becomes unavailable after closing', async () 
   } finally {
     if (previous === undefined) delete process.env.ATOMIC_PROFILE;
     else process.env.ATOMIC_PROFILE = previous;
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('JavaScript and TypeScript plugins use the same page action interface', async () => {
-  const { info } = await invokePlugin({ path: jsSample, operation: 'inspect' });
-  const page = { title: 'Example page', origin: 'https://example.org' };
-  const js = await invokePlugin({ path: jsSample, operation: 'run', id: info.id, page });
-  assert.equal(js.text, 'Example page\nhttps://example.org');
-
-  const { writeFileSync } = require('node:fs');
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'atomic-ts-'));
-  const filename = path.join(directory, 'sample.mts');
-  try {
-    writeFileSync(filename, "export default { id: 'test.ts', name: 'TS', run({ title }: { title: string }) { return title; } };");
-    assert.deepEqual(await invokePlugin({ path: filename, operation: 'run', id: 'test.ts', page }), { text: 'Example page' });
-  } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });

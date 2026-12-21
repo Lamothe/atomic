@@ -183,8 +183,22 @@ main { min-height: calc(100vh - 102px); }
 .row .label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .row .label strong, .row .label small { display: block; }
 .row .label small { color: var(--muted); margin-top: 3px; }
-.plugin-result { margin-top: 17px; border: 1px solid var(--border); padding: 11px; border-radius: 7px; }
-.plugin-result pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 9px; }
+.site-rule-heading .primary { margin-inline-start: auto; }
+#site-rule-editor { width: min(940px, calc(100vw - 40px)); max-height: calc(100vh - 48px); color: var(--text); }
+#site-rule-editor::backdrop { background: #0009; }
+.site-rule-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.site-rule-options { display: flex; flex-wrap: wrap; gap: 0 18px; }
+#site-rule-editor input:not([type="checkbox"]), #site-rule-editor textarea { display: block; width: 100%; margin-top: 6px; }
+#site-rule-editor textarea {
+  min-height: 10rem; height: clamp(12rem, 33vh, 25rem); resize: vertical; padding: 10px;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--input); color: var(--text);
+  font: 12px/1.55 ui-monospace, monospace; tab-size: 2;
+}
+#site-rule-editor textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+#site-rule-editor .actions { justify-content: flex-end; margin-top: 16px; }
+#site-rule-remove { margin-inline-end: auto; }
+#site-rule-error { color: #f1abab; }
+#site-rule-error:empty { display: none; }
 #toast { position: fixed; inset-inline-end: var(--window-controls-end); top: 7px; z-index: 10; background: var(--hover); border: 1px solid #626262; box-shadow: 0 3px 15px #0008; color: var(--text); padding: 7px 10px; border-radius: 7px; font-size: 12px; max-width: min(540px, 72vw); pointer-events: none; }
 #toast[data-error="true"] { background: #424242; border-color: #818181; }
 @media (max-width: 720px) {

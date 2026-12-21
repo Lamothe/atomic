@@ -6,7 +6,7 @@ const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 const { Preferences } = require('../src/profile.cjs');
 const { SiteRuleSync } = require('../src/site-rule-sync.cjs');
-const { findSiteStyle, readSharedRules, siteScripts } = require('../src/site-styles.cjs');
+const { findSiteStyle, globalSiteStyles, readSharedRules, siteScripts } = require('../src/site-styles.cjs');
 
 const reading = {
   id: 'reading', label: 'Reading width', hosts: ['example.org'],
@@ -87,4 +87,63 @@ test('site scripts are syntax checked and scoped to exact HTTPS hosts and path s
   assert.equal(window.readerMarker, undefined);
   runInNewContext(script.code, { window, location: new URL('https://example.org/reading/b') });
   assert.equal(window.readerMarker, true);
+});
+
+test('edits preserve bundled code, sync CSS and JavaScript, and detect a stale editor', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'atomic-edit-rules-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const cloud = await fs.mkdir(path.join(directory, 'cloud'), { recursive: true });
+  const mercuryProfile = await fs.mkdir(path.join(directory, 'mercury'), { recursive: true });
+  const silverProfile = await fs.mkdir(path.join(directory, 'silver'), { recursive: true });
+  const open = profile => new SiteRuleSync(new Preferences(profile), profile);
+  const mercury = open(mercuryProfile);
+  const silver = open(silverProfile);
+  const edit = (store, id, values) => {
+    const { filename, rule } = store.details(id);
+    return store.save({ filename, original: rule, values });
+  };
+
+  const bundledId = 'guardian-crosswords';
+  const bundled = mercury.details(bundledId).rule;
+  assert.match(bundled.css, /--atomic-crossword-page/);
+  const code = 'document.documentElement.dataset.reader = "on";';
+  const override = { label: bundled.label, hosts: bundled.hosts, pathPrefix: bundled.pathPrefix,
+    css: 'article { color: white; }', js: code };
+  await edit(mercury, bundledId, override);
+  assert.equal(open(mercuryProfile).details(bundledId).rule.js, code);
+  await mercury.connect(cloud);
+  await silver.connect(cloud);
+  assert.equal(silver.details(bundledId).rule.css, override.css);
+  assert.equal(silver.details(bundledId).rule.js, code);
+
+  const stale = silver.details(bundledId);
+  await edit(mercury, bundledId, { ...override, js: 'document.title = "Crosswords";' });
+  await assert.rejects(silver.save({ filename: stale.filename, original: stale.rule, values: override }), /changed/);
+
+  await edit(silver, bundledId, null);
+  await mercury.refresh();
+  assert.equal(mercury.details(bundledId).rule.css, bundled.css);
+  assert.match(mercury.details('guardian-masthead').rule.css, /display: none !important/);
+  silver.disconnect();
+  assert.equal(silver.details(bundledId).rule.source, 'Bundled');
+  mercury.disconnect();
+  assert.equal(mercury.details(bundledId).rule.source, 'Local');
+});
+
+test('an all-websites rule can layer CSS alongside a specific rule and run both scripts', () => {
+  const global = {
+    id: 'global', label: 'Every site', hosts: ['*'], css: 'google.ad { display: none; }',
+    js: 'document.documentElement.dataset.global = "true";'
+  };
+  const specific = { ...reading, js: 'document.documentElement.dataset.reading = "true";' };
+  const rules = readSharedRules(registry([global, specific]));
+  const address = 'https://example.org/reading/chapter';
+  assert.deepEqual(globalSiteStyles(address, rules), [global.css]);
+  assert.deepEqual(globalSiteStyles('https://elsewhere.test/', rules), [global.css]);
+  assert.deepEqual(globalSiteStyles('atomic://ui/index.html', rules), []);
+  assert.equal(findSiteStyle(address, rules).css, reading.css);
+  assert.equal(findSiteStyle('https://elsewhere.test/', rules), null);
+  assert.deepEqual(siteScripts(address, rules).map(script => script.id), [global.id, reading.id]);
+  assert.deepEqual(siteScripts('https://elsewhere.test/', rules).map(script => script.id), [global.id]);
+  assert.deepEqual(siteScripts('http://elsewhere.test/', rules), []);
 });

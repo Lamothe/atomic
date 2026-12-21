@@ -99,9 +99,8 @@
       <div id="settings-panel" hidden>
         <nav class="sections" aria-label="Settings sections">
           <button data-section="privacy" aria-current="page">Privacy</button>
-          <button data-section="appearance">Appearance</button>
+          <button data-section="site-rules">Site customisation</button>
           <button data-section="vault">Passwords</button>
-          <button data-section="plugins">Plugins</button>
           <button data-section="ai">AI browsing</button>
         </nav>
         <article class="card settings-card" data-card="privacy">
@@ -118,13 +117,15 @@
             <div id="exceptions" class="rows"></div>
           </div>
         </article>
-        <article class="card settings-card" data-card="appearance" hidden>
-          <div class="card-title"><span class="panel-icon" data-icon="moon"></span><h2>Site customisations</h2></div>
+        <article class="card settings-card" data-card="site-rules" hidden>
+          <div class="card-title site-rule-heading">
+            <span class="panel-icon" data-icon="code" aria-hidden="true"></span><h2>Site customisation</h2>
+            <button id="add-site-rule" class="primary" type="button">Add rule</button>
+          </div>
           <div id="site-rule-list" class="rows" role="list" aria-label="Site rules"></div>
           <p id="site-rule-empty" hidden>No site rules loaded.</p>
           <h3>Shared rules</h3>
-          <p>Choose the same cloud-synced folder on each ATOMIC Browser. Edit <code>atomic-site-rules.json</code> there to add or update rules.</p>
-          <p class="fine-print">Use a folder only trusted people can edit. Shared JavaScript can read and change matching webpages.</p>
+          <p>Choose the same cloud-synced folder on each browser to sync saved rules. Use a folder only trusted people can edit.</p>
           <div class="actions">
             <button id="choose-site-rules-folder" class="quiet" type="button">Choose shared folder</button>
             <button id="show-site-rules-file" class="quiet" type="button" hidden>Show rule file</button>
@@ -166,19 +167,6 @@
             <p id="bookmark-sync-status" class="fine-print" role="status"></p>
           </article>
         </div>
-        <article class="card settings-card" data-card="plugins" hidden>
-          <div class="card-title"><span class="panel-icon" data-icon="code"></span><h2>Browser plugins</h2></div>
-          <p>Load a JavaScript, TypeScript, or .NET module and run it against the current page. Plugins run with your operating system permissions.</p>
-          <div class="actions">
-            <button id="add-plugin" class="primary" type="button">Load plugin</button>
-            <button id="add-sample" class="quiet" type="button">Add JavaScript sample</button>
-          </div>
-          <div id="plugin-list" class="rows"></div>
-          <div id="plugin-result" class="plugin-result" hidden>
-            <pre id="plugin-text"></pre>
-            <button id="copy-plugin" class="quiet" type="button">Copy result</button>
-          </div>
-        </article>
         <article class="card settings-card" data-card="ai" hidden>
           <div class="card-title"><span class="panel-icon" data-icon="spark"></span><h2>MCP server</h2></div>
           <p>Give a local AI client a temporary browser session on one HTTPS origin. It can open pages, navigate, and read page text or links.</p>
@@ -197,6 +185,32 @@
         </article>
       </div>
     </section>
+    <dialog id="site-rule-editor" class="card" aria-labelledby="site-rule-editor-title">
+      <form id="site-rule-form">
+        <h2 id="site-rule-editor-title">Edit rule</h2>
+        <div class="site-rule-fields">
+          <label>Name<input id="site-rule-label" maxlength="160" autocomplete="off" required></label>
+          <label>Path prefix <span class="fine-print">(optional)</span><input id="site-rule-prefix" maxlength="512" placeholder="/crosswords" spellcheck="false"></label>
+        </div>
+        <label id="site-rule-hosts-field">Hosts<input id="site-rule-hosts" placeholder="example.org, www.example.org" spellcheck="false" required></label>
+        <div class="site-rule-options">
+          <label class="autofill-option"><input id="site-rule-global" type="checkbox"> All websites</label>
+          <label class="autofill-option"><input id="site-rule-enabled" type="checkbox"> Enabled by default</label>
+          <label id="site-rule-blocking-field" class="autofill-option" hidden><input id="site-rule-blocking" type="checkbox"> Apply CSS with ad blocking</label>
+        </div>
+        <div class="site-rule-fields">
+          <label>CSS<textarea id="site-rule-css" wrap="off" spellcheck="false"></textarea></label>
+          <label>JavaScript<textarea id="site-rule-js" wrap="off" spellcheck="false"></textarea></label>
+        </div>
+        <p class="fine-print">CSS updates on save. JavaScript runs on the next load of a matching HTTPS page.</p>
+        <p id="site-rule-error" class="fine-print" role="alert"></p>
+        <div class="actions">
+          <button id="site-rule-remove" class="quiet" type="button" hidden>Remove rule</button>
+          <button id="site-rule-cancel" class="quiet" type="button">Cancel</button>
+          <button id="site-rule-save" class="primary" type="submit">Save</button>
+        </div>
+      </form>
+    </dialog>
   </main>
 </body>
 </html>

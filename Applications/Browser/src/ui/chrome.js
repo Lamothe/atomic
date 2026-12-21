@@ -39,7 +39,7 @@ let bookmarkFolder = null;
 let bookmarkEdit;
 let bookmarkDrag;
 let bookmarkDrop;
-let renderedPlugins;
+let siteRuleEdit;
 let renderedExceptions;
 let renderedSiteRules;
 
@@ -52,13 +52,13 @@ function notify(message, error = false) {
   toastTimer = setTimeout(() => { toast.hidden = true; }, error ? 7000 : 4600);
 }
 
-async function send(command, value) {
+async function send(command, value, onError = message => notify(message, true)) {
   try {
     const reply = await window.atomic.command(command, value);
     if (!reply || reply.error) throw new Error(reply?.error || 'ATOMIC could not complete the action.');
     return reply.value;
   } catch (error) {
-    notify(error.message, true);
+    onError(error.message);
     return undefined;
   }
 }
@@ -263,24 +263,6 @@ function drawSettings(current) {
       return item;
     }));
   }
-  const pluginKey = JSON.stringify([current.plugins, current.home, current.error, current.tabs.find(tab => tab.id === current.active)?.ai]);
-  if (pluginKey !== renderedPlugins) {
-    renderedPlugins = pluginKey;
-    $('plugin-list').replaceChildren(...current.plugins.map(plugin => {
-      const item = row(plugin.name, plugin.description);
-      const run = button('Run', async () => {
-        const result = await send('plugin:run', plugin.id);
-        if (typeof result === 'string') {
-          $('plugin-result').hidden = false;
-          $('plugin-text').textContent = result;
-        }
-      });
-      run.disabled = !plugin.enabled || Boolean(current.home || current.error || current.tabs.find(tab => tab.id === current.active)?.ai);
-      item.append(run, button(plugin.enabled ? 'Disable' : 'Enable', () => send('plugin:toggle', plugin.id)),
-        button('Remove', () => send('plugin:remove', plugin.id)));
-      return item;
-    }));
-  }
 }
 
 function drawSiteRules({ filename, status, rules }) {
@@ -292,15 +274,88 @@ function drawSiteRules({ filename, status, rules }) {
   const key = JSON.stringify(rules);
   if (key === renderedSiteRules) return;
   renderedSiteRules = key;
-  $('site-rule-list').replaceChildren(...rules.map(rule => {
-    const scope = rule.hosts.map(host => host + (rule.pathPrefix || '')).join(', ');
+  $('site-rule-list').replaceChildren(...[...rules].sort((a, b) => Number(b.matches) - Number(a.matches)).map(rule => {
+    const prefix = rule.pathPrefix || '';
+    const scope = rule.hosts[0] === '*' ? ['All websites', prefix].filter(Boolean).join(' · ') :
+      rule.hosts.map(host => host + prefix).join(', ');
     const item = row(rule.label, scope);
     item.setAttribute('role', 'listitem');
     const detail = document.createElement('small');
-    detail.textContent = [rule.id, rule.type, rule.source, rule.enabled ? 'Enabled' : 'Disabled'].join(' · ');
+    detail.textContent = [rule.type, rule.source, rule.enabled ? 'Enabled' : 'Disabled',
+      rule.matches && 'Matches this page', rule.styleOff && 'Styling off on this device'].filter(Boolean).join(' · ');
     item.querySelector('.label').append(detail);
+    const edit = button('Edit', () => openSiteRule(rule.id));
+    edit.setAttribute('aria-label', `Edit ${rule.label}`);
+    item.append(edit);
     return item;
   }));
+}
+
+async function openSiteRule(id) {
+  const editor = $('site-rule-editor');
+  if (editor.open) return;
+  const edit = await send('site-rules:details', id);
+  if (!edit || editor.open || state.panel !== 'settings' || section !== 'site-rules') return;
+  siteRuleEdit = edit;
+  const rule = edit.rule;
+  const isGlobal = rule?.hosts[0] === '*';
+  $('site-rule-editor-title').textContent = rule ? 'Edit site rule' : 'Add site rule';
+  $('site-rule-label').value = rule?.label || '';
+  $('site-rule-prefix').value = rule?.pathPrefix || '';
+  $('site-rule-hosts').value = rule && !isGlobal ? rule.hosts.join(', ') : state.siteRuleRegistry.currentHost;
+  $('site-rule-global').checked = isGlobal;
+  $('site-rule-enabled').checked = rule?.enabledByDefault ?? true;
+  $('site-rule-blocking').checked = Boolean(rule?.whileBlocking);
+  $('site-rule-blocking-field').hidden = !rule?.whileBlocking;
+  $('site-rule-css').value = rule?.css || '';
+  $('site-rule-js').value = rule?.js || '';
+  $('site-rule-error').textContent = '';
+  $('site-rule-remove').hidden = !rule || rule.source === 'Bundled';
+  $('site-rule-remove').textContent = edit.replacesBundled ? 'Restore bundled rule' : 'Remove rule';
+  updateSiteRuleScope();
+  editor.showModal();
+}
+
+function updateSiteRuleScope() {
+  const global = $('site-rule-global').checked;
+  $('site-rule-hosts-field').hidden = global;
+  $('site-rule-hosts').disabled = global;
+  $('site-rule-blocking').disabled = global;
+  $('site-rule-prefix').disabled = !global && $('site-rule-blocking').checked;
+}
+
+async function saveSiteRule(remove = false) {
+  const editor = $('site-rule-editor');
+  const form = $('site-rule-form');
+  if (form.inert || !siteRuleEdit) return;
+  const { filename, rule } = siteRuleEdit;
+  const global = $('site-rule-global').checked;
+  const css = $('site-rule-css').value;
+  const js = $('site-rule-js').value;
+  const error = $('site-rule-error');
+  if (!remove && !css.trim() && !js.trim()) {
+    error.textContent = 'Enter CSS, JavaScript, or both.';
+    return;
+  }
+  const values = remove ? null : {
+    label: $('site-rule-label').value.trim(),
+    hosts: global ? ['*'] : $('site-rule-hosts').value.trim().toLowerCase().split(/[\s,]+/),
+    pathPrefix: $('site-rule-prefix').disabled ? undefined : $('site-rule-prefix').value.trim() || undefined,
+    enabledByDefault: $('site-rule-enabled').checked,
+    whileBlocking: !global && $('site-rule-blocking').checked && Boolean(css.trim()),
+    css: css.trim() ? css : undefined,
+    js: js.trim() ? js : undefined
+  };
+  error.textContent = '';
+  form.inert = true;
+  try {
+    if (await send('site-rules:save', { filename, original: rule, values }, message => { error.textContent = message; })) {
+      editor.close();
+      notify(remove ? 'Custom rule removed.' : 'Site rule saved.');
+    }
+  } finally {
+    form.inert = false;
+  }
 }
 
 async function loadAccounts() {
@@ -343,9 +398,6 @@ function setSection(next) {
   }
   for (const item of document.querySelectorAll('[data-card]')) item.hidden = item.dataset.card !== section;
   if (section === 'vault') void loadAccounts();
-  if (section === 'plugins') {
-    void send('plugin:status').then(status => { $('add-sample').disabled = !status?.jsSample; });
-  }
 }
 
 function render(next) {
@@ -518,11 +570,11 @@ $('bookmarks-area').addEventListener('drop', event => {
   if (target) void send('bookmarks:move', { id, destinationId: target.destinationId, beforeId: target.beforeId });
 });
 $('reload-site-styles').addEventListener('click', async () => {
-  if (await send('appearance:reload') && !state?.siteRuleRegistry?.filename) notify('Bundled site rules reloaded.');
+  if (await send('site-rules:reload')) notify('Site rules reloaded.');
 });
-$('choose-site-rules-folder').addEventListener('click', () => send('appearance:folder'));
-$('show-site-rules-file').addEventListener('click', () => send('appearance:show-file'));
-$('disconnect-site-rules').addEventListener('click', () => send('appearance:disconnect'));
+$('choose-site-rules-folder').addEventListener('click', () => send('site-rules:folder'));
+$('show-site-rules-file').addEventListener('click', () => send('site-rules:show-file'));
+$('disconnect-site-rules').addEventListener('click', () => send('site-rules:disconnect'));
 
 for (const name of ['shield', 'settings']) $(name).addEventListener('click', () => send('panel', name));
 $('passwords').addEventListener('click', async event => {
@@ -583,11 +635,18 @@ $('cloud-form').addEventListener('submit', async event => {
   if (typeof count === 'number') notify(`Synced ${count} logins.`);
   await loadAccounts();
 });
-$('add-plugin').addEventListener('click', () => send('plugin:add'));
-$('add-sample').addEventListener('click', () => send('plugin:add', 'js-sample'));
-$('copy-plugin').addEventListener('click', async () => {
-  await send('copy', $('plugin-text').textContent);
-  notify('Result copied.');
+$('add-site-rule').addEventListener('click', () => openSiteRule());
+for (const id of ['site-rule-global', 'site-rule-blocking']) $(id).addEventListener('change', updateSiteRuleScope);
+$('site-rule-form').addEventListener('submit', event => {
+  event.preventDefault();
+  void saveSiteRule();
+});
+$('site-rule-cancel').addEventListener('click', () => $('site-rule-editor').close());
+$('site-rule-remove').addEventListener('click', () => {
+  if (window.confirm('Remove your saved changes for this rule?')) void saveSiteRule(true);
+});
+$('site-rule-editor').addEventListener('cancel', event => {
+  if ($('site-rule-form').inert) event.preventDefault();
 });
 $('mcp-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -599,7 +658,7 @@ $('mcp-config').addEventListener('click', async () => {
   notify('MCP client configuration copied.');
 });
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && state?.panel) void send('panel', '');
+  if (event.key === 'Escape' && state?.panel && !$('site-rule-editor').open) void send('panel', '');
 });
 window.atomic.onState(render);
 window.atomic.onFocusAddress(target => {

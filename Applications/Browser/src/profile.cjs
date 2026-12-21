@@ -29,7 +29,7 @@ class Preferences {
   constructor(directory) {
     this.filename = path.join(directory, 'preferences.json');
     this.data = {
-      bypassedSites: [], bookmarks: [], plugins: [], filterMode: 'balanced', siteStyles: {}, siteZoom: {}
+      bypassedSites: [], bookmarks: [], filterMode: 'balanced', siteStyles: {}, siteZoom: {}
     };
     try {
       Object.assign(this.data, JSON.parse(fs.readFileSync(this.filename, 'utf8')));

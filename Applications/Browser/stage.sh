@@ -9,15 +9,11 @@ browser="$release/Applications/Browser"
 npm --prefix "$source" ci --include=dev --no-audit --no-fund --prefer-offline
 env -u ELECTRON_SKIP_BINARY_DOWNLOAD npm --prefix "$source" run setup
 dotnet build "$source/sdk/Atomic.Desktop" -c Release --nologo
-npm --prefix "$source" run build:plugins
 
 mkdir -p "$release/bin" "$browser"
 cp -a "$source/"{package.json,launch-atomic,src,resources,node_modules} "$browser/"
-for project in Atomic.Desktop Atomic.PluginHost samples/PageTitle; do
-    mkdir -p "$browser/sdk/$project/bin/Release"
-    cp -a "$source/sdk/$project/bin/Release/net10.0" "$browser/sdk/$project/bin/Release/"
-done
-install -D -m 644 "$source/sdk/samples/page-reference.mjs" "$browser/sdk/samples/page-reference.mjs"
+mkdir -p "$browser/sdk/Atomic.Desktop/bin/Release"
+cp -a "$source/sdk/Atomic.Desktop/bin/Release/net10.0" "$browser/sdk/Atomic.Desktop/bin/Release/"
 
 cat > "$release/bin/local.atomic.Browser" <<'LAUNCH'
 #!/usr/bin/env bash

@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-  </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../Atomic.PluginSdk/Atomic.PluginSdk.csproj" />
-  </ItemGroup>
-</Project>

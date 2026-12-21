@@ -9,7 +9,6 @@ const { BookmarkIcons } = require('./bookmark-icons.cjs');
 const { Browser, chromeUrl } = require('./browser.cjs');
 const { Preferences, profileDirectory } = require('./profile.cjs');
 const { Vault } = require('./vault.cjs');
-const { invokePlugin, pluginHost, sample, jsSample } = require('./plugins.cjs');
 const { startBridge, descriptorPath } = require('./mcp-bridge.cjs');
 const { aiOrigin, siteKey, webUrl } = require('./urls.cjs');
 
@@ -158,8 +157,10 @@ async function command(action, data) {
       return;
     case 'bookmark': return browser.bookmark();
     case 'appearance:toggle': return browser.toggleSiteAppearance();
-    case 'appearance:reload': return browser.siteRuleSync.reload();
-    case 'appearance:folder': {
+    case 'site-rules:details': return browser.siteRuleSync.details(data);
+    case 'site-rules:save': return browser.siteRuleSync.save(data);
+    case 'site-rules:reload': return browser.siteRuleSync.reload();
+    case 'site-rules:folder': {
       const choice = await dialog.showOpenDialog(browser.window, {
         title: 'Choose a trusted folder for shared site rules',
         defaultPath: preferences.data.siteRulesFile ? path.dirname(preferences.data.siteRulesFile) : preferences.data.cloudFolder,
@@ -168,8 +169,8 @@ async function command(action, data) {
       if (!choice.canceled) await browser.siteRuleSync.connect(choice.filePaths[0]);
       return;
     }
-    case 'appearance:disconnect': return browser.siteRuleSync.disconnect();
-    case 'appearance:show-file': {
+    case 'site-rules:disconnect': return browser.siteRuleSync.disconnect();
+    case 'site-rules:show-file': {
       const filename = browser.siteRuleSync.source.filename;
       if (filename && existsSync(filename)) shell.showItemInFolder(filename);
       else throw new Error('The shared rule file is unavailable.');
@@ -262,24 +263,6 @@ async function command(action, data) {
       if (result.response === 1) vault.remove(origin, data);
       return result.response === 1;
     }
-    case 'plugin:status':
-      return { ready: existsSync(pluginHost), sample: existsSync(sample), jsSample: existsSync(jsSample) };
-    case 'plugin:add':
-      return addPlugin(data);
-    case 'plugin:toggle':
-      preferences.set('plugins', preferences.data.plugins.map(plugin => plugin.id === data ? { ...plugin, enabled: !plugin.enabled } : plugin));
-      return browser.publish();
-    case 'plugin:remove':
-      preferences.set('plugins', preferences.data.plugins.filter(plugin => plugin.id !== data));
-      return browser.publish();
-    case 'plugin:run': {
-      const plugin = preferences.data.plugins.find(item => item.id === data && item.enabled);
-      const url = webUrl(active.contents.getURL());
-      if (!plugin || !url || active.aiOrigin || active.error || active.pending) throw new Error('Open a regular webpage and enable the plugin first.');
-      return (await invokePlugin({ operation: 'run', path: plugin.path, id: plugin.id, page: {
-        title: active.contents.getTitle().slice(0, 500), origin: url.origin
-      } })).text;
-    }
     case 'mcp:enable':
       return setAi(data);
     case 'mcp:disable':
@@ -291,9 +274,6 @@ async function command(action, data) {
       clipboard.writeText(JSON.stringify({ mcpServers: { atomic: config } }, null, 2));
       return;
     }
-    case 'copy':
-      if (typeof data === 'string' && data.length <= 8000) clipboard.writeText(data);
-      return;
     default:
       throw new Error('Unknown browser action.');
   }
@@ -308,29 +288,6 @@ function reloadRegularTabs(key) {
       else tab.contents.reload();
     }
   }
-  browser.publish();
-}
-
-async function addPlugin(source) {
-  let pluginPath = source === 'js-sample' ? jsSample : source === 'sample' ? sample : '';
-  if (!pluginPath) {
-    const choice = await dialog.showOpenDialog(browser.window, {
-      title: 'Select a trusted plugin', properties: ['openFile'],
-      filters: [{ name: 'Plugin modules', extensions: ['js', 'mjs', 'ts', 'mts', 'dll'] }]
-    });
-    if (choice.canceled) return;
-    [pluginPath] = choice.filePaths;
-    const choiceToRun = await dialog.showMessageBox(browser.window, {
-      type: 'warning', message: 'Load this plugin?',
-      detail: `${pluginPath}\nPlugins run with your operating system permissions. Load modules you trust.`,
-      buttons: ['Cancel', 'Load plugin'], defaultId: 0, cancelId: 0
-    });
-    if (choiceToRun.response !== 1) return;
-  }
-  const { info } = await invokePlugin({ operation: 'inspect', path: pluginPath });
-  const { preferences } = browser;
-  if (preferences.data.plugins.some(plugin => plugin.id === info.id)) throw new Error('A plugin with this ID is already installed.');
-  preferences.set('plugins', [...preferences.data.plugins, { ...info, path: pluginPath, enabled: true }]);
   browser.publish();
 }
 

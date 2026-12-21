@@ -6,7 +6,7 @@ const { existsSync } = require('node:fs');
 const { addressTarget, siteKey, webUrl } = require('./urls.cjs');
 const { Bookmarks } = require('./bookmarks.cjs');
 const { runPasswordFill } = require('./password-fill.cjs');
-const { findSiteStyle, siteStyleEnabled, siteScripts } = require('./site-styles.cjs');
+const { findSiteStyle, globalSiteStyles, siteStyleEnabled, siteScripts } = require('./site-styles.cjs');
 
 const chromeOrigin = 'atomic://ui';
 const chromeUrl = chromeOrigin + '/index.html';
@@ -397,14 +397,13 @@ class Browser {
       bookmarks: tab?.home ? this.bookmarkIcons.forDisplay(this.bookmarks.items) : [],
       bookmarkRevision: this.bookmarks.revision + this.bookmarkIcons.revision,
       bookmarkSyncStatus: this.bookmarkSync?.status || '',
-      siteRuleRegistry: this.panel === 'settings' ? this.siteRuleSync.state() : null,
+      siteRuleRegistry: this.panel === 'settings' ? this.siteRuleSync.state(tab?.aiOrigin ? null : webUrl(url)) : null,
       siteAppearance: appearance && {
         label: appearance.label, enabled: siteStyleEnabled(appearance, this.preferences.data.siteStyles)
       },
       bypassedSites: this.preferences.data.bypassedSites,
       filterMode: this.preferences.data.filterMode,
       filterDate: this.blocker.lastModified,
-      plugins: this.preferences.data.plugins,
       mcpOrigin: this.mcpOrigin || ''
     };
   }
@@ -642,8 +641,9 @@ class Browser {
 
   applySiteAppearance(tab) {
     const rule = this.siteAppearanceFor(tab);
-    const css = rule && siteStyleEnabled(rule, this.preferences.data.siteStyles) ? rule.css : '';
-    return this.applyPageStyle(tab, 'siteAppearance', css);
+    const styles = globalSiteStyles(tab.contents.getURL(), this.siteRulesFor(tab));
+    if (rule && siteStyleEnabled(rule, this.preferences.data.siteStyles)) styles.push(rule.css);
+    return this.applyPageStyle(tab, 'siteAppearance', styles.join('\n'));
   }
 
   applyBlockingStyles(tab) {
