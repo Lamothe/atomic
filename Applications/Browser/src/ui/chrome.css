@@ -82,8 +82,12 @@ p { line-height: 1.6; color: var(--muted); }
 .address .icon-button.active { color: var(--accent); }
 .address .icon-button.active svg { fill: currentColor; }
 main { min-height: calc(100vh - 102px); }
-.home { height: calc(100vh - 102px); display: grid; overflow: clip; background: radial-gradient(ellipse at 50% 24%, #292929 0%, #1c1c1c 35%, var(--background) 72%); }
-.hero { display: flex; flex-direction: column; min-width: 0; min-height: 0; text-align: center; padding: clamp(65px, 15vh, 148px) 24px 32px; }
+.home {
+  height: calc(100vh - 102px); display: flex; flex-direction: column; overflow: clip;
+  padding: clamp(12px, 4vh, 32px) 24px;
+  background: radial-gradient(ellipse at 50% 42%, #292929 0%, #1c1c1c 35%, var(--background) 72%);
+}
+.hero { display: flex; flex-direction: column; min-height: 0; margin-block: auto; text-align: center; }
 .hero-mark { display: block; flex: none; width: 124px; height: 124px; object-fit: contain; margin: 0 auto 16px; mix-blend-mode: screen; filter: grayscale(1); }
 .search { margin: 0 auto; width: 100%; max-width: 570px; height: 54px; flex: none; display: flex; align-items: center; gap: 13px; background: var(--bar); border: 1px solid #454545; border-radius: 11px; padding: 7px 8px 7px 16px; text-align: left; }
 .search span { color: var(--muted); }
@@ -100,8 +104,9 @@ main { min-height: calc(100vh - 102px); }
 .bookmarks {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); align-content: start;
   gap: 8px; min-height: 0; padding: 5px 5px 9px;
-  overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; scrollbar-gutter: stable;
+  overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin;
 }
+.bookmarks:empty { display: none; }
 .bookmark-entry { position: relative; min-width: 0; }
 .bookmark-entry.dragging { opacity: .42; }
 .bookmark-tile {
@@ -206,11 +211,9 @@ main { min-height: calc(100vh - 102px); }
 #toast[data-error="true"] { background: #424242; border-color: #818181; }
 @media (max-width: 720px) {
   .tab { width: 140px; }
-  .hero { padding-top: 68px; }
   .panel { width: calc(100vw - 42px); padding-top: 24px; }
 }
 @media (max-height: 640px) {
-  .hero { padding-top: clamp(16px, calc(20vh - 72px), 56px); padding-bottom: 12px; }
   .hero-mark { width: clamp(58px, 14vh, 96px); height: auto; aspect-ratio: 1; margin-bottom: 12px; }
   .bookmarks-area { margin-top: 18px; }
 }

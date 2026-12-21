@@ -233,6 +233,10 @@ class Bookmarks {
     return Boolean(address && find(this.items, item => item.url === address));
   }
 
+  get(id) {
+    return find(this.items, item => item.id === id)?.item;
+  }
+
   origins() {
     const origins = new Set();
     function visit(items) {

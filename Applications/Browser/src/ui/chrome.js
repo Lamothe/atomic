@@ -130,6 +130,7 @@ function bookmarkTrail(items, id) {
 function showBookmarkFolder(id) {
   bookmarkFolder = id;
   drawBookmarks(state);
+  $('bookmarks').scrollTop = 0;
   const next = $('bookmarks').querySelector('.bookmark-tile') || $('bookmark-folder');
   next.focus();
 }
@@ -166,6 +167,17 @@ function drawBookmarks(current) {
     const item = button('', () => folder ? showBookmarkFolder(bookmark.id) : send('navigate', bookmark.url),
       folder ? 'bookmark-tile folder' : 'bookmark-tile');
     item.draggable = true;
+    if (!folder) {
+      item.addEventListener('mousedown', event => {
+        if (event.button === 1) event.preventDefault();
+      });
+      item.addEventListener('auxclick', event => {
+        if (event.button !== 1) return;
+        event.preventDefault();
+        void send('bookmarks:open-tab', bookmark.id);
+      });
+    }
+    entry.addEventListener('contextmenu', event => showBookmarkMenu(event, bookmark));
     const glyph = document.createElement('span');
     glyph.className = 'bookmark-glyph';
     if (bookmark.icon) {
@@ -191,6 +203,21 @@ function drawBookmarks(current) {
   }));
 }
 
+async function showBookmarkMenu(event, bookmark) {
+  event.preventDefault();
+  const entry = event.currentTarget;
+  const action = await send('bookmarks:menu', {
+    id: bookmark.id, x: Math.round(event.clientX), y: Math.round(event.clientY)
+  });
+  if (!entry.isConnected || $('home').hidden) return;
+  if (action === 'open') {
+    void send('bookmarks:open-tab', bookmark.id);
+  } else if (action === 'edit' || action === 'delete') {
+    openBookmarkDialog(bookmark);
+    if (action === 'delete') confirmBookmarkDelete();
+  }
+}
+
 function openBookmarkDialog(item = null) {
   const type = item?.children ? 'folder' : 'bookmark';
   bookmarkEdit = { item, folder: bookmarkFolder, type, deleting: false, busy: false };
@@ -210,6 +237,24 @@ function openBookmarkDialog(item = null) {
   $('bookmark-dialog').showModal();
   $('bookmark-name').focus();
   $('bookmark-name').select();
+}
+
+function confirmBookmarkDelete() {
+  if (!bookmarkEdit?.item || bookmarkEdit.busy) return;
+  const { item, type } = bookmarkEdit;
+  bookmarkEdit.deleting = true;
+  $('bookmark-dialog-title').textContent = 'Delete ' + type + '?';
+  $('bookmark-delete-message').textContent = item.children?.length
+    ? `Delete “${item.title}” and everything in it?`
+    : `Delete “${item.title}”?`;
+  $('bookmark-delete-message').hidden = false;
+  $('bookmark-name-field').hidden = true;
+  $('bookmark-name').disabled = true;
+  $('bookmark-address-field').hidden = true;
+  $('bookmark-address').disabled = true;
+  $('bookmark-delete').hidden = true;
+  $('bookmark-save').textContent = 'Delete ' + type;
+  $('bookmark-cancel').focus();
 }
 
 function bookmarkDropTarget(event) {
@@ -489,23 +534,7 @@ $('bookmark-cancel').addEventListener('click', () => $('bookmark-dialog').close(
 for (const id of ['bookmark-name', 'bookmark-address']) {
   $(id).addEventListener('input', event => event.target.setCustomValidity(''));
 }
-$('bookmark-delete').addEventListener('click', () => {
-  if (bookmarkEdit.busy) return;
-  const { item, type } = bookmarkEdit;
-  bookmarkEdit.deleting = true;
-  $('bookmark-dialog-title').textContent = 'Delete ' + type + '?';
-  $('bookmark-delete-message').textContent = item.children?.length
-    ? `Delete “${item.title}” and everything in it?`
-    : `Delete “${item.title}”?`;
-  $('bookmark-delete-message').hidden = false;
-  $('bookmark-name-field').hidden = true;
-  $('bookmark-name').disabled = true;
-  $('bookmark-address-field').hidden = true;
-  $('bookmark-address').disabled = true;
-  $('bookmark-delete').hidden = true;
-  $('bookmark-save').textContent = 'Delete ' + type;
-  $('bookmark-cancel').focus();
-});
+$('bookmark-delete').addEventListener('click', confirmBookmarkDelete);
 $('bookmark-form').addEventListener('submit', async event => {
   event.preventDefault();
   const edit = bookmarkEdit;

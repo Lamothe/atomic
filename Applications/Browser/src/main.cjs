@@ -176,6 +176,12 @@ async function command(action, data) {
       else throw new Error('The shared rule file is unavailable.');
       return;
     }
+    case 'bookmarks:menu': return chooseBookmarkAction(data);
+    case 'bookmarks:open-tab': {
+      const url = browser.bookmarks.get(data)?.url;
+      if (!url) throw new Error('That bookmark could not be found.');
+      return browser.addTab(url, { activate: false }).id;
+    }
     case 'bookmarks:folder': {
       const id = browser.bookmarks.createFolder(data?.parentId, data?.name);
       browser.publish();
@@ -277,6 +283,27 @@ async function command(action, data) {
     default:
       throw new Error('Unknown browser action.');
   }
+}
+
+function chooseBookmarkAction(anchor) {
+  const item = browser.bookmarks.get(anchor?.id);
+  if (!item || !browser.active?.home || browser.panel) return;
+  return new Promise(resolve => {
+    const actions = [
+      { label: 'Edit', click: () => resolve('edit') },
+      { label: 'Delete', click: () => resolve('delete') }
+    ];
+    if (item.url) {
+      actions.unshift({ label: 'Open in new tab', click: () => resolve('open') }, { type: 'separator' });
+    }
+    const [width, height] = browser.window.getContentSize();
+    Menu.buildFromTemplate(actions).popup({
+      window: browser.window,
+      x: Number.isInteger(anchor.x) ? Math.max(0, Math.min(width - 1, anchor.x)) : undefined,
+      y: Number.isInteger(anchor.y) ? Math.max(0, Math.min(height - 1, anchor.y)) : undefined,
+      callback: () => setImmediate(resolve)
+    });
+  });
 }
 
 function reloadRegularTabs(key) {
