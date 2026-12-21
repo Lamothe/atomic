@@ -2,6 +2,8 @@ namespace Atomic.Files;
 
 internal sealed class FolderTree
 {
+    private const string FolderAttributes = "standard::name,standard::type,standard::display-name," +
+        "standard::is-hidden,standard::is-backup,standard::symbolic-icon";
     private readonly Gio.ListStore roots = Gio.ListStore.New(Gio.FileInfo.GetGType());
     private readonly Gio.File trashLocation = Gio.FileHelper.NewForUri(FileSystem.TrashUri);
     private readonly Gtk.CustomFilter folders;
@@ -9,6 +11,8 @@ internal sealed class FolderTree
     private readonly Gtk.TreeListModel tree;
     private readonly Gtk.SingleSelection selection;
     private readonly Gtk.ListView list;
+    private readonly Dictionary<string, (Gio.ListModel Model, int Rows)> visibleChildren = [];
+    private readonly Dictionary<Gtk.Widget, Action> unbindChildren = [];
     private Gio.File? followed;
     private IReadOnlyList<Gio.Mount> mounts = [];
     private (string Uri, string Name, bool CanUnmount)[] mountRows = [];
@@ -16,7 +20,7 @@ internal sealed class FolderTree
     private uint pendingReveal;
 
     public FolderTree(Preferences preferences, Action<Gio.File> navigate, Action<Gio.File, Gio.File[]> copy,
-        Action<Gio.Mount> disconnect)
+        Action<Gio.Mount> disconnect, Action<Gtk.Widget, double, double, Gio.FileInfo, bool> showContext)
     {
         roots.Append(FileSystem.MakeEntry(FileSystem.Home, "Home", "user-home-symbolic", Gio.FileType.Directory));
         roots.Append(FileSystem.MakeEntry(Gio.FileHelper.NewForPath("/"), "File System",
@@ -31,9 +35,10 @@ internal sealed class FolderTree
             if (location.Equal(trashLocation))
                 return null;
 
-            var directory = Gtk.DirectoryList.New(FileSystem.Attributes, location);
-            directory.Monitored = true;
-            return Gtk.SortListModel.New(Gtk.FilterListModel.New(directory, folders), names);
+            var model = visibleChildren.TryGetValue(location.GetUri(), out var children) ? children.Model : LoadChildren(location);
+            // GTK takes a reference to the returned model. GirCore leaves that reference to the callback.
+            GObject.Internal.Object.Ref(((GObject.Object)model).Handle.DangerousGetHandle());
+            return model;
         });
         selection = Gtk.SingleSelection.New(tree);
         selection.Autoselect = false;
@@ -58,6 +63,14 @@ internal sealed class FolderTree
                 row.Append(eject);
                 var expander = Gtk.TreeExpander.New();
                 expander.Child = row;
+                var rightClick = Gtk.GestureClick.New();
+                rightClick.Button = 3;
+                rightClick.OnPressed += (_, args) =>
+                {
+                    if (expander.ListRow is { } treeRow && treeRow.GetItem() is Gio.FileInfo entry)
+                        showContext(expander, args.X, args.Y, entry, treeRow.GetDepth() == 0);
+                };
+                expander.AddController(rightClick);
                 FileDragDrop.EnableDrop(expander, () =>
                 {
                     if (item.Item is not Gtk.TreeListRow treeRow || treeRow.GetItem() is not Gio.FileInfo entry)
@@ -74,14 +87,19 @@ internal sealed class FolderTree
                     expander.Child is not Gtk.Box content || content.GetFirstChild() is not Gtk.Image image ||
                     image.GetNextSibling() is not Gtk.Label label || content.GetLastChild() is not Gtk.Button eject)
                     return;
-                expander.ListRow = row;
+                BindChildren(expander, row, FileSystem.FileOf(entry));
                 Widgets.SetIcon(image, entry.GetSymbolicIcon(), "folder-symbolic");
                 label.SetText(entry.GetDisplayName());
                 expander.TooltipText = entry.GetDisplayName();
                 eject.Visible = FindMount(item)?.CanUnmount() == true;
                 eject.TooltipText = $"Disconnect {entry.GetDisplayName()}";
             },
-            widget => ((Gtk.TreeExpander)widget).SetListRow(null)));
+            widget =>
+            {
+                ((Gtk.TreeExpander)widget).SetListRow(null);
+                if (unbindChildren.Remove(widget, out var unbind))
+                    unbind();
+            }));
         list.AddCssClass("navigation-sidebar");
         list.SingleClickActivate = true;
         list.OnActivate += (_, args) =>
@@ -105,6 +123,44 @@ internal sealed class FolderTree
     }
 
     public Gtk.Widget Widget { get; }
+
+    private Gio.ListModel LoadChildren(Gio.File location)
+    {
+        var directory = Gtk.DirectoryList.New(FolderAttributes, location);
+        directory.Monitored = true;
+        return Gtk.SortListModel.New(Gtk.FilterListModel.New(directory, folders), names);
+    }
+
+    private void BindChildren(Gtk.TreeExpander expander, Gtk.TreeListRow row, Gio.File location)
+    {
+        if (location.Equal(trashLocation))
+        {
+            expander.HideExpander = true;
+            expander.ListRow = row;
+            return;
+        }
+
+        var uri = location.GetUri();
+        if (!visibleChildren.TryGetValue(uri, out var visible))
+            visible = (row.GetChildren() ?? LoadChildren(location), 0);
+        var children = visible.Model;
+        visibleChildren[uri] = (children, visible.Rows + 1);
+        void UpdateExpander(Gio.ListModel _, Gio.ListModel.ItemsChangedSignalArgs __) =>
+            expander.HideExpander = children.GetNItems() == 0;
+
+        children.OnItemsChanged += UpdateExpander;
+        expander.HideExpander = children.GetNItems() == 0;
+        expander.ListRow = row;
+        unbindChildren[expander] = () =>
+        {
+            children.OnItemsChanged -= UpdateExpander;
+            var current = visibleChildren[uri];
+            if (current.Rows == 1)
+                visibleChildren.Remove(uri);
+            else
+                visibleChildren[uri] = (children, current.Rows - 1);
+        };
+    }
 
     public void Follow(Gio.File? location)
     {

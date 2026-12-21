@@ -50,7 +50,7 @@ internal sealed class FileWindow
             desktopInterface.OnChanged += OnDesktopInterfaceChanged;
         }
 
-        tree = new FolderTree(preferences, location => Navigate(location), CopyDropped, Disconnect);
+        tree = new FolderTree(preferences, location => Navigate(location), CopyDropped, Disconnect, ShowTreeContext);
         back = Widgets.IconButton("go-previous-symbolic", "Back", () => Active?.Step(-1));
         forward = Widgets.IconButton("go-next-symbolic", "Forward", () => Active?.Step(1));
         viewButton = Widgets.IconButton("view-list-symbolic", "List View", ToggleView);
@@ -205,7 +205,6 @@ internal sealed class FileWindow
 
     public void ShowContext(Gtk.Widget relativeTo, double x, double y)
     {
-        CloseContext();
         var entries = Active?.Selected() ?? [];
         var model = entries.Length == 0
             ? Widgets.Menu([("New Folder", "new-folder"), ("Paste", "paste")],
@@ -217,7 +216,55 @@ internal sealed class FileWindow
                     [("Cut", "cut"), ("Copy", "copy"), ("Rename…", "rename")],
                     [("Toggle Star", "star"), ("Move to Trash", "trash"), ("Delete Permanently…", "delete")],
                     [("Properties", "properties")]);
+        ShowContext(relativeTo, x, y, model);
+    }
+
+    private void ShowTreeContext(Gtk.Widget relativeTo, double x, double y, Gio.FileInfo entry, bool root)
+    {
+        var file = FileSystem.FileOf(entry);
+        if (file.HasUriScheme("trash"))
+        {
+            ShowContext(relativeTo, x, y, Widgets.Menu([("Empty Trash…", "empty-trash")]));
+            return;
+        }
+        if (Active is not { } tab)
+            return;
+
+        var canModify = !root && !file.Equal(FileSystem.Home);
+        var actions = Gio.SimpleActionGroup.New();
+        var model = Gio.Menu.New();
+        var editing = Gio.Menu.New();
+        var name = entry.GetDisplayName();
+        if (canModify)
+            Add(editing, "Cut", "cut", () => Copy([file], cut: true));
+        Add(editing, "Copy", "copy", () => Copy([file], cut: false));
+        if (canModify)
+            Add(editing, "Rename…", "rename", () => _ = Rename(tab, file, name));
+        model.AppendSection(null, editing);
+        if (canModify)
+        {
+            var removal = Gio.Menu.New();
+            Add(removal, "Move to Trash", "trash", () => _ = Trash(tab, [file]));
+            Add(removal, "Delete Permanently…", "delete", () => _ = Delete(tab, [file]));
+            model.AppendSection(null, removal);
+        }
+        ShowContext(relativeTo, x, y, model, actions);
+
+        void Add(Gio.Menu section, string label, string actionName, Action invoke)
+        {
+            var action = Gio.SimpleAction.New(actionName, null);
+            action.OnActivate += (_, _) => invoke();
+            actions.AddAction(action);
+            section.Append(label, $"folder.{actionName}");
+        }
+    }
+
+    private void ShowContext(Gtk.Widget relativeTo, double x, double y, Gio.Menu model, Gio.SimpleActionGroup? actions = null)
+    {
+        CloseContext();
         var popover = Gtk.PopoverMenu.NewFromModel(model);
+        if (actions is not null)
+            popover.InsertActionGroup("folder", actions);
         contextMenu = popover;
         popover.HasArrow = false;
         popover.SetParent(relativeTo);
@@ -425,6 +472,7 @@ internal sealed class FileWindow
         Action("new-folder", NewFolder, "<Control><Shift>n");
         Action("rename", Rename, "F2");
         Action("trash", Trash, "Delete");
+        Action("empty-trash", EmptyTrash);
         Action("delete", Delete, "<Shift>Delete");
         Action("restore", Restore);
         Action("properties", ShowProperties, "<Alt>Return");
@@ -746,12 +794,13 @@ internal sealed class FileWindow
         catch (Exception error) { Notify(error.Message); }
     }
 
-    private void Copy(bool cut)
+    private void Copy(bool cut) => Copy(Active?.Selected().Select(FileSystem.DestinationOf).ToArray() ?? [], cut);
+
+    private void Copy(Gio.File[] files, bool cut)
     {
-        var selected = Active?.Selected().Select(FileSystem.DestinationOf).ToArray() ?? [];
-        if (selected.Length == 0)
+        if (files.Length == 0)
             return;
-        clipboard.Write(selected, cut);
+        clipboard.Write(files, cut);
         Notify(cut ? "Ready to move" : "Copied to clipboard");
     }
 
@@ -799,31 +848,48 @@ internal sealed class FileWindow
             await RunFileOperation(tab, () => parent.GetChildForDisplayName(FileSystem.ValidateName(name)).MakeDirectory(null));
     }
 
-    private async void Rename()
+    private void Rename()
     {
-        if (Active is not { IsVirtual: false } tab || tab.Selected().FirstOrDefault() is not { } entry)
-            return;
-        var file = FileSystem.FileOf(entry);
-        var name = await Prompt("Rename", null, "New name", "Rename", entry.GetDisplayName());
-        if (name is not null && name != entry.GetDisplayName())
-            await RunFileOperation(tab, () => file.SetDisplayName(FileSystem.ValidateName(name), null));
+        if (Active is { IsVirtual: false } tab && tab.Selected().FirstOrDefault() is { } entry)
+            _ = Rename(tab, FileSystem.FileOf(entry), entry.GetDisplayName());
     }
 
-    private async void Trash()
+    private async Task Rename(BrowserTab tab, Gio.File file, string originalName)
     {
-        if (Active is not { IsVirtual: false } tab)
+        var name = await Prompt("Rename", null, "New name", "Rename", originalName);
+        if (name is null || name == originalName)
             return;
-        var files = tab.Selected().Select(FileSystem.FileOf).ToArray();
+
+        Gio.File? renamed = null;
+        if (await RunFileOperation(tab, () => renamed = file.SetDisplayName(FileSystem.ValidateName(name), null)) && renamed is not null)
+            FollowChangedLocation(file, renamed);
+    }
+
+    private void Trash()
+    {
+        if (Active is { IsVirtual: false } tab)
+            _ = Trash(tab, tab.Selected().Select(FileSystem.FileOf).ToArray());
+    }
+
+    private async Task Trash(BrowserTab tab, Gio.File[] files)
+    {
         if (files.Length == 0)
             return;
 
         var withoutTrash = new List<Gio.File>();
+        var trashed = new List<Gio.File>();
         var succeeded = await RunFileOperation(tab, () =>
         {
             foreach (var file in files)
-                if (!FileSystem.TryTrash(file))
+            {
+                if (FileSystem.TryTrash(file))
+                    trashed.Add(file);
+                else
                     withoutTrash.Add(file);
+            }
         });
+        foreach (var file in trashed)
+            FollowChangedLocation(file);
         if (!succeeded || withoutTrash.Count == 0 || closed || !browsers.ContainsValue(tab))
             return;
 
@@ -834,11 +900,24 @@ internal sealed class FileWindow
             await DeleteFiles(tab, withoutTrash);
     }
 
-    private async void Delete()
+    private async void EmptyTrash()
     {
-        if (Active is not { } tab)
+        if (mutating || !await Confirm("Empty Trash?", "Permanently delete all items in Trash?", "Empty Trash") ||
+            closed || Active is not { } tab)
             return;
-        var files = tab.Selected().Select(FileSystem.FileOf).ToArray();
+
+        if (await RunFileOperation(tab, FileSystem.EmptyTrash))
+            Notify("Trash emptied");
+    }
+
+    private void Delete()
+    {
+        if (Active is { } tab)
+            _ = Delete(tab, tab.Selected().Select(FileSystem.FileOf).ToArray());
+    }
+
+    private async Task Delete(BrowserTab tab, Gio.File[] files)
+    {
         if (files.Length == 0)
             return;
 
@@ -849,12 +928,33 @@ internal sealed class FileWindow
             await DeleteFiles(tab, files);
     }
 
-    private Task<bool> DeleteFiles(BrowserTab tab, IReadOnlyList<Gio.File> files) =>
-        RunFileOperation(tab, () =>
+    private async Task DeleteFiles(BrowserTab tab, IReadOnlyList<Gio.File> files)
+    {
+        var deleted = new List<Gio.File>();
+        await RunFileOperation(tab, () =>
         {
             foreach (var file in files)
+            {
                 FileSystem.Delete(file);
+                deleted.Add(file);
+            }
         });
+        foreach (var file in deleted)
+            FollowChangedLocation(file);
+    }
+
+    private void FollowChangedLocation(Gio.File original, Gio.File? renamed = null)
+    {
+        if (closed || (renamed ?? original.GetParent()) is not { } destination)
+            return;
+        foreach (var browser in browsers.Values)
+        {
+            var relativePath = original.GetRelativePath(browser.Location);
+            if (browser.Location.Equal(original) || relativePath is not null)
+                browser.Navigate(renamed is not null && relativePath is { Length: > 0 }
+                    ? renamed.ResolveRelativePath(relativePath) : destination);
+        }
+    }
 
     private async void Restore()
     {

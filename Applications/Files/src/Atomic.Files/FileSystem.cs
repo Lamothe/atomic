@@ -213,6 +213,27 @@ internal static class FileSystem
         throw new IOException(error.Message);
     }
 
+    public static void EmptyTrash()
+    {
+        var trash = Gio.FileHelper.NewForUri(TrashUri);
+        var items = new List<Gio.File>();
+        VisitChildren(trash, null, (child, _) =>
+        {
+            items.Add(child);
+            return true;
+        });
+
+        GLib.GException? failure = null;
+        foreach (var item in items)
+        {
+            // GIO's Trash backend deletes each top-level item with its contents.
+            try { item.Delete(null); }
+            catch (GLib.GException error) { failure ??= error; }
+        }
+        if (failure is not null)
+            throw new IOException($"Could not empty Trash. {failure.Message}", failure);
+    }
+
     public static void Delete(Gio.File file)
     {
         if (file.QueryFileType(Gio.FileQueryInfoFlags.NofollowSymlinks, null) == Gio.FileType.Directory)
