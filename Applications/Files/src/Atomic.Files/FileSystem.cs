@@ -196,6 +196,21 @@ internal static class FileSystem
         }
     }
 
+    public static bool TryTrash(Gio.File file)
+    {
+        // Preserve the GIO error code so the caller can distinguish an unsupported Trash from other failures.
+        var native = (GObject.Object)file;
+        var success = Gio.Internal.File.Trash(native.Handle.DangerousGetHandle(), IntPtr.Zero, out var handle);
+        GC.KeepAlive(native);
+        if (success)
+            return true;
+
+        using var error = new GLib.Error(handle);
+        if (error.Matches(Gio.Functions.IoErrorQuark(), (int)Gio.IOErrorEnum.NotSupported))
+            return false;
+        throw new IOException(error.Message);
+    }
+
     public static void Delete(Gio.File file)
     {
         if (file.QueryFileType(Gio.FileQueryInfoFlags.NofollowSymlinks, null) == Gio.FileType.Directory)

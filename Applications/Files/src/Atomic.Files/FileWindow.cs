@@ -211,11 +211,12 @@ internal sealed class FileWindow
             ? Widgets.Menu([("New Folder", "new-folder"), ("Paste", "paste")],
                 [("Reload", "refresh"), ("Add to Bookmarks", "bookmark")])
             : Active!.Location.HasUriScheme("trash")
-                ? Widgets.Menu([("Restore from Trash", "restore"), ("Delete Permanently", "delete")],
+                ? Widgets.Menu([("Restore from Trash", "restore"), ("Delete Permanently…", "delete")],
                     [("Properties", "properties")])
                 : Widgets.Menu([("Open", "open"), ("Open in New Tab", "open-tab"), ("Open With…", "open-with")],
                     [("Cut", "cut"), ("Copy", "copy"), ("Rename…", "rename")],
-                    [("Toggle Star", "star"), ("Move to Trash", "trash")], [("Properties", "properties")]);
+                    [("Toggle Star", "star"), ("Move to Trash", "trash"), ("Delete Permanently…", "delete")],
+                    [("Properties", "properties")]);
         var popover = Gtk.PopoverMenu.NewFromModel(model);
         contextMenu = popover;
         popover.HasArrow = false;
@@ -225,8 +226,13 @@ internal sealed class FileWindow
         {
             if (contextMenu == popover)
                 contextMenu = null;
-            if (popover.GetParent() is not null)
-                popover.Unparent();
+            // Let GTK dispatch the menu item action before removing it from the window's action scope.
+            GLib.Functions.IdleAdd(200, () =>
+            {
+                if (popover.GetParent() is not null)
+                    popover.Unparent();
+                return false;
+            });
         };
         popover.Popup();
     }
@@ -807,28 +813,48 @@ internal sealed class FileWindow
     {
         if (Active is not { IsVirtual: false } tab)
             return;
-        var entries = tab.Selected();
-        await RunFileOperation(tab, () =>
+        var files = tab.Selected().Select(FileSystem.FileOf).ToArray();
+        if (files.Length == 0)
+            return;
+
+        var withoutTrash = new List<Gio.File>();
+        var succeeded = await RunFileOperation(tab, () =>
         {
-            foreach (var entry in entries)
-                FileSystem.FileOf(entry).Trash(null);
+            foreach (var file in files)
+                if (!FileSystem.TryTrash(file))
+                    withoutTrash.Add(file);
         });
+        if (!succeeded || withoutTrash.Count == 0 || closed || !browsers.ContainsValue(tab))
+            return;
+
+        var message = withoutTrash.Count == 1
+            ? $"The location of “{FileSystem.Label(withoutTrash[0])}” has no Trash. Permanently delete this item?"
+            : $"{withoutTrash.Count:N0} selected items are in locations without Trash. Permanently delete these items?";
+        if (await Confirm("Trash Unavailable", message, "Delete Permanently"))
+            await DeleteFiles(tab, withoutTrash);
     }
 
     private async void Delete()
     {
         if (Active is not { } tab)
             return;
-        var entries = tab.Selected();
-        if (entries.Length == 0 ||
-            !await Confirm("Delete Permanently?", $"Permanently delete {entries.Length} selected item(s)?", "Delete"))
+        var files = tab.Selected().Select(FileSystem.FileOf).ToArray();
+        if (files.Length == 0)
             return;
-        await RunFileOperation(tab, () =>
-        {
-            foreach (var entry in entries)
-                FileSystem.Delete(FileSystem.FileOf(entry));
-        });
+
+        var message = files.Length == 1
+            ? $"Permanently delete “{FileSystem.Label(files[0])}”?"
+            : $"Permanently delete {files.Length:N0} selected items?";
+        if (await Confirm("Delete Permanently?", message, "Delete"))
+            await DeleteFiles(tab, files);
     }
+
+    private Task<bool> DeleteFiles(BrowserTab tab, IReadOnlyList<Gio.File> files) =>
+        RunFileOperation(tab, () =>
+        {
+            foreach (var file in files)
+                FileSystem.Delete(file);
+        });
 
     private async void Restore()
     {
