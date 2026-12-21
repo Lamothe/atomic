@@ -124,7 +124,7 @@ class Browser {
     return ['GET', 'HEAD'].includes(details.method);
   }
 
-  addTab(url, { aiOrigin = '', profile = this.profile, activate = true, homeInHistory = false } = {}) {
+  addTab(url, { aiOrigin = '', profile = this.profile, activate = true } = {}) {
     if (this.tabs.size >= 40) throw new Error('Close a tab before opening another.');
     const view = new WebContentsView({
       webPreferences: { ...webPreferences, session: profile }
@@ -137,7 +137,7 @@ class Browser {
     const deferredUrl = !foreground && !aiOrigin ? url : undefined;
     const tab = {
       id: this.nextId++, view, contents, aiOrigin, home: !url,
-      deferredUrl, pending: '', blocked: 0, error: '', title: '', preparingHome: homeInHistory
+      deferredUrl, pending: '', blocked: 0, error: '', title: ''
     };
     this.tabs.set(tab.id, tab);
     this.byContents.set(contents.id, tab);
@@ -273,13 +273,6 @@ class Browser {
       if (items.length) Menu.buildFromTemplate(items).popup({ window: this.window });
     });
 
-    if (homeInHistory) {
-      // The chrome renders Home. This blank document gives it a native history entry.
-      tab.homeReady = contents.loadURL(homeHistoryUrl).catch(() => {}).finally(() => {
-        tab.preparingHome = false;
-        tab.homeReady = null;
-      });
-    }
     if (foreground) this.select(tab.id);
     else this.publish();
     if (url && !deferredUrl) void this.navigate(tab, url);
@@ -294,13 +287,22 @@ class Browser {
     this.publish();
   }
 
-  async navigate(tab, input) {
+  async navigate(tab, input, { rememberHome = false } = {}) {
     const url = webUrl(input);
     if (!url || tab.aiOrigin && url.origin !== tab.aiOrigin) throw new Error('The address is outside the allowed HTTPS origin.');
+    const addHome = rememberHome && tab.home && tab.contents.getURL() !== homeHistoryUrl;
     tab.home = false;
     tab.deferredUrl = undefined;
     tab.pending = url.href;
     tab.error = '';
+    if (addHome) {
+      // The chrome renders Home. This blank document gives it a native history entry.
+      tab.preparingHome = true;
+      tab.homeReady = tab.contents.loadURL(homeHistoryUrl).catch(() => {}).finally(() => {
+        tab.preparingHome = false;
+        tab.homeReady = null;
+      });
+    }
     this.publish();
     try {
       if (tab.homeReady) await tab.homeReady;

@@ -177,10 +177,13 @@ async function command(action, data) {
       return;
     }
     case 'bookmarks:menu': return chooseBookmarkAction(data);
+    case 'bookmarks:open':
     case 'bookmarks:open-tab': {
       const url = browser.bookmarks.get(data)?.url;
       if (!url) throw new Error('That bookmark could not be found.');
-      return browser.addTab(url, { activate: false, homeInHistory: true }).id;
+      if (action === 'bookmarks:open-tab') return browser.addTab(url, { activate: false }).id;
+      if (active.home && !browser.panel) return browser.navigate(active, url, { rememberHome: true });
+      return;
     }
     case 'bookmarks:folder': {
       const id = browser.bookmarks.createFolder(data?.parentId, data?.name);

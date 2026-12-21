@@ -164,7 +164,7 @@ function drawBookmarks(current) {
     entry.className = 'bookmark-entry';
     entry.dataset.bookmarkId = bookmark.id;
     if (folder) entry.dataset.folder = '';
-    const item = button('', () => folder ? showBookmarkFolder(bookmark.id) : send('navigate', bookmark.url),
+    const item = button('', () => folder ? showBookmarkFolder(bookmark.id) : send('bookmarks:open', bookmark.id),
       folder ? 'bookmark-tile folder' : 'bookmark-tile');
     item.draggable = true;
     if (!folder) {
