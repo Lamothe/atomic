@@ -17,6 +17,7 @@ const preparedWindowChrome = path.join(__dirname, '..', 'resources', 'WindowChro
 const { createAppWindow } = require(existsSync(suiteWindowChrome) ? suiteWindowChrome : preparedWindowChrome);
 const toolbarHeight = 102;
 const findBarHeight = 46;
+const recentlyClosedLimit = 20;
 const zoomPercents = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false };
 const knownPermissions = new Map([
@@ -35,6 +36,7 @@ class Browser {
     this.siteRuleSync = siteRuleSync;
     this.tabs = new Map();
     this.byContents = new Map();
+    this.recentlyClosed = [];
     this.nextId = 1;
     this.active = null;
     this.fullscreenTab = null;
@@ -126,7 +128,7 @@ class Browser {
     return ['GET', 'HEAD'].includes(details.method);
   }
 
-  addTab(url, { aiOrigin = '', profile = this.profile, activate = true } = {}) {
+  addTab(url, { aiOrigin = '', profile = this.profile, activate = true, reopened } = {}) {
     if (this.tabs.size >= 40) throw new Error('Close a tab before opening another.');
     const view = new WebContentsView({
       webPreferences: { ...webPreferences, session: profile }
@@ -139,9 +141,15 @@ class Browser {
     const deferredUrl = !foreground && !aiOrigin ? url : undefined;
     const tab = {
       id: this.nextId++, view, contents, aiOrigin, home: !url,
-      deferredUrl, pending: '', blocked: 0, error: '', title: ''
+      deferredUrl, pending: reopened?.history ? url || '' : '', blocked: 0, error: '', title: ''
     };
-    this.tabs.set(tab.id, tab);
+    if (this.tabs.has(reopened?.beforeId)) {
+      const tabs = [...this.tabs];
+      tabs.splice(tabs.findIndex(([id]) => id === reopened.beforeId), 0, [tab.id, tab]);
+      this.tabs = new Map(tabs);
+    } else {
+      this.tabs.set(tab.id, tab);
+    }
     this.byContents.set(contents.id, tab);
     view.setVisible(false);
     this.window.contentView.addChildView(view);
@@ -286,7 +294,8 @@ class Browser {
 
     if (foreground) this.select(tab.id);
     else this.publish();
-    if (url && !deferredUrl) void this.navigate(tab, url);
+    if (reopened?.history) void this.restoreTabHistory(tab, url, reopened.history);
+    else if (url && !deferredUrl) void this.navigate(tab, url);
     return tab;
   }
 
@@ -354,16 +363,49 @@ class Browser {
       }
     }
     const ids = [...this.tabs.keys()];
+    const position = ids.indexOf(id);
+    this.rememberClosedTab(tab, ids[position + 1]);
     this.clearFind(tab);
     this.tabs.delete(id);
     this.byContents.delete(tab.contents.id);
     this.window.contentView.removeChildView(tab.view);
     tab.contents.close();
     if (this.active !== tab) return this.publish();
-    const adjacent = ids[ids.indexOf(id) + 1] ?? ids[ids.indexOf(id) - 1];
+    const adjacent = ids[position + 1] ?? ids[position - 1];
     this.active = null;
     if (adjacent === undefined) this.addTab();
     else this.select(adjacent);
+  }
+
+  rememberClosedTab(tab, beforeId) {
+    if (tab.aiOrigin) return;
+    const navigation = tab.contents.navigationHistory;
+    const index = navigation.getActiveIndex();
+    const entries = navigation.getAllEntries();
+    // Keep only the fields needed to restore navigation in this session.
+    const history = entries[index] && entries.every(({ url }) => url === homeHistoryUrl || webUrl(url))
+      ? { index, entries: entries.map(({ url, title }) => ({ url, title })) }
+      : null;
+    const url = webUrl(history ? entries[index].url : this.addressOf(tab))?.href;
+    this.recentlyClosed.push({ url, beforeId, history });
+    if (this.recentlyClosed.length > recentlyClosedLimit) this.recentlyClosed.shift();
+  }
+
+  reopenClosedTab() {
+    const reopened = this.recentlyClosed.at(-1);
+    if (!reopened) return;
+    this.addTab(reopened.url, { reopened });
+    this.recentlyClosed.pop();
+  }
+
+  async restoreTabHistory(tab, url, history) {
+    try {
+      await tab.contents.navigationHistory.restore(history);
+    } catch (error) {
+      if (!url || tab.contents.isDestroyed() || error.code === 'ERR_ABORTED' || tab.error) return;
+      if (!tab.contents.navigationHistory.length()) await this.navigate(tab, url);
+      else this.fail(tab, url, error.code || 'The page could not be loaded.');
+    }
   }
 
   address(input) {
@@ -546,6 +588,7 @@ class Browser {
         ',': () => this.setPanel('settings')
       };
       let action = command && !input.alt && !input.shift ? shortcuts[key] : null;
+      if (command && input.shift && !input.alt && key === 't') action = () => this.reopenClosedTab();
       if (key === 'escape') {
         if (this.pageFind) action = () => this.closeFind();
         else if (this.fullscreenTab?.contents === contents) action = () => this.exitPageFullscreen();

@@ -22,6 +22,8 @@ Searches from the start page and address bar use DuckDuckGo. ATOMIC ships with E
 
 Links opened in background tabs start loading when you first select the tab, so media cannot autoplay in an unseen tab.
 
+Press **Ctrl+Shift+T** (**Command+Shift+T** on macOS) to reopen the last closed tab with its Back and Forward history. Repeat the shortcut to reopen earlier tabs from this browser session.
+
 Press **Ctrl+F** (**Command+F** on macOS) to find text on the current page. Use **Enter** for the next match, **Shift+Enter** for the previous match, and **Esc** to close the search bar.
 
 ATOMIC keeps regular browsing data in a local Chromium profile. Its app code includes no usage analytics or account sign-in. Websites and services you visit can still receive your browsing requests. The first release uses an explicitly installed Electron version, with security updates applied by updating the application dependencies.
