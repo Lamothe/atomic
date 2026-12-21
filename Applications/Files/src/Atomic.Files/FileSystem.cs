@@ -14,6 +14,8 @@ internal static class FileSystem
         "standard::content-type,standard::size,standard::target-uri,time::modified," +
         "thumbnail::path,thumbnail::is-valid,trash::orig-path";
 
+    public const string TrashUri = "trash:///";
+
     public static Gio.File Home => Gio.FileHelper.NewForPath(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 
@@ -91,7 +93,7 @@ internal static class FileSystem
             "file:///" => "File System",
             "network:///" => "Network",
             "recent:///" => "Recent",
-            "trash:///" => "Trash",
+            TrashUri => "Trash",
             "atomic-starred:///" => "Starred",
             _ => file.GetBasename() is { Length: > 0 } name && name != "/"
                 ? name : file.GetParseName()

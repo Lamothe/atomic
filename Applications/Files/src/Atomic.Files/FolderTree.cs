@@ -3,6 +3,7 @@ namespace Atomic.Files;
 internal sealed class FolderTree
 {
     private readonly Gio.ListStore roots = Gio.ListStore.New(Gio.FileInfo.GetGType());
+    private readonly Gio.File trashLocation = Gio.FileHelper.NewForUri(FileSystem.TrashUri);
     private readonly Gtk.CustomFilter folders;
     private readonly Gtk.CustomSorter names;
     private readonly Gtk.TreeListModel tree;
@@ -20,12 +21,17 @@ internal sealed class FolderTree
         roots.Append(FileSystem.MakeEntry(FileSystem.Home, "Home", "user-home-symbolic", Gio.FileType.Directory));
         roots.Append(FileSystem.MakeEntry(Gio.FileHelper.NewForPath("/"), "File System",
             "drive-harddisk-symbolic", Gio.FileType.Directory));
+        roots.Append(FileSystem.MakeEntry(trashLocation, "Trash", "user-trash-symbolic", Gio.FileType.Directory));
         folders = Gtk.CustomFilter.New(item => item is Gio.FileInfo entry &&
             entry.GetFileType() == Gio.FileType.Directory && (preferences.ShowHidden || !FileSystem.IsHidden(entry)));
         names = Gtk.CustomSorter.New<Gio.FileInfo>(FileSystem.CompareNames);
         tree = Gtk.TreeListModel.New(roots, false, false, item =>
         {
-            var directory = Gtk.DirectoryList.New(FileSystem.Attributes, FileSystem.FileOf((Gio.FileInfo)item));
+            var location = FileSystem.FileOf((Gio.FileInfo)item);
+            if (location.Equal(trashLocation))
+                return null;
+
+            var directory = Gtk.DirectoryList.New(FileSystem.Attributes, location);
             directory.Monitored = true;
             return Gtk.SortListModel.New(Gtk.FilterListModel.New(directory, folders), names);
         });
@@ -52,10 +58,13 @@ internal sealed class FolderTree
                 row.Append(eject);
                 var expander = Gtk.TreeExpander.New();
                 expander.Child = row;
-                FileDragDrop.EnableDrop(expander,
-                    () => item.Item is Gtk.TreeListRow treeRow && treeRow.GetItem() is Gio.FileInfo entry
-                        ? FileSystem.FileOf(entry) : null,
-                    copy);
+                FileDragDrop.EnableDrop(expander, () =>
+                {
+                    if (item.Item is not Gtk.TreeListRow treeRow || treeRow.GetItem() is not Gio.FileInfo entry)
+                        return null;
+                    var location = FileSystem.FileOf(entry);
+                    return location.Equal(trashLocation) ? null : location;
+                }, copy);
                 return expander;
             },
             (item, widget) =>
@@ -99,6 +108,8 @@ internal sealed class FolderTree
 
     public void Follow(Gio.File? location)
     {
+        if (location?.HasUriScheme("trash") == true)
+            location = trashLocation;
         if (location is not null && followed is not null && location.Equal(followed))
             return;
         followed = location;
@@ -120,14 +131,14 @@ internal sealed class FolderTree
         if (mountRows.SequenceEqual(rows))
             return;
 
-        mountRows = rows;
         var entries = mounts.Select(mount =>
         {
             var location = mount.GetRoot();
             var icon = FileSystem.IsServer(location) ? "folder-remote-symbolic" : "drive-harddisk-symbolic";
             return FileSystem.MakeEntry(location, mount.GetName(), icon, Gio.FileType.Directory);
         }).ToArray();
-        roots.Splice(2, roots.GetNItems() - 2, entries, (uint)entries.Length);
+        roots.Splice(2, (uint)mountRows.Length, entries, (uint)entries.Length);
+        mountRows = rows;
         QueueReveal();
     }
 

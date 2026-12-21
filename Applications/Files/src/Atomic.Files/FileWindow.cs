@@ -3,7 +3,6 @@ namespace Atomic.Files;
 internal sealed class FileWindow
 {
     public const string ApplicationId = "local.atomic.Files";
-    private const string TrashUri = "trash:///";
     private readonly Adw.Application application;
     private readonly Preferences preferences;
     private readonly Adw.OverlaySplitView split = Adw.OverlaySplitView.New();
@@ -257,7 +256,7 @@ internal sealed class FileWindow
         AddLocation(locations, "Recent", "recent:///");
         AddLocation(locations, "Starred", "atomic-starred:///");
         AddLocation(locations, "Network", "network:///");
-        AddLocation(locations, "Trash", TrashUri);
+        AddLocation(locations, "Trash", FileSystem.TrashUri);
         locations.AppendSection(null, savedLocations);
         menu.InsertSubmenu(1, "Go To", locations);
         mainMenu.MenuModel = menu;
@@ -265,19 +264,6 @@ internal sealed class FileWindow
         toolbar.AddTopBar(header);
 
         toolbar.Content = tree.Widget;
-
-        var trashContent = Adw.ButtonContent.New();
-        trashContent.IconName = "user-trash-symbolic";
-        trashContent.Label = "Trash";
-        trashContent.Halign = Gtk.Align.Start;
-        var trashButton = Gtk.Button.New();
-        trashButton.Child = trashContent;
-        trashButton.AddCssClass("flat");
-        Widgets.Margins(trashButton, 6, 6);
-        trashButton.OnClicked += (_, _) => OpenAddress(TrashUri, serverOnly: false);
-        toolbar.BottomBarStyle = Adw.ToolbarStyle.RaisedBorder;
-        toolbar.AddBottomBar(trashButton);
-
         split.Sidebar = toolbar;
         split.MinSidebarWidth = 256;
         split.SidebarWidthFraction = 0.22;
@@ -646,7 +632,7 @@ internal sealed class FileWindow
             "file:///" => "drive-harddisk-symbolic",
             "recent:///" => "document-open-recent-symbolic",
             "atomic-starred:///" => "starred-symbolic",
-            TrashUri => "user-trash-symbolic",
+            FileSystem.TrashUri => "user-trash-symbolic",
             "network:///" => "folder-remote-symbolic",
             _ => null
         };
