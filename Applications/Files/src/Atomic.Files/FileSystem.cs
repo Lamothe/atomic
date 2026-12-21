@@ -56,7 +56,8 @@ internal static class FileSystem
         info.GetFileType() is Gio.FileType.Directory or Gio.FileType.Mountable;
 
     public static bool IsHidden(Gio.FileInfo info) =>
-        info.GetAttributeBoolean("standard::is-hidden") || info.GetAttributeBoolean("standard::is-backup");
+        info.GetAttributeBoolean("standard::is-hidden") || info.GetAttributeBoolean("standard::is-backup") ||
+        info.GetName() is { } name && (name.StartsWith('.') || name.EndsWith('~'));
 
     public static long? CountDirectoryItems(Gio.File directory, bool showHidden, Gio.Cancellable cancellation)
     {
@@ -131,34 +132,7 @@ internal static class FileSystem
         Gio.File root, string query, bool showHidden, Gio.Cancellable cancellation)
     {
         var results = new List<Gio.FileInfo>();
-        var pending = new Queue<Gio.File>();
-        pending.Enqueue(root);
-        while (pending.TryDequeue(out var directory) && results.Count < 1000)
-        {
-            if (cancellation.IsCancelled())
-                break;
-            try
-            {
-                VisitChildren(directory, cancellation, (child, info) =>
-                {
-                    if (!showHidden && IsHidden(info))
-                        return true;
-                    if (info.GetDisplayName().Contains(query, StringComparison.CurrentCultureIgnoreCase))
-                    {
-                        SetFile(info, child);
-                        results.Add(info);
-                    }
-                    if (info.GetFileType() == Gio.FileType.Directory && !info.GetAttributeBoolean("standard::is-symlink"))
-                        pending.Enqueue(child);
-                    return results.Count < 1000;
-                });
-            }
-            catch (GLib.GException) when (!directory.Equal(root) && !cancellation.IsCancelled())
-            {
-                // A search can still return results from other directories.
-            }
-        }
-
+        FolderSearch.Crawl(root, query, new SearchFilters(FilenamesOnly: true), showHidden, cancellation, results.Add);
         return results;
     }
 
@@ -288,7 +262,7 @@ internal static class FileSystem
     private static string FormatClockTime(DateTime time, bool use24Hour) =>
         time.ToString(use24Hour ? "HH:mm" : "h:mm tt");
 
-    private static DateTime? GetModifiedTime(Gio.FileInfo info)
+    internal static DateTime? GetModifiedTime(Gio.FileInfo info)
     {
         const string attribute = "time::modified";
         var seconds = info.GetAttributeUint64(attribute);
@@ -320,7 +294,7 @@ internal static class FileSystem
     [DllImport("libc.so.6", EntryPoint = "free")]
     private static extern void Free(IntPtr pointer);
 
-    private static void SetFile(Gio.FileInfo info, Gio.File file) =>
+    internal static void SetFile(Gio.FileInfo info, Gio.File file) =>
         info.SetAttributeObject(FileAttribute, (GObject.Object)file);
 
     private static void Copy(Gio.File source, Gio.File destination, List<Gio.File> created)

@@ -20,6 +20,7 @@ internal sealed class BrowserTab
     private readonly Gtk.ColumnViewColumn sizeColumn;
     private readonly Adw.StatusPage status = Adw.StatusPage.New();
     private readonly Gtk.Spinner loading = Gtk.Spinner.New();
+    private readonly Gtk.Label loadingMessage = Gtk.Label.New(null);
     private readonly List<Gio.File> history = [];
     private Gtk.DirectoryList? directory;
     private Gio.Cancellable? mountCancellation;
@@ -70,7 +71,7 @@ internal sealed class BrowserTab
         var loadingBox = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
         loadingBox.Halign = loadingBox.Valign = Gtk.Align.Center;
         loadingBox.Append(loading);
-        loadingBox.Append(Gtk.Label.New("Loading…"));
+        loadingBox.Append(loadingMessage);
         view.AddNamed(loadingBox, "loading");
 
         sorted.OnItemsChanged += (_, _) => UpdateView();
@@ -90,6 +91,9 @@ internal sealed class BrowserTab
     public bool CanBack => historyIndex > 0;
     public bool CanForward => historyIndex >= 0 && historyIndex + 1 < history.Count;
     public string Query { get; private set; } = "";
+    public SearchFilters Filters { get; private set; }
+    public bool HasSearch => Query.Length > 0 || Filters.HasRestrictions;
+    public bool SearchInProgress => searchCancellation is not null;
     public bool IsVirtual => Location.GetUriScheme() is "recent" or "network" or "trash" or "atomic-starred";
     public uint Count => sorted.GetNItems();
 
@@ -151,8 +155,8 @@ internal sealed class BrowserTab
         visibility.Changed(Gtk.FilterChange.Different);
         if (Location.GetUriScheme() == "atomic-starred")
             ShowStarred();
-        else if (hiddenChanged && !IsVirtual && Query.Length > 0)
-            Search(Query);
+        else if (hiddenChanged && !IsVirtual && HasSearch)
+            Search(Query, Filters);
         else
             UpdateView();
     }
@@ -190,10 +194,11 @@ internal sealed class BrowserTab
         ordering.Changed(Gtk.SorterChange.Different);
     }
 
-    public async void Search(string query)
+    public async void Search(string query, SearchFilters filters)
     {
         var text = query.Trim();
         Query = text;
+        Filters = filters;
         searchCancellation?.Cancel();
         searchCancellation = null;
         // Virtual views already describe a collection. Filter the entries themselves.
@@ -203,12 +208,12 @@ internal sealed class BrowserTab
             {
                 var info = (Gio.FileInfo)item;
                 return (preferences.ShowHidden || !FileSystem.IsHidden(info)) &&
-                    (text.Length == 0 || info.GetDisplayName().Contains(text, StringComparison.CurrentCultureIgnoreCase));
+                    filters.Matches(info) && FolderSearch.NameMatches(info, text);
             });
             UpdateView();
             return;
         }
-        if (text.Length == 0)
+        if (!HasSearch)
         {
             filtered.Model = (Gio.ListModel?)directory ?? empty;
             UpdateView();
@@ -219,16 +224,23 @@ internal sealed class BrowserTab
         searchCancellation = cancellation;
         var location = Location;
         var hidden = preferences.ShowHidden;
-        SetLoading();
+        var entries = Gio.ListStore.New(Gio.FileInfo.GetGType());
+        SetLoading("Searching…");
+        filtered.Model = entries;
+        owner.UpdateSelection(this);
         try
         {
-            var results = await Task.Run(() => FileSystem.Search(location, text, hidden, cancellation));
+            await FolderSearch.Read(location, text, filters, hidden, cancellation, batch =>
+            {
+                if (searchCancellation == cancellation && !cancellation.IsCancelled())
+                    entries.Splice(entries.GetNItems(), 0, batch, (uint)batch.Length);
+                else
+                    foreach (var info in batch)
+                        info.Dispose();
+            });
             if (searchCancellation != cancellation || cancellation.IsCancelled())
                 return;
             searchCancellation = null;
-            var entries = Gio.ListStore.New(Gio.FileInfo.GetGType());
-            entries.Splice(0, 0, results.ToArray(), (uint)results.Count);
-            filtered.Model = entries;
             UpdateView();
         }
         catch (Exception error) when (error is GLib.GException or IOException)
@@ -236,7 +248,10 @@ internal sealed class BrowserTab
             if (searchCancellation == cancellation && !cancellation.IsCancelled())
             {
                 searchCancellation = null;
-                SetStatus("Search failed", error.Message, "dialog-error-symbolic");
+                if (Count == 0)
+                    SetStatus("Search failed", error.Message, "dialog-error-symbolic");
+                else
+                    UpdateView();
             }
         }
         finally
@@ -249,6 +264,7 @@ internal sealed class BrowserTab
     {
         Detach();
         Query = "";
+        Filters = new SearchFilters(FilenamesOnly: Filters.FilenamesOnly);
         searchResults = null;
         visibility.SetFilterFunc(item => preferences.ShowHidden || !FileSystem.IsHidden((Gio.FileInfo)item));
         selection.UnselectAll();
@@ -365,8 +381,9 @@ internal sealed class BrowserTab
             owner.OpenEntry(this, entry);
     }
 
-    private void SetLoading()
+    private void SetLoading(string message = "Loading…")
     {
+        loadingMessage.SetText(message);
         loading.Start();
         view.VisibleChildName = "loading";
     }
@@ -383,9 +400,9 @@ internal sealed class BrowserTab
 
     private void UpdateView()
     {
-        if (mountCancellation is not null || searchCancellation is not null)
+        if (mountCancellation is not null || searchCancellation is not null && Count == 0)
             return;
-        if (directory is { } source && Query.Length == 0)
+        if (directory is { } source && !HasSearch)
         {
             if (source.IsLoading() && Count == 0)
                 return;
@@ -397,8 +414,8 @@ internal sealed class BrowserTab
         }
         if (Count == 0)
         {
-            SetStatus(Query.Length > 0 ? "No Results Found" : "Folder is Empty",
-                null, Query.Length > 0 ? "edit-find-symbolic" : "folder-symbolic");
+            SetStatus(HasSearch ? "No Results Found" : "Folder is Empty",
+                null, HasSearch ? "edit-find-symbolic" : "folder-symbolic");
             return;
         }
         loading.Stop();
@@ -521,7 +538,7 @@ internal sealed class BrowserTab
             }
 
             label.SetText(entry.GetDisplayName());
-            var match = Query.Length > 0 ? FileSystem.FileOf(entry) : null;
+            var match = HasSearch ? FileSystem.FileOf(entry) : null;
             widget.TooltipText = match?.GetParseName() ?? entry.GetDisplayName();
             if (text?.GetLastChild() is Gtk.Label folder)
             {

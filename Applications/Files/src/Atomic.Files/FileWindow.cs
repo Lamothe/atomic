@@ -17,6 +17,7 @@ internal sealed class FileWindow
     private readonly Gtk.Stack path = Gtk.Stack.New();
     private readonly Gtk.Entry address = Gtk.Entry.New();
     private readonly Gtk.SearchEntry search = Gtk.SearchEntry.New();
+    private readonly FindFiltersPopover findFilters;
     private readonly Gtk.Entry server = Gtk.Entry.New();
     private readonly Gtk.Box networkBar = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
     private readonly Adw.ToastOverlay toasts = Adw.ToastOverlay.New();
@@ -52,6 +53,7 @@ internal sealed class FileWindow
         }
 
         tree = new FolderTree(preferences, location => Navigate(location), CopyDropped, Disconnect, ShowTreeContext);
+        findFilters = new FindFiltersPopover(ApplyFindFilters);
         back = Widgets.IconButton("go-previous-symbolic", "Back", () => Active?.Step(-1));
         forward = Widgets.IconButton("go-next-symbolic", "Forward", () => Active?.Step(1));
         viewButton = Widgets.IconButton("view-list-symbolic", "List View", ToggleView);
@@ -165,6 +167,7 @@ internal sealed class FileWindow
         var editable = !tab.IsVirtual;
         var label = count switch
         {
+            0 when tab.SearchInProgress => tab.Count == 0 ? "Searching…" : $"{tab.Count:N0} matches · Searching…",
             0 => tab.Count == 1 ? "1 item" : $"{tab.Count:N0} items",
             1 => $"“{entries[0].GetDisplayName()}” selected",
             _ => $"{count:N0} items selected"
@@ -341,8 +344,9 @@ internal sealed class FileWindow
         path.AddNamed(address, "address");
         search.OnSearchStarted += (_, _) =>
         {
-            if (path.VisibleChildName == "path" && Active is not null)
+            if (path.VisibleChildName == "path" && Active is { } tab)
             {
+                findFilters.SetFilters(tab.Filters);
                 path.VisibleChildName = "search";
                 search.GrabFocus();
                 search.SetPosition(-1);
@@ -351,8 +355,25 @@ internal sealed class FileWindow
         search.OnSearchChanged += (_, _) => FindMatches();
         search.OnActivate += (_, _) => FindMatches();
         search.OnStopSearch += (_, _) => StopSearch();
-        path.AddNamed(search, "search");
+        var findBar = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        search.Hexpand = true;
+        findBar.Append(search);
+        findBar.Append(findFilters.Button);
+        path.AddNamed(findBar, "search");
         search.SetKeyCaptureWidget(split);
+        var escape = Gdk.Functions.KeyvalFromName("Escape");
+        var findKeys = Gtk.EventControllerKey.New();
+        findKeys.PropagationPhase = Gtk.PropagationPhase.Capture;
+        findKeys.OnKeyPressed += (_, args) =>
+        {
+            if (args.Keyval != escape || path.VisibleChildName != "search" || findFilters.IsOpen ||
+                contextMenu is not null || Window.GetVisibleDialog() is not null ||
+                Window.GetFocus()?.GetAncestor(Gtk.Popover.GetGType()) is not null)
+                return false;
+            StopSearch();
+            return true;
+        };
+        Window.AddController(findKeys);
         path.Hexpand = true;
         header.TitleWidget = path;
 
@@ -385,7 +406,7 @@ internal sealed class FileWindow
             if (args.Pspec.GetName() != "selected-page" || Active is not { } tab)
                 return;
             LocationChanged(tab);
-            if (tab.Query.Length > 0)
+            if (tab.HasSearch)
                 ShowSearch();
         };
         tabs.OnPageDetached += (_, args) =>
@@ -715,7 +736,10 @@ internal sealed class FileWindow
         if (Active is not { } tab)
             return;
         if (path.VisibleChildName != "search")
+        {
             search.SetText(tab.Query);
+            findFilters.SetFilters(tab.Filters);
+        }
         path.VisibleChildName = "search";
         search.GrabFocus();
     }
@@ -726,8 +750,10 @@ internal sealed class FileWindow
             return;
         var query = search.GetText().Trim();
         if (query != tab.Query)
-            tab.Search(query);
+            tab.Search(query, tab.Filters);
     }
+
+    private void ApplyFindFilters(SearchFilters filters) => Active?.Search(search.GetText(), filters);
 
     private void StopSearch()
     {
@@ -735,7 +761,8 @@ internal sealed class FileWindow
             return;
         path.VisibleChildName = "path";
         search.SetText("");
-        Active?.Search("");
+        if (Active is { } tab)
+            tab.Search("", new SearchFilters(FilenamesOnly: tab.Filters.FilenamesOnly));
     }
 
     private void OpenAddress(string input, bool serverOnly)
