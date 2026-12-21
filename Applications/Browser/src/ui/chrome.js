@@ -6,6 +6,8 @@ const icons = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   left: '<path d="M20 12H4m6-6-6 6 6 6"/>',
   right: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2 6m2-12v6h-6"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>',
   zoom: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5M8 10.5h5m-2.5-2.5v5"/>',
@@ -445,11 +447,26 @@ function setSection(next) {
   if (section === 'vault') void loadAccounts();
 }
 
+function drawFind(find) {
+  $('find-bar').hidden = !find;
+  const input = $('find-query');
+  if (!find) input.value = '';
+  const matches = find?.query === input.value ? find.matches : null;
+  let label = '';
+  if (matches === 0) label = 'No matches';
+  if (matches > 0) label = find.ordinal ? `${find.ordinal} of ${matches}` : `${matches} matches`;
+  const count = $('find-count');
+  if (count.textContent !== label) count.textContent = label;
+  $('find-previous').disabled = !matches;
+  $('find-next').disabled = !matches;
+}
+
 function render(next) {
   if (!next) return;
   $('bookmark-sync-status').textContent = next.bookmarkSyncStatus;
   const previous = state;
   state = next;
+  drawFind(next.find);
   document.body.classList.toggle('page-fullscreen', next.pageFullscreen);
   const active = next.tabs.find(tab => tab.id === next.active);
   const address = $('address');
@@ -523,6 +540,19 @@ for (const [id, action] of Object.entries({
   refresh: 'refresh', 'try-again': 'refresh', 'shield-toggle': 'shield:toggle',
   'google-passwords': 'password:google', 'site-appearance': 'appearance:toggle', zoom: 'zoom:menu'
 })) $(id).addEventListener('click', () => send(action));
+
+$('find-query').addEventListener('input', event => {
+  drawFind(state?.find);
+  void send('find:query', event.target.value);
+});
+$('find-query').addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  event.preventDefault();
+  void send('find:step', event.shiftKey ? -1 : 1);
+});
+$('find-previous').addEventListener('click', () => send('find:step', -1));
+$('find-next').addEventListener('click', () => send('find:step', 1));
+$('find-close').addEventListener('click', () => send('find:close'));
 
 $('bookmark').addEventListener('click', async () => {
   const saved = await send('bookmark');
@@ -690,6 +720,11 @@ window.addEventListener('keydown', event => {
   if (event.key === 'Escape' && state?.panel && !$('site-rule-editor').open) void send('panel', '');
 });
 window.atomic.onState(render);
+window.atomic.onFocusFind(() => requestAnimationFrame(() => {
+  const input = $('find-query');
+  input.focus();
+  input.select();
+}));
 window.atomic.onFocusAddress(target => {
   requestAnimationFrame(() => {
     const input = target === 'start' && !$('home').hidden ? $('start-search') : $('address');

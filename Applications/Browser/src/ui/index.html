@@ -33,6 +33,15 @@
       </div>
     </div>
   </header>
+  <div id="find-bar" class="find-bar" role="search" aria-label="Find in page" hidden>
+    <div class="find-field">
+      <input id="find-query" type="text" aria-label="Find in page" placeholder="Find in page" maxlength="2048" autocomplete="off" spellcheck="false">
+      <span id="find-count" role="status"></span>
+    </div>
+    <button id="find-previous" class="icon-button" type="button" data-icon="up" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled></button>
+    <button id="find-next" class="icon-button" type="button" data-icon="down" aria-label="Next match" title="Next match (Enter)" disabled></button>
+    <button id="find-close" class="icon-button" type="button" data-icon="close" aria-label="Close find" title="Close find (Esc)"></button>
+  </div>
   <div id="toast" role="status" hidden></div>
   <main>
     <section id="home" class="home" aria-label="New tab" hidden>

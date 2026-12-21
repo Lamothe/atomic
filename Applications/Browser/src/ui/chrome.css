@@ -81,6 +81,19 @@ p { line-height: 1.6; color: var(--muted); }
 .address .icon-button { height: 27px; width: 27px; }
 .address .icon-button.active { color: var(--accent); }
 .address .icon-button.active svg { fill: currentColor; }
+.find-bar {
+  height: 46px; display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+  padding: 0 13px; background: var(--bar); border-bottom: 1px solid var(--border);
+}
+.find-field {
+  display: flex; align-items: center; gap: 8px; width: 280px; min-width: 0; height: 33px;
+  padding: 0 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--input);
+}
+.find-field:focus-within { border-color: var(--focus); }
+.find-field input { flex: 1; min-width: 0; background: transparent; color: var(--text); outline: none; }
+#find-count { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.find-bar .icon-button { flex: none; padding: 0; }
+.find-bar:not([hidden]) ~ main { min-height: 0; }
 main { min-height: calc(100vh - 102px); }
 .home {
   height: calc(100vh - 102px); display: flex; flex-direction: column; overflow: clip;

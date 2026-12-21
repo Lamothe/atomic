@@ -151,6 +151,9 @@ async function command(action, data) {
     case 'back': return browser.history(-1);
     case 'forward': return browser.history(1);
     case 'refresh': return browser.refresh();
+    case 'find:query': return browser.findText(data);
+    case 'find:step': return browser.stepFind(data);
+    case 'find:close': return browser.closeFind();
     case 'zoom:menu': return browser.zoomMenu();
     case 'panel':
       if (['', 'shield', 'settings', 'passwords'].includes(data)) browser.setPanel(data);

@@ -16,6 +16,7 @@ const suiteWindowChrome = path.join(__dirname, '..', '..', 'Shared', 'WindowChro
 const preparedWindowChrome = path.join(__dirname, '..', 'resources', 'WindowChrome', 'window.mjs');
 const { createAppWindow } = require(existsSync(suiteWindowChrome) ? suiteWindowChrome : preparedWindowChrome);
 const toolbarHeight = 102;
+const findBarHeight = 46;
 const zoomPercents = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false };
 const knownPermissions = new Map([
@@ -37,6 +38,7 @@ class Browser {
     this.nextId = 1;
     this.active = null;
     this.fullscreenTab = null;
+    this.pageFind = null;
     this.panel = '';
     this.closed = false;
     this.window = createAppWindow({
@@ -165,6 +167,7 @@ class Browser {
 
     contents.on('did-start-navigation', event => {
       if (!event.isMainFrame || event.isSameDocument || tab.preparingHome) return;
+      this.clearFind(tab);
       tab.pending = event.url;
       tab.passwordForm = null;
       tab.error = '';
@@ -202,6 +205,13 @@ class Browser {
       this.watchLogin(tab);
     });
     contents.on('did-start-loading', () => this.schedulePublish());
+    contents.on('found-in-page', (_, result) => {
+      const find = this.pageFind;
+      if (find?.tab !== tab || find.request !== result.requestId) return;
+      if (result.matches >= 0) find.matches = result.matches;
+      if (result.activeMatchOrdinal >= 0) find.ordinal = result.activeMatchOrdinal;
+      if (result.finalUpdate) this.publish();
+    });
     contents.on('did-stop-loading', () => {
       if (!tab.home && !tab.pending && !tab.appearanceLoad) view.setBackgroundColor('#ffffff');
       this.publish();
@@ -235,6 +245,7 @@ class Browser {
       if (main && errorCode !== -3 && !tab.preparingHome) this.fail(tab, url, description);
     });
     contents.on('render-process-gone', () => {
+      this.clearFind(tab);
       if (this.fullscreenTab === tab) {
         this.fullscreenTab = null;
         this.window.setFullScreen(false);
@@ -280,6 +291,7 @@ class Browser {
   }
 
   fail(tab, url, description) {
+    this.clearFind(tab);
     tab.home = false;
     tab.pending = '';
     tab.failedUrl = url;
@@ -318,6 +330,7 @@ class Browser {
   select(id) {
     const tab = this.tabs.get(id);
     if (!tab) return;
+    if (this.active !== tab) this.clearFind(this.active);
     if (this.fullscreenTab && this.fullscreenTab !== tab) this.exitPageFullscreen();
     this.active = tab;
     this.panel = '';
@@ -341,6 +354,7 @@ class Browser {
       }
     }
     const ids = [...this.tabs.keys()];
+    this.clearFind(tab);
     this.tabs.delete(id);
     this.byContents.delete(tab.contents.id);
     this.window.contentView.removeChildView(tab.view);
@@ -375,9 +389,63 @@ class Browser {
     if (direction > 0 && history.canGoForward()) history.goForward();
   }
 
+  openFind() {
+    const tab = this.active;
+    if (!tab || tab.home || tab.error || tab.pending || this.panel) return;
+    if (!this.pageFind) {
+      this.pageFind = { tab, query: '', matches: null, ordinal: 0, request: null };
+      this.publish();
+    }
+    const chrome = this.window.webContents;
+    chrome.focus();
+    chrome.send('chrome:focus-find');
+  }
+
+  findText(query) {
+    const find = this.pageFind;
+    if (!find || typeof query !== 'string' || query.length > 2048 || query === find.query) return;
+    find.query = query;
+    find.matches = null;
+    find.ordinal = 0;
+    const { contents } = find.tab;
+    if (query) {
+      find.request = contents.findInPage(query, { findNext: true });
+    } else {
+      find.request = null;
+      contents.stopFindInPage('clearSelection');
+    }
+    this.publish();
+  }
+
+  stepFind(direction) {
+    const find = this.pageFind;
+    if (!find?.matches || (direction !== -1 && direction !== 1)) return;
+    find.request = find.tab.contents.findInPage(find.query, { findNext: false, forward: direction === 1 });
+  }
+
+  clearFind(tab) {
+    const find = this.pageFind;
+    if (!find || find.tab !== tab) return false;
+    this.pageFind = null;
+    if (find.request !== null && !tab.contents.isDestroyed() && !tab.contents.isCrashed()) {
+      tab.contents.stopFindInPage('clearSelection');
+    }
+    return true;
+  }
+
+  closeFind() {
+    const tab = this.active;
+    if (!this.clearFind(tab)) return;
+    this.publish();
+    tab.contents.focus();
+  }
+
   setPanel(panel) {
     this.panel = this.panel === panel ? '' : panel;
-    if (this.panel && this.fullscreenTab) this.exitPageFullscreen();
+    if (this.panel) {
+      this.clearFind(this.active);
+      if (this.fullscreenTab) this.exitPageFullscreen();
+    }
     this.publish();
     if (this.panel) this.window.webContents.focus();
     else if (!this.active.home && !this.active.error) this.active.contents.focus();
@@ -397,6 +465,7 @@ class Browser {
 
   state() {
     const tab = this.active;
+    const find = this.pageFind;
     const url = this.addressOf(tab);
     const history = tab?.contents.navigationHistory;
     const zoomSite = this.zoomSite(tab);
@@ -406,6 +475,7 @@ class Browser {
       tabs: [...this.tabs.values()].map(item => this.summarize(item)),
       home: tab?.home, error: tab?.error, panel: this.panel,
       pageFullscreen: Boolean(tab && tab === this.fullscreenTab && !this.panel),
+      find: find && { query: find.query, matches: find.matches, ordinal: find.ordinal },
       back: history?.canGoBack(), forward: history?.canGoForward(),
       site: siteKey(url), blocking: this.blocker.enabled(url), blocked: tab?.blocked || 0,
       bookmarked: this.bookmarks.has(url),
@@ -431,7 +501,7 @@ class Browser {
     for (const tab of this.tabs.values()) {
       const show = tab === this.active && !tab.home && !tab.error && !tab.appearanceLoad && !this.panel;
       if (show) {
-        const y = tab === this.fullscreenTab ? 0 : toolbarHeight;
+        const y = (tab === this.fullscreenTab ? 0 : toolbarHeight) + (this.pageFind?.tab === tab ? findBarHeight : 0);
         tab.view.setBounds({ x: 0, y, width, height: Math.max(0, height - y) });
       }
       tab.view.setVisible(show);
@@ -469,13 +539,17 @@ class Browser {
           this.window.webContents.focus();
           this.window.webContents.send('chrome:focus-address', 'address');
         },
+        f: () => this.openFind(),
         t: () => this.addTab(),
         w: () => this.closeTab(this.active.id),
         r: () => this.refresh(),
         ',': () => this.setPanel('settings')
       };
       let action = command && !input.alt && !input.shift ? shortcuts[key] : null;
-      if (key === 'escape' && this.fullscreenTab?.contents === contents) action = () => this.exitPageFullscreen();
+      if (key === 'escape') {
+        if (this.pageFind) action = () => this.closeFind();
+        else if (this.fullscreenTab?.contents === contents) action = () => this.exitPageFullscreen();
+      }
       if (command && !input.alt) {
         if (['+', '=', 'add'].includes(key) || input.code === 'NumpadAdd') action = () => this.zoom(1);
         if (['-', 'subtract'].includes(key) || input.code === 'NumpadSubtract') action = () => this.zoom(-1);
