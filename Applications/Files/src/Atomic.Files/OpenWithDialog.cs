@@ -115,8 +115,6 @@ internal static class OpenWithDialog
 
     private static Gtk.Overlay WithResizeGrip(Gtk.Window dialog, Gtk.Widget content)
     {
-        // ATOMIC centers transient windows at the size requested by their client.
-        // It does not act on interactive xdg_toplevel resize requests.
         var overlay = Gtk.Overlay.New();
         overlay.Child = content;
         var grip = Gtk.Image.NewFromIconName("list-drag-handle-symbolic");
@@ -127,22 +125,19 @@ internal static class OpenWithDialog
         grip.SetCursorFromName("se-resize");
         overlay.AddOverlay(grip);
 
-        var drag = Gtk.GestureDrag.New();
-        drag.OnDragEnd += (_, args) =>
+        var press = Gtk.GestureClick.New();
+        press.Button = 1;
+        press.OnPressed += (_, _) =>
         {
-            if (dialog.GetSurface() is not { } surface)
+            var input = press.GetCurrentEvent();
+            if (dialog.GetSurface() is not { } surface || press.GetCurrentEventDevice() is not { } device ||
+                input is null || !input.GetPosition(out var x, out var y))
                 return;
 
-            var display = dialog.GetDisplay();
-            var monitor = display.GetMonitorAtSurface(surface) ?? display.GetMonitors().GetObject(0) as Gdk.Monitor;
-            if (monitor is null)
-                return;
-            dialog.GetDefaultSize(out var width, out var height);
-            monitor.GetGeometry(out var area);
-            dialog.SetDefaultSize(Math.Clamp(width + (int)args.OffsetX, 320, Math.Max(320, area.Width - 48)),
-                Math.Clamp(height + (int)args.OffsetY, 220, Math.Max(220, area.Height - 80)));
+            Gdk.Internal.Toplevel.BeginResize(surface.Handle.DangerousGetHandle(), Gdk.SurfaceEdge.SouthEast,
+                device.Handle.DangerousGetHandle(), (int)press.GetCurrentButton(), x, y, input.GetTime());
         };
-        grip.AddController(drag);
+        grip.AddController(press);
         return overlay;
     }
 }
