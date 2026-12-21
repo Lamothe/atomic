@@ -180,7 +180,7 @@ async function command(action, data) {
     case 'bookmarks:open-tab': {
       const url = browser.bookmarks.get(data)?.url;
       if (!url) throw new Error('That bookmark could not be found.');
-      return browser.addTab(url, { activate: false }).id;
+      return browser.addTab(url, { activate: false, homeInHistory: true }).id;
     }
     case 'bookmarks:folder': {
       const id = browser.bookmarks.createFolder(data?.parentId, data?.name);

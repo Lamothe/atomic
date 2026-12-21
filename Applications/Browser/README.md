@@ -46,7 +46,7 @@ Bundled definitions live in [site-styles.json](resources/styles/site-styles.json
 
 Use the address-bar star to save the current page. Open a new tab to find bookmarks under the search box. When you visit a bookmarked site, ATOMIC can save its icon for the bookmark tile. Opening a folder replaces the displayed links with that folder's contents. Use the folder path to return to a parent folder.
 
-Middle-click a bookmark to open it in a background tab, or right-click and choose **Open in new tab**. The context menu also offers **Edit** and **Delete**.
+Middle-click a bookmark to open it in a background tab, or right-click and choose **Open in new tab**. In the new tab, **Back** returns to the home page and **Forward** revisits the bookmark. The context menu also offers **Edit** and **Delete**.
 
 Drag a bookmark or folder between tiles to reorder it. Drop it onto the center of a folder tile to move it inside, or onto a folder in the path above the grid to move it back up. Choose **New folder** to create a folder. Use the pencil next to a tile's title to rename or delete it, or to change a bookmark's web address.
 

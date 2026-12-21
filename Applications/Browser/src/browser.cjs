@@ -10,6 +10,7 @@ const { findSiteStyle, globalSiteStyles, siteStyleEnabled, siteScripts } = requi
 
 const chromeOrigin = 'atomic://ui';
 const chromeUrl = chromeOrigin + '/index.html';
+const homeHistoryUrl = 'about:blank#atomic-home';
 const loadingBackground = '#151515';
 const suiteWindowChrome = path.join(__dirname, '..', '..', 'Shared', 'WindowChrome', 'window.mjs');
 const preparedWindowChrome = path.join(__dirname, '..', 'resources', 'WindowChrome', 'window.mjs');
@@ -123,7 +124,7 @@ class Browser {
     return ['GET', 'HEAD'].includes(details.method);
   }
 
-  addTab(url, { aiOrigin = '', profile = this.profile, activate = true } = {}) {
+  addTab(url, { aiOrigin = '', profile = this.profile, activate = true, homeInHistory = false } = {}) {
     if (this.tabs.size >= 40) throw new Error('Close a tab before opening another.');
     const view = new WebContentsView({
       webPreferences: { ...webPreferences, session: profile }
@@ -136,7 +137,7 @@ class Browser {
     const deferredUrl = !foreground && !aiOrigin ? url : undefined;
     const tab = {
       id: this.nextId++, view, contents, aiOrigin, home: !url,
-      deferredUrl, pending: '', blocked: 0, error: '', title: ''
+      deferredUrl, pending: '', blocked: 0, error: '', title: '', preparingHome: homeInHistory
     };
     this.tabs.set(tab.id, tab);
     this.byContents.set(contents.id, tab);
@@ -163,7 +164,7 @@ class Browser {
     });
 
     contents.on('did-start-navigation', event => {
-      if (!event.isMainFrame || event.isSameDocument) return;
+      if (!event.isMainFrame || event.isSameDocument || tab.preparingHome) return;
       tab.pending = event.url;
       tab.passwordForm = null;
       tab.error = '';
@@ -173,8 +174,9 @@ class Browser {
     contents.on('did-redirect-navigation', event => {
       if (event.isMainFrame) tab.pending = event.url;
     });
-    contents.on('did-navigate', () => {
-      tab.home = false;
+    contents.on('did-navigate', (_, url) => {
+      if (tab.preparingHome) return;
+      tab.home = url === homeHistoryUrl;
       tab.pending = '';
       tab.error = '';
       tab.title = '';
@@ -187,6 +189,10 @@ class Browser {
       view.setBackgroundColor(loadingBackground);
       this.applyZoom(tab);
       this.publish();
+      if (tab.home && this.active === tab && !this.panel) {
+        this.window.webContents.focus();
+        this.window.webContents.send('chrome:focus-address', 'start');
+      }
     });
     contents.on('did-navigate-in-page', (_, _url, isMainFrame) => {
       if (!isMainFrame) return;
@@ -226,7 +232,7 @@ class Browser {
       this.watchLogin(tab);
     });
     contents.on('did-fail-load', (_, errorCode, description, url, main) => {
-      if (main && errorCode !== -3) this.fail(tab, url, description);
+      if (main && errorCode !== -3 && !tab.preparingHome) this.fail(tab, url, description);
     });
     contents.on('render-process-gone', () => {
       if (this.fullscreenTab === tab) {
@@ -238,6 +244,7 @@ class Browser {
       this.publish();
     });
     contents.on('dom-ready', () => {
+      if (tab.home || tab.preparingHome) return;
       tab.ranSiteScripts = new Set();
       this.applyBlockingStyles(tab);
       this.applySiteScripts(tab);
@@ -266,6 +273,13 @@ class Browser {
       if (items.length) Menu.buildFromTemplate(items).popup({ window: this.window });
     });
 
+    if (homeInHistory) {
+      // The chrome renders Home. This blank document gives it a native history entry.
+      tab.homeReady = contents.loadURL(homeHistoryUrl).catch(() => {}).finally(() => {
+        tab.preparingHome = false;
+        tab.homeReady = null;
+      });
+    }
     if (foreground) this.select(tab.id);
     else this.publish();
     if (url && !deferredUrl) void this.navigate(tab, url);
@@ -289,6 +303,8 @@ class Browser {
     tab.error = '';
     this.publish();
     try {
+      if (tab.homeReady) await tab.homeReady;
+      if (tab.contents.isDestroyed()) return;
       await tab.contents.loadURL(url.href);
     } catch (error) {
       if (!tab.contents.isDestroyed() && error.code !== 'ERR_ABORTED' && !tab.error) {
@@ -352,7 +368,6 @@ class Browser {
   history(direction) {
     const tab = this.active;
     if (this.panel) return this.setPanel('');
-    if (tab.home) return;
     const history = tab.contents.navigationHistory;
     if (direction < 0 && history.canGoBack()) history.goBack();
     if (direction > 0 && history.canGoForward()) history.goForward();
@@ -373,7 +388,7 @@ class Browser {
 
   summarize(tab) {
     return {
-      id: tab.id, url: this.addressOf(tab), title: tab.title || (tab.home ? 'New tab' : webUrl(this.addressOf(tab))?.hostname || 'Page'),
+      id: tab.id, url: this.addressOf(tab), title: tab.home ? 'New tab' : tab.title || webUrl(this.addressOf(tab))?.hostname || 'Page',
       loading: tab.contents.isLoading(), error: tab.error || '', ai: Boolean(tab.aiOrigin)
     };
   }
