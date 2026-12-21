@@ -24,7 +24,7 @@ internal static class FileApps
         return await completion.Task;
     }
 
-    public static Gio.AppInfo[] ForType(string type)
+    public static (Gio.AppInfo[] Apps, Gio.AppInfo? DefaultApp) ForType(string type)
     {
         var choices = new List<Gio.AppInfo>();
         var preferred = Gio.AppInfoHelper.GetDefaultForType(type, mustSupportUris: false);
@@ -48,7 +48,7 @@ internal static class FileApps
         }
 
         var sorted = choices.OrderBy(app => app.GetDisplayName(), StringComparer.CurrentCultureIgnoreCase);
-        return (preferred is not null ? sorted.Prepend(preferred) : sorted).ToArray();
+        return ((preferred is not null ? sorted.Prepend(preferred) : sorted).ToArray(), preferred);
     }
 
     public static void Launch(Gio.AppInfo app, Gio.File file, Gio.AppLaunchContext context)

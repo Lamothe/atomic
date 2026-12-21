@@ -844,20 +844,32 @@ internal sealed class FileWindow
 
             using var info = await Task.Run(() => location.QueryInfo("standard::display-name,standard::content-type",
                 Gio.FileQueryInfoFlags.None, null));
-            var choices = info.GetContentType() is { } type ? FileApps.ForType(type) : [];
+            if (closed)
+                return;
+
+            var type = info.GetContentType();
+            var (choices, defaultApp) = type is not null ? FileApps.ForType(type) : ([], null);
             try
             {
-                if (closed)
-                    return;
-                if (choices.Length == 0)
+                if (type is null || choices.Length == 0)
                 {
                     var launcher = Gtk.FileLauncher.New(location);
                     launcher.AlwaysAsk = true;
                     await launcher.LaunchAsync(Window);
                 }
-                else if (await OpenWithDialog.Choose(Window, info.GetDisplayName(), choices) is { } app && !closed)
+                else if (await OpenWithDialog.Choose(Window, info.GetDisplayName(), choices, defaultApp) is { } choice && !closed)
                 {
-                    FileApps.Launch(app, location, context);
+                    if (choice.SetAsDefault)
+                    {
+                        var appName = choice.App.GetDisplayName();
+                        if (!choice.App.SetAsDefaultForType(type))
+                            throw new IOException($"Could not set {appName} as the default application.");
+                        Notify($"{appName} is now the default for {Gio.Functions.ContentTypeGetDescription(type)} files.");
+                    }
+                    else
+                    {
+                        FileApps.Launch(choice.App, location, context);
+                    }
                 }
             }
             finally
