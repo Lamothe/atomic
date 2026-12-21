@@ -133,7 +133,6 @@ internal static class FileSystem
         var results = new List<Gio.FileInfo>();
         var pending = new Queue<Gio.File>();
         pending.Enqueue(root);
-        var recursive = root.IsNative();
         while (pending.TryDequeue(out var directory) && results.Count < 1000)
         {
             if (cancellation.IsCancelled())
@@ -149,7 +148,7 @@ internal static class FileSystem
                         SetFile(info, child);
                         results.Add(info);
                     }
-                    if (recursive && info.GetFileType() == Gio.FileType.Directory && !info.GetAttributeBoolean("standard::is-symlink"))
+                    if (info.GetFileType() == Gio.FileType.Directory && !info.GetAttributeBoolean("standard::is-symlink"))
                         pending.Enqueue(child);
                     return results.Count < 1000;
                 });

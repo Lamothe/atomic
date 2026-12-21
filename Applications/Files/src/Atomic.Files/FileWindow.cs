@@ -32,7 +32,6 @@ internal sealed class FileWindow
     private bool? iconSizeMenuForList;
     private readonly FileClipboard clipboard;
     private Gtk.PopoverMenu? contextMenu;
-    private bool updatingSearch;
     private bool closed;
     private bool mutating;
 
@@ -143,8 +142,11 @@ internal sealed class FileWindow
             return;
 
         var location = tab.Location;
-        Window.Title = $"{FileSystem.Label(location)} — ATOMIC Files";
+        var name = FileSystem.Label(location);
+        Window.Title = $"{name} — ATOMIC Files";
         path.VisibleChildName = "path";
+        search.SetText("");
+        search.PlaceholderText = $"Find in {name}";
         UpdateBreadcrumbs(location);
         back.Sensitive = tab.CanBack;
         forward.Sensitive = tab.CanForward;
@@ -292,7 +294,6 @@ internal sealed class FileWindow
         var header = Adw.HeaderBar.New();
         header.ShowEndTitleButtons = false;
         header.TitleWidget = Adw.WindowTitle.New("ATOMIC Files", "");
-        header.PackStart(Widgets.IconButton("edit-find-symbolic", "Search Files", ShowSearch));
 
         mainMenu.IconName = "open-menu-symbolic";
         mainMenu.TooltipText = "Main Menu";
@@ -338,18 +339,20 @@ internal sealed class FileWindow
                 OpenAddress(text, serverOnly: false);
         };
         path.AddNamed(address, "address");
-        search.PlaceholderText = "Search this folder";
-        search.OnSearchChanged += (_, _) =>
+        search.OnSearchStarted += (_, _) =>
         {
-            if (!updatingSearch && path.VisibleChildName == "search")
-                Active?.Search(search.GetText());
+            if (path.VisibleChildName == "path" && Active is not null)
+            {
+                path.VisibleChildName = "search";
+                search.GrabFocus();
+                search.SetPosition(-1);
+            }
         };
-        search.OnStopSearch += (_, _) =>
-        {
-            Active?.Search("");
-            path.VisibleChildName = "path";
-        };
+        search.OnSearchChanged += (_, _) => FindMatches();
+        search.OnActivate += (_, _) => FindMatches();
+        search.OnStopSearch += (_, _) => StopSearch();
         path.AddNamed(search, "search");
+        search.SetKeyCaptureWidget(split);
         path.Hexpand = true;
         header.TitleWidget = path;
 
@@ -365,6 +368,13 @@ internal sealed class FileWindow
         header.PackEnd(menu);
         header.PackEnd(viewButton);
         header.PackEnd(Widgets.IconButton("tab-new-symbolic", "New Tab", () => NewTab(Active?.Location ?? FileSystem.Home)));
+        header.PackEnd(Widgets.IconButton("edit-find-symbolic", "Find Files (Ctrl+F)", () =>
+        {
+            if (path.VisibleChildName == "search")
+                StopSearch();
+            else
+                ShowSearch();
+        }));
         toolbar.AddTopBar(header);
 
         var tabBar = Adw.TabBar.New();
@@ -704,11 +714,28 @@ internal sealed class FileWindow
     {
         if (Active is not { } tab)
             return;
-        updatingSearch = true;
+        if (path.VisibleChildName != "search")
+            search.SetText(tab.Query);
         path.VisibleChildName = "search";
-        search.SetText(tab.Query);
-        updatingSearch = false;
         search.GrabFocus();
+    }
+
+    private void FindMatches()
+    {
+        if (path.VisibleChildName != "search" || Active is not { } tab)
+            return;
+        var query = search.GetText().Trim();
+        if (query != tab.Query)
+            tab.Search(query);
+    }
+
+    private void StopSearch()
+    {
+        if (path.VisibleChildName != "search")
+            return;
+        path.VisibleChildName = "path";
+        search.SetText("");
+        Active?.Search("");
     }
 
     private void OpenAddress(string input, bool serverOnly)

@@ -142,7 +142,8 @@ internal sealed class BrowserTab
             listIconSize = listSize;
             nameColumn.Factory = EntryFactory(gridMode: false, listSize);
         }
-        if (countHiddenItems != preferences.ShowHidden)
+        var hiddenChanged = countHiddenItems != preferences.ShowHidden;
+        if (hiddenChanged)
         {
             countHiddenItems = preferences.ShowHidden;
             sizeColumn.Factory = SizeFactory();
@@ -150,6 +151,8 @@ internal sealed class BrowserTab
         visibility.Changed(Gtk.FilterChange.Different);
         if (Location.GetUriScheme() == "atomic-starred")
             ShowStarred();
+        else if (hiddenChanged && !IsVirtual && Query.Length > 0)
+            Search(Query);
         else
             UpdateView();
     }
@@ -189,16 +192,10 @@ internal sealed class BrowserTab
 
     public async void Search(string query)
     {
-        Query = query.Trim();
+        var text = query.Trim();
+        Query = text;
         searchCancellation?.Cancel();
         searchCancellation = null;
-        if (Query.Length == 0)
-        {
-            filtered.Model = (Gio.ListModel?)directory ?? searchResults ?? empty;
-            UpdateView();
-            return;
-        }
-
         // Virtual views already describe a collection. Filter the entries themselves.
         if (IsVirtual)
         {
@@ -206,8 +203,14 @@ internal sealed class BrowserTab
             {
                 var info = (Gio.FileInfo)item;
                 return (preferences.ShowHidden || !FileSystem.IsHidden(info)) &&
-                    info.GetDisplayName().Contains(Query, StringComparison.CurrentCultureIgnoreCase);
+                    (text.Length == 0 || info.GetDisplayName().Contains(text, StringComparison.CurrentCultureIgnoreCase));
             });
+            UpdateView();
+            return;
+        }
+        if (text.Length == 0)
+        {
+            filtered.Model = (Gio.ListModel?)directory ?? empty;
             UpdateView();
             return;
         }
@@ -215,7 +218,6 @@ internal sealed class BrowserTab
         var cancellation = Gio.Cancellable.New();
         searchCancellation = cancellation;
         var location = Location;
-        var text = Query;
         var hidden = preferences.ShowHidden;
         SetLoading();
         try
@@ -455,12 +457,22 @@ internal sealed class BrowserTab
                 label.Ellipsize = Pango.EllipsizeMode.Middle;
                 label.MaxWidthChars = 16;
                 Widgets.Margins(cell, 8, 12);
+                cell.Append(label);
             }
             else
             {
                 Widgets.Margins(cell, 14, 2);
+                var text = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
+                text.Hexpand = true;
+                text.Valign = Gtk.Align.Center;
+                var folder = Widgets.EllipsizedLabel();
+                folder.AddCssClass("caption");
+                folder.AddCssClass("dim-label");
+                folder.Visible = false;
+                text.Append(label);
+                text.Append(folder);
+                cell.Append(text);
             }
-            cell.Append(label);
             var rightClick = Gtk.GestureClick.New();
             rightClick.Button = 3;
             rightClick.OnPressed += (_, args) =>
@@ -487,8 +499,10 @@ internal sealed class BrowserTab
         },
         (item, widget) =>
         {
+            var content = widget.GetLastChild();
+            var text = content as Gtk.Box;
             if (item.Item is not Gio.FileInfo entry || widget.GetFirstChild() is not Gtk.Image image ||
-                widget.GetLastChild() is not Gtk.Label label)
+                (text?.GetFirstChild() ?? content) is not Gtk.Label label)
                 return;
             Widgets.SetIcon(image, entry.GetIcon(), FileSystem.IsDirectory(entry) ? "folder" : "text-x-generic");
             if (iconSize >= 32 && entry.GetAttributeBoolean("thumbnail::is-valid") &&
@@ -507,9 +521,18 @@ internal sealed class BrowserTab
             }
 
             label.SetText(entry.GetDisplayName());
-            widget.TooltipText = Query.Length > 0
-                ? FileSystem.FileOf(entry).GetParseName()
-                : entry.GetDisplayName();
+            var match = Query.Length > 0 ? FileSystem.FileOf(entry) : null;
+            widget.TooltipText = match?.GetParseName() ?? entry.GetDisplayName();
+            if (text?.GetLastChild() is Gtk.Label folder)
+            {
+                var parent = match is not null && !IsVirtual ? match.GetParent() : null;
+                folder.Visible = parent is not null;
+                if (parent is not null)
+                {
+                    var relative = Location.GetRelativePath(parent);
+                    folder.SetText(string.IsNullOrEmpty(relative) ? FileSystem.Label(parent) : relative);
+                }
+            }
         });
 
     private Gtk.SignalListItemFactory SizeFactory()
