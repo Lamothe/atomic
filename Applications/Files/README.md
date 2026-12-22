@@ -16,7 +16,11 @@ Run `Applications/Files/stage.sh /path/to/stage` to publish Files and stage its 
 
 - The left sidebar shows the folder tree and follows the active tab. **Home** starts expanded. Mounted locations appear below **File System** and can be disconnected from their tree rows.
 - Use **Main Menu → Go To → Network** to browse locations discovered by GVfs. Use **Connect to Server** or **Ctrl+K** to enter an address such as `smb://server/share`, `sftp://server/folder` or `davs://server/path`. GTK handles server authentication. Bookmarks, recent servers, starred files, and Trash are also under **Go To**.
-- Use **Ctrl+L** for a path or URI, **Ctrl+T** for a new tab, **Ctrl+F** to search, and **Ctrl+H** to show hidden files.
-- Drag a file onto a folder in the sidebar or file view to copy it there. Use **Cut** and **Paste** to move files.
+- Start typing, click **Find** beside the location bar, or press **Ctrl+F** to search the current folder and its subfolders. **Find Filters** narrows matches by file type, modified date, and text matching. List results show their containing folder. Press **Esc** to return to the folder listing.
+- Use **Custom Date Range…** to choose dates from a calendar. Use **More File Types…** to find a type by name, description, extension, or MIME type.
+- Find uses GNOME LocalSearch when available and streams matches from unindexed folders and network shares. **Content & Filename** searches indexed document contents and UTF-8 text files up to 1 MiB. Find follows **Show Hidden Files**.
+- Use **Ctrl+L** for a path or URI, **Ctrl+T** for a new tab, and **Ctrl+H** to show hidden files.
+- Drag files onto a highlighted folder in the sidebar, file view, or location bar. Drops within the same local filesystem move files. Hold **Ctrl** to copy. Drops across filesystems and drops from other apps copy files.
+- List and grid views load image thumbnails for local files as you browse.
 
-Search descends into local folders. A network search filters the current folder. The available server protocols and remote file operations depend on the installed GVfs backends and server permissions. ATOMIC Files stores its bookmarks and display preferences under `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/files/`.
+The available server protocols and remote file operations depend on the installed GVfs backends and server permissions. ATOMIC Files stores its bookmarks and display preferences under `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/files/`.

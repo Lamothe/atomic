@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Atomic.CentreStage.Core;
+using Atomic.Shared.WindowChrome;
 using Silk.NET.Windowing;
 
 namespace Atomic.CentreStage;
@@ -164,10 +165,9 @@ internal sealed class GtkViewerHost : IDisposable
         gtk_window_set_wmclass(_top, Program.DesktopAppId, Program.DesktopAppId);
         _header = gtk_header_bar_new();
         gtk_header_bar_set_show_close_button(_header, 1);
-        if (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP")?.Split(':').Contains("ATOMIC") == true ||
-            Environment.GetEnvironmentVariable("ATOMIC_SERVER_DECORATIONS") == "1")
+        if (GtkWindowChrome.DecorationLayout is { } layout)
         {
-            gtk_header_bar_set_decoration_layout(_header, ":minimize,close");
+            gtk_header_bar_set_decoration_layout(_header, layout);
         }
         gtk_window_set_titlebar(_top, _header);
         SetTitle(title);

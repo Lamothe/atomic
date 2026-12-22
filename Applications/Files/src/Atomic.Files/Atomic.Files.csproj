@@ -7,6 +7,7 @@
     <RootNamespace>Atomic.Files</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../../Shared/WindowChrome/GtkWindowChrome.cs" Link="GtkWindowChrome.cs" />
     <PackageReference Include="GirCore.Adw-1" Version="0.7.0" />
     <InternalsVisibleTo Include="Atomic.Files.Tests" />
   </ItemGroup>

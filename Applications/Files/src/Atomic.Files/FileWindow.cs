@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using Atomic.Shared.WindowChrome;
+
 namespace Atomic.Files;
 
 internal sealed class FileWindow
@@ -12,9 +15,13 @@ internal sealed class FileWindow
     private readonly FolderTree tree;
     private readonly Gio.VolumeMonitor volumes = Gio.VolumeMonitor.Get();
     private readonly Gtk.Box breadcrumbs = Gtk.Box.New(Gtk.Orientation.Horizontal, 2);
+    private readonly Gtk.MenuButton locationMenu = Gtk.MenuButton.New();
+    private readonly string? consoleProgram = GLib.Functions.FindProgramInPath("ptyxis") ??
+        GLib.Functions.FindProgramInPath("kgx") ?? GLib.Functions.FindProgramInPath("gnome-terminal");
     private readonly Gtk.Stack path = Gtk.Stack.New();
     private readonly Gtk.Entry address = Gtk.Entry.New();
     private readonly Gtk.SearchEntry search = Gtk.SearchEntry.New();
+    private readonly FindFiltersPopover findFilters;
     private readonly Gtk.Entry server = Gtk.Entry.New();
     private readonly Gtk.Box networkBar = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
     private readonly Adw.ToastOverlay toasts = Adw.ToastOverlay.New();
@@ -30,7 +37,6 @@ internal sealed class FileWindow
     private bool? iconSizeMenuForList;
     private readonly FileClipboard clipboard;
     private Gtk.PopoverMenu? contextMenu;
-    private bool updatingSearch;
     private bool closed;
     private bool mutating;
 
@@ -50,7 +56,8 @@ internal sealed class FileWindow
             desktopInterface.OnChanged += OnDesktopInterfaceChanged;
         }
 
-        tree = new FolderTree(preferences, location => Navigate(location), CopyDropped, Disconnect);
+        tree = new FolderTree(preferences, location => Navigate(location), TransferDropped, Disconnect, ShowTreeContext);
+        findFilters = new FindFiltersPopover(Window, ApplyFindFilters);
         back = Widgets.IconButton("go-previous-symbolic", "Back", () => Active?.Step(-1));
         forward = Widgets.IconButton("go-next-symbolic", "Forward", () => Active?.Step(1));
         viewButton = Widgets.IconButton("view-list-symbolic", "List View", ToggleView);
@@ -141,9 +148,12 @@ internal sealed class FileWindow
             return;
 
         var location = tab.Location;
-        Window.Title = $"{FileSystem.Label(location)} — ATOMIC Files";
+        var name = FileSystem.Label(location);
+        Window.Title = $"{name} — ATOMIC Files";
         path.VisibleChildName = "path";
-        UpdateBreadcrumbs(location);
+        search.SetText("");
+        search.PlaceholderText = $"Find in {name}";
+        UpdateBreadcrumbs(tab);
         back.Sensitive = tab.CanBack;
         forward.Sensitive = tab.CanForward;
         networkBar.Visible = location.HasUriScheme("network");
@@ -161,6 +171,7 @@ internal sealed class FileWindow
         var editable = !tab.IsVirtual;
         var label = count switch
         {
+            0 when tab.SearchInProgress => tab.Count == 0 ? "Searching…" : $"{tab.Count:N0} matches · Searching…",
             0 => tab.Count == 1 ? "1 item" : $"{tab.Count:N0} items",
             1 => $"“{entries[0].GetDisplayName()}” selected",
             _ => $"{count:N0} items selected"
@@ -179,8 +190,14 @@ internal sealed class FileWindow
         Enable("delete", count > 0 && (editable || inTrash));
         Enable("restore", count > 0 && inTrash);
         Enable("star", count > 0 && (editable || tab.Location.HasUriScheme("atomic-starred")));
-        Enable("properties", count == 1);
+        Enable("properties", count == 1 || (count == 0 && editable));
         Enable("bookmark", editable);
+        Enable("new-document", editable);
+        Enable("new-from-template", editable);
+        Enable("folder-open-with", editable);
+        Enable("open-console", editable && consoleProgram is not null && tab.Location.GetPath() is not null);
+        Enable("star-folder", editable);
+        Enable("folder-properties", editable);
     }
 
     public void OpenEntry(BrowserTab tab, Gio.FileInfo entry)
@@ -205,18 +222,66 @@ internal sealed class FileWindow
 
     public void ShowContext(Gtk.Widget relativeTo, double x, double y)
     {
-        CloseContext();
         var entries = Active?.Selected() ?? [];
         var model = entries.Length == 0
             ? Widgets.Menu([("New Folder", "new-folder"), ("Paste", "paste")],
                 [("Reload", "refresh"), ("Add to Bookmarks", "bookmark")])
             : Active!.Location.HasUriScheme("trash")
-                ? Widgets.Menu([("Restore from Trash", "restore"), ("Delete Permanently", "delete")],
+                ? Widgets.Menu([("Restore from Trash", "restore"), ("Delete Permanently…", "delete")],
                     [("Properties", "properties")])
                 : Widgets.Menu([("Open", "open"), ("Open in New Tab", "open-tab"), ("Open With…", "open-with")],
                     [("Cut", "cut"), ("Copy", "copy"), ("Rename…", "rename")],
-                    [("Toggle Star", "star"), ("Move to Trash", "trash")], [("Properties", "properties")]);
+                    [("Toggle Star", "star"), ("Move to Trash", "trash"), ("Delete Permanently…", "delete")],
+                    [("Properties", "properties")]);
+        ShowContext(relativeTo, x, y, model);
+    }
+
+    private void ShowTreeContext(Gtk.Widget relativeTo, double x, double y, Gio.FileInfo entry, bool root)
+    {
+        var file = FileSystem.FileOf(entry);
+        if (file.HasUriScheme("trash"))
+        {
+            ShowContext(relativeTo, x, y, Widgets.Menu([("Empty Trash…", "empty-trash")]));
+            return;
+        }
+        if (Active is not { } tab)
+            return;
+
+        var canModify = !root && !file.Equal(FileSystem.Home);
+        var actions = Gio.SimpleActionGroup.New();
+        var model = Gio.Menu.New();
+        var editing = Gio.Menu.New();
+        var name = entry.GetDisplayName();
+        if (canModify)
+            Add(editing, "Cut", "cut", () => Copy([file], cut: true));
+        Add(editing, "Copy", "copy", () => Copy([file], cut: false));
+        if (canModify)
+            Add(editing, "Rename…", "rename", () => _ = Rename(tab, file, name));
+        model.AppendSection(null, editing);
+        if (canModify)
+        {
+            var removal = Gio.Menu.New();
+            Add(removal, "Move to Trash", "trash", () => _ = Trash(tab, [file]));
+            Add(removal, "Delete Permanently…", "delete", () => _ = Delete(tab, [file]));
+            model.AppendSection(null, removal);
+        }
+        ShowContext(relativeTo, x, y, model, actions);
+
+        void Add(Gio.Menu section, string label, string actionName, Action invoke)
+        {
+            var action = Gio.SimpleAction.New(actionName, null);
+            action.OnActivate += (_, _) => invoke();
+            actions.AddAction(action);
+            section.Append(label, $"folder.{actionName}");
+        }
+    }
+
+    private void ShowContext(Gtk.Widget relativeTo, double x, double y, Gio.Menu model, Gio.SimpleActionGroup? actions = null)
+    {
+        CloseContext();
         var popover = Gtk.PopoverMenu.NewFromModel(model);
+        if (actions is not null)
+            popover.InsertActionGroup("folder", actions);
         contextMenu = popover;
         popover.HasArrow = false;
         popover.SetParent(relativeTo);
@@ -225,8 +290,13 @@ internal sealed class FileWindow
         {
             if (contextMenu == popover)
                 contextMenu = null;
-            if (popover.GetParent() is not null)
-                popover.Unparent();
+            // Let GTK dispatch the menu item action before removing it from the window's action scope.
+            GLib.Functions.IdleAdd(200, () =>
+            {
+                if (popover.GetParent() is not null)
+                    popover.Unparent();
+                return false;
+            });
         };
         popover.Popup();
     }
@@ -237,7 +307,6 @@ internal sealed class FileWindow
         var header = Adw.HeaderBar.New();
         header.ShowEndTitleButtons = false;
         header.TitleWidget = Adw.WindowTitle.New("ATOMIC Files", "");
-        header.PackStart(Widgets.IconButton("edit-find-symbolic", "Search Files", ShowSearch));
 
         mainMenu.IconName = "open-menu-symbolic";
         mainMenu.TooltipText = "Main Menu";
@@ -250,7 +319,7 @@ internal sealed class FileWindow
         AddLocation(locations, "Recent", "recent:///");
         AddLocation(locations, "Starred", "atomic-starred:///");
         AddLocation(locations, "Network", "network:///");
-        AddLocation(locations, "Trash", "trash:///");
+        AddLocation(locations, "Trash", FileSystem.TrashUri);
         locations.AppendSection(null, savedLocations);
         menu.InsertSubmenu(1, "Go To", locations);
         mainMenu.MenuModel = menu;
@@ -268,11 +337,21 @@ internal sealed class FileWindow
         var toolbar = Adw.ToolbarView.New();
         var header = Adw.HeaderBar.New();
         header.ShowStartTitleButtons = false;
+        if (GtkWindowChrome.DecorationLayout is { } layout)
+            header.DecorationLayout = layout;
         header.PackStart(sidebarButton);
         header.PackStart(back);
         header.PackStart(forward);
-        path.AddNamed(breadcrumbs, "path");
-        breadcrumbs.AddCssClass("path-bar");
+        var pathBar = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+        pathBar.AddCssClass("path-bar");
+        breadcrumbs.Hexpand = true;
+        pathBar.Append(breadcrumbs);
+        locationMenu.IconName = "view-more-symbolic";
+        locationMenu.TooltipText = "Folder Actions";
+        locationMenu.AddCssClass("flat");
+        locationMenu.SetCreatePopupFunc(button => button.MenuModel = BuildLocationMenu());
+        pathBar.Append(locationMenu);
+        path.AddNamed(pathBar, "path");
         address.PlaceholderText = "Enter a path or address";
         address.OnActivate += (_, _) =>
         {
@@ -281,20 +360,54 @@ internal sealed class FileWindow
                 OpenAddress(text, serverOnly: false);
         };
         path.AddNamed(address, "address");
-        search.PlaceholderText = "Search this folder";
-        search.OnSearchChanged += (_, _) =>
+        search.OnSearchStarted += (_, _) =>
         {
-            if (!updatingSearch && path.VisibleChildName == "search")
-                Active?.Search(search.GetText());
+            if (path.VisibleChildName == "path" && Active is { } tab)
+            {
+                findFilters.SetFilters(tab.Filters);
+                path.VisibleChildName = "search";
+                search.GrabFocus();
+                search.SetPosition(-1);
+            }
         };
-        search.OnStopSearch += (_, _) =>
+        search.OnSearchChanged += (_, _) => FindMatches();
+        search.OnActivate += (_, _) => FindMatches();
+        search.OnStopSearch += (_, _) => StopSearch();
+        var findBar = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        search.Hexpand = true;
+        findBar.Append(search);
+        findBar.Append(findFilters.Button);
+        path.AddNamed(findBar, "search");
+        search.SetKeyCaptureWidget(split);
+        var escape = Gdk.Functions.KeyvalFromName("Escape");
+        var findKeys = Gtk.EventControllerKey.New();
+        findKeys.PropagationPhase = Gtk.PropagationPhase.Capture;
+        findKeys.OnKeyPressed += (_, args) =>
         {
-            Active?.Search("");
-            path.VisibleChildName = "path";
+            if (args.Keyval != escape || path.VisibleChildName != "search" || findFilters.IsOpen ||
+                contextMenu is not null || Window.GetVisibleDialog() is not null ||
+                Window.GetFocus()?.GetAncestor(Gtk.Popover.GetGType()) is not null)
+                return false;
+            StopSearch();
+            return true;
         };
-        path.AddNamed(search, "search");
+        Window.AddController(findKeys);
         path.Hexpand = true;
-        header.TitleWidget = path;
+        var locationControls = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        locationControls.Append(path);
+        locationControls.Append(Widgets.IconButton("edit-find-symbolic", "Find Files (Ctrl+F)", () =>
+        {
+            if (path.VisibleChildName == "search")
+                StopSearch();
+            else
+                ShowSearch();
+        }));
+        var locationWidth = Adw.Clamp.New();
+        locationWidth.MaximumSize = 900;
+        locationWidth.TighteningThreshold = 700;
+        locationWidth.Hexpand = true;
+        locationWidth.Child = locationControls;
+        header.TitleWidget = locationWidth;
 
         var menu = Gtk.MenuButton.New();
         menu.IconName = "pan-down-symbolic";
@@ -318,7 +431,7 @@ internal sealed class FileWindow
             if (args.Pspec.GetName() != "selected-page" || Active is not { } tab)
                 return;
             LocationChanged(tab);
-            if (tab.Query.Length > 0)
+            if (tab.HasSearch)
                 ShowSearch();
         };
         tabs.OnPageDetached += (_, args) =>
@@ -417,8 +530,29 @@ internal sealed class FileWindow
         Action("cut", () => Copy(true), "<Control>x");
         Action("paste", Paste, "<Control>v");
         Action("new-folder", NewFolder, "<Control><Shift>n");
+        Action("new-document", () => NewDocument(null));
+        var fromTemplate = Gio.SimpleAction.New("new-from-template", GLib.VariantType.New("s"));
+        fromTemplate.OnActivate += (sender, args) =>
+        {
+            if (args.Parameter is { } value && DocumentTemplates.Resolve(value.GetString(out _)) is { } template)
+                NewDocument(template);
+            else
+                Notify("The document template is unavailable.");
+        };
+        Window.AddAction(fromTemplate);
+        selectionActions.Add("new-from-template", fromTemplate);
+        Action("folder-open-with", () =>
+        {
+            if (Active is { IsVirtual: false } tab)
+                OpenFile(tab.Location, alwaysAsk: true);
+        });
+        Action("open-console", OpenConsole);
+        Action("copy-location", CopyLocation);
+        Action("folder-properties", ShowFolderProperties);
+        Action("star-folder", StarFolder);
         Action("rename", Rename, "F2");
         Action("trash", Trash, "Delete");
+        Action("empty-trash", EmptyTrash);
         Action("delete", Delete, "<Shift>Delete");
         Action("restore", Restore);
         Action("properties", ShowProperties, "<Alt>Return");
@@ -508,6 +642,25 @@ internal sealed class FileWindow
         savedLocations.AppendSubmenu(title, menu);
     }
 
+    private Gio.Menu BuildLocationMenu()
+    {
+        var uri = Active?.Location.GetUri();
+        var bookmarked = preferences.Bookmarks.Any(bookmark => bookmark.Uri == uri);
+        var starred = preferences.Starred.Any(bookmark => bookmark.Uri == uri);
+        var menu = Widgets.Menu(
+            [("Reload", "refresh"), (bookmarked ? "Remove from Bookmarks" : "Add to Bookmarks", "bookmark"),
+                (starred ? "Unstar Folder" : "Star Folder", "star-folder"), ("Copy Location", "copy-location")],
+            [("Paste", "paste"), ("Select All", "select-all")],
+            [("Properties", "folder-properties")]);
+        var creation = Gio.Menu.New();
+        creation.Append("New Folder…", "win.new-folder");
+        creation.AppendSubmenu("New Document", DocumentTemplates.Menu());
+        creation.Append("Open With…", "win.folder-open-with");
+        creation.Append("Open in Console", "win.open-console");
+        menu.InsertSection(0, null, creation);
+        return menu;
+    }
+
     private static void AddLocation(Gio.Menu menu, string label, string uri)
     {
         var item = Gio.MenuItem.New(label, null);
@@ -557,11 +710,11 @@ internal sealed class FileWindow
             Navigate(parent);
     }
 
-    private void UpdateBreadcrumbs(Gio.File location)
+    private void UpdateBreadcrumbs(BrowserTab tab)
     {
         Widgets.Clear(breadcrumbs);
         var ancestors = new Stack<Gio.File>();
-        for (Gio.File? folder = location; folder is not null && ancestors.Count < 4; folder = folder.GetParent())
+        for (Gio.File? folder = tab.Location; folder is not null && ancestors.Count < 4; folder = folder.GetParent())
         {
             ancestors.Push(folder);
             if (folder.Equal(FileSystem.Home))
@@ -606,6 +759,11 @@ internal sealed class FileWindow
                 crumb.AddCssClass("dim-label");
                 crumb.OnClicked += (_, _) => Navigate(folder);
             }
+            if (!tab.IsVirtual)
+            {
+                var destination = new FileDragDrop.Destination(folder, crumb);
+                FileDragDrop.EnableDrop(crumb, (_, _) => destination, TransferDropped);
+            }
             breadcrumbs.Append(crumb);
             if (ancestors.Count > 0)
             {
@@ -626,7 +784,7 @@ internal sealed class FileWindow
             "file:///" => "drive-harddisk-symbolic",
             "recent:///" => "document-open-recent-symbolic",
             "atomic-starred:///" => "starred-symbolic",
-            "trash:///" => "user-trash-symbolic",
+            FileSystem.TrashUri => "user-trash-symbolic",
             "network:///" => "folder-remote-symbolic",
             _ => null
         };
@@ -646,11 +804,38 @@ internal sealed class FileWindow
     {
         if (Active is not { } tab)
             return;
-        updatingSearch = true;
+        if (path.VisibleChildName != "search")
+        {
+            search.SetText(tab.Query);
+            findFilters.SetFilters(tab.Filters);
+        }
         path.VisibleChildName = "search";
-        search.SetText(tab.Query);
-        updatingSearch = false;
         search.GrabFocus();
+    }
+
+    private void FindMatches()
+    {
+        if (path.VisibleChildName != "search" || Active is not { } tab)
+            return;
+        var query = search.GetText().Trim();
+        if (query != tab.Query)
+            tab.Search(query, tab.Filters);
+    }
+
+    private void ApplyFindFilters(SearchFilters filters)
+    {
+        if (path.VisibleChildName == "search")
+            Active?.Search(search.GetText(), filters);
+    }
+
+    private void StopSearch()
+    {
+        if (path.VisibleChildName != "search")
+            return;
+        path.VisibleChildName = "path";
+        search.SetText("");
+        if (Active is { } tab)
+            tab.Search("", new SearchFilters(FilenamesOnly: tab.Filters.FilenamesOnly));
     }
 
     private void OpenAddress(string input, bool serverOnly)
@@ -720,9 +905,47 @@ internal sealed class FileWindow
     {
         try
         {
-            var launcher = Gtk.FileLauncher.New(location);
-            launcher.AlwaysAsk = alwaysAsk;
-            await launcher.LaunchAsync(Window);
+            using var context = Window.GetDisplay().GetAppLaunchContext();
+            if (!alwaysAsk && await FileApps.LaunchDefault(location, context))
+                return;
+            if (closed)
+                return;
+
+            using var info = await Task.Run(() => location.QueryInfo("standard::display-name,standard::content-type",
+                Gio.FileQueryInfoFlags.None, null));
+            if (closed)
+                return;
+
+            var type = info.GetContentType();
+            var (choices, defaultApp) = type is not null ? FileApps.ForType(type) : ([], null);
+            try
+            {
+                if (type is null || choices.Length == 0)
+                {
+                    var launcher = Gtk.FileLauncher.New(location);
+                    launcher.AlwaysAsk = true;
+                    await launcher.LaunchAsync(Window);
+                }
+                else if (await OpenWithDialog.Choose(Window, info.GetDisplayName(), choices, defaultApp) is { } choice && !closed)
+                {
+                    if (choice.SetAsDefault)
+                    {
+                        var appName = choice.App.GetDisplayName();
+                        if (!choice.App.SetAsDefaultForType(type))
+                            throw new IOException($"Could not set {appName} as the default application.");
+                        Notify($"{appName} is now the default for {Gio.Functions.ContentTypeGetDescription(type)} files.");
+                    }
+                    else
+                    {
+                        FileApps.Launch(choice.App, location, context);
+                    }
+                }
+            }
+            finally
+            {
+                foreach (var app in choices)
+                    app.Dispose();
+            }
         }
         catch (Exception error) { Notify(error.Message); }
     }
@@ -740,22 +963,23 @@ internal sealed class FileWindow
         catch (Exception error) { Notify(error.Message); }
     }
 
-    private void Copy(bool cut)
+    private void Copy(bool cut) => Copy(Active?.Selected().Select(FileSystem.DestinationOf).ToArray() ?? [], cut);
+
+    private void Copy(Gio.File[] files, bool cut)
     {
-        var selected = Active?.Selected().Select(FileSystem.DestinationOf).ToArray() ?? [];
-        if (selected.Length == 0)
+        if (files.Length == 0)
             return;
-        clipboard.Write(selected, cut);
+        clipboard.Write(files, cut);
         Notify(cut ? "Ready to move" : "Copied to clipboard");
     }
 
-    public async void CopyDropped(Gio.File destination, Gio.File[] files)
+    public async void TransferDropped(Gio.File destination, Gio.File[] files, bool move)
     {
         if (Active is { } tab)
             await RunFileOperation(tab, () =>
             {
                 foreach (var file in files)
-                    FileSystem.Transfer(file, destination, move: false);
+                    FileSystem.Transfer(file, destination, move);
             });
     }
 
@@ -793,41 +1017,147 @@ internal sealed class FileWindow
             await RunFileOperation(tab, () => parent.GetChildForDisplayName(FileSystem.ValidateName(name)).MakeDirectory(null));
     }
 
-    private async void Rename()
-    {
-        if (Active is not { IsVirtual: false } tab || tab.Selected().FirstOrDefault() is not { } entry)
-            return;
-        var file = FileSystem.FileOf(entry);
-        var name = await Prompt("Rename", null, "New name", "Rename", entry.GetDisplayName());
-        if (name is not null && name != entry.GetDisplayName())
-            await RunFileOperation(tab, () => file.SetDisplayName(FileSystem.ValidateName(name), null));
-    }
-
-    private async void Trash()
+    private async void NewDocument(Gio.File? template)
     {
         if (Active is not { IsVirtual: false } tab)
             return;
-        var entries = tab.Selected();
-        await RunFileOperation(tab, () =>
-        {
-            foreach (var entry in entries)
-                FileSystem.FileOf(entry).Trash(null);
-        });
+        var parent = tab.Location;
+        var name = await Prompt("New Document", null, "Document name", "Create",
+            template?.GetBasename() ?? "Untitled Document.txt");
+        if (name is not null)
+            await RunFileOperation(tab, () => FileSystem.CreateDocument(parent, name, template));
     }
 
-    private async void Delete()
+    private void OpenConsole()
     {
-        if (Active is not { } tab)
+        if (consoleProgram is null || Active is not { IsVirtual: false } tab || tab.Location.GetPath() is not { } location)
             return;
-        var entries = tab.Selected();
-        if (entries.Length == 0 ||
-            !await Confirm("Delete Permanently?", $"Permanently delete {entries.Length} selected item(s)?", "Delete"))
+
+        try
+        {
+            var start = new ProcessStartInfo(consoleProgram) { WorkingDirectory = location, UseShellExecute = false };
+            if (Path.GetFileName(consoleProgram) == "ptyxis")
+                start.ArgumentList.Add("--new-window");
+            start.ArgumentList.Add($"--working-directory={location}");
+            using var console = Process.Start(start);
+        }
+        catch (Exception error) { Notify(error.Message); }
+    }
+
+    private void CopyLocation()
+    {
+        if (Active?.Location is not { } location)
             return;
+        Window.GetClipboard().SetText(location.GetPath() ?? location.GetUri());
+        Notify("Location copied");
+    }
+
+    private void Rename()
+    {
+        if (Active is { IsVirtual: false } tab && tab.Selected().FirstOrDefault() is { } entry)
+            _ = Rename(tab, FileSystem.FileOf(entry), entry.GetDisplayName());
+    }
+
+    private async Task Rename(BrowserTab tab, Gio.File file, string originalName)
+    {
+        var name = await Prompt("Rename", null, "New name", "Rename", originalName);
+        if (name is null || name == originalName)
+            return;
+
+        Gio.File? renamed = null;
+        if (await RunFileOperation(tab, () => renamed = file.SetDisplayName(FileSystem.ValidateName(name), null)) && renamed is not null)
+            FollowChangedLocation(file, renamed);
+    }
+
+    private void Trash()
+    {
+        if (Active is { IsVirtual: false } tab)
+            _ = Trash(tab, tab.Selected().Select(FileSystem.FileOf).ToArray());
+    }
+
+    private async Task Trash(BrowserTab tab, Gio.File[] files)
+    {
+        if (files.Length == 0)
+            return;
+
+        var withoutTrash = new List<Gio.File>();
+        var trashed = new List<Gio.File>();
+        var succeeded = await RunFileOperation(tab, () =>
+        {
+            foreach (var file in files)
+            {
+                if (FileSystem.TryTrash(file))
+                    trashed.Add(file);
+                else
+                    withoutTrash.Add(file);
+            }
+        });
+        foreach (var file in trashed)
+            FollowChangedLocation(file);
+        if (!succeeded || withoutTrash.Count == 0 || closed || !browsers.ContainsValue(tab))
+            return;
+
+        var message = withoutTrash.Count == 1
+            ? $"The location of “{FileSystem.Label(withoutTrash[0])}” has no Trash. Permanently delete this item?"
+            : $"{withoutTrash.Count:N0} selected items are in locations without Trash. Permanently delete these items?";
+        if (await Confirm("Trash Unavailable", message, "Delete Permanently"))
+            await DeleteFiles(tab, withoutTrash);
+    }
+
+    private async void EmptyTrash()
+    {
+        if (mutating || !await Confirm("Empty Trash?", "Permanently delete all items in Trash?", "Empty Trash") ||
+            closed || Active is not { } tab)
+            return;
+
+        if (await RunFileOperation(tab, FileSystem.EmptyTrash))
+            Notify("Trash emptied");
+    }
+
+    private void Delete()
+    {
+        if (Active is { } tab)
+            _ = Delete(tab, tab.Selected().Select(FileSystem.FileOf).ToArray());
+    }
+
+    private async Task Delete(BrowserTab tab, Gio.File[] files)
+    {
+        if (files.Length == 0)
+            return;
+
+        var message = files.Length == 1
+            ? $"Permanently delete “{FileSystem.Label(files[0])}”?"
+            : $"Permanently delete {files.Length:N0} selected items?";
+        if (await Confirm("Delete Permanently?", message, "Delete"))
+            await DeleteFiles(tab, files);
+    }
+
+    private async Task DeleteFiles(BrowserTab tab, IReadOnlyList<Gio.File> files)
+    {
+        var deleted = new List<Gio.File>();
         await RunFileOperation(tab, () =>
         {
-            foreach (var entry in entries)
-                FileSystem.Delete(FileSystem.FileOf(entry));
+            foreach (var file in files)
+            {
+                FileSystem.Delete(file);
+                deleted.Add(file);
+            }
         });
+        foreach (var file in deleted)
+            FollowChangedLocation(file);
+    }
+
+    private void FollowChangedLocation(Gio.File original, Gio.File? renamed = null)
+    {
+        if (closed || (renamed ?? original.GetParent()) is not { } destination)
+            return;
+        foreach (var browser in browsers.Values)
+        {
+            var relativePath = original.GetRelativePath(browser.Location);
+            if (browser.Location.Equal(original) || relativePath is not null)
+                browser.Navigate(renamed is not null && relativePath is { Length: > 0 }
+                    ? renamed.ResolveRelativePath(relativePath) : destination);
+        }
     }
 
     private async void Restore()
@@ -873,9 +1203,28 @@ internal sealed class FileWindow
 
     private void ShowProperties()
     {
-        if (Active?.Selected().FirstOrDefault() is not { } entry)
+        if (Active?.Selected().FirstOrDefault() is { } entry)
+            ShowProperties(entry, FileSystem.DestinationOf(entry));
+        else
+            ShowFolderProperties();
+    }
+
+    private async void ShowFolderProperties()
+    {
+        if (Active is not { IsVirtual: false } tab)
             return;
-        var location = FileSystem.DestinationOf(entry);
+        var location = tab.Location;
+        try
+        {
+            using var entry = await Task.Run(() => location.QueryInfo(FileSystem.Attributes, Gio.FileQueryInfoFlags.None, null));
+            if (!closed)
+                ShowProperties(entry, location);
+        }
+        catch (GLib.GException error) { Notify(error.Message); }
+    }
+
+    private void ShowProperties(Gio.FileInfo entry, Gio.File location)
+    {
         var size = FileSystem.IsDirectory(entry) || !entry.HasAttribute("standard::size")
             ? "" : $"\nSize: {GLib.Functions.FormatSizeForDisplay(FileSystem.Size(entry))}";
         var properties = Adw.AlertDialog.New(entry.GetDisplayName(),
@@ -907,15 +1256,26 @@ internal sealed class FileWindow
     private void ToggleStar()
     {
         foreach (var entry in Active?.Selected() ?? [])
-        {
-            var target = FileSystem.DestinationOf(entry).GetUri();
-            var existing = preferences.Starred.FindIndex(star => star.Uri == target);
-            if (existing < 0)
-                preferences.Starred.Add(new Bookmark(target, entry.GetDisplayName()));
-            else
-                preferences.Starred.RemoveAt(existing);
-        }
+            ToggleStar(FileSystem.DestinationOf(entry), entry.GetDisplayName());
         preferences.Save();
+    }
+
+    private void StarFolder()
+    {
+        if (Active is not { IsVirtual: false } tab)
+            return;
+        ToggleStar(tab.Location, FileSystem.Label(tab.Location));
+        preferences.Save();
+    }
+
+    private void ToggleStar(Gio.File location, string label)
+    {
+        var uri = location.GetUri();
+        var existing = preferences.Starred.FindIndex(star => star.Uri == uri);
+        if (existing < 0)
+            preferences.Starred.Add(new Bookmark(uri, label));
+        else
+            preferences.Starred.RemoveAt(existing);
     }
 
     private Task<string?> Prompt(string title, string? body, string placeholder, string action, string initial = "")

@@ -52,6 +52,22 @@ public sealed class FileSystemTests : IDisposable
     }
 
     [Fact]
+    public void CreateDocumentSupportsTemplatesAndPreservesExistingFiles()
+    {
+        var folder = Local(CreateFolder("documents"));
+        var template = Path.Combine(root, "template.txt");
+        System.IO.File.WriteAllText(template, "template contents");
+
+        FileSystem.CreateDocument(folder, "blank.txt", null);
+        FileSystem.CreateDocument(folder, "draft.txt", Local(template));
+
+        Assert.Empty(System.IO.File.ReadAllText(Path.Combine(root, "documents", "blank.txt")));
+        Assert.Equal("template contents", System.IO.File.ReadAllText(Path.Combine(root, "documents", "draft.txt")));
+        Assert.Throws<GLib.GException>(() => FileSystem.CreateDocument(folder, "draft.txt", null));
+        Assert.Equal("template contents", System.IO.File.ReadAllText(Path.Combine(root, "documents", "draft.txt")));
+    }
+
+    [Fact]
     public void CopyRejectsDestinationInsideSourceEvenThroughASymlink()
     {
         var source = CreateFolder("source");
@@ -78,6 +94,28 @@ public sealed class FileSystemTests : IDisposable
 
         Assert.Equal("match.txt", Assert.Single(visible).GetDisplayName());
         Assert.Equal(2, all.Count);
+    }
+
+    [Fact]
+    public void ContentSearchHonorsTypeDateAndHiddenFilters()
+    {
+        var visible = Path.Combine(CreateFolder("visible"), "report.txt");
+        var old = Path.Combine(root, "old.txt");
+        var hidden = Path.Combine(CreateFolder(".private"), "hidden.txt");
+        foreach (var path in new[] { visible, old, hidden })
+            System.IO.File.WriteAllText(path, "Quarterly totals");
+        System.IO.File.SetLastWriteTime(old, DateTime.Today.AddDays(-5));
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var filters = new SearchFilters(SearchFileType.Text, today, today);
+        var matches = new List<Gio.FileInfo>();
+        using var cancellation = Gio.Cancellable.New();
+        FolderSearch.Crawl(Local(root), "quarterly", filters, showHidden: false, cancellation, matches.Add);
+
+        Assert.Equal(visible, FileSystem.FileOf(Assert.Single(matches)).GetPath());
+        matches.Clear();
+        FolderSearch.Crawl(Local(root), "quarterly", filters with { FilenamesOnly = true }, false, cancellation, matches.Add);
+        Assert.Empty(matches);
     }
 
     [Fact]

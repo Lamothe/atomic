@@ -18,8 +18,11 @@ internal sealed class BrowserTab
     private readonly Gtk.ColumnViewColumn nameColumn;
     private readonly Gtk.ColumnViewColumn modifiedColumn;
     private readonly Gtk.ColumnViewColumn sizeColumn;
+    private readonly ConditionalWeakTable<Gtk.Widget, Gtk.ListItem> itemWidgets = new();
+    private readonly ConditionalWeakTable<Gtk.Widget, FileThumbnailCell> thumbnailCells = new();
     private readonly Adw.StatusPage status = Adw.StatusPage.New();
     private readonly Gtk.Spinner loading = Gtk.Spinner.New();
+    private readonly Gtk.Label loadingMessage = Gtk.Label.New(null);
     private readonly List<Gio.File> history = [];
     private Gtk.DirectoryList? directory;
     private Gio.Cancellable? mountCancellation;
@@ -51,12 +54,12 @@ internal sealed class BrowserTab
         grid.EnableRubberband = true;
         grid.AddCssClass("files-grid");
         grid.OnActivate += (_, args) => Activate(args.Position);
-        FileDragDrop.EnableDrop(grid, () => IsVirtual ? null : Location, owner.CopyDropped);
+        EnableItemDrop(grid);
 
         list = Gtk.ColumnView.New(selection);
         list.EnableRubberband = true;
         list.OnActivate += (_, args) => Activate(args.Position);
-        FileDragDrop.EnableDrop(list, () => IsVirtual ? null : Location, owner.CopyDropped);
+        EnableItemDrop(list);
         nameColumn = AddColumn("Name", EntryFactory(gridMode: false, listIconSize), SortMode.Name, expand: true);
         sizeColumn = AddColumn("Size", SizeFactory(), SortMode.Size);
         AddColumn("Type", TextFactory(info => info.GetContentType() is { } type
@@ -64,13 +67,13 @@ internal sealed class BrowserTab
         modifiedColumn = AddColumn("Modified", ModifiedFactory(), SortMode.Modified);
         list.AddCssClass("files-list");
 
-        view.AddNamed(Widgets.Scroll(grid), "grid");
-        view.AddNamed(Widgets.Scroll(list), "list");
+        view.AddNamed(ScrollWithSelection(grid, enabled => grid.EnableRubberband = enabled), "grid");
+        view.AddNamed(ScrollWithSelection(list, enabled => list.EnableRubberband = enabled), "list");
         view.AddNamed(status, "status");
         var loadingBox = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
         loadingBox.Halign = loadingBox.Valign = Gtk.Align.Center;
         loadingBox.Append(loading);
-        loadingBox.Append(Gtk.Label.New("Loading…"));
+        loadingBox.Append(loadingMessage);
         view.AddNamed(loadingBox, "loading");
 
         sorted.OnItemsChanged += (_, _) => UpdateView();
@@ -90,6 +93,9 @@ internal sealed class BrowserTab
     public bool CanBack => historyIndex > 0;
     public bool CanForward => historyIndex >= 0 && historyIndex + 1 < history.Count;
     public string Query { get; private set; } = "";
+    public SearchFilters Filters { get; private set; }
+    public bool HasSearch => Query.Length > 0 || Filters.HasRestrictions;
+    public bool SearchInProgress => searchCancellation is not null;
     public bool IsVirtual => Location.GetUriScheme() is "recent" or "network" or "trash" or "atomic-starred";
     public uint Count => sorted.GetNItems();
 
@@ -142,7 +148,8 @@ internal sealed class BrowserTab
             listIconSize = listSize;
             nameColumn.Factory = EntryFactory(gridMode: false, listSize);
         }
-        if (countHiddenItems != preferences.ShowHidden)
+        var hiddenChanged = countHiddenItems != preferences.ShowHidden;
+        if (hiddenChanged)
         {
             countHiddenItems = preferences.ShowHidden;
             sizeColumn.Factory = SizeFactory();
@@ -150,6 +157,8 @@ internal sealed class BrowserTab
         visibility.Changed(Gtk.FilterChange.Different);
         if (Location.GetUriScheme() == "atomic-starred")
             ShowStarred();
+        else if (hiddenChanged && !IsVirtual && HasSearch)
+            Search(Query, Filters);
         else
             UpdateView();
     }
@@ -187,18 +196,13 @@ internal sealed class BrowserTab
         ordering.Changed(Gtk.SorterChange.Different);
     }
 
-    public async void Search(string query)
+    public async void Search(string query, SearchFilters filters)
     {
-        Query = query.Trim();
+        var text = query.Trim();
+        Query = text;
+        Filters = filters;
         searchCancellation?.Cancel();
         searchCancellation = null;
-        if (Query.Length == 0)
-        {
-            filtered.Model = (Gio.ListModel?)directory ?? searchResults ?? empty;
-            UpdateView();
-            return;
-        }
-
         // Virtual views already describe a collection. Filter the entries themselves.
         if (IsVirtual)
         {
@@ -206,8 +210,14 @@ internal sealed class BrowserTab
             {
                 var info = (Gio.FileInfo)item;
                 return (preferences.ShowHidden || !FileSystem.IsHidden(info)) &&
-                    info.GetDisplayName().Contains(Query, StringComparison.CurrentCultureIgnoreCase);
+                    filters.Matches(info) && FolderSearch.NameMatches(info, text);
             });
+            UpdateView();
+            return;
+        }
+        if (!HasSearch)
+        {
+            filtered.Model = (Gio.ListModel?)directory ?? empty;
             UpdateView();
             return;
         }
@@ -215,18 +225,24 @@ internal sealed class BrowserTab
         var cancellation = Gio.Cancellable.New();
         searchCancellation = cancellation;
         var location = Location;
-        var text = Query;
         var hidden = preferences.ShowHidden;
-        SetLoading();
+        var entries = Gio.ListStore.New(Gio.FileInfo.GetGType());
+        SetLoading("Searching…");
+        filtered.Model = entries;
+        owner.UpdateSelection(this);
         try
         {
-            var results = await Task.Run(() => FileSystem.Search(location, text, hidden, cancellation));
+            await FolderSearch.Read(location, text, filters, hidden, cancellation, batch =>
+            {
+                if (searchCancellation == cancellation && !cancellation.IsCancelled())
+                    entries.Splice(entries.GetNItems(), 0, batch, (uint)batch.Length);
+                else
+                    foreach (var info in batch)
+                        info.Dispose();
+            });
             if (searchCancellation != cancellation || cancellation.IsCancelled())
                 return;
             searchCancellation = null;
-            var entries = Gio.ListStore.New(Gio.FileInfo.GetGType());
-            entries.Splice(0, 0, results.ToArray(), (uint)results.Count);
-            filtered.Model = entries;
             UpdateView();
         }
         catch (Exception error) when (error is GLib.GException or IOException)
@@ -234,7 +250,10 @@ internal sealed class BrowserTab
             if (searchCancellation == cancellation && !cancellation.IsCancelled())
             {
                 searchCancellation = null;
-                SetStatus("Search failed", error.Message, "dialog-error-symbolic");
+                if (Count == 0)
+                    SetStatus("Search failed", error.Message, "dialog-error-symbolic");
+                else
+                    UpdateView();
             }
         }
         finally
@@ -247,6 +266,7 @@ internal sealed class BrowserTab
     {
         Detach();
         Query = "";
+        Filters = new SearchFilters(FilenamesOnly: Filters.FilenamesOnly);
         searchResults = null;
         visibility.SetFilterFunc(item => preferences.ShowHidden || !FileSystem.IsHidden((Gio.FileInfo)item));
         selection.UnselectAll();
@@ -281,9 +301,11 @@ internal sealed class BrowserTab
     private void ReadLocation(bool tryMount)
     {
         SetLoading();
-        var source = Gtk.DirectoryList.New(FileSystem.Attributes, Location);
+        var location = Location;
+        var trashRoot = location.GetUri() == FileSystem.TrashUri;
+        var source = Gtk.DirectoryList.New(FileSystem.Attributes, trashRoot ? null : location);
         directory = source;
-        source.Monitored = true;
+        source.Monitored = !trashRoot;
         void Finish()
         {
             if (source != directory || source.IsLoading())
@@ -294,6 +316,13 @@ internal sealed class BrowserTab
                 MountAndOpen(Location, remember: false);
                 return;
             }
+            if (trashRoot && !source.Monitored && source.GetError() is null)
+            {
+                // GVfs can emit an initial creation event for every item while listing Trash.
+                // Enabling the monitor now reloads the model after those events.
+                source.Monitored = true;
+                filtered.Model = source;
+            }
             UpdateView();
         }
 
@@ -302,7 +331,10 @@ internal sealed class BrowserTab
             if (args.Pspec.GetName() == "loading")
                 Finish();
         };
-        filtered.Model = source;
+        if (trashRoot)
+            source.SetFile(location);
+        else
+            filtered.Model = source;
         Finish();
     }
 
@@ -351,8 +383,9 @@ internal sealed class BrowserTab
             owner.OpenEntry(this, entry);
     }
 
-    private void SetLoading()
+    private void SetLoading(string message = "Loading…")
     {
+        loadingMessage.SetText(message);
         loading.Start();
         view.VisibleChildName = "loading";
     }
@@ -369,9 +402,9 @@ internal sealed class BrowserTab
 
     private void UpdateView()
     {
-        if (mountCancellation is not null || searchCancellation is not null)
+        if (mountCancellation is not null || searchCancellation is not null && Count == 0)
             return;
-        if (directory is { } source && Query.Length == 0)
+        if (directory is { } source && !HasSearch)
         {
             if (source.IsLoading() && Count == 0)
                 return;
@@ -383,8 +416,8 @@ internal sealed class BrowserTab
         }
         if (Count == 0)
         {
-            SetStatus(Query.Length > 0 ? "No Results Found" : "Folder is Empty",
-                null, Query.Length > 0 ? "edit-find-symbolic" : "folder-symbolic");
+            SetStatus(HasSearch ? "No Results Found" : "Folder is Empty",
+                null, HasSearch ? "edit-find-symbolic" : "folder-symbolic");
             return;
         }
         loading.Stop();
@@ -423,12 +456,72 @@ internal sealed class BrowserTab
         return descending ? -Math.Sign(order) : order;
     }
 
+    private void EnableItemDrop(Gtk.Widget widget)
+    {
+        FileDragDrop.EnableDrop(widget, (x, y) =>
+        {
+            if (IsVirtual)
+                return null;
+            if (ItemAt(widget, x, y) is not { Item: Gio.FileInfo info, Child: { } cell } || !FileSystem.IsDirectory(info))
+                return new FileDragDrop.Destination(Location);
+
+            for (var ancestor = cell.GetParent(); ancestor is not null && ancestor != widget; ancestor = ancestor.GetParent())
+            {
+                if (ancestor.GetCssName() is "row" or "child")
+                    return new FileDragDrop.Destination(FileSystem.DestinationOf(info), ancestor);
+            }
+            return new FileDragDrop.Destination(FileSystem.DestinationOf(info), cell);
+        }, owner.TransferDropped);
+    }
+
+    private Gtk.ScrolledWindow ScrollWithSelection(Gtk.Widget widget, Action<bool> setRubberband)
+    {
+        var scroll = Widgets.Scroll(widget);
+        var press = Gtk.GestureClick.New();
+        press.Button = 1;
+        press.PropagationPhase = Gtk.PropagationPhase.Capture;
+        press.OnPressed += (_, args) =>
+        {
+            if (scroll.TranslateCoordinates(widget, args.X, args.Y, out var x, out var y))
+                setRubberband(Location.HasUriScheme("trash") || ItemAt(widget, x, y)?.Item is not Gio.FileInfo);
+        };
+        scroll.AddController(press);
+        return scroll;
+    }
+
+    private Gtk.ListItem? ItemAt(Gtk.Widget view, double x, double y)
+    {
+        for (var widget = view.Pick(x, y, Gtk.PickFlags.Default); widget is not null && widget != view; widget = widget.GetParent())
+        {
+            if (itemWidgets.TryGetValue(widget, out var item) ||
+                widget.GetFirstChild() is { } cell && itemWidgets.TryGetValue(cell, out item))
+                return item;
+        }
+        return null;
+    }
+
+    private Gtk.Widget TrackItem(Gtk.ListItem item, Gtk.Widget widget)
+    {
+        itemWidgets.Add(widget, item);
+        widget.CanTarget = true;
+        FileDragDrop.EnableDrag(widget, () =>
+        {
+            if (Location.HasUriScheme("trash") || item.Item is not Gio.FileInfo)
+                return null;
+            if (!selection.IsSelected(item.Position))
+                SelectOnly(item.Position);
+            return Selected().Select(FileSystem.DestinationOf).ToArray();
+        });
+        return widget;
+    }
+
     private Gtk.SignalListItemFactory EntryFactory(bool gridMode, int iconSize) => Widgets.Factory(
         item =>
         {
             var cell = Gtk.Box.New(gridMode ? Gtk.Orientation.Vertical : Gtk.Orientation.Horizontal, gridMode ? 8 : 10);
             var image = Gtk.Image.New();
             image.PixelSize = iconSize;
+            thumbnailCells.Add(cell, new FileThumbnailCell(image, iconSize));
             cell.Append(image);
             var label = Widgets.EllipsizedLabel();
             label.Hexpand = true;
@@ -443,12 +536,22 @@ internal sealed class BrowserTab
                 label.Ellipsize = Pango.EllipsizeMode.Middle;
                 label.MaxWidthChars = 16;
                 Widgets.Margins(cell, 8, 12);
+                cell.Append(label);
             }
             else
             {
                 Widgets.Margins(cell, 14, 2);
+                var text = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
+                text.Hexpand = true;
+                text.Valign = Gtk.Align.Center;
+                var folder = Widgets.EllipsizedLabel();
+                folder.AddCssClass("caption");
+                folder.AddCssClass("dim-label");
+                folder.Visible = false;
+                text.Append(label);
+                text.Append(folder);
+                cell.Append(text);
             }
-            cell.Append(label);
             var rightClick = Gtk.GestureClick.New();
             rightClick.Button = 3;
             rightClick.OnPressed += (_, args) =>
@@ -459,55 +562,44 @@ internal sealed class BrowserTab
                 owner.ShowContext(cell, args.X, args.Y);
             };
             cell.AddController(rightClick);
-            FileDragDrop.EnableDrag(cell, () =>
-            {
-                if (Location.HasUriScheme("trash"))
-                    return null;
-                if (!selection.IsSelected(item.Position))
-                    SelectOnly(item.Position);
-                return Selected().Select(FileSystem.DestinationOf).ToArray();
-            });
-            FileDragDrop.EnableDrop(cell,
-                () => !IsVirtual && item.Item is Gio.FileInfo info && FileSystem.IsDirectory(info)
-                    ? FileSystem.DestinationOf(info) : null,
-                owner.CopyDropped);
-            return cell;
+            return TrackItem(item, cell);
         },
         (item, widget) =>
         {
-            if (item.Item is not Gio.FileInfo entry || widget.GetFirstChild() is not Gtk.Image image ||
-                widget.GetLastChild() is not Gtk.Label label)
+            var content = widget.GetLastChild();
+            var text = content as Gtk.Box;
+            if (item.Item is not Gio.FileInfo entry || !thumbnailCells.TryGetValue(widget, out var thumbnail) ||
+                (text?.GetFirstChild() ?? content) is not Gtk.Label label)
                 return;
-            Widgets.SetIcon(image, entry.GetIcon(), FileSystem.IsDirectory(entry) ? "folder" : "text-x-generic");
-            if (iconSize >= 32 && entry.GetAttributeBoolean("thumbnail::is-valid") &&
-                entry.GetAttributeFilePath("thumbnail::path") is { Length: > 0 } thumbnail)
-            {
-                try
-                {
-                    using var preview = GdkPixbuf.Pixbuf.NewFromFileAtScale(thumbnail, iconSize, iconSize, true);
-                    if (preview is not null)
-                        image.SetFromPixbuf(preview);
-                }
-                catch (GLib.GException)
-                {
-                    // The cache can change between reading the metadata and loading the thumbnail.
-                }
-            }
+            thumbnail.Bind(entry);
 
             label.SetText(entry.GetDisplayName());
-            widget.TooltipText = Query.Length > 0
-                ? FileSystem.FileOf(entry).GetParseName()
-                : entry.GetDisplayName();
+            var match = HasSearch ? FileSystem.FileOf(entry) : null;
+            widget.TooltipText = match?.GetParseName() ?? entry.GetDisplayName();
+            if (text?.GetLastChild() is Gtk.Label folder)
+            {
+                var parent = match is not null && !IsVirtual ? match.GetParent() : null;
+                folder.Visible = parent is not null;
+                if (parent is not null)
+                {
+                    var relative = Location.GetRelativePath(parent);
+                    folder.SetText(string.IsNullOrEmpty(relative) ? FileSystem.Label(parent) : relative);
+                }
+            }
+        }, widget =>
+        {
+            if (thumbnailCells.TryGetValue(widget, out var thumbnail))
+                thumbnail.Unbind();
         });
 
     private Gtk.SignalListItemFactory SizeFactory()
     {
         var cells = new ConditionalWeakTable<Gtk.Widget, FolderSizeCell>();
-        return Widgets.Factory(_ =>
+        return Widgets.Factory(item =>
         {
             var label = Widgets.EllipsizedLabel();
             cells.Add(label, new FolderSizeCell(label));
-            return label;
+            return TrackItem(item, label);
         }, (item, widget) =>
         {
             if (item.Item is Gio.FileInfo info && cells.TryGetValue(widget, out var cell))
@@ -520,12 +612,12 @@ internal sealed class BrowserTab
     }
 
     private Gtk.SignalListItemFactory ModifiedFactory() =>
-        Widgets.Factory(_ =>
+        Widgets.Factory(item =>
         {
             var label = Widgets.EllipsizedLabel();
             label.Xalign = 1;
             label.AddCssClass("dim-label");
-            return label;
+            return TrackItem(item, label);
         }, (item, widget) =>
         {
             if (item.Item is Gio.FileInfo info && widget is Gtk.Label label)
@@ -535,8 +627,8 @@ internal sealed class BrowserTab
             }
         });
 
-    private static Gtk.SignalListItemFactory TextFactory(Func<Gio.FileInfo, string> format) =>
-        Widgets.Factory(_ => Widgets.EllipsizedLabel(),
+    private Gtk.SignalListItemFactory TextFactory(Func<Gio.FileInfo, string> format) =>
+        Widgets.Factory(item => TrackItem(item, Widgets.EllipsizedLabel()),
             (item, widget) =>
             {
                 if (item.Item is Gio.FileInfo info)

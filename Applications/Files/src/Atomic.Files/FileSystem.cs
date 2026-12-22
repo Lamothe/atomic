@@ -14,6 +14,8 @@ internal static class FileSystem
         "standard::content-type,standard::size,standard::target-uri,time::modified," +
         "thumbnail::path,thumbnail::is-valid,trash::orig-path";
 
+    public const string TrashUri = "trash:///";
+
     public static Gio.File Home => Gio.FileHelper.NewForPath(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 
@@ -54,7 +56,8 @@ internal static class FileSystem
         info.GetFileType() is Gio.FileType.Directory or Gio.FileType.Mountable;
 
     public static bool IsHidden(Gio.FileInfo info) =>
-        info.GetAttributeBoolean("standard::is-hidden") || info.GetAttributeBoolean("standard::is-backup");
+        info.GetAttributeBoolean("standard::is-hidden") || info.GetAttributeBoolean("standard::is-backup") ||
+        info.GetName() is { } name && (name.StartsWith('.') || name.EndsWith('~'));
 
     public static long? CountDirectoryItems(Gio.File directory, bool showHidden, Gio.Cancellable cancellation)
     {
@@ -91,7 +94,7 @@ internal static class FileSystem
             "file:///" => "File System",
             "network:///" => "Network",
             "recent:///" => "Recent",
-            "trash:///" => "Trash",
+            TrashUri => "Trash",
             "atomic-starred:///" => "Starred",
             _ => file.GetBasename() is { Length: > 0 } name && name != "/"
                 ? name : file.GetParseName()
@@ -125,40 +128,57 @@ internal static class FileSystem
         return name;
     }
 
+    public static void CreateDocument(Gio.File folder, string name, Gio.File? template)
+    {
+        var destination = folder.GetChildForDisplayName(ValidateName(name));
+        if (template is null)
+        {
+            using var stream = destination.Create(Gio.FileCreateFlags.None, null);
+            stream.Close(null);
+            return;
+        }
+        if (template.QueryFileType(Gio.FileQueryInfoFlags.NofollowSymlinks, null) != Gio.FileType.Regular)
+            throw new IOException("The document template is unavailable.");
+        template.Copy(destination, Gio.FileCopyFlags.None, null, IgnoreProgress);
+    }
+
     public static List<Gio.FileInfo> Search(
         Gio.File root, string query, bool showHidden, Gio.Cancellable cancellation)
     {
         var results = new List<Gio.FileInfo>();
-        var pending = new Queue<Gio.File>();
-        pending.Enqueue(root);
-        var recursive = root.IsNative();
-        while (pending.TryDequeue(out var directory) && results.Count < 1000)
+        FolderSearch.Crawl(root, query, new SearchFilters(FilenamesOnly: true), showHidden, cancellation, results.Add);
+        return results;
+    }
+
+    public static bool ShareLocalFilesystem(IEnumerable<Gio.File> files, Gio.File folder)
+    {
+        if (!folder.IsNative())
+            return false;
+        try
         {
-            if (cancellation.IsCancelled())
-                break;
-            try
+            var volume = FilesystemId(folder);
+            if (volume is null)
+                return false;
+            var checkedParents = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in files)
             {
-                VisitChildren(directory, cancellation, (child, info) =>
-                {
-                    if (!showHidden && IsHidden(info))
-                        return true;
-                    if (info.GetDisplayName().Contains(query, StringComparison.CurrentCultureIgnoreCase))
-                    {
-                        SetFile(info, child);
-                        results.Add(info);
-                    }
-                    if (recursive && info.GetFileType() == Gio.FileType.Directory && !info.GetAttributeBoolean("standard::is-symlink"))
-                        pending.Enqueue(child);
-                    return results.Count < 1000;
-                });
+                using var parent = file.GetParent();
+                if (!file.IsNative() || parent is null ||
+                    (checkedParents.Add(parent.GetUri()) && FilesystemId(parent) != volume))
+                    return false;
             }
-            catch (GLib.GException) when (!directory.Equal(root) && !cancellation.IsCancelled())
-            {
-                // A search can still return results from other directories.
-            }
+            return true;
+        }
+        catch (GLib.GException)
+        {
+            return false;
         }
 
-        return results;
+        static string? FilesystemId(Gio.File location)
+        {
+            using var info = location.QueryInfo("id::filesystem", Gio.FileQueryInfoFlags.None, null);
+            return info.GetAttributeString("id::filesystem");
+        }
     }
 
     public static void Transfer(Gio.File source, Gio.File folder, bool move)
@@ -194,6 +214,42 @@ internal static class FileSystem
             }
             throw;
         }
+    }
+
+    public static bool TryTrash(Gio.File file)
+    {
+        // Preserve the GIO error code so the caller can distinguish an unsupported Trash from other failures.
+        var native = (GObject.Object)file;
+        var success = Gio.Internal.File.Trash(native.Handle.DangerousGetHandle(), IntPtr.Zero, out var handle);
+        GC.KeepAlive(native);
+        if (success)
+            return true;
+
+        using var error = new GLib.Error(handle);
+        if (error.Matches(Gio.Functions.IoErrorQuark(), (int)Gio.IOErrorEnum.NotSupported))
+            return false;
+        throw new IOException(error.Message);
+    }
+
+    public static void EmptyTrash()
+    {
+        var trash = Gio.FileHelper.NewForUri(TrashUri);
+        var items = new List<Gio.File>();
+        VisitChildren(trash, null, (child, _) =>
+        {
+            items.Add(child);
+            return true;
+        });
+
+        GLib.GException? failure = null;
+        foreach (var item in items)
+        {
+            // GIO's Trash backend deletes each top-level item with its contents.
+            try { item.Delete(null); }
+            catch (GLib.GException error) { failure ??= error; }
+        }
+        if (failure is not null)
+            throw new IOException($"Could not empty Trash. {failure.Message}", failure);
     }
 
     public static void Delete(Gio.File file)
@@ -251,7 +307,7 @@ internal static class FileSystem
     private static string FormatClockTime(DateTime time, bool use24Hour) =>
         time.ToString(use24Hour ? "HH:mm" : "h:mm tt");
 
-    private static DateTime? GetModifiedTime(Gio.FileInfo info)
+    internal static DateTime? GetModifiedTime(Gio.FileInfo info)
     {
         const string attribute = "time::modified";
         var seconds = info.GetAttributeUint64(attribute);
@@ -283,7 +339,7 @@ internal static class FileSystem
     [DllImport("libc.so.6", EntryPoint = "free")]
     private static extern void Free(IntPtr pointer);
 
-    private static void SetFile(Gio.FileInfo info, Gio.File file) =>
+    internal static void SetFile(Gio.FileInfo info, Gio.File file) =>
         info.SetAttributeObject(FileAttribute, (GObject.Object)file);
 
     private static void Copy(Gio.File source, Gio.File destination, List<Gio.File> created)
