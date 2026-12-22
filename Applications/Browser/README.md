@@ -89,7 +89,7 @@ The tool set includes `list_tabs`, `open_tab`, `navigate_tab`, `go_back`, `read_
 
 - `sdk/Atomic.Desktop` launches the desktop app and exposes the vault worker used by the Electron process.
 - `sdk/Atomic.Vault` contains the reusable C# encrypted-cloud format and merge logic.
-- `src` contains the Electron browser, interface, site rule editor, and MCP transport. The browser uses the suite’s shared WindowChrome for the tab-row window controls.
+- `src` contains the Electron browser, interface, site rule editor, and MCP transport. In ATOMIC, the browser uses the suite’s shared WindowChrome above the tab row.
 
 Run `npm test` to build the .NET code and test protection, password import, cloud vault merges, site rules, and the local MCP connection. The browser was exercised on Linux. Mobile would need its own UI, browser engine integration, and keyring adapter. The C# cloud vault library is independent of Electron. [Electron platform support](https://www.electronjs.org/docs/latest)
 

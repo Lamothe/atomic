@@ -1,18 +1,25 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { BrowserWindow } from 'electron';
+import { app, BrowserWindow } from 'electron';
 
 const layout = readFileSync(new URL('./window.css', import.meta.url), 'utf8');
 const preload = fileURLToPath(new URL('./controls.cjs', import.meta.url));
 const controlsChannel = 'atomic-window:control';
+const headerChannel = 'atomic-window:header';
+const headerHeight = 46;
 const overlayHeight = 32;
+
+export function appTitleBarHeight() {
+  return process.platform === 'linux' && (
+    process.env.XDG_CURRENT_DESKTOP?.split(':').includes('ATOMIC') ||
+    process.env.ATOMIC_SERVER_DECORATIONS === '1'
+  ) ? headerHeight : 0;
+}
 
 export function createAppWindow(options, { origin, color = options.backgroundColor, symbolColor, reload = false }) {
   const linux = process.platform === 'linux';
-  const atomic = linux && (
-    process.env.XDG_CURRENT_DESKTOP?.split(':').includes('ATOMIC') ||
-    process.env.ATOMIC_SERVER_DECORATIONS === '1'
-  );
+  const titleBarHeight = appTitleBarHeight();
+  const atomic = titleBarHeight > 0;
   const chromeOptions = atomic ? { frame: false } : linux ? {
     titleBarStyle: 'hidden',
     titleBarOverlay: { color, symbolColor, height: overlayHeight },
@@ -21,11 +28,7 @@ export function createAppWindow(options, { origin, color = options.backgroundCol
   const contents = window.webContents;
 
   if (linux) {
-    const theme = `:root {
-      --atomic-control-background: ${color};
-      --atomic-control-color: ${symbolColor};
-      --atomic-control-height: ${overlayHeight}px;
-    }`;
+    const theme = atomic ? `:root { --atomic-control-height: ${titleBarHeight}px; }` : '';
     contents.on('dom-ready', () => {
       if (contents.getURL().startsWith(origin + '/')) {
         void contents.insertCSS(theme + layout).catch(error => {
@@ -42,11 +45,16 @@ export function createAppWindow(options, { origin, color = options.backgroundCol
       filePath: preload,
       includeGlobs: [origin + '/*'],
     });
+    const isAppFrame = event => event.senderFrame === contents.mainFrame &&
+      event.senderFrame?.url.startsWith(origin + '/');
+    contents.ipc.handle(headerChannel, event => isAppFrame(event)
+      ? { title: options.title || app.getName(), reload }
+      : null);
     contents.ipc.on(controlsChannel, (event, action) => {
-      const frame = event.senderFrame;
-      if (!frame || frame !== contents.mainFrame || !frame.url.startsWith(origin + '/')) return;
+      if (!isAppFrame(event)) return;
       if (action === 'minimize') window.minimize();
       if (action === 'close') window.close();
+      if (action === 'reload' && reload) contents.reload();
     });
     contents.once('destroyed', () => session.unregisterPreloadScript(id));
   }

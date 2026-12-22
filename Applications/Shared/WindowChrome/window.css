@@ -25,41 +25,92 @@ body {
   app-region: drag;
 }
 
-.atomic-window-controls {
+.atomic-window-header {
+  --control-size: 24px;
+  --control-gap: 13px;
+  --controls-width: calc(3 * var(--control-size) + 2 * var(--control-gap));
   position: fixed;
   inset-block-start: 0;
   inset-inline: 0;
   z-index: 1000;
-  display: flex;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: var(--controls-width) minmax(0, 1fr) var(--controls-width);
+  align-items: center;
+  box-sizing: border-box;
   height: var(--atomic-titlebar-height);
-  background: var(--atomic-control-background);
-  color: var(--atomic-control-color);
+  padding-inline: 11px;
+  background: #2c2c2e;
+  color: #fff;
+  box-shadow: inset 0 -1px rgb(0 0 0 / 24%);
+  font-family: 'Adwaita Sans', Cantarell, system-ui, sans-serif;
+  user-select: none;
   app-region: drag;
 }
 
-:root:has(:fullscreen) .atomic-window-controls {
+.atomic-window-header:has([data-action='reload']) {
+  --controls-width: calc(4 * var(--control-size) + 3 * var(--control-gap));
+}
+
+:root:has(:fullscreen) .atomic-window-header {
   display: none;
+}
+
+.atomic-window-title {
+  grid-column: 2;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.atomic-window-controls {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  gap: var(--control-gap);
+  align-items: center;
 }
 
 .atomic-window-controls button {
   appearance: none;
-  width: 36px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--control-size);
+  height: var(--control-size);
+  margin: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: 50%;
   padding: 0;
-  background: transparent;
+  background: rgb(255 255 255 / 12%);
   color: inherit;
-  font: 20px system-ui, sans-serif;
   cursor: default;
   app-region: no-drag;
 }
 
-.atomic-window-controls button:hover {
-  background: color-mix(in srgb, currentColor 15%, transparent);
+.atomic-window-controls button[data-action='reload'] { background: transparent; }
+.atomic-window-controls button:disabled { opacity: .32; }
+.atomic-window-controls button:hover:enabled { background: rgb(255 255 255 / 20%); }
+.atomic-window-controls button:active:enabled { background: rgb(255 255 255 / 26%); }
+
+.atomic-window-controls button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.atomic-window-controls button[data-action='maximize'] svg {
+  stroke-linejoin: miter;
 }
 
 .atomic-window-controls button:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
