@@ -34,7 +34,7 @@ body:has(> #app > .katana-editor) { margin: 0; background: #141619; }
 .katana-editor h3 { font-size: 1.17rem; font-weight: 600; letter-spacing: -.02em; }
 .katana-editor p { line-height: 1.6; }
 .katana-editor small { line-height: 1.5; }
-.katana-editor .app-shell { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: calc(100dvh - var(--atomic-titlebar-height, 0px)); padding: 12px 16px; }
+.katana-editor .app-shell { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 100dvh; padding: 12px 16px; }
 .katana-editor main { min-height: 0; }
 .katana-editor .topbar { padding-bottom: 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid var(--border); }
 .katana-editor .brand { display: flex; gap: 14px; align-items: center; }
@@ -52,7 +52,7 @@ body:has(> #app > .katana-editor) { margin: 0; background: #141619; }
 .katana-editor .card { background: #1e2024; border: 1px solid var(--border); border-radius: 13px; padding: 18px; min-width: 0; }
 .katana-editor .library { display: flex; flex-direction: column; min-height: 0; max-height: min(36dvh, 320px); padding: 14px; }
 @container (min-width: 680px) {
-  .katana-editor .app-shell { height: calc(100dvh - var(--atomic-titlebar-height, 0px)); }
+  .katana-editor .app-shell { height: 100dvh; }
   .katana-editor .workspace {
     height: 100%;
     grid-template-columns: clamp(196px, 20%, 230px) minmax(0, 1fr);

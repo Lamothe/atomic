@@ -1,6 +1,5 @@
-import { app, dialog, protocol, session } from "electron";
+import { BrowserWindow, app, dialog, protocol, session } from "electron";
 import { keepAppProfile } from '../../Shared/profile.mjs';
-import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
@@ -99,7 +98,7 @@ async function launch() {
     canEnterFullscreen(contents, permission, details.isMainFrame, details.requestingUrl ?? requestingOrigin));
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
     callback(canEnterFullscreen(contents, permission, details.isMainFrame, details.requestingUrl)));
-  window = createAppWindow({
+  window = new BrowserWindow({
     title: app.getName(),
     icon: join(root, "desktop/home-theatre.png"),
     width: 1440,
@@ -109,8 +108,17 @@ async function launch() {
     backgroundColor: chromeBackground,
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
-  }, { origin, symbolColor: '#eef4fc', reload: true });
+  });
   window.removeMenu();
+  window.webContents.on("before-input-event", (event, input) => {
+    const reloadModifier = process.platform === "darwin" ? input.meta && !input.control : input.control && !input.meta;
+    const reload = input.key.toLowerCase() === "r" && reloadModifier;
+    const refresh = input.key === "F5" && !input.control && !input.meta;
+    if (input.type === "keyDown" && !input.alt && !input.shift && (reload || refresh)) {
+      event.preventDefault();
+      if (!input.isAutoRepeat) window?.webContents.reload();
+    }
+  });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", event => event.preventDefault());
   window.webContents.on("will-frame-navigate", event => event.preventDefault());

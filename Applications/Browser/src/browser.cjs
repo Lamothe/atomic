@@ -14,7 +14,7 @@ const homeHistoryUrl = 'about:blank#atomic-home';
 const loadingBackground = '#151515';
 const suiteWindowChrome = path.join(__dirname, '..', '..', 'Shared', 'WindowChrome', 'window.mjs');
 const preparedWindowChrome = path.join(__dirname, '..', 'resources', 'WindowChrome', 'window.mjs');
-const { createAppWindow } = require(existsSync(suiteWindowChrome) ? suiteWindowChrome : preparedWindowChrome);
+const { createInlineControlsWindow } = require(existsSync(suiteWindowChrome) ? suiteWindowChrome : preparedWindowChrome);
 const toolbarHeight = 102;
 const findBarHeight = 46;
 const recentlyClosedLimit = 20;
@@ -43,7 +43,7 @@ class Browser {
     this.pageFind = null;
     this.panel = '';
     this.closed = false;
-    this.window = createAppWindow({
+    this.window = createInlineControlsWindow({
       title: 'ATOMIC Browser',
       icon: path.join(__dirname, '..', 'resources', 'atomic-launcher.png'),
       width: 1240,

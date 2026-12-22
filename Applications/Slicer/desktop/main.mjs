@@ -1,7 +1,6 @@
-import { app, dialog, ipcMain, net, protocol, session } from 'electron';
+import { BrowserWindow, app, dialog, ipcMain, net, protocol, session } from 'electron';
 import { basename, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { slicePlate } from './slice.mjs';
 
 const scheme = 'atomic-slicer';
@@ -81,7 +80,7 @@ async function launch() {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
 
   installBridge();
-  window = createAppWindow({
+  window = new BrowserWindow({
     title: 'ATOMIC Slicer',
     icon: join(root, 'desktop/atomic-slicer.png'),
     width: 1400,
@@ -96,7 +95,7 @@ async function launch() {
       sandbox: true,
       nodeIntegration: false,
     },
-  }, { origin, symbolColor: '#dde6ef' });
+  });
   window.removeMenu();
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());

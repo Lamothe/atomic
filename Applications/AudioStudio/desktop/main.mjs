@@ -1,6 +1,5 @@
-import { app, dialog, ipcMain, protocol, session } from 'electron';
+import { BrowserWindow, app, dialog, ipcMain, protocol, session } from 'electron';
 import { keepAppProfile } from '../../Shared/profile.mjs';
-import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -67,7 +66,7 @@ function startBackend(token) {
 }
 
 function createWindow() {
-  const window = createAppWindow({
+  const window = new BrowserWindow({
     title: app.getName(),
     width: 1440,
     height: 900,
@@ -82,7 +81,7 @@ function createWindow() {
       nodeIntegration: false,
       backgroundThrottling: false,
     },
-  }, { origin, symbolColor: '#e0e0e0' });
+  });
   window.removeMenu();
   mainWindow = window;
   let closePending = false;

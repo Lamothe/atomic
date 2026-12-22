@@ -1,6 +1,5 @@
-import { app, dialog, ipcMain, Menu, Notification, protocol, session, shell } from 'electron';
+import { BrowserWindow, app, dialog, ipcMain, Menu, Notification, protocol, session, shell } from 'electron';
 import { keepAppProfile } from '../../Shared/profile.mjs';
-import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -143,7 +142,7 @@ function deliverSources(sources) {
 }
 
 async function createWindow() {
-  window = createAppWindow({
+  window = new BrowserWindow({
     title: app.getName(),
     icon: join(root, 'desktop/swarm.png'),
     width: 1440,
@@ -158,7 +157,7 @@ async function createWindow() {
       sandbox: true,
       nodeIntegration: false,
     },
-  }, { origin, symbolColor: '#e5e0f0' });
+  });
   window.removeMenu();
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());

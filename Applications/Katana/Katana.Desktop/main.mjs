@@ -1,6 +1,5 @@
-import { app, dialog, protocol, session } from 'electron';
+import { BrowserWindow, app, dialog, protocol, session } from 'electron';
 import { keepAppProfile } from '../../Shared/profile.mjs';
-import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -101,7 +100,7 @@ async function launch() {
       details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio');
   });
 
-  mainWindow = createAppWindow({
+  mainWindow = new BrowserWindow({
     title: app.getName(),
     icon: join(directory, 'katana.png'),
     width: 1240,
@@ -110,7 +109,7 @@ async function launch() {
     minHeight: 560,
     backgroundColor: '#141414',
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
-  }, { origin, symbolColor: '#e9e7e2', color: '#141619' });
+  });
   mainWindow.removeMenu();
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-frame-navigate', event => event.preventDefault());

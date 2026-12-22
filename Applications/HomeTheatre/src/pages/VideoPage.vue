@@ -203,10 +203,16 @@
             <p>Movies &amp; TV shows</p>
           </div>
         </div>
-        <label class="library-search">
-          <span class="material-symbols-outlined" aria-hidden="true">search</span>
-          <input v-model="titleSearch" type="search" placeholder="Search titles" aria-label="Search library titles" />
-        </label>
+        <div class="library-tools">
+          <label class="library-search">
+            <span class="material-symbols-outlined" aria-hidden="true">search</span>
+            <input v-model="titleSearch" type="search" placeholder="Search titles" aria-label="Search library titles" />
+          </label>
+          <button type="button" class="library-refresh" title="Reload library" aria-label="Reload library"
+            :disabled="loadingLibrary" @click="loadLibrary">
+            <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+          </button>
+        </div>
       </header>
 
       <div
@@ -1488,6 +1494,37 @@ onBeforeUnmount(() => {
   line-height: 1.2;
   letter-spacing: 0.13em;
   text-transform: uppercase;
+}
+
+.library-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+.library-refresh {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--theatre-border);
+  border-radius: 8px;
+  background: var(--theatre-panel);
+  color: var(--theatre-muted);
+  cursor: pointer;
+}
+
+.library-refresh:hover:enabled,
+.library-refresh:focus-visible {
+  border-color: var(--theatre-accent);
+  color: var(--theatre-accent);
+}
+
+.library-refresh:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .library-search {

@@ -1,6 +1,5 @@
-import { app, dialog, protocol, session, Tray, Menu } from 'electron';
+import { BrowserWindow, app, dialog, protocol, session, Tray, Menu } from 'electron';
 import { keepAppProfile } from '../../Shared/profile.mjs';
-import { createAppWindow } from '../../Shared/WindowChrome/window.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -101,7 +100,7 @@ async function launch() {
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
 
-  mainWindow = createAppWindow({
+  mainWindow = new BrowserWindow({
     title: app.getName(),
     show: process.env.ATOMIC_START_AT_LOGIN !== '1' && !process.argv.includes('--start-hidden'),
     icon: join(directory, 'smart-home.png'),
@@ -111,7 +110,7 @@ async function launch() {
     minHeight: 560,
     backgroundColor: '#121212',
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
-  }, { origin, symbolColor: '#e0e0e0' });
+  });
   tray = new Tray(join(directory, 'smart-home.png'));
   tray.setToolTip(app.getName());
   tray.setContextMenu(Menu.buildFromTemplate([

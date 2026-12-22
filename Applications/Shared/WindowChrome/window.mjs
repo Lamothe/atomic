@@ -1,15 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow } from 'electron';
+import { BrowserWindow } from 'electron';
 
 const layout = readFileSync(new URL('./window.css', import.meta.url), 'utf8');
 const preload = fileURLToPath(new URL('./controls.cjs', import.meta.url));
 const controlsChannel = 'atomic-window:control';
-const headerChannel = 'atomic-window:header';
-const headerHeight = 46;
-const overlayHeight = 32;
+const targetChannel = 'atomic-window:controls-target';
 
-export function createAppWindow(options, { origin, color = options.backgroundColor, symbolColor, reload = false, controlsTarget }) {
+// Only for apps whose content occupies the title-bar row. Standard windows
+// should use BrowserWindow directly and let the platform draw their frame.
+export function createInlineControlsWindow(options, { origin, color = options.backgroundColor, symbolColor, controlsTarget }) {
+  if (!controlsTarget) throw new TypeError('Inline window controls need a mount point');
+
   const linux = process.platform === 'linux';
   const atomic = linux && (
     process.env.XDG_CURRENT_DESKTOP?.split(':').includes('ATOMIC') ||
@@ -17,56 +19,34 @@ export function createAppWindow(options, { origin, color = options.backgroundCol
   );
   const chromeOptions = atomic ? { frame: false } : linux ? {
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color, symbolColor, height: overlayHeight },
+    titleBarOverlay: { color, symbolColor, height: 32 },
   } : {};
   const window = new BrowserWindow({ ...options, ...chromeOptions });
+  if (!atomic) return window;
+
   const contents = window.webContents;
+  contents.on('dom-ready', () => {
+    if (contents.getURL().startsWith(origin + '/')) {
+      void contents.insertCSS(layout).catch(error => {
+        if (!contents.isDestroyed()) console.error('Could not style window controls', error);
+      });
+    }
+  });
 
-  if (linux) {
-    const theme = atomic ? `:root { --atomic-control-height: ${controlsTarget ? 0 : headerHeight}px; }` : '';
-    contents.on('dom-ready', () => {
-      if (contents.getURL().startsWith(origin + '/')) {
-        void contents.insertCSS(theme + layout).catch(error => {
-          if (!contents.isDestroyed()) console.error('Could not style window controls', error);
-        });
-      }
-    });
-  }
-
-  if (atomic) {
-    const session = contents.session;
-    const id = session.registerPreloadScript({
-      type: 'frame',
-      filePath: preload,
-      includeGlobs: [origin + '/*'],
-    });
-    const isAppFrame = event => event.senderFrame === contents.mainFrame &&
-      event.senderFrame?.url.startsWith(origin + '/');
-    contents.ipc.handle(headerChannel, event => isAppFrame(event)
-      ? { title: options.title || app.getName(), reload, controlsTarget }
-      : null);
-    contents.ipc.on(controlsChannel, (event, action) => {
-      if (!isAppFrame(event)) return;
-      if (action === 'minimize') window.minimize();
-      if (action === 'close') window.close();
-      if (action === 'reload' && reload) contents.reload();
-    });
-    contents.once('destroyed', () => session.unregisterPreloadScript(id));
-  }
-
-  if (reload) {
-    contents.on('before-input-event', (event, input) => {
-      const reloadModifier = process.platform === 'darwin'
-        ? input.meta && !input.control
-        : input.control && !input.meta;
-      const reloadKey = input.key.toLowerCase() === 'r' && reloadModifier;
-      const refreshKey = input.key === 'F5' && !input.control && !input.meta;
-      if (input.type === 'keyDown' && !input.alt && !input.shift && (reloadKey || refreshKey)) {
-        event.preventDefault();
-        if (!input.isAutoRepeat) contents.reload();
-      }
-    });
-  }
-
+  const session = contents.session;
+  const id = session.registerPreloadScript({
+    type: 'frame',
+    filePath: preload,
+    includeGlobs: [origin + '/*'],
+  });
+  const isAppFrame = event => event.senderFrame === contents.mainFrame &&
+    event.senderFrame?.url.startsWith(origin + '/');
+  contents.ipc.handle(targetChannel, event => isAppFrame(event) ? controlsTarget : null);
+  contents.ipc.on(controlsChannel, (event, action) => {
+    if (!isAppFrame(event)) return;
+    if (action === 'minimize') window.minimize();
+    if (action === 'close') window.close();
+  });
+  contents.once('destroyed', () => session.unregisterPreloadScript(id));
   return window;
 }

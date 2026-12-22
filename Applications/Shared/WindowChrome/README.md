@@ -1,0 +1,12 @@
+# Window frames in ATOMIC apps
+
+Use a standard Electron `BrowserWindow` for a regular app window. On ATOMIC’s
+Wayland session, the compositor draws its title, hover states and Tile, Minimise
+and Close buttons. Put app actions such as refreshing a library in the app UI,
+not in a second title bar.
+
+Use `createInlineControlsWindow` only when content needs the title-bar row, as
+with ATOMIC Browser’s tabs. Pass the app origin and a selector for the controls’
+mount point. This helper supplies inline Minimise and Close buttons on ATOMIC;
+it does not lay out or draw a title bar. Tiling is still available from the dock
+menu and Super+Left/Right.
