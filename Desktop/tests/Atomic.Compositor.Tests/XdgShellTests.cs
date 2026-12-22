@@ -44,6 +44,72 @@ public class XdgShellTests
         Assert.Equal(harness.Content, surface.Content);
     }
 
+    [Theory]
+    [InlineData(32, 32, 32, 32, true)]
+    [InlineData(32, 32, 0, 0, false)]
+    [InlineData(0, 0, 32, 32, false)]
+    [InlineData(32, 0, 32, 0, false)]
+    [InlineData(32, 32, 32, 64, false)]
+    public void StandaloneWindow_FloatsOnlyWhenBothDimensionsAreFixed(
+        int minWidth, int minHeight, int maxWidth, int maxHeight, bool fixedSize)
+    {
+        using var harness = new Harness();
+        harness.CreateToplevel(8, 11, 12);
+        var client = harness.Client;
+        client.SendRequest(12, "xdg_toplevel", "set_min_size", WireArgument.Int32(minWidth), WireArgument.Int32(minHeight));
+        client.SendRequest(12, "xdg_toplevel", "set_max_size", WireArgument.Int32(maxWidth), WireArgument.Int32(maxHeight));
+        client.SendRequest(8, "wl_surface", "commit");
+
+        var configure = client.ReadUntil(12, "configure");
+        Assert.Equal(fixedSize ? 0 : 1920, configure.Arguments[0].AsInt32());
+        Assert.Equal(fixedSize ? 0 : 1080, configure.Arguments[1].AsInt32());
+        Assert.Equal(fixedSize ? [] : BitConverter.GetBytes(1u), configure.Arguments[2].AsArray().ToArray());
+        var serial = client.ReadUntil(11, "configure").Arguments[0].AsUInt32();
+        client.SendRequest(11, "xdg_surface", "ack_configure", WireArgument.UInt32(serial));
+        harness.CommitBuffer(8);
+        harness.RoundTrip();
+
+        var surface = Assert.Single(harness.Scene.Surfaces, surface => surface.Id == 8 && surface.IsMapped);
+        Assert.Equal(fixedSize ? (944, 524, 32, 32) : (0, 0, 1920, 1080), surface.Visible);
+        if (fixedSize)
+        {
+            Assert.Equal((1d, 1d), surface.XdgRole!.WindowScale);
+        }
+    }
+
+    [Fact]
+    public void MappedWindow_ReappliesPolicyWhenCommittedHintsFixOrReleaseItsSize()
+    {
+        using var harness = new Harness();
+        var client = harness.Client;
+        harness.CreateToplevel(8, 11, 12);
+        var surface = harness.MapWindow(8, 11, 12);
+
+        client.SendRequest(12, "xdg_toplevel", "set_max_size", WireArgument.Int32(32), WireArgument.Int32(32));
+        client.SendRequest(12, "xdg_toplevel", "set_min_size", WireArgument.Int32(32), WireArgument.Int32(32));
+        harness.RoundTrip();
+        Assert.Equal((0, 0, 1920, 1080), surface.Visible);
+
+        CommitAndAckConfigure(0, 0, []);
+        Assert.Equal((944, 524, 32, 32), surface.Visible);
+
+        client.SendRequest(12, "xdg_toplevel", "set_max_size", WireArgument.Int32(0), WireArgument.Int32(0));
+        CommitAndAckConfigure(1920, 1080, BitConverter.GetBytes(1u));
+        Assert.Equal((0, 0, 1920, 1080), surface.Visible);
+
+        void CommitAndAckConfigure(int width, int height, byte[] states)
+        {
+            client.SendRequest(8, "wl_surface", "commit");
+            var configure = client.ReadUntil(12, "configure");
+            Assert.Equal(width, configure.Arguments[0].AsInt32());
+            Assert.Equal(height, configure.Arguments[1].AsInt32());
+            Assert.Equal(states, configure.Arguments[2].AsArray().ToArray());
+            var serial = client.ReadUntil(11, "configure").Arguments[0].AsUInt32();
+            client.SendRequest(11, "xdg_surface", "ack_configure", WireArgument.UInt32(serial));
+            harness.RoundTrip();
+        }
+    }
+
     [Fact]
     public void Activation_RaisesAndRestoresAnExistingWindowInAnotherClient()
     {

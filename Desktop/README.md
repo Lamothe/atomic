@@ -26,7 +26,8 @@ different installed applications.
 
 - Floating dock with pinned launchers, running app icons, and live taskbar reload.
 - Quick Settings for audio, display resolution, and session controls.
-- Maximised windows by default, fullscreen support, and an Alt+Tab switcher.
+- Normal app windows open maximised; dialogs, popups and fixed-size utility windows are not maximised.
+  Fullscreen and Alt+Tab are also supported.
 - Wayland clipboard and drag and drop, region screenshots, and notifications.
 - X11 app support through rootless XWayland, including Steam, when the helper is installed.
 

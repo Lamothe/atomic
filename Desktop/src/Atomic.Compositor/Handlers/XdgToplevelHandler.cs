@@ -8,7 +8,7 @@ internal enum WindowDock { None, Left, Right }
 /// <summary>
 /// Handles <c>xdg_toplevel</c>: the window's identity (title, app id) and
 /// its state requests. Ordinary windows fill the work area or dock to a half.
-/// Dialogs can choose their size and are centered by the shell.
+/// Dialogs and fixed-size utility windows open at their natural size.
 /// </summary>
 internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
 {
@@ -28,6 +28,7 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     private int _minHeight;
     private int _maxWidth;
     private int _maxHeight;
+    private (int MinWidth, int MinHeight, int MaxWidth, int MaxHeight) _sizeLimits;
 
     public XdgToplevelHandler(XdgSurfaceHandler surface)
     {
@@ -43,9 +44,21 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     // The login prompt is a standalone GTK toplevel, with its own app ID.
     private bool IsKeyringPrompt => AppId is "gcr-prompter" or "org.gnome.keyring.SystemPrompter" or "org.gnome.keyring.PrivatePrompter";
 
+    // Toolkits can present a utility window (such as a toast) as an independent xdg_toplevel.
+    // Only matching, positive limits in both dimensions identify a fixed-size window.
+    private bool HasFixedSize
+    {
+        get
+        {
+            var (minWidth, minHeight, maxWidth, maxHeight) = _sizeLimits;
+            return minWidth > 0 && minWidth == maxWidth && minHeight > 0 && minHeight == maxHeight;
+        }
+    }
+
     // Shell prompts can be standalone Wayland windows with their own app ID.
     private bool UsesNaturalSize => IsKeyringPrompt || (!_fullscreen &&
-        (_parent is { IsMapped: true } || AppId is "zenity" or "org.gnome.Zenity" or "org.atomic.Uninstall" or "org.atomic.GtaViPicker" or ShellDialog.AppId or "xdg-desktop-portal-gtk"));
+        (HasFixedSize || _parent is { IsMapped: true } || AppId is "zenity" or "org.gnome.Zenity" or
+            "org.atomic.Uninstall" or "org.atomic.GtaViPicker" or ShellDialog.AppId or "xdg-desktop-portal-gtk"));
 
     /// <summary>Whether the window holds keyboard focus (xdg state 4, activated).</summary>
     internal bool Activated { get; set; }
@@ -117,6 +130,8 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     {
         _fullscreen = false;
         _dock = WindowDock.None;
+        _minWidth = _minHeight = _maxWidth = _maxHeight = 0;
+        _sizeLimits = default;
         _serverDecorated = false;
         _decoration?.Reset();
     }
@@ -294,7 +309,7 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     }
 
     /// <summary>
-    /// Places normal windows below the title bar and centers dialogs within the work area.
+    /// Places normal windows below the title bar and centres floating windows within the work area.
     /// </summary>
     public (int Width, int Height, (int X, int Y)? Corner) GetPlacement(SurfaceHandler surface, (int X, int Y, int Width, int Height) geometry)
     {
@@ -391,12 +406,15 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
 
     // Both hints are double-buffered. A pair of requests may temporarily
     // cross while replacing both bounds before a single surface commit.
-    internal void ValidateSizeRange()
+    internal bool CommitSizeHints()
     {
         if ((_maxWidth != 0 && _minWidth != 0 && _maxWidth < _minWidth)
             || (_maxHeight != 0 && _minHeight != 0 && _maxHeight < _minHeight))
         {
             throw new ProtocolErrorException(_self!.Id, XdgErrors.ToplevelInvalidSize, "maximum size must not be smaller than minimum size");
         }
+        var usedNaturalSize = UsesNaturalSize;
+        _sizeLimits = (_minWidth, _minHeight, _maxWidth, _maxHeight);
+        return usedNaturalSize != UsesNaturalSize;
     }
 }

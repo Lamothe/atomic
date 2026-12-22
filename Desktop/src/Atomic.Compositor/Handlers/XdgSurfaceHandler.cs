@@ -263,7 +263,7 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
             return;
         }
 
-        _toplevel?.ValidateSizeRange();
+        var sizePolicyChanged = _toplevel?.CommitSizeHints() == true;
 
         bool decorationChanged;
         lock (_configureGate)
@@ -280,12 +280,12 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
                 PlaceContent(surface, surface.ContentWidth, surface.ContentHeight);
             }
         }
-        else if (decorationChanged && _mapped && !contentChanged)
+        else if ((decorationChanged || sizePolicyChanged) && _mapped && !contentChanged)
         {
             PlaceContent(surface, contentWidth, contentHeight);
         }
 
-        if (decorationChanged && _mapped)
+        if ((decorationChanged || sizePolicyChanged) && _mapped)
         {
             Scene.MarkDirty();
         }
@@ -300,6 +300,10 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
                     _initialConfigureSent = true;
                 }
             }
+        }
+        else if (sizePolicyChanged && (!contentChanged || hasContent))
+        {
+            SendStateConfigure();
         }
 
         if (!contentChanged)
@@ -616,7 +620,7 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
 
     /// <summary>
     /// Places content and client-side shadows using the committed geometry.
-    /// Popups keep their positioner placement, dialogs stay centered, and
+    /// Popups keep their positioner placement, floating windows keep their size, and
     /// ordinary toplevels fill the work area.
     /// </summary>
     private void PlaceContent(SurfaceHandler surface, int contentWidth, int contentHeight)
