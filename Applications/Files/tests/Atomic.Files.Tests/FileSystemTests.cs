@@ -52,6 +52,22 @@ public sealed class FileSystemTests : IDisposable
     }
 
     [Fact]
+    public void CreateDocumentSupportsTemplatesAndPreservesExistingFiles()
+    {
+        var folder = Local(CreateFolder("documents"));
+        var template = Path.Combine(root, "template.txt");
+        System.IO.File.WriteAllText(template, "template contents");
+
+        FileSystem.CreateDocument(folder, "blank.txt", null);
+        FileSystem.CreateDocument(folder, "draft.txt", Local(template));
+
+        Assert.Empty(System.IO.File.ReadAllText(Path.Combine(root, "documents", "blank.txt")));
+        Assert.Equal("template contents", System.IO.File.ReadAllText(Path.Combine(root, "documents", "draft.txt")));
+        Assert.Throws<GLib.GException>(() => FileSystem.CreateDocument(folder, "draft.txt", null));
+        Assert.Equal("template contents", System.IO.File.ReadAllText(Path.Combine(root, "documents", "draft.txt")));
+    }
+
+    [Fact]
     public void CopyRejectsDestinationInsideSourceEvenThroughASymlink()
     {
         var source = CreateFolder("source");

@@ -128,6 +128,20 @@ internal static class FileSystem
         return name;
     }
 
+    public static void CreateDocument(Gio.File folder, string name, Gio.File? template)
+    {
+        var destination = folder.GetChildForDisplayName(ValidateName(name));
+        if (template is null)
+        {
+            using var stream = destination.Create(Gio.FileCreateFlags.None, null);
+            stream.Close(null);
+            return;
+        }
+        if (template.QueryFileType(Gio.FileQueryInfoFlags.NofollowSymlinks, null) != Gio.FileType.Regular)
+            throw new IOException("The document template is unavailable.");
+        template.Copy(destination, Gio.FileCopyFlags.None, null, IgnoreProgress);
+    }
+
     public static List<Gio.FileInfo> Search(
         Gio.File root, string query, bool showHidden, Gio.Cancellable cancellation)
     {
