@@ -149,7 +149,7 @@ internal sealed class FileWindow
         path.VisibleChildName = "path";
         search.SetText("");
         search.PlaceholderText = $"Find in {name}";
-        UpdateBreadcrumbs(location);
+        UpdateBreadcrumbs(tab);
         back.Sensitive = tab.CanBack;
         forward.Sensitive = tab.CanForward;
         networkBar.Visible = location.HasUriScheme("network");
@@ -646,11 +646,11 @@ internal sealed class FileWindow
             Navigate(parent);
     }
 
-    private void UpdateBreadcrumbs(Gio.File location)
+    private void UpdateBreadcrumbs(BrowserTab tab)
     {
         Widgets.Clear(breadcrumbs);
         var ancestors = new Stack<Gio.File>();
-        for (Gio.File? folder = location; folder is not null && ancestors.Count < 4; folder = folder.GetParent())
+        for (Gio.File? folder = tab.Location; folder is not null && ancestors.Count < 4; folder = folder.GetParent())
         {
             ancestors.Push(folder);
             if (folder.Equal(FileSystem.Home))
@@ -694,6 +694,11 @@ internal sealed class FileWindow
             {
                 crumb.AddCssClass("dim-label");
                 crumb.OnClicked += (_, _) => Navigate(folder);
+            }
+            if (!tab.IsVirtual)
+            {
+                var destination = new FileDragDrop.Destination(folder, crumb);
+                FileDragDrop.EnableDrop(crumb, (_, _) => destination, TransferDropped);
             }
             breadcrumbs.Append(crumb);
             if (ancestors.Count > 0)
