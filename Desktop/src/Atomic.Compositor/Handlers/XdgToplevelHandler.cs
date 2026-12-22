@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Atomic.Desktop.Protocol;
 using Atomic.Desktop.Server;
 
@@ -29,6 +30,19 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     private int _maxWidth;
     private int _maxHeight;
     private (int MinWidth, int MinHeight, int MaxWidth, int MaxHeight) _sizeLimits;
+    private volatile Resize? _resize;
+    private (int X, int Y)? _dialogPosition;
+    private Move? _move;
+
+    private sealed record Move((int X, int Y) Start, (int X, int Y) Pointer);
+
+    private sealed record Resize(uint Edges, Rect Start, (int X, int Y) Pointer, int Width, int Height, bool Active)
+    {
+        internal bool Left => (Edges & 4) != 0;
+        internal bool Right => (Edges & 8) != 0;
+        internal bool Top => (Edges & 1) != 0;
+        internal bool Bottom => (Edges & 2) != 0;
+    }
 
     public XdgToplevelHandler(XdgSurfaceHandler surface)
     {
@@ -130,6 +144,9 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     {
         _fullscreen = false;
         _dock = WindowDock.None;
+        _resize = null;
+        _move = null;
+        _dialogPosition = null;
         _minWidth = _minHeight = _maxWidth = _maxHeight = 0;
         _sizeLimits = default;
         _serverDecorated = false;
@@ -207,8 +224,10 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
             }
 
             case "show_window_menu":
+                break;
+
             case "move":
-                // Interactive grabs need input (M6); legal to ignore.
+                StartClientDialogDrag(session, request.Arguments[0].AsObject(), request.Arguments[1].AsUInt32(), resizeEdge: null);
                 break;
 
             case "resize":
@@ -219,6 +238,8 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
                     throw new ProtocolErrorException(target.Id, XdgErrors.InvalidResizeEdge, $"invalid resize edge {edge}");
                 }
 
+                if (edge != 0)
+                    StartClientDialogDrag(session, request.Arguments[0].AsObject(), request.Arguments[1].AsUInt32(), edge);
                 break;
             }
 
@@ -285,7 +306,10 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
         var states = new List<byte>();
         if (UsesNaturalSize)
         {
-            bounds = default;
+            var resize = _resize;
+            bounds = resize is not null ? new Rect(0, 0, resize.Width, resize.Height) : default;
+            if (resize is { Active: true })
+                states.AddRange(BitConverter.GetBytes(3u));
         }
         else if (!CanDock || _dock == WindowDock.None)
         {
@@ -309,25 +333,162 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     }
 
     /// <summary>
-    /// Places normal windows below the title bar and centres floating windows within the work area.
+    /// Places normal windows below the title bar and keeps floating windows within the work area.
     /// </summary>
     public (int Width, int Height, (int X, int Y)? Corner) GetPlacement(SurfaceHandler surface, (int X, int Y, int Width, int Height) geometry)
     {
-        var (workWidth, workHeight) = _surface.WorkArea;
         if (UsesNaturalSize)
         {
-            var titleHeight = HasTitleBar ? WindowChrome.TitleBarHeight : 0;
-            var contentHeight = workHeight - titleHeight;
-            var factor = Math.Min(1d, Math.Min(workWidth / (double)Math.Max(1, geometry.Width),
-                contentHeight / (double)Math.Max(1, geometry.Height)));
+            var area = DialogArea;
+            var factor = Math.Min(1d, Math.Min(area.W / (double)Math.Max(1, geometry.Width),
+                area.H / (double)Math.Max(1, geometry.Height)));
             var width = Math.Max(1, (int)(geometry.Width * factor));
             var height = Math.Max(1, (int)(geometry.Height * factor));
-            return (width, height, ((workWidth - width) / 2, (contentHeight - height) / 2 + titleHeight));
+            var position = _dialogPosition ?? (area.X + (area.W - width) / 2, area.Y + (area.H - height) / 2);
+            if (_resize is { } resize)
+            {
+                // Use the size the client actually committed. A terminal, for example,
+                // may round the requested size to a whole number of cells.
+                position = (resize.Left ? resize.Start.X + resize.Start.W - width : resize.Start.X,
+                    resize.Top ? resize.Start.Y + resize.Start.H - height : resize.Start.Y);
+            }
+
+            return (width, height, ClampPosition(position, area, width, height));
         }
 
         var hasTitleBar = HasTitleBar;
         var bounds = ContentBounds(hasTitleBar);
         return (bounds.W, bounds.H, hasTitleBar || (CanDock && _dock != WindowDock.None) ? (bounds.X, bounds.Y) : null);
+    }
+
+    private Rect DialogArea => ContentBounds(HasTitleBar);
+
+    private bool CanDragDialog => UsesNaturalSize && !_fullscreen && Surface.IsInputVisible && Surface.XdgRole?.Toplevel == this;
+
+    private bool CanStartDialogDrag => CanDragDialog && _move is null && _resize is not { Active: true };
+
+    private void StartClientDialogDrag(ClientSession session, uint seatId, uint serial, uint? resizeEdge)
+    {
+        if (!session.TryGetObject(seatId, out var bound) || bound.Handler is not SeatHandler seat)
+            return;
+
+        Surface.WithScene(scene =>
+        {
+            var cursor = scene.Cursor;
+            if (!CanStartDialogDrag || (resizeEdge is not null && HasFixedSize) ||
+                seat.State.TryGrabDialogDrag(this, session, serial, cursor) is not { } pointer)
+                return;
+
+            var (x, y, width, height) = Surface.Visible;
+            if (resizeEdge is { } edge)
+            {
+                _dialogPosition = null;
+                _resize = new Resize(edge, new Rect(x, y, width, height), pointer, width, height, Active: true);
+                SendResizeConfigure();
+            }
+            else
+            {
+                var move = new Move((x, y), pointer);
+                _move = move;
+                MoveDialog(scene, move, cursor);
+            }
+        });
+    }
+
+    internal bool TryStartTitleBarMove(SeatState seat, int button, (int X, int Y) pointer)
+    {
+        var started = false;
+        Surface.WithScene(_ =>
+        {
+            if (!HasTitleBar || !CanStartDialogDrag || !seat.TryGrabTitleBarDrag(this, button))
+                return;
+            var (x, y, _, _) = Surface.Visible;
+            _move = new Move((x, y), pointer);
+            started = true;
+        });
+        return started;
+    }
+
+    internal void UpdateDialogDrag(Scene scene, (int X, int Y) pointer)
+    {
+        Surface.WithScene(current =>
+        {
+            if (current != scene || !CanDragDialog)
+                return;
+            if (_move is { } move)
+            {
+                MoveDialog(scene, move, pointer);
+                return;
+            }
+            if (_resize is not { Active: true } resize)
+                return;
+
+            var area = DialogArea;
+            var start = resize.Start;
+            var dx = pointer.X - resize.Pointer.X;
+            var dy = pointer.Y - resize.Pointer.Y;
+            var (minWidth, minHeight, maxWidth, maxHeight) = _sizeLimits;
+            var width = resize.Left
+                ? LimitSize(start.W - dx, minWidth, maxWidth, start.X + start.W - area.X)
+                : resize.Right ? LimitSize(start.W + dx, minWidth, maxWidth, area.X + area.W - start.X) : start.W;
+            var height = resize.Top
+                ? LimitSize(start.H - dy, minHeight, maxHeight, start.Y + start.H - area.Y)
+                : resize.Bottom ? LimitSize(start.H + dy, minHeight, maxHeight, area.Y + area.H - start.Y) : start.H;
+            if (resize.Width == width && resize.Height == height)
+                return;
+
+            _resize = resize with { Width = width, Height = height };
+            SendResizeConfigure();
+        });
+    }
+
+    internal void FinishDialogDrag()
+    {
+        Surface.WithScene(_ =>
+        {
+            _move = null;
+            if (_resize is { Active: true } resize)
+            {
+                _resize = resize with { Active = false };
+                if (IsMapped && Surface.XdgRole?.Toplevel == this)
+                    SendResizeConfigure();
+            }
+        });
+    }
+
+    private void MoveDialog(Scene scene, Move move, (int X, int Y) pointer)
+    {
+        var (x, y, width, height) = Surface.Visible;
+        var offset = (move.Start.X + (pointer.X - move.Pointer.X), move.Start.Y + (pointer.Y - move.Pointer.Y));
+        var position = ClampPosition(offset, DialogArea, width, height);
+        if (position == (x, y))
+            return;
+
+        _resize = null;
+        _dialogPosition = position;
+        scene.ReflowMovedDialog(Surface);
+    }
+
+    private static (int X, int Y) ClampPosition((int X, int Y) position, Rect area, int width, int height) =>
+        (Math.Clamp(position.X, area.X, area.X + Math.Max(0, area.W - width)),
+            Math.Clamp(position.Y, area.Y, area.Y + Math.Max(0, area.H - height)));
+
+    private void SendResizeConfigure()
+    {
+        try
+        {
+            _surface.SendStateConfigure();
+        }
+        catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException)
+        {
+            // The client can disconnect while the pointer is still dragging.
+        }
+    }
+
+    private static int LimitSize(int value, int minimum, int maximum, int available)
+    {
+        var limit = Math.Max(1, maximum > 0 ? Math.Min(available, maximum) : available);
+        return Math.Clamp(value, Math.Min(limit, Math.Max(1, minimum)), limit);
     }
 
     private Rect ContentBounds(bool hasTitleBar)

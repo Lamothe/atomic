@@ -30,7 +30,7 @@ internal sealed partial class SeatState
     /// <summary>The latest wl_pointer.enter serial sent on each pointer.</summary>
     private readonly Dictionary<ServerObject, uint> _pointerEnterSerials = new();
     private readonly Dictionary<ClientSession, HashSet<uint>> _inputSerials = new();
-    private readonly Dictionary<int, (SurfaceHandler Target, HashSet<uint> Serials)> _pointerPresses = [];
+    private readonly Dictionary<int, (SurfaceHandler Target, HashSet<uint> Serials, (int X, int Y)? Position)> _pointerPresses = [];
     private int? _dragButton;
     private int _depressed;
     private int _locked;
@@ -611,13 +611,13 @@ internal sealed partial class SeatState
     }
 
     /// <summary>Sends wl_pointer.button to the focus surface's pointers.</summary>
-    internal void SendButton(SurfaceHandler target, int button, bool pressed, uint time)
+    internal void SendButton(SurfaceHandler target, int button, bool pressed, uint time, (int X, int Y)? position = null)
     {
         lock (_gate)
         {
             if (pressed)
             {
-                _pointerPresses[button] = (target, []);
+                _pointerPresses[button] = (target, [], position);
             }
             else
             {
@@ -651,7 +651,7 @@ internal sealed partial class SeatState
     {
         lock (_gate)
         {
-            if (_dragButton is not null || origin.Session != session || !origin.IsInputVisible)
+            if (_dragButton is not null || _dialogDrag is not null || origin.Session != session || !origin.IsInputVisible)
             {
                 return;
             }

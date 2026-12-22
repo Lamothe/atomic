@@ -2022,6 +2022,28 @@ public sealed class Scene
         return WindowContentClip(surface) is { } clip ? bounds.Intersect(clip.ToDamage(scale)) : bounds;
     }
 
+    // Called under the scene lock. Popups and subsurfaces follow their
+    // parent, so repaint both the old and new positions of the whole tree.
+    internal void ReflowMovedDialog(SurfaceHandler dialog)
+    {
+        var scale = Math.Max(1, Scale);
+        var surfaces = OrderedSurfaces().Where(surface => surface.MainSurface == dialog ||
+            surface.MainSurface.XdgRole?.PopupRole?.RootParentSurface == dialog).ToArray();
+
+        MarkDirty(WindowChrome.Bounds(dialog).ToDamage(scale));
+        foreach (var surface in surfaces)
+            MarkDirty(WindowRect(surface, scale));
+
+        dialog.XdgRole!.Reflow();
+        foreach (var surface in surfaces)
+        {
+            if (surface.XdgRole is { PopupRole: not null } popup)
+                popup.Reflow();
+            MarkDirty(WindowRect(surface, scale));
+        }
+        MarkDirty(WindowChrome.Bounds(dialog).ToDamage(scale));
+    }
+
     /// <summary>Fires frame callbacks for the frame just composited.</summary>
     public void CompleteFrame()
     {

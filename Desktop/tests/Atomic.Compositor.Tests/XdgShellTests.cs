@@ -1,3 +1,4 @@
+using Atomic.Desktop.Input;
 using Atomic.Desktop.Protocol;
 using Atomic.Desktop.Server;
 
@@ -192,6 +193,171 @@ public class XdgShellTests
         var error = harness.Client.ReadUntil(1, "error");
         Assert.Equal(12u, error.Arguments[0].AsObject());
         Assert.Equal(XdgErrors.InvalidResizeEdge, error.Arguments[1].AsUInt32());
+    }
+
+    [Theory]
+    [InlineData(10u, 1)]
+    [InlineData(5u, -1)]
+    public void DialogResize_UsesThePointerPressAndKeepsTheOppositeCornerFixed(uint edge, int direction)
+    {
+        using var harness = new Harness();
+        var client = harness.Client;
+        var seat = harness.Scene.Seat!;
+        seat.HasPointerDevice = true;
+        var router = new InputRouter(harness.Scene, seat, () => { });
+        harness.CreateToplevel(8, 11, 12);
+        harness.MapWindow(8, 11, 12);
+        harness.CreateToplevel(20, 21, 22);
+        client.SendRequest(22, "xdg_toplevel", "set_parent", WireArgument.Object(12));
+        client.SendRequest(22, "xdg_toplevel", "set_min_size", WireArgument.Int32(180), WireArgument.Int32(120));
+        client.SendRequest(22, "xdg_toplevel", "set_max_size", WireArgument.Int32(360), WireArgument.Int32(260));
+        var dialog = harness.MapWindow(20, 21, 22, (240, 180));
+        client.SendRequest(2, "wl_registry", "bind", WireArgument.UInt32(4),
+            WireArgument.String("wl_seat"), WireArgument.UInt32(7), WireArgument.NewId(17));
+        client.RegisterObject(17, "wl_seat");
+        client.SendRequest(17, "wl_seat", "get_pointer", WireArgument.NewId(18));
+        client.RegisterObject(18, "wl_pointer");
+        harness.RoundTrip();
+
+        var start = dialog.Visible;
+        router.PlaceCursor(start.X + 16, start.Y + 16);
+        Button(InputConstants.KeyPressed);
+        var press = client.ReadUntil(18, "button").Arguments[0].AsUInt32();
+
+        Resize(press + 100);
+        harness.RoundTrip();
+        Assert.Same(dialog, seat.PointerFocus);
+        Resize(press);
+        client.ReadUntil(18, "leave");
+        AssertConfigure(240, 180, resizing: true);
+        Assert.Null(seat.PointerFocus);
+
+        // The drag cannot shrink past the minimum or grow past the maximum.
+        Move(InputConstants.RelativeX, -direction * 110);
+        AssertConfigure(180, 180, resizing: true);
+        Move(InputConstants.RelativeY, -direction * 100);
+        AssertConfigure(180, 120, resizing: true);
+        Move(InputConstants.RelativeX, direction * 260);
+        AssertConfigure(360, 120, resizing: true);
+        Move(InputConstants.RelativeY, direction * 230);
+        var configure = AssertConfigure(360, 260, resizing: true);
+
+        client.SendRequest(21, "xdg_surface", "ack_configure", WireArgument.UInt32(configure));
+        client.SendRequest(21, "xdg_surface", "set_window_geometry", WireArgument.Int32(0), WireArgument.Int32(0),
+            WireArgument.Int32(350), WireArgument.Int32(250));
+        client.SendRequest(20, "wl_surface", "commit");
+        harness.RoundTrip();
+        var position = direction > 0 ? (start.X, start.Y) : (start.X + start.W - 350, start.Y + start.H - 250);
+        Assert.Equal((position.Item1, position.Item2, 350, 250), dialog.Visible);
+
+        Button(InputConstants.KeyReleased);
+        AssertConfigure(360, 260, resizing: false);
+        Resize(press);
+        harness.RoundTrip();
+        Assert.Equal((position.Item1, position.Item2, 350, 250), dialog.Visible);
+
+        void Resize(uint serial) => client.SendRequest(22, "xdg_toplevel", "resize",
+            WireArgument.Object(17), WireArgument.UInt32(serial), WireArgument.UInt32(edge));
+
+        void Button(int value) => router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.ButtonLeft, value));
+
+        void Move(ushort axis, int distance) =>
+            router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventRelative, axis, distance));
+
+        uint AssertConfigure(int width, int height, bool resizing)
+        {
+            var message = client.ReadUntil(22, "configure");
+            Assert.Equal(width, message.Arguments[0].AsInt32());
+            Assert.Equal(height, message.Arguments[1].AsInt32());
+            var states = message.Arguments[2].AsArray().ToArray().Chunk(4).Select(bytes => BitConverter.ToUInt32(bytes));
+            Assert.Equal(resizing, states.Contains(3u));
+            return client.ReadUntil(21, "configure").Arguments[0].AsUInt32();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DialogMove_FollowsTheTitleBarDragAndStaysInTheWorkArea(bool serverDecorated)
+    {
+        using var harness = new Harness(windowChrome: serverDecorated);
+        var client = harness.Client;
+        var seat = harness.Scene.Seat!;
+        seat.HasPointerDevice = true;
+        var router = new InputRouter(harness.Scene, seat, () => { }, harness.Scene.Shell);
+        harness.CreateToplevel(8, 11, 12);
+        var parent = harness.MapWindow(8, 11, 12);
+        harness.CreateToplevel(20, 21, 22);
+        client.SendRequest(22, "xdg_toplevel", "set_parent", WireArgument.Object(12));
+        if (serverDecorated)
+        {
+            client.SendRequest(2, "wl_registry", "bind", WireArgument.UInt32(14),
+                WireArgument.String(XdgDecorationManager.Interface), WireArgument.UInt32(1), WireArgument.NewId(24));
+            client.RegisterObject(24, XdgDecorationManager.Interface);
+            client.SendRequest(24, XdgDecorationManager.Interface, "get_toplevel_decoration",
+                WireArgument.NewId(25), WireArgument.Object(22));
+            client.RegisterObject(25, "zxdg_toplevel_decoration_v1");
+        }
+        var dialog = harness.MapWindow(20, 21, 22, (240, 180));
+        client.SendRequest(2, "wl_registry", "bind", WireArgument.UInt32(4),
+            WireArgument.String("wl_seat"), WireArgument.UInt32(7), WireArgument.NewId(17));
+        client.RegisterObject(17, "wl_seat");
+        client.SendRequest(17, "wl_seat", "get_pointer", WireArgument.NewId(18));
+        client.RegisterObject(18, "wl_pointer");
+        harness.RoundTrip();
+        Assert.Equal(serverDecorated, dialog.XdgRole!.Toplevel!.HasTitleBar);
+
+        var start = dialog.Visible;
+        router.PlaceCursor(start.X + 16, start.Y + (serverDecorated ? -(WindowChrome.TitleBarHeight / 2) : 16));
+        Button(InputConstants.KeyPressed);
+        uint? press = null;
+        if (!serverDecorated)
+        {
+            press = client.ReadUntil(18, "button").Arguments[0].AsUInt32();
+            RequestMove(22, press.Value + 100);
+            RequestMove(12, press.Value);
+            harness.RoundTrip();
+            Assert.Same(dialog, seat.PointerFocus);
+
+            // Real client-side title bars usually start the move after the
+            // pointer has crossed GTK's drag threshold.
+            Move(InputConstants.RelativeX, 12);
+            RequestMove(22, press.Value);
+            client.ReadUntil(18, "leave");
+            harness.RoundTrip();
+            Assert.Equal((start.X + 12, start.Y, start.W, start.H), dialog.Visible);
+        }
+
+        Move(InputConstants.RelativeX, 72);
+        Move(InputConstants.RelativeY, 53);
+        var expected = (start.X + (serverDecorated ? 72 : 84), start.Y + 53, start.W, start.H);
+        Assert.Equal(expected, dialog.Visible);
+        client.SendRequest(20, "wl_surface", "commit");
+        harness.RoundTrip();
+        Assert.Equal(expected, dialog.Visible);
+
+        Move(InputConstants.RelativeX, -1920);
+        Move(InputConstants.RelativeY, -1080);
+        var clamped = (0, serverDecorated ? WindowChrome.TitleBarHeight : 0, start.W, start.H);
+        Assert.Equal(clamped, dialog.Visible);
+        Button(InputConstants.KeyReleased);
+        if (press is { } serial)
+        {
+            RequestMove(22, serial);
+            harness.RoundTrip();
+        }
+        Move(InputConstants.RelativeX, 500);
+        Move(InputConstants.RelativeY, 500);
+        Assert.Equal(clamped, dialog.Visible);
+        Assert.Equal((0, 0, 1920, 1080), parent.Visible);
+
+        void RequestMove(uint toplevel, uint serial) => client.SendRequest(toplevel, "xdg_toplevel", "move",
+            WireArgument.Object(17), WireArgument.UInt32(serial));
+
+        void Button(int value) => router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.ButtonLeft, value));
+
+        void Move(ushort axis, int distance) =>
+            router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventRelative, axis, distance));
     }
 
     [Fact]
@@ -693,11 +859,11 @@ public class XdgShellTests
         private readonly bool _ownsServer;
         private readonly string _poolFile;
 
-        public Harness(Harness? listener = null)
+        public Harness(Harness? listener = null, bool windowChrome = false)
         {
             if (listener is null)
             {
-                Scene = new Scene();
+                Scene = new Scene { Shell = windowChrome ? new Shell() : null };
                 var socketPath = Path.Combine(Path.GetTempPath(), $"atomic-test-{Guid.NewGuid():N}");
                 var factory = new CompositorHandlerFactory(Scene);
                 _server = new DisplayServer(socketPath, factory.Globals, factory);

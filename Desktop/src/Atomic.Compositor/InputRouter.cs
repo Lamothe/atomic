@@ -219,6 +219,10 @@ internal sealed partial class InputRouter
     {
         lock (_gate)
         {
+            if (_seat.EndDialogDrag() is { } dialogButton)
+            {
+                _buttonPressTargets.Remove(dialogButton);
+            }
             if (_seat.ResetPointerDrag() is { } dragButton)
             {
                 _buttonPressTargets.Remove(dragButton);
@@ -355,12 +359,13 @@ internal sealed partial class InputRouter
     private void ReleaseLostButton(ushort code)
     {
         _heldButtons.Remove(code);
+        var dialogDragEnded = _seat.EndDialogDrag(code) is not null;
         var dragCancelled = _seat.CancelDragForButton(code);
         if (dragCancelled)
         {
             InputDiagnostics.Record("A Wayland drag was cancelled after its pointer button was lost.");
         }
-        if (_buttonPressTargets.Remove(code, out var target) && !dragCancelled && !target.Gone)
+        if (_buttonPressTargets.Remove(code, out var target) && !dialogDragEnded && !dragCancelled && !target.Gone)
         {
             // Balance an ordinary press. An active Wayland data drag was
             // cancelled above so this recovery cannot commit its drop.
@@ -643,6 +648,11 @@ internal sealed partial class InputRouter
         (_cursorX, _cursorY) = current;
         _scene.Cursor = (_cursorX, _cursorY);
 
+        if (_seat.RouteDialogDragMotion(_scene, current))
+        {
+            return;
+        }
+
         if (_shell?.Screenshot.IsSelecting == true)
         {
             return;
@@ -802,6 +812,14 @@ internal sealed partial class InputRouter
         SurfaceHandler? titleBarOwner = null;
         var capture = dialogProcess == 0 ? _seat.CapturedPointer(_scene) : null;
         var dragTarget = capture ?? PointerWindow(dialogProcess, out titleBarOwner);
+        if (_seat.RouteDialogDragButton(code, pressed))
+        {
+            if (!pressed)
+            {
+                _buttonPressTargets.Remove(code);
+            }
+            return;
+        }
         if (_seat.RouteDragButton(code, pressed, dragTarget, LocalX(dragTarget), LocalY(dragTarget)))
         {
             if (!pressed)
@@ -925,7 +943,7 @@ internal sealed partial class InputRouter
                 }
 
                 _seat.SetKeyboardFocus(grabbedPopup.Surface, _pressedKeys);
-                _seat.SendButton(target, code, pressed: true, time);
+                _seat.SendButton(target, code, pressed: true, time, (_cursorX, _cursorY));
                 _seat.SendPointerFrame(target);
                 return;
             }
@@ -1084,8 +1102,6 @@ internal sealed partial class InputRouter
     {
         if (pressed && titleBarOwner is not null)
         {
-            _chromePressConsumedButtons.Add(code);
-            _seat.SetPointerFocus(null, 0, 0);
             if (code == InputConstants.ButtonLeft)
             {
                 _scene.RaiseAndFocus(titleBarOwner, _seat, _pressedKeys);
@@ -1093,8 +1109,14 @@ internal sealed partial class InputRouter
                 {
                     _titleBarPress = (titleBarOwner, action);
                 }
+                else if (titleBarOwner.XdgRole?.Toplevel?.TryStartTitleBarMove(_seat, code, (_cursorX, _cursorY)) == true)
+                {
+                    return;
+                }
             }
 
+            _chromePressConsumedButtons.Add(code);
+            _seat.SetPointerFocus(null, 0, 0);
             return;
         }
 
@@ -1148,7 +1170,7 @@ internal sealed partial class InputRouter
 
         if (_seat.PointerFocus is { } target2)
         {
-            _seat.SendButton(target2, code, pressed, time);
+            _seat.SendButton(target2, code, pressed, time, (_cursorX, _cursorY));
             _seat.SendPointerFrame(target2);
         }
     }

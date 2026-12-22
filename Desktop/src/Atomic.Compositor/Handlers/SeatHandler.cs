@@ -21,6 +21,8 @@ internal sealed class SeatHandler : IRequestHandler, IBindEvents, IDisposable
         _seat = seat;
     }
 
+    internal SeatState State => _seat;
+
     public void SendBindEvents(ClientSession session, ServerObject bound)
     {
         _bound = bound;
