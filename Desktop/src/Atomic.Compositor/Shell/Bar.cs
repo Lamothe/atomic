@@ -23,8 +23,7 @@ internal static class Bar
     private const int CornerRadius = 16;
     private const int BatteryIconSize = 16;
     private const int BatteryIconGap = 5;
-    private const string BatterySeparator = "  ·  ";
-    private const string ChargingSeparator = "% +" + BatterySeparator;
+    private const char BatterySeparator = '\t';
 
     private const int MaxLabelWidth = 196;
     internal const int Pad = 8;
@@ -81,34 +80,53 @@ internal static class Bar
     internal static string ClockString()
     {
         var clock = FormatClock(DateTime.Now);
-        var battery = GetBatteryLabel();
-        return battery.Length == 0 ? clock : $"{battery}{BatterySeparator}{clock}";
+        return GetBatteryStatus() is { } battery
+            ? $"{clock}{BatterySeparator}{battery.Percentage}{(battery.Charging ? "+" : "")}"
+            : clock;
     }
 
-    private static int BatteryIconSpace(string clock) => clock.Contains(BatterySeparator, StringComparison.Ordinal)
-        ? BatteryIconSize + BatteryIconGap : 0;
+    // The clock string also drives scanout invalidation when the battery changes.
+    private static (string Face, BatteryStatus? Battery) SplitClock(string clock)
+    {
+        var separator = clock.IndexOf(BatterySeparator);
+        if (separator < 0)
+        {
+            return (clock, null);
+        }
 
-    // Keep charging in the module's clock string so a state change triggers a redraw
-    // even when the percentage and time stay the same.
-    private static string DisplayClock(string clock) =>
-        clock.Replace(ChargingSeparator, "%" + BatterySeparator, StringComparison.Ordinal);
+        var level = clock.AsSpan(separator + 1);
+        var charging = level.EndsWith("+", StringComparison.Ordinal);
+        if (charging)
+        {
+            level = level[..^1];
+        }
+        return int.TryParse(level, NumberStyles.None, CultureInfo.InvariantCulture, out var percentage)
+            && percentage is >= 0 and <= 100
+                ? (clock[..separator], new BatteryStatus(percentage, charging))
+                : (clock, null);
+    }
+
+    internal static (Rect Anchor, string Name)? BatteryHover(Rect clock, string status) =>
+        SplitClock(status).Battery is { } battery
+            ? (clock with { W = Math.Min(clock.W, Pad + BatteryIconSize + BatteryIconGap) }, $"{battery.Percentage}%")
+            : null;
 
     private static readonly object BatteryGate = new();
     private static long _nextBatteryRead;
-    private static string _batteryLabel = "";
+    private static BatteryStatus? _batteryStatus;
 
-    private static string GetBatteryLabel()
+    private static BatteryStatus? GetBatteryStatus()
     {
         lock (BatteryGate)
         {
             var now = Environment.TickCount64;
             if (now < _nextBatteryRead)
             {
-                return _batteryLabel;
+                return _batteryStatus;
             }
 
             _nextBatteryRead = now + 15_000;
-            _batteryLabel = "";
+            _batteryStatus = null;
             try
             {
                 foreach (var supply in Directory.EnumerateDirectories("/sys/class/power_supply", "BAT*"))
@@ -120,7 +138,7 @@ internal static class Bar
                     }
 
                     var charging = File.ReadAllText(Path.Combine(supply, "status")).Trim() == "Charging";
-                    _batteryLabel = $"{percentage}%{(charging ? " +" : "")}";
+                    _batteryStatus = new BatteryStatus(percentage, charging);
                     break;
                 }
             }
@@ -129,9 +147,11 @@ internal static class Bar
                 // A battery can disappear while the power-supply directory is being read.
             }
 
-            return _batteryLabel;
+            return _batteryStatus;
         }
     }
+
+    private readonly record struct BatteryStatus(int Percentage, bool Charging);
 
     /// <summary>The clock's face, split out so tests can pin it.</summary>
     internal static string FormatClock(DateTime moment) =>
@@ -158,8 +178,10 @@ internal static class Bar
         var inset = Math.Min(SideGap, width / 8);
         var maxWidth = width - (2 * inset);
         var padding = Math.Min(EdgePad, maxWidth / 4);
+        var (face, battery) = SplitClock(clock);
+        var batterySpace = battery.HasValue ? BatteryIconSize + BatteryIconGap : 0;
         var clockWidth = Math.Min(maxWidth - (2 * padding),
-            ShellText.Measure(DisplayClock(clock), ShellText.BarEm).Width + BatteryIconSpace(clock) + (2 * Pad));
+            ShellText.Measure(face, ShellText.BarEm).Width + batterySpace + (2 * Pad));
         var buttonWidth = IconBoxSize + PinGap;
         var available = maxWidth - (2 * padding) - clockWidth;
         // If only one slot fits, keep a running window or pinned launcher visible.
@@ -244,15 +266,23 @@ internal static class Bar
         const int clockBaselineOffset = 2;
         var clockY = layout.Clock.Y + ((layout.Clock.H - ShellText.LineHeight(ShellText.BarEm)) / 2) + clockBaselineOffset;
         var clockX = layout.Clock.X + Pad;
-        var batterySpace = BatteryIconSpace(clock);
-        if (batterySpace > 0)
+        var (face, battery) = SplitClock(clock);
+        if (battery is { } status)
         {
-            var glyph = clock.Contains(ChargingSeparator, StringComparison.Ordinal)
-                ? PowerGlyph.BatteryCharging : PowerGlyph.Battery;
+            var centreY = layout.Clock.Y + layout.Clock.H / 2;
+            var fill = new Rect(clockX + 3, centreY - 2, 9, 4).Scaled(scale);
+            if (status.Percentage > 0)
+            {
+                var fillWidth = Math.Max(1, (fill.W * status.Percentage + 50) / 100);
+                var colour = status.Charging ? 0xFF428C65u : TextColour;
+                Chrome.FillRoundedRect(pixels, clipW, clipH, stride, fill with { W = fillWidth }, 0, colour, 1);
+            }
+            var glyph = status.Charging ? PowerGlyph.BatteryCharging : PowerGlyph.Battery;
             PowerIcons.Draw(pixels, clipW, clipH, stride, glyph, clockX + BatteryIconSize / 2,
-                layout.Clock.Y + layout.Clock.H / 2, TextColour, scale, BatteryIconSize);
+                centreY, TextColour, scale, BatteryIconSize);
+            clockX += BatteryIconSize + BatteryIconGap;
         }
-        ShellText.DrawText(pixels, clipW, clipH, stride, DisplayClock(clock), (clockX + batterySpace) * scale,
+        ShellText.DrawText(pixels, clipW, clipH, stride, face, clockX * scale,
             clockY * scale, TextColour, ShellText.BarEm, scale);
 
         for (var i = 0; i < layout.Pinned.Length; i++)

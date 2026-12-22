@@ -1440,8 +1440,7 @@ public sealed class Scene
         {
             var clock = taskbar.Module.ClockString();
             var tasks = TaskWindows();
-            var layout = taskbar.Module.ComputeLayout(width / scale, height / scale, clock, shell.OrderTasks(tasks), shell.Pinned)
-                .SlideDown(shell.DockSlideOffset);
+            var layout = shell.ComputeBarLayout(taskbar.Module, width / scale, height / scale, clock, tasks);
             var settingsPanel = shell.Settings;
             var panel = settingsPanel.IsOpen && !dashboardOpen
                 ? settingsPanel.PanelRect(layout.Clock, width / scale, height / scale) : (Rect?)null;
@@ -1585,7 +1584,8 @@ public sealed class Scene
     {
         var scale = Math.Max(1, Scale);
         var screen = DamageRect.For(width, height);
-        var dockOnScreen = Shell is { } shell && (AnimateShell
+        var shell = Shell;
+        var dockOnScreen = shell is not null && (AnimateShell
             ? shell.DockSlideOffset < Atomic.Desktop.Compositor.Shell.BarHeight
             : shell.DockVisible);
         var dock = dockOnScreen
@@ -1595,6 +1595,9 @@ public sealed class Scene
 
         lock (_gate)
         {
+            var hover = shell?.LastBarLayout is { } layout
+                ? shell.HoverLabel(layout, _cursor, width / scale)?.Bounds.ToDamage(scale) ?? default
+                : default;
             var above = new List<DamageRect>();
             var ordered = OrderedSurfaces().ToArray();
             for (var index = ordered.Length - 1; index >= 0; index--)
@@ -1607,7 +1610,7 @@ public sealed class Scene
 
                 var clip = WindowRect(surface, scale).Intersect(screen);
                 var chrome = WindowChrome.Bounds(surface).ToDamage(scale);
-                if (!clip.IsEmpty && !clip.Intersects(dock) && !clip.Intersects(chrome) &&
+                if (!clip.IsEmpty && !clip.Intersects(dock) && !clip.Intersects(hover) && !clip.Intersects(chrome) &&
                     !above.Exists(region => region.Intersects(clip)) &&
                     surface.AcquireOpaqueGpuImage() is { } image)
                 {

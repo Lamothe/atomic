@@ -918,9 +918,7 @@ internal sealed class Scanout : IDisposable
     private static readonly TimeSpan MinimumWait = TimeSpan.FromMilliseconds(50);
 
     /// <summary>
-    /// Damages what a turning clock face can change: the whole taskbar band,
-    /// because a wider face (or a locale's longer month) reflows the bar's
-    /// own layout. Once a minute, so the band's cost is irrelevant.
+    /// The clock and battery can reflow the taskbar and move the hover label.
     /// </summary>
     private void MarkClockDamage()
     {
@@ -938,7 +936,7 @@ internal sealed class Scanout : IDisposable
 
         var (width, height) = RasterSize;
         var scale = Math.Max(1, _scene.Scale);
-        var bandTop = Math.Max(0, ((height / scale) - Shell.BarHeight) * scale);
+        var bandTop = Math.Max(0, (height / scale - Shell.BarHeight - DockLabel.SpaceAboveAnchor) * scale);
         _scene.MarkDirty(new DamageRect(0, bandTop, width, height - bandTop));
     }
 

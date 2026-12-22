@@ -91,30 +91,57 @@ public class ShellChromeTests
     [Fact]
     public void ClockString_MatchesThePinnedFace()
     {
-        Assert.EndsWith(Bar.FormatClock(DateTime.Now), Bar.ClockString());
+        Assert.StartsWith(Bar.FormatClock(DateTime.Now), Bar.ClockString());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Draw_BatteryUsesOnlyIconSpaceAndReflectsChargeLevelAndCharging(int scale)
+    {
+        const int width = 600, height = 100;
+        const string face = "Jan 2 21:05";
+        const string low = face + "\t10";
+        const string full = face + "\t100";
+        const string charging = face + "\t100+";
+        var stride = width * scale * 4;
+        var layout = Bar.ComputeLayout(width, height, full, []);
+        var plainLayout = Bar.ComputeLayout(width, height, face, []);
+        Assert.Equal(plainLayout.Clock.W + 16 + 5, layout.Clock.W);
+        Assert.Equal(layout.Clock, Bar.ComputeLayout(width, height, low, []).Clock);
+        Assert.Equal(layout.Clock, Bar.ComputeLayout(width, height, charging, []).Clock);
+
+        byte[] Draw(string clock)
+        {
+            var pixels = new byte[stride * height * scale];
+            Bar.Draw(pixels, width, height, stride, scale, layout, clock, focused: null);
+            return pixels;
+        }
+
+        var x = (layout.Clock.X + Bar.Pad + 10) * scale;
+        var y = (layout.Clock.Y + layout.Clock.H / 2) * scale;
+        var fullPixel = PixelAt(Draw(full), stride, x, y);
+        Assert.NotEqual(fullPixel, PixelAt(Draw(low), stride, x, y));
+        Assert.NotEqual(fullPixel, PixelAt(Draw(charging), stride, x, y));
     }
 
     [Fact]
-    public void Draw_BatteryStatusReservesAndPaintsAnIconBeforeThePercentage()
+    public void BatteryPercentageAppearsOnlyOverItsOwnPartOfTheClock()
     {
-        const int width = 600, height = 100, stride = width * 4;
-        const string clock = "89%  ·  Jan 2 21:05";
-        const string chargingClock = "89% +  ·  Jan 2 21:05";
-        var layout = Bar.ComputeLayout(width, height, clock, []);
-        var chargingLayout = Bar.ComputeLayout(width, height, chargingClock, []);
-        var plainTextWidth = ShellText.Measure(clock, ShellText.BarEm).Width + 2 * Bar.Pad;
-        Assert.True(layout.Clock.W > plainTextWidth);
-        Assert.Equal(layout.Clock, chargingLayout.Clock);
+        const int width = 600, height = 100;
+        var shell = new Shell();
+        shell.UpdateDockReveal(height - 1, height);
+        var layout = shell.ComputeBarLayout(shell.Taskbar.Module, width, height, "Jan 2 21:05\t89+", []);
+        var battery = (X: layout.Clock.X + Bar.Pad, Y: layout.Clock.Y + layout.Clock.H / 2);
+        var clock = (layout.Clock.X + layout.Clock.W / 2, battery.Y);
 
-        var pixels = new byte[stride * height];
-        Bar.Draw(pixels, width, height, stride, 1, layout, clock, focused: null);
-        var iconX = layout.Clock.X + Bar.Pad;
-        var iconY = layout.Clock.Y + layout.Clock.H / 2;
-        Assert.NotEqual(PixelAt(pixels, stride, iconX, iconY), PixelAt(pixels, stride, iconX + 2, iconY));
+        Assert.Equal("89%", shell.HoverLabel(layout, battery, width)?.Text);
+        Assert.Null(shell.HoverLabel(layout, clock, width));
+        Assert.NotEqual(layout.HoverBounds(battery), layout.HoverBounds(clock));
+        Assert.Null(shell.HoverLabel(layout, null, width));
 
-        var chargingPixels = new byte[stride * height];
-        Bar.Draw(chargingPixels, width, height, stride, 1, chargingLayout, chargingClock, focused: null);
-        Assert.NotEqual(PixelAt(pixels, stride, iconX + 7, iconY), PixelAt(chargingPixels, stride, iconX + 7, iconY));
+        var noBattery = shell.ComputeBarLayout(shell.Taskbar.Module, width, height, "Jan 2 21:05", []);
+        Assert.Null(shell.HoverLabel(noBattery, (noBattery.Clock.X + Bar.Pad, battery.Y), width));
     }
 
     [Fact]

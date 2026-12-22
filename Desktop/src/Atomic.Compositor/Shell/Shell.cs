@@ -429,7 +429,13 @@ internal sealed class Shell
     internal BarLayout ComputeBarLayout(int width, int height, IReadOnlyList<BarTask> tasks)
     {
         var module = _taskbar.Module;
-        return module.ComputeLayout(width, height, module.ClockString(), OrderTasks(tasks), Pinned).SlideDown(DockSlideOffset);
+        return ComputeBarLayout(module, width, height, module.ClockString(), tasks);
+    }
+
+    internal BarLayout ComputeBarLayout(ITaskbarModule module, int width, int height, string clock, IReadOnlyList<BarTask> tasks)
+    {
+        var layout = module.ComputeLayout(width, height, clock, OrderTasks(tasks), Pinned);
+        return (layout with { Battery = Bar.BatteryHover(layout.Clock, clock) }).SlideDown(DockSlideOffset);
     }
 
     internal DockLabel? HoverLabel(BarLayout layout, (int X, int Y)? pointer, int width) =>
