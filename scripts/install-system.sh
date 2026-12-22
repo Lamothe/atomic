@@ -26,6 +26,9 @@ cleanup() {
 trap cleanup EXIT
 
 cp -a --no-preserve=ownership,context,xattr "$tree/release/." "$next/"
+# The build may copy assets from a private checkout. Seat users need to
+# read the installed payload and traverse its directories regardless.
+chmod -R go=rX -- "$next"
 chmod 755 "$next"
 
 install -d /usr/local/bin /usr/local/share/applications /usr/share/wayland-sessions /etc/atomic
