@@ -420,6 +420,52 @@ public class GreeterLayoutTests
     }
 
     [Theory]
+    [InlineData(800, 600, 1)]
+    [InlineData(1440, 900, 2)]
+    public void Hover_PresentsTheWholeHighlightImmediately(int logicalWidth, int logicalHeight, int scale)
+    {
+        var width = logicalWidth * scale;
+        var height = logicalHeight * scale;
+        var stride = width * 4;
+        var scene = new Scene { OutputSize = (logicalWidth, logicalHeight), Scale = scale };
+        scene.Overlay = new GreeterScreen(new GreeterState("guest"), milliseconds: () => 0, pointer: () => scene.Cursor);
+        var layout = GreeterLayout.Compute(width, height, scale);
+        var first = layout.KeyBounds(0);
+        var composite = new byte[stride * height];
+        var presented = new byte[composite.Length];
+        scene.Render(presented, width, height, stride, frame: 0);
+        var damage = new DamageRect[DamageTracker.Capacity];
+        scene.TakeDamage(width, height, damage);
+
+        // Sample the left side of the key, well outside the cursor's footprint.
+        uint FirstKeyFill() => PixelAt(presented, stride, (first.X + 5) * scale, (first.Y + first.H / 2) * scale);
+        var normal = FirstKeyFill();
+        PresentMove(PointerOver(first));
+        Assert.NotEqual(normal, FirstKeyFill());
+        PresentMove(PointerOver(layout.KeyBounds(1)));
+        Assert.Equal(normal, FirstKeyFill());
+        PresentMove(PointerOver(layout.ModeSwitch));
+        PresentMove((0, 0));
+        Assert.Equal(0, scene.TakeDamage(width, height, damage));
+
+        static (int X, int Y) PointerOver(Rect button) => (button.X + button.W - 8, button.Y + button.H / 2);
+
+        void PresentMove((int X, int Y) pointer)
+        {
+            scene.Cursor = pointer;
+            var count = scene.TakeDamage(width, height, damage);
+            foreach (var region in damage.AsSpan(0, count))
+            {
+                scene.RenderRegion(composite, width, height, stride, frame: 1, region);
+                Blitter.CopyToScanout(presented, width, height, stride, composite, region, allowStreamingStores: false);
+            }
+
+            scene.Render(composite, width, height, stride, frame: 1);
+            Assert.True(composite.AsSpan().SequenceEqual(presented), $"Only part of the frame updated when the pointer moved to {pointer}.");
+        }
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(2)]
     public void Draw_PasswordFieldHasNoSeparateTopStripe(int scale)

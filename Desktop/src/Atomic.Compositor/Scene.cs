@@ -364,6 +364,15 @@ public sealed class Scene
             }
 
             var count = _damage.Take(width, height, destination);
+            if (count > 0 && Overlay is not null)
+            {
+                // A full-frame overlay can change more than the cursor footprint
+                // on pointer motion. Present one complete draw, not patches from
+                // different draws, and record it for both scanout buffers.
+                destination[0] = DamageRect.For(width, height);
+                return 1;
+            }
+
             if (count == 0 || (count == 1 && destination[0] == DamageRect.For(width, height)) ||
                 Shell is not { DockOnScreen: true, LastBarLayout: { } layout } shell)
             {
