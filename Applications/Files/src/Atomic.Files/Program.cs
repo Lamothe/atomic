@@ -19,6 +19,11 @@ app.OnStartup += (_, _) =>
         .path-bar .current-crumb { font-weight: bold; }
         .files-grid { padding: 12px; }
         .files-list row { min-height: 36px; }
+        .file-drop-target {
+            background-color: alpha(@accent_bg_color, 0.22);
+            box-shadow: inset 0 0 0 2px @accent_bg_color;
+            border-radius: 8px;
+        }
         """);
     Gtk.StyleContext.AddProviderForDisplay(display, style, 600);
 };

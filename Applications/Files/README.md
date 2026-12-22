@@ -20,6 +20,7 @@ Run `Applications/Files/stage.sh /path/to/stage` to publish Files and stage its 
 - Use **Custom Date Range…** to choose dates from a calendar. Use **More File Types…** to find a type by name, description, extension, or MIME type.
 - Find uses GNOME LocalSearch when available and streams matches from unindexed folders and network shares. **Content & Filename** searches indexed document contents and UTF-8 text files up to 1 MiB. Find follows **Show Hidden Files**.
 - Use **Ctrl+L** for a path or URI, **Ctrl+T** for a new tab, and **Ctrl+H** to show hidden files.
-- Drag a file onto a folder in the sidebar or file view to copy it there. Use **Cut** and **Paste** to move files.
+- Drag files onto a highlighted folder in the sidebar or file view. Drops within the same local filesystem move files. Hold **Ctrl** to copy. Drops across filesystems and drops from other apps copy files.
+- List and grid views load image thumbnails for local files as you browse.
 
 The available server protocols and remote file operations depend on the installed GVfs backends and server permissions. ATOMIC Files stores its bookmarks and display preferences under `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/files/`.

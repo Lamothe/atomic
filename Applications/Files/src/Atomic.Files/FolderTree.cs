@@ -19,7 +19,7 @@ internal sealed class FolderTree
     private bool expandPath;
     private uint pendingReveal;
 
-    public FolderTree(Preferences preferences, Action<Gio.File> navigate, Action<Gio.File, Gio.File[]> copy,
+    public FolderTree(Preferences preferences, Action<Gio.File> navigate, Action<Gio.File, Gio.File[], bool> transfer,
         Action<Gio.Mount> disconnect, Action<Gtk.Widget, double, double, Gio.FileInfo, bool> showContext)
     {
         roots.Append(FileSystem.MakeEntry(FileSystem.Home, "Home", "user-home-symbolic", Gio.FileType.Directory));
@@ -76,8 +76,8 @@ internal sealed class FolderTree
                     if (item.Item is not Gtk.TreeListRow treeRow || treeRow.GetItem() is not Gio.FileInfo entry)
                         return null;
                     var location = FileSystem.FileOf(entry);
-                    return location.Equal(trashLocation) ? null : location;
-                }, copy);
+                    return location.Equal(trashLocation) ? null : new FileDragDrop.Destination(location, expander);
+                }, transfer);
                 return expander;
             },
             (item, widget) =>

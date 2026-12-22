@@ -136,6 +136,37 @@ internal static class FileSystem
         return results;
     }
 
+    public static bool ShareLocalFilesystem(IEnumerable<Gio.File> files, Gio.File folder)
+    {
+        if (!folder.IsNative())
+            return false;
+        try
+        {
+            var volume = FilesystemId(folder);
+            if (volume is null)
+                return false;
+            var checkedParents = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in files)
+            {
+                using var parent = file.GetParent();
+                if (!file.IsNative() || parent is null ||
+                    (checkedParents.Add(parent.GetUri()) && FilesystemId(parent) != volume))
+                    return false;
+            }
+            return true;
+        }
+        catch (GLib.GException)
+        {
+            return false;
+        }
+
+        static string? FilesystemId(Gio.File location)
+        {
+            using var info = location.QueryInfo("id::filesystem", Gio.FileQueryInfoFlags.None, null);
+            return info.GetAttributeString("id::filesystem");
+        }
+    }
+
     public static void Transfer(Gio.File source, Gio.File folder, bool move)
     {
         var name = source.GetBasename() ?? throw new IOException("The source file has no name.");

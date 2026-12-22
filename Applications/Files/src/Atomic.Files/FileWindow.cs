@@ -52,7 +52,7 @@ internal sealed class FileWindow
             desktopInterface.OnChanged += OnDesktopInterfaceChanged;
         }
 
-        tree = new FolderTree(preferences, location => Navigate(location), CopyDropped, Disconnect, ShowTreeContext);
+        tree = new FolderTree(preferences, location => Navigate(location), TransferDropped, Disconnect, ShowTreeContext);
         findFilters = new FindFiltersPopover(Window, ApplyFindFilters);
         back = Widgets.IconButton("go-previous-symbolic", "Back", () => Active?.Step(-1));
         forward = Widgets.IconButton("go-next-symbolic", "Forward", () => Active?.Step(1));
@@ -904,13 +904,13 @@ internal sealed class FileWindow
         Notify(cut ? "Ready to move" : "Copied to clipboard");
     }
 
-    public async void CopyDropped(Gio.File destination, Gio.File[] files)
+    public async void TransferDropped(Gio.File destination, Gio.File[] files, bool move)
     {
         if (Active is { } tab)
             await RunFileOperation(tab, () =>
             {
                 foreach (var file in files)
-                    FileSystem.Transfer(file, destination, move: false);
+                    FileSystem.Transfer(file, destination, move);
             });
     }
 

@@ -19,6 +19,7 @@ internal sealed class BrowserTab
     private readonly Gtk.ColumnViewColumn modifiedColumn;
     private readonly Gtk.ColumnViewColumn sizeColumn;
     private readonly ConditionalWeakTable<Gtk.Widget, Gtk.ListItem> itemWidgets = new();
+    private readonly ConditionalWeakTable<Gtk.Widget, FileThumbnailCell> thumbnailCells = new();
     private readonly Adw.StatusPage status = Adw.StatusPage.New();
     private readonly Gtk.Spinner loading = Gtk.Spinner.New();
     private readonly Gtk.Label loadingMessage = Gtk.Label.New(null);
@@ -461,9 +462,16 @@ internal sealed class BrowserTab
         {
             if (IsVirtual)
                 return null;
-            return ItemAt(widget, x, y)?.Item is Gio.FileInfo info && FileSystem.IsDirectory(info)
-                ? FileSystem.DestinationOf(info) : Location;
-        }, owner.CopyDropped);
+            if (ItemAt(widget, x, y) is not { Item: Gio.FileInfo info, Child: { } cell } || !FileSystem.IsDirectory(info))
+                return new FileDragDrop.Destination(Location);
+
+            for (var ancestor = cell.GetParent(); ancestor is not null && ancestor != widget; ancestor = ancestor.GetParent())
+            {
+                if (ancestor.GetCssName() is "row" or "child")
+                    return new FileDragDrop.Destination(FileSystem.DestinationOf(info), ancestor);
+            }
+            return new FileDragDrop.Destination(FileSystem.DestinationOf(info), cell);
+        }, owner.TransferDropped);
     }
 
     private Gtk.ScrolledWindow ScrollWithSelection(Gtk.Widget widget, Action<bool> setRubberband)
@@ -513,6 +521,7 @@ internal sealed class BrowserTab
             var cell = Gtk.Box.New(gridMode ? Gtk.Orientation.Vertical : Gtk.Orientation.Horizontal, gridMode ? 8 : 10);
             var image = Gtk.Image.New();
             image.PixelSize = iconSize;
+            thumbnailCells.Add(cell, new FileThumbnailCell(image, iconSize));
             cell.Append(image);
             var label = Widgets.EllipsizedLabel();
             label.Hexpand = true;
@@ -559,24 +568,10 @@ internal sealed class BrowserTab
         {
             var content = widget.GetLastChild();
             var text = content as Gtk.Box;
-            if (item.Item is not Gio.FileInfo entry || widget.GetFirstChild() is not Gtk.Image image ||
+            if (item.Item is not Gio.FileInfo entry || !thumbnailCells.TryGetValue(widget, out var thumbnail) ||
                 (text?.GetFirstChild() ?? content) is not Gtk.Label label)
                 return;
-            Widgets.SetIcon(image, entry.GetIcon(), FileSystem.IsDirectory(entry) ? "folder" : "text-x-generic");
-            if (iconSize >= 32 && entry.GetAttributeBoolean("thumbnail::is-valid") &&
-                entry.GetAttributeFilePath("thumbnail::path") is { Length: > 0 } thumbnail)
-            {
-                try
-                {
-                    using var preview = GdkPixbuf.Pixbuf.NewFromFileAtScale(thumbnail, iconSize, iconSize, true);
-                    if (preview is not null)
-                        image.SetFromPixbuf(preview);
-                }
-                catch (GLib.GException)
-                {
-                    // The cache can change between reading the metadata and loading the thumbnail.
-                }
-            }
+            thumbnail.Bind(entry);
 
             label.SetText(entry.GetDisplayName());
             var match = HasSearch ? FileSystem.FileOf(entry) : null;
@@ -591,6 +586,10 @@ internal sealed class BrowserTab
                     folder.SetText(string.IsNullOrEmpty(relative) ? FileSystem.Label(parent) : relative);
                 }
             }
+        }, widget =>
+        {
+            if (thumbnailCells.TryGetValue(widget, out var thumbnail))
+                thumbnail.Unbind();
         });
 
     private Gtk.SignalListItemFactory SizeFactory()
