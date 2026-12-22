@@ -8,16 +8,27 @@ internal static class FileDragDrop
     {
         var source = Gtk.DragSource.New();
         source.Actions = Gdk.DragAction.Copy;
-        source.OnPrepare += (_, _) => files() is { Length: > 0 } locations ? MakeContent(locations) : null!;
+        // Resolve item drags before the view's rubber-band gesture handles them.
+        source.PropagationPhase = Gtk.PropagationPhase.Capture;
+        source.OnPrepare += (_, _) =>
+        {
+            if (files() is not { Length: > 0 } locations)
+                return null!;
+
+            source.SetState(Gtk.EventSequenceState.Claimed);
+            return MakeContent(locations);
+        };
+        // A Wayland drag can finish without a pointer release on this widget.
+        source.OnDragEnd += (_, _) => source.Reset();
         widget.AddController(source);
     }
 
-    public static void EnableDrop(Gtk.Widget widget, Func<Gio.File?> folder, Action<Gio.File, Gio.File[]> copy)
+    public static void EnableDrop(Gtk.Widget widget, Func<double, double, Gio.File?> folder, Action<Gio.File, Gio.File[]> copy)
     {
         var target = Gtk.DropTarget.New(Gdk.FileList.GetGType(), Gdk.DragAction.Copy);
         target.OnDrop += (_, args) =>
         {
-            if (folder() is not { } destination)
+            if (folder(args.X, args.Y) is not { } destination)
                 return false;
             var files = GetFiles(args.Value);
             if (files.Length == 0)

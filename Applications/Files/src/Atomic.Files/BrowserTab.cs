@@ -18,6 +18,7 @@ internal sealed class BrowserTab
     private readonly Gtk.ColumnViewColumn nameColumn;
     private readonly Gtk.ColumnViewColumn modifiedColumn;
     private readonly Gtk.ColumnViewColumn sizeColumn;
+    private readonly ConditionalWeakTable<Gtk.Widget, Gtk.ListItem> itemWidgets = new();
     private readonly Adw.StatusPage status = Adw.StatusPage.New();
     private readonly Gtk.Spinner loading = Gtk.Spinner.New();
     private readonly Gtk.Label loadingMessage = Gtk.Label.New(null);
@@ -52,12 +53,12 @@ internal sealed class BrowserTab
         grid.EnableRubberband = true;
         grid.AddCssClass("files-grid");
         grid.OnActivate += (_, args) => Activate(args.Position);
-        FileDragDrop.EnableDrop(grid, () => IsVirtual ? null : Location, owner.CopyDropped);
+        EnableItemDrop(grid);
 
         list = Gtk.ColumnView.New(selection);
         list.EnableRubberband = true;
         list.OnActivate += (_, args) => Activate(args.Position);
-        FileDragDrop.EnableDrop(list, () => IsVirtual ? null : Location, owner.CopyDropped);
+        EnableItemDrop(list);
         nameColumn = AddColumn("Name", EntryFactory(gridMode: false, listIconSize), SortMode.Name, expand: true);
         sizeColumn = AddColumn("Size", SizeFactory(), SortMode.Size);
         AddColumn("Type", TextFactory(info => info.GetContentType() is { } type
@@ -65,8 +66,8 @@ internal sealed class BrowserTab
         modifiedColumn = AddColumn("Modified", ModifiedFactory(), SortMode.Modified);
         list.AddCssClass("files-list");
 
-        view.AddNamed(Widgets.Scroll(grid), "grid");
-        view.AddNamed(Widgets.Scroll(list), "list");
+        view.AddNamed(ScrollWithSelection(grid, enabled => grid.EnableRubberband = enabled), "grid");
+        view.AddNamed(ScrollWithSelection(list, enabled => list.EnableRubberband = enabled), "list");
         view.AddNamed(status, "status");
         var loadingBox = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
         loadingBox.Halign = loadingBox.Valign = Gtk.Align.Center;
@@ -454,6 +455,58 @@ internal sealed class BrowserTab
         return descending ? -Math.Sign(order) : order;
     }
 
+    private void EnableItemDrop(Gtk.Widget widget)
+    {
+        FileDragDrop.EnableDrop(widget, (x, y) =>
+        {
+            if (IsVirtual)
+                return null;
+            return ItemAt(widget, x, y)?.Item is Gio.FileInfo info && FileSystem.IsDirectory(info)
+                ? FileSystem.DestinationOf(info) : Location;
+        }, owner.CopyDropped);
+    }
+
+    private Gtk.ScrolledWindow ScrollWithSelection(Gtk.Widget widget, Action<bool> setRubberband)
+    {
+        var scroll = Widgets.Scroll(widget);
+        var press = Gtk.GestureClick.New();
+        press.Button = 1;
+        press.PropagationPhase = Gtk.PropagationPhase.Capture;
+        press.OnPressed += (_, args) =>
+        {
+            if (scroll.TranslateCoordinates(widget, args.X, args.Y, out var x, out var y))
+                setRubberband(Location.HasUriScheme("trash") || ItemAt(widget, x, y)?.Item is not Gio.FileInfo);
+        };
+        scroll.AddController(press);
+        return scroll;
+    }
+
+    private Gtk.ListItem? ItemAt(Gtk.Widget view, double x, double y)
+    {
+        for (var widget = view.Pick(x, y, Gtk.PickFlags.Default); widget is not null && widget != view; widget = widget.GetParent())
+        {
+            if (itemWidgets.TryGetValue(widget, out var item) ||
+                widget.GetFirstChild() is { } cell && itemWidgets.TryGetValue(cell, out item))
+                return item;
+        }
+        return null;
+    }
+
+    private Gtk.Widget TrackItem(Gtk.ListItem item, Gtk.Widget widget)
+    {
+        itemWidgets.Add(widget, item);
+        widget.CanTarget = true;
+        FileDragDrop.EnableDrag(widget, () =>
+        {
+            if (Location.HasUriScheme("trash") || item.Item is not Gio.FileInfo)
+                return null;
+            if (!selection.IsSelected(item.Position))
+                SelectOnly(item.Position);
+            return Selected().Select(FileSystem.DestinationOf).ToArray();
+        });
+        return widget;
+    }
+
     private Gtk.SignalListItemFactory EntryFactory(bool gridMode, int iconSize) => Widgets.Factory(
         item =>
         {
@@ -500,19 +553,7 @@ internal sealed class BrowserTab
                 owner.ShowContext(cell, args.X, args.Y);
             };
             cell.AddController(rightClick);
-            FileDragDrop.EnableDrag(cell, () =>
-            {
-                if (Location.HasUriScheme("trash"))
-                    return null;
-                if (!selection.IsSelected(item.Position))
-                    SelectOnly(item.Position);
-                return Selected().Select(FileSystem.DestinationOf).ToArray();
-            });
-            FileDragDrop.EnableDrop(cell,
-                () => !IsVirtual && item.Item is Gio.FileInfo info && FileSystem.IsDirectory(info)
-                    ? FileSystem.DestinationOf(info) : null,
-                owner.CopyDropped);
-            return cell;
+            return TrackItem(item, cell);
         },
         (item, widget) =>
         {
@@ -555,11 +596,11 @@ internal sealed class BrowserTab
     private Gtk.SignalListItemFactory SizeFactory()
     {
         var cells = new ConditionalWeakTable<Gtk.Widget, FolderSizeCell>();
-        return Widgets.Factory(_ =>
+        return Widgets.Factory(item =>
         {
             var label = Widgets.EllipsizedLabel();
             cells.Add(label, new FolderSizeCell(label));
-            return label;
+            return TrackItem(item, label);
         }, (item, widget) =>
         {
             if (item.Item is Gio.FileInfo info && cells.TryGetValue(widget, out var cell))
@@ -572,12 +613,12 @@ internal sealed class BrowserTab
     }
 
     private Gtk.SignalListItemFactory ModifiedFactory() =>
-        Widgets.Factory(_ =>
+        Widgets.Factory(item =>
         {
             var label = Widgets.EllipsizedLabel();
             label.Xalign = 1;
             label.AddCssClass("dim-label");
-            return label;
+            return TrackItem(item, label);
         }, (item, widget) =>
         {
             if (item.Item is Gio.FileInfo info && widget is Gtk.Label label)
@@ -587,8 +628,8 @@ internal sealed class BrowserTab
             }
         });
 
-    private static Gtk.SignalListItemFactory TextFactory(Func<Gio.FileInfo, string> format) =>
-        Widgets.Factory(_ => Widgets.EllipsizedLabel(),
+    private Gtk.SignalListItemFactory TextFactory(Func<Gio.FileInfo, string> format) =>
+        Widgets.Factory(item => TrackItem(item, Widgets.EllipsizedLabel()),
             (item, widget) =>
             {
                 if (item.Item is Gio.FileInfo info)

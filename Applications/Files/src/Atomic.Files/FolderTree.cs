@@ -71,7 +71,7 @@ internal sealed class FolderTree
                         showContext(expander, args.X, args.Y, entry, treeRow.GetDepth() == 0);
                 };
                 expander.AddController(rightClick);
-                FileDragDrop.EnableDrop(expander, () =>
+                FileDragDrop.EnableDrop(expander, (_, _) =>
                 {
                     if (item.Item is not Gtk.TreeListRow treeRow || treeRow.GetItem() is not Gio.FileInfo entry)
                         return null;
