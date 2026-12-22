@@ -31,6 +31,7 @@ Open **ATOMIC Updater** to build and publish updates for individual ATOMIC apps 
 | [ATOMIC Updater](Applications/Updater/README.md) | `Applications/Updater/` | Fetch, build, and publish updates for the ATOMIC suite |
 | [ATOMIC Files](Applications/Files/README.md) | `Applications/Files/` | Native file manager with a folder tree and network share browsing |
 | [ATOMIC Browser](Applications/Browser/README.md) | `Applications/Browser/` | Chromium browser with built-in tracking protection, site customisations, and local AI browsing |
+| [ATOMIC Netflix](Applications/Netflix/README.md) | `Applications/Netflix/` | Dedicated Netflix viewer with its own Widevine runtime and sign-in profile |
 | [ATOMIC Downloader](Applications/Swarm/README.md) | `Applications/Swarm/` | BitTorrent downloads and transfers |
 | [ATOMIC Studio](Applications/AudioStudio/README.md) | `Applications/AudioStudio/` | Audio recording and editing |
 | [ATOMIC Videos](Applications/HomeTheatre/README.md) | `Applications/HomeTheatre/` | Movie and TV playback |

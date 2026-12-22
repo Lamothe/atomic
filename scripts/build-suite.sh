@@ -11,11 +11,11 @@ tree="${1:?Pass the staging tree path.}"
 shift
 targets=( "$@" )
 if (( ${#targets[@]} == 0 )); then
-    targets=(desktop slicer studio videos downloader katana home files browser viewer comfyui updater)
+    targets=(desktop slicer studio videos downloader katana home files browser netflix viewer comfyui updater)
 fi
 for target in "${targets[@]}"; do
     case "$target" in
-        desktop|slicer|studio|videos|downloader|katana|home|files|browser|viewer|comfyui|updater) ;;
+        desktop|slicer|studio|videos|downloader|katana|home|files|browser|netflix|viewer|comfyui|updater) ;;
         *) printf 'Unknown ATOMIC target: %s\n' "$target" >&2; exit 2 ;;
     esac
 done
@@ -224,6 +224,11 @@ for target in "${targets[@]}"; do
             printf '\nBuilding ATOMIC Browser\n'
             "$applications/Browser/stage.sh" "$release"
             register_launcher local.atomic.Browser 'ATOMIC Browser' Browser/resources/atomic-launcher.png
+            ;;
+        netflix)
+            printf '\nBuilding ATOMIC Netflix\n'
+            "$applications/Netflix/stage.sh" "$release"
+            register_launcher local.atomic.Netflix 'ATOMIC Netflix' Netflix/desktop/atomic-netflix.png
             ;;
         viewer) build_viewer ;;
         comfyui) build_comfyui ;;

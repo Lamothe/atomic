@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/runtime.sh"
+if [[ -x "$runtime/electron" ]]; then
+  printf '%s\n' 'The pinned Castlabs runtime is already installed.'
+  exit
+fi
+mkdir -p -- "$cache"
+work=$(mktemp -d "$cache/.runtime.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+curl -fL --retry 2 --max-time 120 "$runtime_url" -o "$work/runtime.zip"
+(cd "$work" && printf '%s  runtime.zip\n' "$runtime_sha256" | sha256sum --check)
+unzip -q "$work/runtime.zip" -d "$work/dist"
+mv -T -- "$work/dist" "$runtime"
