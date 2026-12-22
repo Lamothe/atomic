@@ -20,6 +20,8 @@ internal sealed class WindowTitleBar : IWindowChromeModule
          "OpenSans-Bold.ttf", "LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf"]));
     internal const uint Background = 0xFF2C2C2E;
     internal const uint ButtonBackground = 0xFF454547;
+    internal const uint HoverButtonBackground = 0xFF69696B;
+    internal const uint HoverCloseBackground = 0xFFC01C28;
     internal const uint ActiveTileColor = 0xFF8CBDFF;
 
 #if ATOMIC_WINDOW_CHROME
@@ -67,7 +69,13 @@ internal sealed class WindowTitleBar : IWindowChromeModule
         return null;
     }
 
-    public void Draw(Span<byte> pixels, int stride, in WindowChromeFrame window, int scale, in DamageRect damage)
+    public Rect ButtonBounds(in WindowChromeFrame window, TitleBarAction action) => Button(Bounds(window), action);
+
+    public void Draw(Span<byte> pixels, int stride, in WindowChromeFrame window, int scale, in DamageRect damage) =>
+        DrawWithHover(pixels, stride, window, scale, damage, null);
+
+    public void DrawWithHover(Span<byte> pixels, int stride, in WindowChromeFrame window, int scale, in DamageRect damage,
+        TitleBarAction? hovered)
     {
         var bar = Bounds(window);
         var clip = bar.ToDamage(scale).Intersect(damage);
@@ -83,7 +91,7 @@ internal sealed class WindowTitleBar : IWindowChromeModule
         {
             if (ShowButton(window, action))
             {
-                DrawButton(pixels, stride, Button(bar, action), action, window.Dock, scale, clip);
+                DrawButton(pixels, stride, Button(bar, action), action, window.Dock, hovered == action, scale, clip);
             }
         }
     }
@@ -130,11 +138,12 @@ internal sealed class WindowTitleBar : IWindowChromeModule
         (action == TitleBarAction.Tile && window.CanDock);
 
     private void DrawButton(Span<byte> pixels, int stride, Rect button, TitleBarAction action, WindowDock dock,
-        int scale, in DamageRect damage)
+        bool hovered, int scale, in DamageRect damage)
     {
         var x = button.X + button.W / 2;
         var y = button.Y + button.H / 2;
-        Chrome.BlendRoundedRect(pixels, stride, button, ButtonDiameter / 2, ButtonBackground, scale, damage);
+        var background = !hovered ? ButtonBackground : action == TitleBarAction.Close ? HoverCloseBackground : HoverButtonBackground;
+        Chrome.BlendRoundedRect(pixels, stride, button, ButtonDiameter / 2, background, scale, damage);
 
         switch (action)
         {
@@ -151,7 +160,7 @@ internal sealed class WindowTitleBar : IWindowChromeModule
                 break;
 
             case TitleBarAction.Tile:
-                DrawTileIcon(pixels, stride, x, y, dock, ButtonBackground, scale, damage);
+                DrawTileIcon(pixels, stride, x, y, dock, background, scale, damage);
                 break;
         }
     }

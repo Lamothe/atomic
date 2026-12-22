@@ -897,6 +897,9 @@ public sealed class Scene
                         }
                     }
 
+                    if (_desktopActive)
+                        DamageHoverChange(WindowControlAt(previous).Bounds, WindowControlAt(value).Bounds, scale);
+
                     _damage.Add(CursorDamage(previous, footprint));
                     _damage.Add(CursorDamage(value, footprint));
                 }
@@ -1602,6 +1605,7 @@ public sealed class Scene
             0, 0x38000000u, scale, region);
         lock (_gate)
         {
+            var hover = WindowControlAt(_cursor);
             foreach (var surface in OrderedSurfaces())
             {
                 if (!IsDashboardDialog(surface, process) || !surface.IsInputVisible)
@@ -1609,7 +1613,7 @@ public sealed class Scene
                     continue;
                 }
                 var content = WindowRect(surface, scale).Intersect(region);
-                DrawWindow(surface, pixels, width, height, stride, scale, content, region);
+                DrawWindow(surface, pixels, width, height, stride, scale, content, region, surface == hover.Surface ? hover.Action : null);
                 if (!content.IsEmpty)
                 {
                     cost = new RenderCost(cost.BackgroundPixels, cost.SurfacePixels + content.Area, cost.Surfaces + 1);
@@ -1670,8 +1674,10 @@ public sealed class Scene
 
     private RenderCost RenderWindows(Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect region)
     {
+        (SurfaceHandler? Surface, TitleBarAction? Action, Rect Bounds) hover;
         lock (_gate)
         {
+            hover = WindowControlAt(_cursor);
             _paintOrder.Clear();
             foreach (var surface in OrderedSurfaces())
             {
@@ -1698,7 +1704,7 @@ public sealed class Scene
                 {
                     var surface = _paintOrder[above];
                     var rect = WindowRect(surface, scale).Intersect(region);
-                    DrawWindow(surface, pixels, width, height, stride, scale, rect, region);
+                    DrawWindow(surface, pixels, width, height, stride, scale, rect, region, surface == hover.Surface ? hover.Action : null);
                     painted += rect.Area;
                 }
 
@@ -1781,7 +1787,7 @@ public sealed class Scene
                     }
                 }
 
-                DrawWindow(surface, pixels, width, height, stride, scale, rect, region);
+                DrawWindow(surface, pixels, width, height, stride, scale, rect, region, surface == hover.Surface ? hover.Action : null);
                 if (!rect.IsEmpty)
                 {
                     surfacePixels += rect.Area;
@@ -1794,14 +1800,14 @@ public sealed class Scene
     }
 
     private static void DrawWindow(SurfaceHandler surface, Span<byte> pixels, int width, int height, int stride, int scale,
-        in DamageRect content, in DamageRect region)
+        in DamageRect content, in DamageRect region, TitleBarAction? hovered)
     {
         if (!content.IsEmpty)
         {
             surface.BlitInto(pixels, width, height, stride, scale, content);
         }
 
-        WindowChrome.Draw(surface, pixels, stride, scale, region);
+        WindowChrome.Draw(surface, pixels, stride, scale, region, hovered);
     }
 
     /// <summary>
@@ -2038,6 +2044,30 @@ public sealed class Scene
         {
             popup.DismissFromCompositor();
         }
+    }
+
+    // Call under the scene gate. HitTest preserves the actual stacking order and popup grabs.
+    private (SurfaceHandler? Surface, TitleBarAction? Action, Rect Bounds) WindowControlAt((int X, int Y) point)
+    {
+        var shell = Shell;
+        if (!_desktopActive || shell is { Screenshot.IsSelecting: true } or { Settings.IsOpen: true } or { Switcher.IsOpen: true } ||
+            shell?.DockMenu?.Bounds.Contains(point.X, point.Y) == true || shell is { Dashboard.IsOpen: true, Dashboard.DialogProcess: 0 })
+        {
+            return default;
+        }
+
+        // Avoid building the hit-test stack for motion or painting outside all title bars.
+        foreach (var surface in _surfaces)
+        {
+            if (!surface.IsInputVisible || !WindowChrome.Bounds(surface).Contains(point.X, point.Y))
+                continue;
+
+            HitTest(point.X, point.Y, out var owner);
+            if (owner is not null && WindowChrome.Hit(owner, point.X, point.Y) is { } action)
+                return (owner, action, WindowChrome.ButtonBounds(owner, action));
+            break;
+        }
+        return default;
     }
 
     /// <summary>The topmost mapped surface at the point, if any.</summary>

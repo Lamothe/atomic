@@ -91,13 +91,15 @@ body {
   padding: 0;
   background: rgb(255 255 255 / 12%);
   color: inherit;
-  cursor: default;
+  cursor: pointer;
   app-region: no-drag;
 }
 
 .atomic-window-controls button[data-action='reload'] { background: transparent; }
-.atomic-window-controls button:hover:enabled { background: rgb(255 255 255 / 20%); }
-.atomic-window-controls button:active:enabled { background: rgb(255 255 255 / 26%); }
+.atomic-window-controls button:hover:enabled { background: rgb(255 255 255 / 29%); }
+.atomic-window-controls button:active:enabled { background: rgb(255 255 255 / 36%); }
+.atomic-window-controls button[data-action='close']:hover:enabled { background: #c01c28; }
+.atomic-window-controls button[data-action='close']:active:enabled { background: #a51d2d; }
 
 .atomic-window-controls button svg {
   width: 16px;

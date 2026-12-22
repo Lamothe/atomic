@@ -246,6 +246,46 @@ public class WindowStateTests
     }
 
     [Fact]
+    public void TitleBar_HoverRepaintsBothButtonsWhenThePointerMovesBetweenThem()
+    {
+        using var harness = new Harness();
+        harness.OpenDecorations();
+        harness.MapWindow(8, 11, 12, decorationId: 71);
+        var surface = harness.MappedSurface(8);
+        var scene = harness.Scene;
+        var (width, height) = scene.OutputSize;
+        var bar = WindowChrome.Bounds(surface);
+        var minimize = WindowTitleBar.Button(bar, TitleBarAction.Minimize);
+        var close = WindowTitleBar.Button(bar, TitleBarAction.Close);
+        var damage = new DamageRect[DamageTracker.Capacity];
+        scene.TakeDamage(width, height, damage);
+
+        MoveTo(minimize);
+        var frame = harness.RenderFrame();
+        Assert.Equal(WindowTitleBar.HoverButtonBackground, Disc(frame, minimize));
+        Assert.Equal(WindowTitleBar.ButtonBackground, Disc(frame, close));
+        var count = scene.TakeDamage(width, height, damage);
+        Assert.Contains(damage.Take(count), rect => rect.Contains(minimize.ToDamage(1)));
+
+        MoveTo(close);
+        frame = harness.RenderFrame();
+        Assert.Equal(WindowTitleBar.ButtonBackground, Disc(frame, minimize));
+        Assert.Equal(WindowTitleBar.HoverCloseBackground, Disc(frame, close));
+        count = scene.TakeDamage(width, height, damage);
+        Assert.Contains(damage.Take(count), rect => rect.Contains(minimize.ToDamage(1)));
+        Assert.Contains(damage.Take(count), rect => rect.Contains(close.ToDamage(1)));
+
+        harness.Router.PlaceCursor(minimize.X + minimize.W + 6, minimize.Y + minimize.H / 2);
+        Assert.Equal(WindowTitleBar.ButtonBackground, Disc(harness.RenderFrame(), close));
+        count = scene.TakeDamage(width, height, damage);
+        Assert.Contains(damage.Take(count), rect => rect.Contains(close.ToDamage(1)));
+
+        // Pick a sample of the disc left of the pointer and away from the glyph.
+        uint Disc(byte[] pixels, Rect button) => PixelAt(pixels, width * 4, button.X + 5, button.Y + button.H / 2);
+        void MoveTo(Rect button) => harness.Router.PlaceCursor(button.X + button.W - 7, button.Y + button.H / 2);
+    }
+
+    [Fact]
     public void ReloadWindowChrome_KeepsTiledWindowAndFocusAndRetainsTheActiveBuildOnFailure()
     {
         var directory = Directory.CreateTempSubdirectory("atomic-window-chrome-");

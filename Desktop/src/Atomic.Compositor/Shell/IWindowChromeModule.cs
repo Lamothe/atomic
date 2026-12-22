@@ -10,6 +10,11 @@ internal interface IWindowChromeModule
     TitleBarAction? Hit(in WindowChromeFrame window, int x, int y);
     void Draw(Span<byte> pixels, int stride, in WindowChromeFrame window, int scale, in DamageRect damage);
     void DrawTileIcon(Span<byte> pixels, int stride, int x, int y, WindowDock dock, uint background, int scale, in DamageRect damage);
+
+    // Older live modules remain usable without hover support.
+    Rect ButtonBounds(in WindowChromeFrame window, TitleBarAction action) => Bounds(window);
+    void DrawWithHover(Span<byte> pixels, int stride, in WindowChromeFrame window, int scale, in DamageRect damage,
+        TitleBarAction? hovered) => Draw(pixels, stride, window, scale, damage);
 }
 
 internal static class WindowChrome
@@ -26,11 +31,15 @@ internal static class WindowChrome
     internal static TitleBarAction? Hit(SurfaceHandler surface, int x, int y) => surface.XdgRole?.Toplevel is { } toplevel
         ? Module(surface).Hit(Frame(surface, toplevel), x, y) : null;
 
-    internal static void Draw(SurfaceHandler surface, Span<byte> pixels, int stride, int scale, in DamageRect damage)
+    internal static Rect ButtonBounds(SurfaceHandler surface, TitleBarAction action) =>
+        surface.XdgRole?.Toplevel is { } toplevel ? Module(surface).ButtonBounds(Frame(surface, toplevel), action) : default;
+
+    internal static void Draw(SurfaceHandler surface, Span<byte> pixels, int stride, int scale, in DamageRect damage,
+        TitleBarAction? hovered)
     {
         if (surface.XdgRole?.Toplevel is { } toplevel)
         {
-            Module(surface).Draw(pixels, stride, Frame(surface, toplevel), scale, damage);
+            Module(surface).DrawWithHover(pixels, stride, Frame(surface, toplevel), scale, damage, hovered);
         }
     }
 
