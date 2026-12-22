@@ -30,4 +30,7 @@
     <None Update="atomic-flatpak-updates.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="../../docs/licences/MaterialSymbols-Apache-2.0.txt" LogicalName="MaterialSymbols-Apache-2.0.txt" />
+  </ItemGroup>
 </Project>

@@ -16,7 +16,7 @@ internal static class WindowChrome
 {
     // The compositor reserves this height in the Wayland configure. A module
     // may change the controls and their hitboxes inside a live window layout.
-    internal const int TitleBarHeight = 28;
+    internal const int TitleBarHeight = 46;
     internal const int MinimumWidth = 118;
     internal static IWindowChromeModule BuiltIn { get; } = new WindowTitleBar();
 

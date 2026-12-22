@@ -87,22 +87,35 @@ public class WindowStateTests
         var first = harness.MappedSurface(8);
         var height = 600 - WindowChrome.TitleBarHeight;
 
-        var button = WindowTitleBar.Button(WindowChrome.Bounds(first), TitleBarAction.Tile);
-        var close = WindowTitleBar.Button(WindowChrome.Bounds(first), TitleBarAction.Close);
+        var bar = WindowChrome.Bounds(first);
+        Assert.Equal(46, bar.H);
+        Assert.Equal(bar.Y + bar.H, first.Visible.Y);
+        var button = WindowTitleBar.Button(bar, TitleBarAction.Tile);
+        Assert.Equal(11, button.Y - bar.Y);
+        Assert.Equal(11, bar.Y + bar.H - (button.Y + button.H));
+        var close = WindowTitleBar.Button(bar, TitleBarAction.Close);
+        var minimize = WindowTitleBar.Button(bar, TitleBarAction.Minimize);
         Assert.Equal(button.Y, close.Y);
         Assert.Equal(button.H, close.H);
-        var minimize = WindowTitleBar.Button(WindowChrome.Bounds(first), TitleBarAction.Minimize);
-        Assert.Equal(close.X, minimize.X + minimize.W);
-        Assert.Equal(minimize.X, button.X + button.W);
+        Assert.Equal(24, button.W);
+        Assert.Equal(13, close.X - (minimize.X + minimize.W));
+        Assert.Equal(13, minimize.X - (button.X + button.W));
+        Assert.Equal(11, bar.X + bar.W - (close.X + close.W));
+        Assert.Null(WindowChrome.Hit(first, button.X + button.W + 6, button.Y + button.H / 2));
+        Assert.Null(WindowChrome.Hit(first, minimize.X + minimize.W + 6, minimize.Y + minimize.H / 2));
         harness.Router.PlaceCursor(100, 100);
         var frame = harness.RenderFrame();
         var iconX = button.X + button.W / 2;
         var iconY = button.Y + button.H / 2;
-        Assert.Equal(Chrome.PanelText, PixelAt(frame, 801 * 4, iconX - 8, iconY));
+        // The outer frame is continuous across the top; the solid panes stay separate.
+        Assert.Equal(Chrome.PanelText, PixelAt(frame, 801 * 4, iconX, iconY - 7));
+        Assert.Equal(Chrome.PanelText, PixelAt(frame, 801 * 4, iconX - 9, iconY));
         Assert.Equal(Chrome.PanelText, PixelAt(frame, 801 * 4, iconX + 8, iconY));
-        Assert.Equal(Chrome.PanelText, PixelAt(frame, 801 * 4, iconX, iconY));
-        Assert.Equal(Chrome.PanelControlBackground, PixelAt(frame, 801 * 4, iconX - 5, iconY));
-        Assert.Equal(Chrome.PanelControlBackground, PixelAt(frame, 801 * 4, iconX + 4, iconY));
+        Assert.Equal(WindowTitleBar.ButtonBackground, PixelAt(frame, 801 * 4, iconX - 8, iconY));
+        Assert.Equal(WindowTitleBar.ButtonBackground, PixelAt(frame, 801 * 4, iconX, iconY));
+        Assert.Equal(WindowTitleBar.Background, PixelAt(frame, 801 * 4, iconX - 13, iconY));
+        Assert.Equal(Chrome.PanelText, PixelAt(frame, 801 * 4, iconX - 5, iconY));
+        Assert.Equal(Chrome.PanelText, PixelAt(frame, 801 * 4, iconX + 4, iconY));
 
         var picker = harness.OpenTilePicker(first);
         Assert.Equal((0, WindowChrome.TitleBarHeight, 801, height), first.Visible);
@@ -125,12 +138,17 @@ public class WindowStateTests
         var leftTile = WindowTitleBar.Button(WindowChrome.Bounds(first), TitleBarAction.Tile);
         frame = harness.RenderFrame();
         Assert.Equal(WindowTitleBar.ActiveTileColor, PixelAt(frame, 801 * 4, leftTile.X + leftTile.W / 2 - 5, iconY));
+        Assert.Equal(Chrome.PanelSecondaryText, PixelAt(frame, 801 * 4, leftTile.X + leftTile.W / 2 + 4, iconY));
 
         harness.MapWindow(30, 31, 32, decorationId: 72);
         var second = harness.MappedSurface(30);
         harness.OpenTilePicker(second);
         harness.ChooseTileSide(WindowDock.Right);
         Assert.Equal((400, WindowChrome.TitleBarHeight, 401, height), second.Visible);
+        frame = harness.RenderFrame();
+        Assert.Equal(Chrome.PanelSecondaryText, PixelAt(frame, 801 * 4, iconX - 5, iconY));
+        Assert.Equal(WindowTitleBar.ActiveTileColor, PixelAt(frame, 801 * 4, iconX + 4, iconY));
+        Assert.Equal(WindowTitleBar.ButtonBackground, PixelAt(frame, 801 * 4, iconX + 6, iconY - 5));
         Assert.Same(first, harness.Scene.HitTest(399, 100));
         Assert.Same(second, harness.Scene.HitTest(400, 100));
 
@@ -146,6 +164,85 @@ public class WindowStateTests
 
         harness.ClickAt(close.X + close.W / 2, close.Y + close.H / 2);
         harness.Client.ReadUntil(12, "close");
+    }
+
+    [Theory]
+    [InlineData(640, 1, "Freehand")]
+    [InlineData(640, 2, "Freehand")]
+    [InlineData(320, 1, "This long window title has to fit without moving into the controls")]
+    [InlineData(320, 2, "This long window title has to fit without moving into the controls")]
+    public void TitleBar_KeepsTitleCentredAndOutsideTheControls(int width, int scale, string title)
+    {
+        var height = WindowChrome.TitleBarHeight;
+        var stride = width * scale * 4;
+        var blank = new byte[stride * height * scale];
+        var titled = new byte[blank.Length];
+        var window = new WindowChromeFrame(new Rect(0, height, width, 400), "", true, true, WindowDock.None);
+        var chrome = WindowChrome.BuiltIn;
+        var damage = DamageRect.For(width * scale, height * scale);
+        chrome.Draw(blank, stride, window, scale, damage);
+        chrome.Draw(titled, stride, window with { Title = title }, scale, damage);
+
+        var minX = width * scale;
+        var maxX = -1;
+        var minY = height * scale;
+        var maxY = -1;
+        for (var y = 0; y < height * scale; y++)
+        {
+            for (var x = 0; x < width * scale; x++)
+            {
+                if (PixelAt(blank, stride, x, y) == PixelAt(titled, stride, x, y))
+                    continue;
+
+                minX = Math.Min(minX, x);
+                maxX = Math.Max(maxX, x);
+                minY = Math.Min(minY, y);
+                maxY = Math.Max(maxY, y);
+            }
+        }
+
+        Assert.True(maxX >= minX, "The title should paint visible text");
+        // Font side bearings can move the ink a little relative to the centred advance.
+        Assert.InRange(minX + maxX + 1 - width * scale, -4 * scale, 4 * scale);
+        Assert.InRange(minY + maxY + 1 - height * scale, -2 * scale, 2 * scale);
+        var tile = WindowTitleBar.Button(chrome.Bounds(window), TitleBarAction.Tile);
+        Assert.True(maxX < tile.X * scale, "Title ink must not overlap the controls");
+    }
+
+    [Fact]
+    public void TitleBar_CloseAndMinimizeUseRoundButtonsAndStillWork()
+    {
+        using var harness = new Harness();
+        harness.OpenDecorations();
+        harness.MapWindow(8, 11, 12, decorationId: 71);
+        harness.MapWindow(30, 31, 32, decorationId: 72);
+        var first = harness.MappedSurface(8);
+        var second = harness.MappedSurface(30);
+        var bar = WindowChrome.Bounds(second);
+        var frame = harness.RenderFrame();
+        var stride = harness.Scene.OutputSize.Width * 4;
+        var close = Centre(TitleBarAction.Close);
+        var minimize = Centre(TitleBarAction.Minimize);
+
+        foreach (var (x, y) in new[] { close, minimize })
+        {
+            Assert.Equal(WindowTitleBar.Background, PixelAt(frame, stride, x - 10, y - 10));
+            Assert.Equal(WindowTitleBar.ButtonBackground, PixelAt(frame, stride, x - 10, y));
+        }
+        Assert.Equal(Chrome.PanelText, PixelAt(frame, stride, close.X, close.Y));
+        Assert.Equal(Chrome.PanelText, PixelAt(frame, stride, minimize.X, minimize.Y + 3));
+
+        harness.ClickAt(minimize.X, minimize.Y);
+        Assert.True(second.Hidden);
+        Assert.False(first.Hidden);
+        harness.ClickAt(close.X, close.Y);
+        harness.Client.ReadUntil(12, "close");
+
+        (int X, int Y) Centre(TitleBarAction action)
+        {
+            var button = WindowTitleBar.Button(bar, action);
+            return (button.X + button.W / 2, button.Y + button.H / 2);
+        }
     }
 
     [Fact]
@@ -170,6 +267,9 @@ public class WindowStateTests
             control.Reload();
             var active = harness.Shell.WindowChromeModule;
             Assert.Equal("Atomic.WindowChrome", active.GetType().Assembly.GetName().Name);
+            var bar = WindowChrome.Bounds(window);
+            Assert.Equal(46, bar.H);
+            Assert.Equal(tiledBounds.Y, bar.Y + bar.H);
             Assert.Contains("active: " + TaskbarGeneration.InstalledBuild(path), harness.Router.DescribeModules());
             Assert.Equal(tiledBounds, window.Visible);
             Assert.Same(window, harness.Seat.KeyboardFocus);

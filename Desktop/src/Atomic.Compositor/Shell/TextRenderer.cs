@@ -1,7 +1,13 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
+#if ATOMIC_WINDOW_CHROME
+using Atomic.Desktop.Compositor;
+
+namespace Atomic.Desktop.WindowChromeModule;
+#else
 namespace Atomic.Desktop.Compositor;
+#endif
 
 /// <summary>
 /// One rasterised glyph: its coverage map (0 = transparent, 255 = solid)
@@ -65,7 +71,9 @@ internal sealed class TextRenderer : IDisposable
     /// Opens the preferred font that exists on this machine, or null when
     /// none of FreeType, a font file, or a scalable face is available.
     /// </summary>
-    internal static TextRenderer? Load()
+    internal static TextRenderer? Load() => Load(PreferredFonts);
+
+    internal static TextRenderer? Load(IReadOnlyList<string> preferredFonts)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -80,7 +88,7 @@ internal sealed class TextRenderer : IDisposable
                 return null;
             }
 
-            foreach (var path in CandidateFonts())
+            foreach (var path in CandidateFonts(preferredFonts))
             {
                 if (FreeType.NewFace(library, path, 0, out var face) != 0 || face == 0)
                 {
@@ -109,7 +117,7 @@ internal sealed class TextRenderer : IDisposable
     }
 
     /// <summary>Existing font files in preference order, wherever they live.</summary>
-    private static IEnumerable<string> CandidateFonts()
+    private static IEnumerable<string> CandidateFonts(IReadOnlyList<string> preferredFonts)
     {
         string[] roots = ["/usr/share/fonts", "/usr/local/share/fonts"];
         var found = new List<string>();
@@ -130,7 +138,7 @@ internal sealed class TextRenderer : IDisposable
             }
         }
 
-        foreach (var preferred in PreferredFonts)
+        foreach (var preferred in preferredFonts)
         {
             foreach (var path in found)
             {
@@ -215,6 +223,39 @@ internal sealed class TextRenderer : IDisposable
 
             return ((int)((advance26 + 32) >> 6), LineHeightLocked(pixelSize));
         }
+    }
+
+    /// <summary>Fits a single line with an ellipsis, using the caller’s font metrics.</summary>
+    internal static string Fit(string text, int width, Func<string, int> measure)
+    {
+        if (text.Length == 0 || measure(text) <= width)
+        {
+            return text;
+        }
+        if (measure("…") > width)
+        {
+            return "";
+        }
+
+        var low = 0;
+        var high = text.Length;
+        while (low + 1 < high)
+        {
+            var middle = (low + high) / 2;
+            if (measure(text[..middle] + "…") <= width)
+            {
+                low = middle;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+        if (low > 0 && char.IsHighSurrogate(text[low - 1]))
+        {
+            low--;
+        }
+        return text[..low] + "…";
     }
 
     internal int InkCenterOffset(string text, int pixelSize)
@@ -415,8 +456,12 @@ internal sealed class TextRenderer : IDisposable
             coverage);
     }
 
+    // A retired live module releases its font when it becomes unreachable.
+    ~TextRenderer() => Dispose();
+
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         if (_disposed)
         {
             return;

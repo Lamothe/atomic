@@ -33,37 +33,8 @@ internal static class ShellText
         Renderer?.Measure(text, em) ?? BitmapFont.Measure(text, 1);
 
     /// <summary>Fits one line within the given logical width.</summary>
-    internal static string Fit(string text, int em, int width)
-    {
-        if (text.Length == 0 || Measure(text, em).Width <= width)
-        {
-            return text;
-        }
-        if (Measure("…", em).Width > width)
-        {
-            return "";
-        }
-
-        var low = 0;
-        var high = text.Length;
-        while (low + 1 < high)
-        {
-            var middle = (low + high) / 2;
-            if (Measure(text[..middle] + "…", em).Width <= width)
-            {
-                low = middle;
-            }
-            else
-            {
-                high = middle;
-            }
-        }
-        if (low > 0 && char.IsHighSurrogate(text[low - 1]))
-        {
-            low--;
-        }
-        return text[..low] + "…";
-    }
+    internal static string Fit(string text, int em, int width) =>
+        TextRenderer.Fit(text, width, value => Measure(value, em).Width);
 
     /// <summary>
     /// Draws text with the top of its line box at (x, y) — physical pixels,
