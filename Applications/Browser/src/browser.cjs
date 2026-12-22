@@ -14,8 +14,8 @@ const homeHistoryUrl = 'about:blank#atomic-home';
 const loadingBackground = '#151515';
 const suiteWindowChrome = path.join(__dirname, '..', '..', 'Shared', 'WindowChrome', 'window.mjs');
 const preparedWindowChrome = path.join(__dirname, '..', 'resources', 'WindowChrome', 'window.mjs');
-const { appTitleBarHeight, createAppWindow } = require(existsSync(suiteWindowChrome) ? suiteWindowChrome : preparedWindowChrome);
-const toolbarHeight = 102 + appTitleBarHeight();
+const { createAppWindow } = require(existsSync(suiteWindowChrome) ? suiteWindowChrome : preparedWindowChrome);
+const toolbarHeight = 102;
 const findBarHeight = 46;
 const recentlyClosedLimit = 20;
 const zoomPercents = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
@@ -56,7 +56,7 @@ class Browser {
         ...webPreferences,
         preload: path.join(__dirname, 'chrome-preload.cjs')
       }
-    }, { origin: chromeOrigin, color: '#171717', symbolColor: '#ededed' });
+    }, { origin: chromeOrigin, color: '#171717', symbolColor: '#ededed', controlsTarget: '.tabbar' });
     const chrome = this.window.webContents;
     chrome.setWindowOpenHandler(() => ({ action: 'deny' }));
     chrome.on('will-navigate', event => event.preventDefault());

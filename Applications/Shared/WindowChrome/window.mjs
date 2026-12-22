@@ -9,17 +9,12 @@ const headerChannel = 'atomic-window:header';
 const headerHeight = 46;
 const overlayHeight = 32;
 
-export function appTitleBarHeight() {
-  return process.platform === 'linux' && (
+export function createAppWindow(options, { origin, color = options.backgroundColor, symbolColor, reload = false, controlsTarget }) {
+  const linux = process.platform === 'linux';
+  const atomic = linux && (
     process.env.XDG_CURRENT_DESKTOP?.split(':').includes('ATOMIC') ||
     process.env.ATOMIC_SERVER_DECORATIONS === '1'
-  ) ? headerHeight : 0;
-}
-
-export function createAppWindow(options, { origin, color = options.backgroundColor, symbolColor, reload = false }) {
-  const linux = process.platform === 'linux';
-  const titleBarHeight = appTitleBarHeight();
-  const atomic = titleBarHeight > 0;
+  );
   const chromeOptions = atomic ? { frame: false } : linux ? {
     titleBarStyle: 'hidden',
     titleBarOverlay: { color, symbolColor, height: overlayHeight },
@@ -28,7 +23,7 @@ export function createAppWindow(options, { origin, color = options.backgroundCol
   const contents = window.webContents;
 
   if (linux) {
-    const theme = atomic ? `:root { --atomic-control-height: ${titleBarHeight}px; }` : '';
+    const theme = atomic ? `:root { --atomic-control-height: ${controlsTarget ? 0 : headerHeight}px; }` : '';
     contents.on('dom-ready', () => {
       if (contents.getURL().startsWith(origin + '/')) {
         void contents.insertCSS(theme + layout).catch(error => {
@@ -48,7 +43,7 @@ export function createAppWindow(options, { origin, color = options.backgroundCol
     const isAppFrame = event => event.senderFrame === contents.mainFrame &&
       event.senderFrame?.url.startsWith(origin + '/');
     contents.ipc.handle(headerChannel, event => isAppFrame(event)
-      ? { title: options.title || app.getName(), reload }
+      ? { title: options.title || app.getName(), reload, controlsTarget }
       : null);
     contents.ipc.on(controlsChannel, (event, action) => {
       if (!isAppFrame(event)) return;

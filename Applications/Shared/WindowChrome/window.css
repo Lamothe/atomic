@@ -1,5 +1,8 @@
 :root {
   --atomic-titlebar-height: env(titlebar-area-height, 0px);
+  --atomic-control-size: 24px;
+  --atomic-control-gap: 13px;
+  --atomic-controls-width: calc(2 * var(--atomic-control-size) + var(--atomic-control-gap));
 }
 
 :root.atomic-client-window {
@@ -26,15 +29,12 @@ body {
 }
 
 .atomic-window-header {
-  --control-size: 24px;
-  --control-gap: 13px;
-  --controls-width: calc(3 * var(--control-size) + 2 * var(--control-gap));
   position: fixed;
   inset-block-start: 0;
   inset-inline: 0;
   z-index: 1000;
   display: grid;
-  grid-template-columns: var(--controls-width) minmax(0, 1fr) var(--controls-width);
+  grid-template-columns: var(--atomic-controls-width) minmax(0, 1fr) var(--atomic-controls-width);
   align-items: center;
   box-sizing: border-box;
   height: var(--atomic-titlebar-height);
@@ -48,7 +48,7 @@ body {
 }
 
 .atomic-window-header:has([data-action='reload']) {
-  --controls-width: calc(4 * var(--control-size) + 3 * var(--control-gap));
+  --atomic-controls-width: calc(3 * var(--atomic-control-size) + 2 * var(--atomic-control-gap));
 }
 
 :root:has(:fullscreen) .atomic-window-header {
@@ -66,11 +66,15 @@ body {
   line-height: 1.2;
 }
 
-.atomic-window-controls {
+.atomic-window-header > .atomic-window-controls {
   grid-column: 3;
   justify-self: end;
+}
+
+.atomic-window-controls {
   display: flex;
-  gap: var(--control-gap);
+  flex: none;
+  gap: var(--atomic-control-gap);
   align-items: center;
 }
 
@@ -79,8 +83,8 @@ body {
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  width: var(--control-size);
-  height: var(--control-size);
+  width: var(--atomic-control-size);
+  height: var(--atomic-control-size);
   margin: 0;
   border: 0;
   border-radius: 50%;
@@ -92,7 +96,6 @@ body {
 }
 
 .atomic-window-controls button[data-action='reload'] { background: transparent; }
-.atomic-window-controls button:disabled { opacity: .32; }
 .atomic-window-controls button:hover:enabled { background: rgb(255 255 255 / 20%); }
 .atomic-window-controls button:active:enabled { background: rgb(255 255 255 / 26%); }
 
@@ -104,10 +107,6 @@ body {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-.atomic-window-controls button[data-action='maximize'] svg {
-  stroke-linejoin: miter;
 }
 
 .atomic-window-controls button:focus-visible {
