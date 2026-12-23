@@ -1114,10 +1114,15 @@ public class InputTests
         private readonly DisplayServer _server;
         private readonly string _poolFile;
 
-        public Harness(uint seatVersion = 7, Shell? shell = null, bool xwayland = false)
+        public Harness(uint seatVersion = 7, Shell? shell = null, bool xwayland = false, bool physicalKeyboard = true)
         {
             Scene = new Scene();
-            Seat = new SeatState { HasKeyboardDevice = true, HasPointerDevice = true };
+            Seat = new SeatState
+            {
+                HasKeyboardDevice = physicalKeyboard,
+                HasOnScreenKeyboard = shell is not null,
+                HasPointerDevice = true,
+            };
             Router = new InputRouter(Scene, Seat, () => Quit = true, shell, switchVt: vt => VtSwitches.Add(vt));
             var socketPath = Path.Combine(Path.GetTempPath(), $"atomic-test-{Guid.NewGuid():N}");
             var factory = new CompositorHandlerFactory(Scene, Seat, includeXwaylandProtocols: xwayland);

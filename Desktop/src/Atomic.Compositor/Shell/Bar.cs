@@ -160,14 +160,18 @@ internal static class Bar
         var padding = Math.Min(EdgePad, maxWidth / 4);
         var clockWidth = Math.Min(maxWidth - (2 * padding),
             ShellText.Measure(DisplayClock(clock), ShellText.BarEm).Width + BatteryIconSpace(clock) + (2 * Pad));
+        var buttonWidth = IconBoxSize + PinGap;
         var available = maxWidth - (2 * padding) - clockWidth;
+        // If only one slot fits, keep a running window or pinned launcher visible.
+        var appSpace = tasks.Count > 0 || pinned is { Count: > 0 } ? buttonWidth : 0;
+        var keyboardWidth = available >= buttonWidth + appSpace ? buttonWidth : 0;
+        available -= keyboardWidth;
         var occupied = 0;
         var pins = new List<PinnedButton>();
         var taskButtons = new List<(Rect Rect, BarTask Task)>();
         var innerY = height - Shell.BarHeight + 6;
 
         pinned ??= [];
-        var buttonWidth = IconBoxSize + PinGap;
         var pinCount = Math.Min(pinned.Count, available / buttonWidth);
         if (buttonWidth <= available && tasks.Any(task =>
             !pinned.Take(pinCount).Any(pin => PinnedMatch.Matches(task.AppId, pin.MatchKeys))))
@@ -198,13 +202,16 @@ internal static class Bar
             occupied += buttonWidth;
         }
 
-        var barWidth = occupied + clockWidth + (2 * padding);
+        var barWidth = occupied + keyboardWidth + clockWidth + (2 * padding);
         var bounds = new Rect((width - barWidth) / 2, height - Shell.BarHeight, barWidth, Shell.BarHeight - BottomGap);
         var contentX = bounds.X + padding;
-        var clockRect = new Rect(contentX + occupied, innerY, clockWidth, IconBoxSize);
+        var clockRect = new Rect(contentX + occupied + keyboardWidth, innerY, clockWidth, IconBoxSize);
         return new BarLayout(bounds, clockRect,
             pins.Select(pin => pin with { Rect = pin.Rect with { X = pin.Rect.X + contentX } }).ToArray(),
-            taskButtons.Select(button => (button.Rect with { X = button.Rect.X + contentX }, button.Task)).ToArray());
+            taskButtons.Select(button => (button.Rect with { X = button.Rect.X + contentX }, button.Task)).ToArray())
+        {
+            Keyboard = keyboardWidth == 0 ? default : new Rect(contentX + occupied, innerY, IconBoxSize, IconBoxSize),
+        };
     }
 
     internal static void Draw(Span<byte> pixels, int width, int height, int stride, int scale, BarLayout layout, string clock,

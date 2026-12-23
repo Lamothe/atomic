@@ -28,6 +28,7 @@ Open **ATOMIC Updater** to build and publish updates for individual ATOMIC apps 
 | Project | Source | Purpose |
 | --- | --- | --- |
 | [ATOMIC Desktop](Desktop/README.md) | `Desktop/` | Wayland desktop environment and compositor |
+| [ATOMIC Keyboard](Desktop/README.md#atomic-keyboard) | `Desktop/` | Built-in on-screen keyboard for ATOMIC Desktop |
 | [ATOMIC Updater](Applications/Updater/README.md) | `Applications/Updater/` | Fetch, build, and publish updates for the ATOMIC suite |
 | [ATOMIC Files](Applications/Files/README.md) | `Applications/Files/` | Native file manager with a folder tree and network share browsing |
 | [ATOMIC Browser](Applications/Browser/README.md) | `Applications/Browser/` | Chromium browser with built-in tracking protection, site customisations, and local AI browsing |

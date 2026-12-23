@@ -17,12 +17,18 @@ internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, R
 
     internal bool Compact => Tabs.W > 0;
     internal int Columns => Math.Max(1, (Applications.W - 2 * GridPadding - 12) / 108);
-    internal int Rows => Math.Max(0, (Applications.H - 2 * GridPadding) / MinimumGridRowHeight);
+    internal Rect SearchBox => new(Applications.X + GridPadding, Applications.Y + GridPadding,
+        Math.Max(0, Applications.W - 2 * GridPadding - 12), 36);
+    internal Rect ClearSearchButton => new(SearchBox.X + SearchBox.W - SearchBox.H, SearchBox.Y, SearchBox.H, SearchBox.H);
+    internal int GridTop => SearchBox.Y + SearchBox.H + 6;
+    internal int GridHeight => Math.Max(0, Applications.Y + Applications.H - GridPadding - GridTop);
+    // Keep a row on short (including scaled) displays.
+    internal int Rows => GridHeight < 78 ? 0 : Math.Max(1, GridHeight / MinimumGridRowHeight);
     internal int PageSize => Columns * Rows;
     private int ColumnWidth => (Applications.W - 2 * GridPadding - 12) / Columns;
-    internal int RowHeight => Rows == 0 ? MinimumGridRowHeight : (Applications.H - 2 * GridPadding) / Rows;
+    internal int RowHeight => Rows == 0 ? MinimumGridRowHeight : GridHeight / Rows;
     internal Rect Tile(int index) => new(Applications.X + GridPadding + index % Columns * ColumnWidth,
-        Applications.Y + GridPadding + index / Columns * RowHeight, ColumnWidth - 6, RowHeight - 6);
+        GridTop + index / Columns * RowHeight, ColumnWidth - 6, RowHeight - 6);
     internal int TileAt(int x, int y)
     {
         var start = Tile(0);
@@ -95,6 +101,7 @@ internal sealed class Dashboard
     private volatile int _firstRow;
     private volatile int _notificationOffset;
     private volatile int _keyboardIndex = -1;
+    private volatile string _query = string.Empty;
     private volatile DashboardAppMenu? _menu;
     private volatile int _settingsScroll;
     private int _scrollRemainder;
@@ -139,6 +146,7 @@ internal sealed class Dashboard
     internal void Open(DashboardPage page = DashboardPage.Applications)
     {
         _firstRow = 0;
+        _query = string.Empty;
         _notificationOffset = 0;
         Calendar.Reset();
         _keyboardIndex = -1;
@@ -223,8 +231,9 @@ internal sealed class Dashboard
     {
         var catalog = _appCatalog;
         var grid = _appGrid;
-        return grid is not null && ReferenceEquals(grid.Catalog, catalog) && grid.Layout == layout
-            ? grid : _appGrid = new(layout, catalog);
+        var query = _query;
+        return grid is not null && ReferenceEquals(grid.Catalog, catalog) && grid.Layout == layout && grid.Query == query
+            ? grid : _appGrid = new(layout, catalog, query);
     }
 
     private int FirstAppRow(DashboardAppGrid grid) => Math.Clamp(_firstRow, 0, grid.MaximumFirstRow);
@@ -243,6 +252,37 @@ internal sealed class Dashboard
         {
             Dirty?.Invoke();
         }
+    }
+
+    internal bool Searching => _query.Length > 0;
+
+    internal void AppendSearch(char character)
+    {
+        var query = _query;
+        if (query.Length < 128 && (query.Length > 0 || !char.IsWhiteSpace(character)))
+        {
+            SetSearch(query + character);
+        }
+    }
+
+    internal void BackspaceSearch()
+    {
+        if (Searching)
+        {
+            SetSearch(_query[..^1]);
+        }
+    }
+
+    internal void ClearSearch() => SetSearch(string.Empty);
+
+    private void SetSearch(string query)
+    {
+        SelectPage(DashboardPage.Applications);
+        _firstRow = 0;
+        _scrollRemainder = 0;
+        _keyboardIndex = -1;
+        _query = query;
+        Notify();
     }
 
     internal void SelectPage(DashboardPage page)
@@ -397,7 +437,7 @@ internal sealed class Dashboard
         _menu = null;
         var grid = AppGrid(layout);
         var first = FirstAppRow(grid);
-        var selected = grid.MoveSelection(_keyboardIndex, first, horizontal, vertical);
+        var selected = grid.MoveSelection(SelectedIndex(grid, first), first, horizontal, vertical);
         _keyboardIndex = selected;
         if (selected >= 0)
         {
@@ -405,7 +445,14 @@ internal sealed class Dashboard
         }
     }
 
-    internal DashboardApp? SelectedApp(DashboardLayout layout) => AppGrid(layout).AppAt(_keyboardIndex);
+    private int SelectedIndex(DashboardAppGrid grid, int first) => _keyboardIndex >= 0 || grid.Query.Length == 0
+        ? _keyboardIndex : grid.AppIndex(first, 0);
+
+    internal DashboardApp? SelectedApp(DashboardLayout layout)
+    {
+        var grid = AppGrid(layout);
+        return grid.AppAt(SelectedIndex(grid, FirstAppRow(grid)));
+    }
 
     internal string? WeatherLinkAt(DashboardLayout layout, int x, int y)
     {
@@ -522,7 +569,7 @@ internal sealed class Dashboard
         settings = active.Settings ?? settings;
         var appGrid = AppGrid(layout);
         var frame = new DashboardWidgetFrame(width, height, stride, scale, damage, layout, pointer,
-            new(appGrid, FirstAppRow(appGrid), _keyboardIndex, _menu, _icon), Weather.View, Calendar, [],
+            new(appGrid, FirstAppRow(appGrid), SelectedIndex(appGrid, FirstAppRow(appGrid)), _menu, _icon), Weather.View, Calendar, [],
             _notificationOffset, settings, SettingsPanel(layout, settings));
         Paint(active, DashboardPage.Applications, layout.Applications, pixels, frame, page);
         Paint(active, DashboardPage.Weather, layout.Weather, pixels, frame, page);

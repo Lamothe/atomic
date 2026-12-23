@@ -62,6 +62,11 @@ internal sealed partial class AppsWidget
         {
             return DashboardPressRoute.Dashboard;
         }
+        else if (left && dashboard.Searching && (!layout.Compact || dashboard.Page == DashboardPage.Applications) &&
+            layout.ClearSearchButton.Contains(x, y))
+        {
+            dashboard.ClearSearch();
+        }
         else if (dashboard.AppSectionAt(layout, x, y) is { } section &&
             (button == InputConstants.ButtonRight || (left && DashboardAppGrid.HeadingMenuButton(section.Bounds).Contains(x, y))))
         {
@@ -165,7 +170,7 @@ internal sealed partial class AppsWidget
         var current = dashboard.AppSections.FirstOrDefault(section => section.AppIds.Contains(app.Id));
         var items = new List<DashboardMenuItem>
         {
-            pinned ? new("On taskbar", null) : new("Add to taskbar", () => input.AddPin(app.Id)),
+            app.IsKeyboard || pinned ? new("On taskbar", null) : new("Add to taskbar", () => input.AddPin(app.Id)),
             new(current is null ? "Add to section" : "Move to section",
                 () => dashboard.Menu = SectionPicker(input, x, y, app, current?.Name)),
         };

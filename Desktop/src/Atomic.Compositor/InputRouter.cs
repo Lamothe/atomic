@@ -228,6 +228,11 @@ internal sealed partial class InputRouter
             _chromePressConsumedButtons.Clear();
             _settingsPressConsumedButtons.Clear();
             _titleBarPress = null;
+            if (_shell is { } keyboardShell)
+            {
+                CloseKeyboard(keyboardShell);
+                keyboardShell.Keyboard.Physical = OnScreenModifiers.None;
+            }
             _shell?.Settings.PointerReleased();
             if (_shell is { Dashboard.IsOpen: true } dashboardShell)
             {
@@ -289,6 +294,7 @@ internal sealed partial class InputRouter
                 _superTap = false;
                 _shell?.Switcher.Cancel();
                 (_lastDepressed, _lastLocked) = ModifierMasks();
+                UpdateKeyboardModifiers(_lastDepressed);
                 _seat.Drag.SetModifiers(ShiftDown, CtrlDown);
                 _seat.ResyncKeyboard(_pressedKeys, _lastDepressed, _lastLocked);
                 if (shiftWasDown && !ShiftDown)
@@ -350,6 +356,7 @@ internal sealed partial class InputRouter
         if (code == InputConstants.ButtonLeft)
         {
             _titleBarPress = null;
+            _keyboardPress = null;
             if (_shell is { TaskbarPress: not null } shell)
             {
                 shell.TaskbarPress = null;
@@ -686,7 +693,7 @@ internal sealed partial class InputRouter
 
     private bool PointerOverShell()
     {
-        if (_shell?.Dashboard.IsOpen == true)
+        if (_shell?.Dashboard.IsOpen == true || KeyboardAtPointer() is not null)
         {
             return true;
         }
@@ -831,7 +838,11 @@ internal sealed partial class InputRouter
 
             if (_chromePressConsumedButtons.Remove(code))
             {
-                if (code == InputConstants.ButtonLeft && titleBarPress is { } titlePress && titlePress.Surface == titleBarOwner)
+                if (code == InputConstants.ButtonLeft && _keyboardPress is not null)
+                {
+                    CompleteKeyboardPress(time);
+                }
+                else if (code == InputConstants.ButtonLeft && titleBarPress is { } titlePress && titlePress.Surface == titleBarOwner)
                 {
                     _scene.ActivateTitleBarAction(titlePress.Surface, titlePress.Action, _cursorX, _cursorY);
                 }
@@ -846,7 +857,14 @@ internal sealed partial class InputRouter
             return;
         }
 
-        // An explicit xdg_popup grab takes precedence over shell chrome.
+        if (pressed && capture is null && dialogProcess == 0 && _shell is { } keyboardShell &&
+            PressKeyboard(keyboardShell, code))
+        {
+            _chromePressConsumedButtons.Add(code);
+            return;
+        }
+
+        // An explicit xdg_popup grab takes precedence over other shell chrome.
         // Owner surfaces remain interactive; outside presses dismiss the grab
         // and are consumed rather than leaking to an unrelated client.
         if ((_shell?.Dashboard.IsOpen != true || dialogProcess != 0) && _scene.TopmostPopupGrab is { } grabbedPopup &&
@@ -1358,6 +1376,13 @@ internal sealed partial class InputRouter
             return true;
         }
 
+        if (code == InputConstants.KeyK && SuperDown && !AltDown && !CtrlDown && !ShiftDown &&
+            _shell is { Screenshot.IsSelecting: false, Switcher.IsOpen: false } keyboardShell && !_seat.Drag.IsActive)
+        {
+            ToggleKeyboard(keyboardShell);
+            return true;
+        }
+
         if (code == InputConstants.KeyEsc && SuperDown)
         {
             _quit();
@@ -1450,6 +1475,7 @@ internal sealed partial class InputRouter
         {
             var focus = _seat.KeyboardFocus;
             var focusedWindow = focus?.XdgRole?.RootToplevelSurface ?? focus;
+            CloseKeyboard(shell);
             switcher.Open(_scene.TaskWindows(), focusedWindow, backwards: ShiftDown);
         }
 
@@ -1742,6 +1768,7 @@ internal sealed partial class InputRouter
 
         _lastDepressed = depressed;
         _lastLocked = locked;
+        UpdateKeyboardModifiers(depressed);
         _seat.Drag.SetModifiers(ShiftDown, CtrlDown);
         _seat.SendModifiers(target, depressed, locked);
     }

@@ -22,7 +22,7 @@ internal sealed class DesktopSession : IDisposable
         DmaBufReader? dmaBuf, DrmFlipQueue? flips, SeatState? sharedSeat = null, bool secondary = false, DmaBufReader? gpuReader = null)
     {
         Output = output;
-        Seat = sharedSeat ?? new SeatState();
+        Seat = sharedSeat ?? new SeatState { HasOnScreenKeyboard = true };
         Display = Path.GetFileName(socketPath);
         var scale = ScalePolicy.For(output.Mode.HDisplay, output.Mode.VDisplay, output.Connector.MmWidth, output.Connector.MmHeight);
         Scene = new Scene

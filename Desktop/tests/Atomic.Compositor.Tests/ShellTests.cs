@@ -1163,6 +1163,7 @@ public class ShellTests
         var width = 24 + (2 * Bar.EdgePad) + clockWidth + Bar.IconBoxSize + Bar.PinGap;
         var layout = Bar.ComputeLayout(width, 700, Bar.ClockString(), harness.Scene.TaskWindows(), pins);
         Assert.Empty(layout.Pinned);
+        Assert.Equal(default, layout.Keyboard);
         Assert.Equal("Window", Assert.Single(layout.Tasks).Task.Label);
     }
 

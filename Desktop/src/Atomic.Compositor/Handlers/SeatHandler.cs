@@ -6,9 +6,8 @@ namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Handles <c>wl_seat</c>: advertises the devices the compositor found and
-/// hands out <c>wl_keyboard</c>/<c>wl_pointer</c> objects. Requesting a
-/// capability the seat never had is missing_capability (0), per wayland.xml —
-/// that includes touch: Atomic is opinionated and has no touch support.
+/// hands out <c>wl_keyboard</c>/<c>wl_pointer</c> objects. Direct touch is
+/// routed as pointer input, so the seat does not advertise wl_touch.
 /// </summary>
 internal sealed class SeatHandler : IRequestHandler, IBindEvents, IDisposable
 {
@@ -57,7 +56,7 @@ internal sealed class SeatHandler : IRequestHandler, IBindEvents, IDisposable
         {
             case "get_keyboard":
             {
-                RequireCapability(target, _seat.HasKeyboardDevice, "keyboard");
+                RequireCapability(target, _seat.HasKeyboard, "keyboard");
                 var keyboard = HandlerSupport.CreateChild(session, target, "wl_keyboard", new KeyboardHandler(_seat), request.Arguments[0].AsNewId());
                 ((KeyboardHandler)keyboard.Handler).Bind(session, keyboard);
                 break;

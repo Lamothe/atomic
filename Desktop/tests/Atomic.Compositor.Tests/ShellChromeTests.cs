@@ -13,10 +13,12 @@ public class ShellChromeTests
         MemoryMarshal.Read<uint>(buffer.AsSpan((y * stride) + (x * 4)));
 
     [Fact]
-    public void ComputeLayout_EmptyDockFitsTheClock()
+    public void ComputeLayout_EmptyDockFitsTheKeyboardButtonAndClock()
     {
         var layout = Bar.ComputeLayout(1920, 1080, "14:33  28/10/2026", []);
-        Assert.Equal(layout.Clock.W + (2 * Bar.EdgePad), layout.Bounds.W);
+        Assert.Equal(layout.Clock.W + Bar.IconBoxSize + Bar.PinGap + (2 * Bar.EdgePad), layout.Bounds.W);
+        Assert.Equal(layout.Bounds.X + Bar.EdgePad, layout.Keyboard.X);
+        Assert.Equal(layout.Keyboard.X + layout.Keyboard.W + Bar.PinGap, layout.Clock.X);
         Assert.Equal((1920 - layout.Bounds.W) / 2, layout.Bounds.X);
     }
 
@@ -281,13 +283,13 @@ public class ShellChromeTests
     }
 
     [Fact]
-    public void ComputeLayout_PacksOnePinnedButtonBesideTheClock()
+    public void ComputeLayout_PacksOnePinnedButtonBesideTheKeyboardButton()
     {
         var layout = Bar.ComputeLayout(1920, 1080, "14:33  28/10/2026", [], [Pin("Steam")]);
 
         var button = Assert.Single(layout.Pinned);
         Assert.Equal(layout.Bounds.X + Bar.EdgePad, button.Rect.X);
-        Assert.Equal(button.Rect.X + button.Rect.W + Bar.PinGap, layout.Clock.X);
+        Assert.Equal(button.Rect.X + button.Rect.W + Bar.PinGap, layout.Keyboard.X);
         Assert.Equal(Bar.IconBoxSize, button.Rect.W);
         Assert.Equal(Bar.IconBoxSize, button.Rect.H);
     }
@@ -313,9 +315,9 @@ public class ShellChromeTests
             }
         }
 
-        // The final launcher keeps the same gap before the clock.
+        // The final launcher keeps the same gap before the keyboard button.
         var last = layout.Pinned[^1].Rect;
-        Assert.Equal(Bar.PinGap, layout.Clock.X - (last.X + last.W));
+        Assert.Equal(Bar.PinGap, layout.Keyboard.X - (last.X + last.W));
     }
 
     [Fact]

@@ -18,6 +18,7 @@ internal sealed partial class InputRouter
 
         _scene.DismissPopupGrabs();
         shell.Switcher.Cancel();
+        CloseKeyboard(shell);
         shell.DockMenu = null;
         shell.TaskbarPress = null;
         shell.Settings.Close();
@@ -135,8 +136,33 @@ internal sealed partial class InputRouter
         return true;
     }
 
-    private void HandleDashboardKey(Shell shell, ushort key) =>
-        shell.Dashboard.Widgets.Active.Input.Key(DashboardInput(shell), key, ShiftDown);
+    private void HandleDashboardKey(Shell shell, ushort key)
+    {
+        var dashboard = shell.Dashboard;
+        var input = DashboardInput(shell);
+        if ((!input.Layout.Compact || dashboard.Page == DashboardPage.Applications) && !dashboard.MenuOpen)
+        {
+            if (key == InputConstants.KeyEsc && dashboard.Searching)
+            {
+                dashboard.ClearSearch();
+                return;
+            }
+            if (!CtrlDown && !AltDown && !SuperDown)
+            {
+                if (key == InputConstants.KeyBackspace)
+                {
+                    dashboard.BackspaceSearch();
+                    return;
+                }
+                if (UsKeyText.Map(key, ShiftDown) is { } character)
+                {
+                    dashboard.AppendSearch(character);
+                    return;
+                }
+            }
+        }
+        dashboard.Widgets.Active.Input.Key(input, key, ShiftDown);
+    }
 
     private void HandleDashboardDialogKey(InputEvent input, bool pressed, int process)
     {
@@ -174,6 +200,12 @@ internal sealed partial class InputRouter
 
     private void LaunchDashboardApp(Shell shell, DashboardApp app)
     {
+        if (app.IsKeyboard)
+        {
+            OpenKeyboard(shell);
+            return;
+        }
+
         var launcher = shell.Pinned.FirstOrDefault(pin => pin.DesktopId == app.Id) ?? shell.ResolvePin?.Invoke(app.Id);
         if (launcher is null || shell.Windows is not { } windows)
         {

@@ -22,6 +22,7 @@ internal enum PowerGlyph
     Check,
     Battery,
     BatteryCharging,
+    Keyboard,
 }
 
 /// <summary>
@@ -208,6 +209,12 @@ internal static class PowerIcons
         PowerGlyph.Check => [[(4, 12), (9, 17), (20, 6)]],
         PowerGlyph.Battery => BatteryOutline,
         PowerGlyph.BatteryCharging => [.. BatteryOutline, [(12, 9), (8.5, 12), (12.5, 12), (9, 15)]],
+        PowerGlyph.Keyboard =>
+        [
+            [(2, 5), (22, 5), (22, 19), (2, 19), (2, 5)],
+            [(6, 9), (7, 9)], [(11.5, 9), (12.5, 9)], [(17, 9), (18, 9)],
+            [(6, 14), (7, 14)], [(11, 14), (18, 14)],
+        ],
         PowerGlyph.LogOut =>
         [
             // Doorway: a frame open on the right.

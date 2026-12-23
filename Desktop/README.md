@@ -174,9 +174,23 @@ resolution and refresh rate for each mode. Mode changes apply on the next
 login. The taskbar stays visible, with power buttons in the dashboard footer.
 Alt+F4 closes a window, Alt+Tab switches windows and Super+Esc quits.
 
+### ATOMIC Keyboard
+
+Open **ATOMIC Keyboard** from the Dashboard’s Applications grid or search for
+**keyboard** and press **Enter**. You can also reveal the taskbar from the
+bottom edge and select the keyboard icon next to the clock, or press
+**Super+K** to toggle it. Select a field in the app you want to type into; tapping ATOMIC
+Keyboard's keys leaves that field focused. **Shift**, **Ctrl** and **Alt** apply
+to the next key you tap. Select **×** or the taskbar icon to hide the keyboard.
+The layout is US QWERTY, matching the desktop's physical keymap.
+
+### Touchscreen
+
 On a touchscreen, tap to click, or hold still for at least half a second and
 lift your finger to right-click. Moving your finger before lifting starts a drag,
 even after a long hold. The greeter keypad still responds as soon as you touch it.
+
+### Local weather
 
 Set local weather in `~/.config/atomic/dashboard-weather.json` (or under
 `$XDG_CONFIG_HOME`) with a place name and its latitude and longitude in degrees.

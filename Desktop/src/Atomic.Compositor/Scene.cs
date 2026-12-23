@@ -374,7 +374,7 @@ public sealed class Scene
             }
 
             if (count == 0 || (count == 1 && destination[0] == DamageRect.For(width, height)) ||
-                Shell is not { DockOnScreen: true, LastBarLayout: { } layout } shell)
+                Shell is not { } shell)
             {
                 return count;
             }
@@ -382,17 +382,29 @@ public sealed class Scene
             // A client update just outside the glass can change its blurred edge.
             // Include that edge before the scanout records damage for both buffers.
             var scale = Math.Max(1, Scale);
-            var dock = layout.Bounds.ToDamage(scale);
-            var panel = shell.Settings.IsOpen && !shell.Dashboard.IsOpen
-                ? shell.Settings.PanelRect(layout.Clock, width / scale, height / scale).ToDamage(scale)
-                : DamageRect.Empty;
+            var dock = DamageRect.Empty;
+            var panel = DamageRect.Empty;
+            if (shell is { DockOnScreen: true, LastBarLayout: { } layout })
+            {
+                dock = layout.Bounds.ToDamage(scale);
+                if (shell.Settings.IsOpen && !shell.Dashboard.IsOpen)
+                {
+                    panel = shell.Settings.PanelRect(layout.Clock, width / scale, height / scale).ToDamage(scale);
+                }
+            }
+            var keyboard = shell.Keyboard.IsOpen
+                ? shell.Keyboard.Layout(width / scale, height / scale).Bounds.ToDamage(scale) : DamageRect.Empty;
+            if (dock.IsEmpty && panel.IsEmpty && keyboard.IsEmpty)
+            {
+                return count;
+            }
             for (var i = 0; i < count; i++)
             {
                 var spread = destination[i].Inflate(FrostedGlass.BlurRadius * scale);
                 // Dock drawing advances all hover animations together. Repaint
                 // the whole dock so the scanout cannot mix two animation steps.
                 var dockDamage = spread.Intersects(dock) ? dock : DamageRect.Empty;
-                _damage.Add(destination[i].Union(dockDamage).Union(spread.Intersect(panel)));
+                _damage.Add(destination[i].Union(dockDamage).Union(spread.Intersect(panel)).Union(spread.Intersect(keyboard)));
             }
 
             return _damage.Take(width, height, destination);
@@ -904,6 +916,11 @@ public sealed class Scene
                         {
                             DamageHoverChange(menu.HoverBounds(previous), menu.HoverBounds(value), scale);
                         }
+                        if (shell.Keyboard.IsOpen)
+                        {
+                            var keyboard = shell.Keyboard.Layout(OutputSize.Width, OutputSize.Height);
+                            DamageHoverChange(keyboard.Hit(previous)?.Bounds ?? default, keyboard.Hit(value)?.Bounds ?? default, scale);
+                        }
                     }
 
                     if (_desktopActive)
@@ -1363,6 +1380,23 @@ public sealed class Scene
             }
         }
 
+        var keyboard = shell?.Keyboard;
+        var keyboardLayout = keyboard?.IsOpen == true && !dashboardOpen
+            ? keyboard.Layout(width / scale, height / scale) : null;
+        if (keyboardLayout is not null && region.Intersects(keyboardLayout.Bounds.ToDamage(scale)))
+        {
+            // Use the same live, tinted glass as the taskbar. Sample before
+            // drawing either shell panel, and before compositing the pointer.
+            var keyboardCost = PrepareGlass(keyboard!.Glass, pixels, width, height, stride, scale, keyboardLayout.Bounds, region,
+                dashboard, dashboardWeight);
+            cost = new RenderCost(cost.BackgroundPixels + keyboardCost.BackgroundPixels,
+                cost.SurfacePixels + keyboardCost.SurfacePixels, Math.Max(cost.Surfaces, keyboardCost.Surfaces));
+        }
+        else
+        {
+            keyboardLayout = null;
+        }
+
         var dockOnScreen = shell is not null && (AnimateShell
             ? shell.DockSlideOffset < Atomic.Desktop.Compositor.Shell.BarHeight
             : shell.DockVisible);
@@ -1398,6 +1432,10 @@ public sealed class Scene
                 dockVisible, dockGlass, panel, FocusedWindow, region, pointer);
         }
         shell?.Notifications.Draw(pixels, width, height, stride, scale, region, inDashboard: dashboardOpen);
+        if (keyboardLayout is not null)
+        {
+            keyboard!.Draw(pixels, stride, scale, keyboardLayout, region, pointer);
+        }
         if (dialogProcess != 0)
         {
             cost = DrawDashboardDialog(pixels, width, height, stride, scale, region, dialogProcess, cost);
@@ -1504,7 +1542,7 @@ public sealed class Scene
     // Use the existing software renderer while they are visible.
     internal bool AllowsGpuWindows => Overlay is null && _dashboardOpacity == 0 &&
         (Shell is not { } shell || (!shell.Dashboard.IsOpen && !shell.Settings.IsOpen &&
-         !shell.Screenshot.IsSelecting && !shell.Switcher.IsOpen && shell.DockMenu is null &&
+         !shell.Screenshot.IsSelecting && !shell.Switcher.IsOpen && !shell.Keyboard.IsOpen && shell.DockMenu is null &&
          !shell.Notifications.HasVisible && shell.VolumePopup.UntilExpiry() is null));
 
     internal void CollectGpuWindows(int width, int height, List<GpuWindow> windows)

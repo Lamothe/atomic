@@ -30,7 +30,7 @@ internal sealed class DashboardWidgetModules
     private const string AssemblyName = "Atomic.DashboardWidgets";
     private const string WidgetNamespace = "Atomic.Desktop.DashboardWidgets";
     internal const string AssemblyFile = AssemblyName + ".dll";
-    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", "dashboard", "v7", AssemblyFile);
+    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", "dashboard", "v8", AssemblyFile);
 
     internal static IReadOnlyList<(DashboardPage Page, string Id, string Label)> Entries { get; } =
     [

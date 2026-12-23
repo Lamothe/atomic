@@ -22,7 +22,7 @@ internal sealed class Shell
     private volatile string? _lastReload;
 
     internal bool DockVisible => _dockRevealed || Dashboard.IsOpen || Settings.IsOpen ||
-        DockMenu is { KeepsDockVisible: true } || TaskbarPress is not null;
+        Keyboard.IsOpen || DockMenu is { KeepsDockVisible: true } || TaskbarPress is not null;
 
     // The layout and the slide offset are published from the scene's paint pass.
     internal volatile int DockSlideOffset;
@@ -289,6 +289,7 @@ internal sealed class Shell
     internal FrostedGlass DashboardDockGlass { get; } = new(tinted: false, lightFinish: true);
     internal FrostedGlass SettingsGlass { get; } = new(tinted: false);
     internal Dashboard Dashboard { get; init; } = new();
+    internal OnScreenKeyboard Keyboard { get; } = new();
 
     internal ScreenshotSelection Screenshot { get; } = new();
     internal NotificationStack Notifications { get; } = new();
@@ -451,6 +452,18 @@ internal sealed class Shell
         {
             var press = TaskbarPress;
             taskbar.Module.Draw(pixels, width, height, stride, scale, layout, clock, focused, pointer, press?.PinIndex(layout) ?? -1, dockGlass);
+            var button = layout.Keyboard;
+            if (damage.Intersects(button.ToDamage(scale)))
+            {
+                var hovered = pointer is { } p && button.Contains(p.X, p.Y);
+                if (Keyboard.IsOpen || hovered)
+                {
+                    Chrome.BlendRoundedRect(pixels, stride, button, 10,
+                        Keyboard.IsOpen ? 0x9C3584E4u : 0x29FFFFFFu, scale, damage);
+                }
+                PowerIcons.Draw(pixels, stride / 4, pixels.Length / stride, stride, PowerGlyph.Keyboard,
+                    button.X + button.W / 2, button.Y + button.H / 2, Chrome.PanelText, scale);
+            }
             if (press is { Dragging: true } && pointer is { } point && press.DropAt(layout, point) is { } drop)
             {
                 Chrome.FillRoundedRect(pixels, stride / 4, pixels.Length / stride, stride, drop.Marker, 1, Chrome.AccentBlue, scale);

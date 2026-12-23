@@ -28,12 +28,15 @@ public static class InputConstants
     public const ushort Key3 = 4;
     public const ushort Key4 = 5;
     public const ushort KeyTab = 15;
+    public const ushort KeyBackspace = 14;
     public const ushort KeyEnter = 28;
     public const ushort KeyA = 30;
+    public const ushort KeyK = 37;
     public const ushort KeyLeftCtrl = 29;
     public const ushort KeyLeftShift = 42;
     public const ushort KeyRightShift = 54;
     public const ushort KeyLeftAlt = 56;
+    public const ushort KeySpace = 57;
     public const ushort KeyCapsLock = 58;
 
     // F1..F10 are 59..68; F11/F12 live separately (input-event-codes.h).
@@ -57,6 +60,7 @@ public static class InputConstants
     public const ushort KeyLeft = 105;
     public const ushort KeyRight = 106;
     public const ushort KeyDown = 108;
+    public const ushort KeyDelete = 111;
     public const ushort KeyMute = 113;
     public const ushort KeyVolumeDown = 114;
     public const ushort KeyVolumeUp = 115;

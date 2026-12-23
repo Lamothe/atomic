@@ -9,16 +9,47 @@ internal sealed class DashboardAppGrid
     private readonly List<Row> _rows = [];
     private readonly int _viewportHeight;
 
-    internal DashboardAppGrid(DashboardLayout layout, DashboardAppCatalog catalog)
+    internal DashboardAppGrid(DashboardLayout layout, DashboardAppCatalog catalog, string query = "")
     {
         Layout = layout;
         Catalog = catalog;
-        _viewportHeight = layout.Applications.H - 2 * DashboardLayout.GridPadding;
+        Query = query;
+        _viewportHeight = layout.GridHeight;
         if (layout.Rows == 0 || catalog.Apps is not { } apps)
         {
             return;
         }
 
+        if (query.Length == 0)
+        {
+            AddSections(catalog, apps);
+        }
+        else
+        {
+            var results = DashboardApp.Search(apps, query);
+            if (results.Length > 0)
+            {
+                AddGroup(results, null, null);
+            }
+        }
+
+        MaximumFirstRow = Math.Max(0, _rows.Count - 1);
+        while (MaximumFirstRow > 0 && Fits(MaximumFirstRow - 1, _rows.Count - 1))
+        {
+            MaximumFirstRow--;
+        }
+    }
+
+    internal DashboardLayout Layout { get; }
+    internal string Query { get; }
+    internal bool HasRows => _rows.Count > 0;
+    internal DashboardAppCatalog Catalog { get; }
+    internal int MaximumFirstRow { get; }
+    internal int ScrollOffset(int row) => _rows.Count > 0 ? _rows[row].Top : 0;
+    internal int ViewportHeight => _viewportHeight;
+
+    private void AddSections(DashboardAppCatalog catalog, DashboardApp[] apps)
+    {
         var assignments = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var section in catalog.Sections)
         {
@@ -36,19 +67,7 @@ internal sealed class DashboardAppGrid
         {
             AddGroup(grouped[null], catalog.Sections.Length > 0 ? "Other apps" : null, null);
         }
-
-        MaximumFirstRow = Math.Max(0, _rows.Count - 1);
-        while (MaximumFirstRow > 0 && Fits(MaximumFirstRow - 1, _rows.Count - 1))
-        {
-            MaximumFirstRow--;
-        }
     }
-
-    internal DashboardLayout Layout { get; }
-    internal DashboardAppCatalog Catalog { get; }
-    internal int MaximumFirstRow { get; }
-    internal int ScrollOffset(int row) => _rows.Count > 0 ? _rows[row].Top : 0;
-    internal int ViewportHeight => _viewportHeight;
 
     private void AddGroup(IEnumerable<DashboardApp> apps, string? heading, string? section)
     {
@@ -79,7 +98,7 @@ internal sealed class DashboardAppGrid
         var panel = Layout.Applications;
         var padding = DashboardLayout.GridPadding;
         return item.Heading is { } title
-            ? (title, item.Section, new Rect(panel.X + padding, panel.Y + padding + item.Top - _rows[first].Top,
+            ? (title, item.Section, new Rect(panel.X + padding, Layout.GridTop + item.Top - _rows[first].Top,
                 panel.W - 2 * padding - 12, HeadingHeight))
             : null;
     }

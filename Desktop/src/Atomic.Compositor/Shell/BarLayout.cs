@@ -8,6 +8,8 @@ internal sealed record PinnedButton(Rect Rect, PinnedLauncher Launcher, bool Run
 
 internal sealed record BarLayout(Rect Bounds, Rect Clock, PinnedButton[] Pinned, (Rect Rect, BarTask Task)[] Tasks)
 {
+    internal Rect Keyboard { get; init; }
+
     internal BarLayout SlideDown(int offset)
     {
         if (offset == 0)
@@ -18,7 +20,10 @@ internal sealed record BarLayout(Rect Bounds, Rect Clock, PinnedButton[] Pinned,
         Rect Move(Rect rect) => rect with { Y = rect.Y + offset };
         return new BarLayout(Move(Bounds), Move(Clock),
             Pinned.Select(button => button with { Rect = Move(button.Rect) }).ToArray(),
-            Tasks.Select(button => (Move(button.Rect), button.Task)).ToArray());
+            Tasks.Select(button => (Move(button.Rect), button.Task)).ToArray())
+        {
+            Keyboard = Move(Keyboard),
+        };
     }
 
     internal Rect HoverBounds((int X, int Y) pointer) => Clock.Contains(pointer.X, pointer.Y)
@@ -26,6 +31,10 @@ internal sealed record BarLayout(Rect Bounds, Rect Clock, PinnedButton[] Pinned,
 
     internal (Rect Anchor, string Name)? HoveredIcon((int X, int Y) pointer)
     {
+        if (Keyboard.Contains(pointer.X, pointer.Y))
+        {
+            return (Keyboard, OnScreenKeyboard.Name);
+        }
         foreach (var button in Pinned)
         {
             if (button.Rect.Contains(pointer.X, pointer.Y))

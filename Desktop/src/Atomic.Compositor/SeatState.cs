@@ -39,12 +39,14 @@ internal sealed partial class SeatState
 
     /// <summary>Set by the input thread before clients can bind (hot-plug).</summary>
     internal volatile bool HasKeyboardDevice;
+    internal bool HasOnScreenKeyboard { get; init; }
+    internal bool HasKeyboard => HasKeyboardDevice || HasOnScreenKeyboard;
 
     /// <summary>Set by the input thread before clients can bind (hot-plug).</summary>
     internal volatile bool HasPointerDevice;
 
     /// <summary>wl_seat.capabilities: pointer=1, keyboard=2, touch=4.</summary>
-    internal uint Capabilities => (HasPointerDevice ? 1u : 0u) | (HasKeyboardDevice ? 2u : 0u);
+    internal uint Capabilities => (HasPointerDevice ? 1u : 0u) | (HasKeyboard ? 2u : 0u);
 
     /// <summary>
     /// Registers a bound wl_seat and runs its bind announce (name, then
@@ -462,20 +464,49 @@ internal sealed partial class SeatState
                 _heldKeys.Remove(code);
             }
 
-            foreach (var (session, keyboard) in Of(_keyboards, target))
+            SendKeyEvent(target, code, pressed, time);
+        }
+    }
+
+    /// <summary>Types a complete on-screen keystroke without changing physical key state or focus.</summary>
+    internal void TapKey(SurfaceHandler target, ushort code, int extraModifiers, uint time)
+    {
+        lock (_gate)
+        {
+            if (_keyboardFocus != target || !target.IsInputVisible || _heldKeys.Contains(code))
             {
-                var serial = session.NextSerial();
-                RememberInputSerial(session, serial);
-                RememberActivationInput(session, target, serial);
-                TrySend(
-                    session,
-                    keyboard,
-                    "key",
-                    WireArgument.UInt32(serial),
-                    WireArgument.UInt32(time),
-                    WireArgument.UInt32((uint)code),
-                    WireArgument.UInt32(pressed ? 1u : 0u));
+                return;
             }
+
+            var depressed = _depressed | extraModifiers;
+            if (depressed != _depressed)
+            {
+                foreach (var (session, keyboard) in Of(_keyboards, target))
+                {
+                    SendModifiersOn(session, keyboard, depressed);
+                }
+            }
+            SendKeyEvent(target, code, pressed: true, time);
+            SendKeyEvent(target, code, pressed: false, time);
+            if (depressed != _depressed)
+            {
+                foreach (var (session, keyboard) in Of(_keyboards, target))
+                {
+                    SendModifiersOn(session, keyboard);
+                }
+            }
+        }
+    }
+
+    private void SendKeyEvent(SurfaceHandler target, int code, bool pressed, uint time)
+    {
+        foreach (var (session, keyboard) in Of(_keyboards, target))
+        {
+            var serial = session.NextSerial();
+            RememberInputSerial(session, serial);
+            RememberActivationInput(session, target, serial);
+            TrySend(session, keyboard, "key", WireArgument.UInt32(serial), WireArgument.UInt32(time),
+                WireArgument.UInt32((uint)code), WireArgument.UInt32(pressed ? 1u : 0u));
         }
     }
 
@@ -906,7 +937,7 @@ internal sealed partial class SeatState
             WireArgument.FixedPoint(Protocol.Fixed.FromRaw(_pointerY << 8)));
     }
 
-    private void SendModifiersOn(ClientSession session, ServerObject keyboard)
+    private void SendModifiersOn(ClientSession session, ServerObject keyboard, int? depressed = null)
     {
         // The modifiers event is mandatory after every enter; the mask is
         // taken from the seat's current state.
@@ -915,7 +946,7 @@ internal sealed partial class SeatState
             keyboard,
             "modifiers",
             WireArgument.UInt32(session.NextSerial()),
-            WireArgument.UInt32((uint)_depressed),
+            WireArgument.UInt32((uint)(depressed ?? _depressed)),
             WireArgument.UInt32(0),
             WireArgument.UInt32((uint)_locked),
             WireArgument.UInt32(0));

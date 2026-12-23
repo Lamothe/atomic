@@ -35,11 +35,15 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
         var panel = layout.Applications;
         var grid = state.Grid;
         DrawGlass(pixels, stride, scale, panel, damage);
-        var apps = grid.Catalog.Apps;
-        if (apps is null || (apps.Length == 0 && grid.Catalog.Sections.Length == 0))
+        if (damage.Intersects(layout.SearchBox.ToDamage(scale)))
         {
-            Label(pixels, stride, scale, apps is null ? "Loading apps…" : "No apps found",
-                panel.X + 18, panel.Y + 18, 15);
+            DrawSearch(pixels, frame, grid.Query);
+        }
+        var apps = grid.Catalog.Apps;
+        if (!grid.HasRows)
+        {
+            Label(pixels, stride, scale, apps is null ? "Loading apps…" : grid.Query.Length > 0 ? "No matching apps" : "No apps found",
+                panel.X + 18, layout.GridTop + 10, 15);
             return;
         }
 
@@ -61,7 +65,7 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
             }
         }
 
-        var track = new Rect(panel.X + panel.W - 9, panel.Y + 8, 4, grid.ViewportHeight);
+        var track = new Rect(panel.X + panel.W - 9, layout.GridTop, 4, grid.ViewportHeight);
         DrawScrollBar(pixels, stride, scale, damage, track, grid.ViewportHeight,
             grid.ViewportHeight + grid.ScrollOffset(grid.MaximumFirstRow), grid.ScrollOffset(first));
 
@@ -76,6 +80,29 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
                 var item = menu.Items[index];
                 DrawMenuRow(pixels, frame, menu.Row(index), item.Label, item.Activate is not null);
             }
+        }
+    }
+
+    private static void DrawSearch(Span<byte> pixels, in DashboardWidgetFrame frame, string query)
+    {
+        var box = frame.Layout.SearchBox;
+        var active = query.Length > 0;
+        Chrome.BlendRoundedRect(pixels, frame.Stride, box, 10, active ? 0x25FFFFFFu : 0x14FFFFFFu,
+            frame.Scale, frame.Damage);
+        const int em = 15;
+        var text = active ? query : "Type to search apps";
+        var maximum = Math.Max(0, box.W - (active ? box.H : 10) - 14);
+        if (active && ShellText.Measure(text, em).Width > maximum)
+        {
+            // Keep the most recently typed text visible.
+            do { text = text[1..]; }
+            while (text.Length > 0 && ShellText.Measure("…" + text, em).Width > maximum);
+            text = "…" + text;
+        }
+        Label(pixels, frame.Stride, frame.Scale, text, box.X + 12, box.Y + 7, em, active ? Text : Secondary, maximum);
+        if (active)
+        {
+            CenteredLabel(pixels, frame.Stride, frame.Scale, "×", frame.Layout.ClearSearchButton, 20, Secondary);
         }
     }
 
@@ -115,7 +142,13 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
         var contentTop = tile.Y + Math.Max(0, (tile.H - iconSize - 49) / 2);
         var iconTop = contentTop + Math.Min(10, tile.H - iconSize - 39);
         var icon = new Rect(tile.X + (tile.W - iconSize) / 2, iconTop, iconSize, iconSize);
-        if (state.Icon(app.Icon, iconSize * scale) is { } art)
+        if (app.IsKeyboard)
+        {
+            Chrome.BlendRoundedRect(pixels, stride, icon, 11, 0xB3344759, scale, damage);
+            PowerIcons.Draw(pixels, width, height, stride, PowerGlyph.Keyboard,
+                icon.X + icon.W / 2, icon.Y + icon.H / 2, Chrome.PanelText, scale, iconSize * 2 / 3);
+        }
+        else if (state.Icon(app.Icon, iconSize * scale) is { } art)
         {
             art.Draw(pixels, width, height, stride, icon.Scaled(scale));
         }
