@@ -84,6 +84,11 @@ warns: refresh the registration with `scripts/install-session.sh` (which
 requires sudo). Otherwise the login screen may continue to start an older
 build.
 
+On Fedora, the session installer installs `lxqt-policykit` and its Qt Wayland
+support. ATOMIC starts the agent at login for administrator authorisation
+prompts. If you only updated the desktop build, install those packages before
+signing out and back in.
+
 With GDM, pick **ATOMIC** from the session menu. A greetd setup can use
 [the desktop greeter](docs/login-and-pin.md) with a PIN or password.
 

@@ -236,6 +236,7 @@ internal static class Program
         LiveReload.Repaint = Repaint;
         primary.Start(xWaylandHelper, renderReader);
         secondary?.Start(xWaylandHelper, renderReader);
+        using var polkitAgent = PolkitAgentSession.Start(socketPath);
         using var desktopBus = new DesktopBus(primary.Shell.Notifications, inhibited =>
         {
             primary.Scene.SetSessionIdleInhibited(inhibited);

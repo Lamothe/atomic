@@ -59,7 +59,7 @@ if [[ -z "$stage" ]]; then
         google-noto-sans-fonts google-noto-sans-mono-fonts adwaita-icon-theme \
         xorg-x11-server-Xwayland xwayland-satellite \
         pipewire pipewire-pulseaudio pipewire-utils wireplumber pulseaudio-utils \
-        xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam zenity \
+        xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam lxqt-policykit qt6-qtwayland zenity \
         CuraEngine desktop-file-utils
     if ! ffmpeg -hide_banner -h encoder=libx264 2>/dev/null | grep -q '^Encoder libx264 '; then
         printf '\nInstalling FFmpeg with H.264 encoding from RPM Fusion Free for Home Theatre\n'

@@ -18,6 +18,10 @@ if [ "${1:-}" = --install-published ]; then
     test -x "$publish/Atomic.Compositor"
     test -f "$publish/libcoreclr.so"
 
+    if ( . /etc/os-release; [ "${ID:-}" = fedora ] ) && ! rpm -q lxqt-policykit qt6-qtwayland >/dev/null; then
+        dnf install -y lxqt-policykit qt6-qtwayland
+    fi
+
     install -d /usr/local/lib/atomic
     cp -R "$publish/." /usr/local/lib/atomic/
     install -m 755 "$root/scripts/atomic-session" /usr/local/bin/atomic-session

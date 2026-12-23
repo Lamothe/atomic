@@ -21,6 +21,8 @@ ComfyUI uses an existing configured installation in `~/Projects/ComfyUI` when pr
 
 The greeter uses Fedora's `greetd` and PAM. **Ctrl+Alt+Esc** opens the text login from the greeter. From a virtual console or SSH, `sudo systemctl set-default multi-user.target` restores text boot on the next restart. See [ATOMIC login](Desktop/docs/atomic-login.md) for recovery if you already use GDM.
 
+ATOMIC starts the Fedora `lxqt-policykit` agent at login so desktop apps can ask for administrator authorisation. On an existing installation, sign out and back in after upgrading to start the agent.
+
 Open **ATOMIC Updater** to build and publish updates for individual ATOMIC apps or the full suite. See [ATOMIC Updater](Applications/Updater/README.md) for setup on an existing installation.
 
 ## Projects
