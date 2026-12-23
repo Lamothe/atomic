@@ -2,6 +2,7 @@ import { BrowserWindow, app, dialog, ipcMain, Menu, Notification, protocol, sess
 import { keepAppProfile } from '../../Shared/profile.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -20,9 +21,11 @@ let rendererReady = false;
 let backend;
 let window;
 let quitting = false;
+let backendShutdown;
+const quitRequested = app.commandLine.hasSwitch('quit');
 
 try {
-  if (!app.commandLine.hasSwitch('user-data-dir')) migrateProfile(app.getPath('appData'));
+  if (!quitRequested && !app.commandLine.hasSwitch('user-data-dir')) migrateProfile(app.getPath('appData'));
   keepAppProfile(profileName);
 } catch (error) {
   dialog.showErrorBox('ATOMIC Downloader could not open its profile', error.message);
@@ -62,8 +65,8 @@ function startBackend(token) {
       const error = new Error(`The .NET backend exited (${signal ?? code}).`);
       if (!ready) reject(error);
       else if (!quitting) {
-        dialog.showErrorBox('ATOMIC Downloader backend stopped', `${error.message} Restart ATOMIC Downloader to continue transferring.`);
-        app.quit();
+        void showError('ATOMIC Downloader backend stopped', `${error.message} Restart ATOMIC Downloader to continue transferring.`)
+          .finally(() => app.quit());
       }
     });
     createInterface({ input: backend.stdout }).on('line', line => {
@@ -179,6 +182,7 @@ async function createWindow() {
 async function launch() {
   const token = randomBytes(32).toString('hex');
   const address = await startBackend(token);
+  if (quitting) return;
 
   protocol.handle(scheme, async request => {
     if (!isAppUrl(request.url)) return new Response(null, { status: 403 });
@@ -215,10 +219,18 @@ function isAppUrl(url) {
   return typeof url === 'string' && (url === origin || url.startsWith(origin + '/'));
 }
 
-if (!app.requestSingleInstanceLock()) {
+async function showError(title, message) {
+  // A synchronous error dialog can block delivery of the taskbar Quit request.
+  try { await dialog.showMessageBox({ type: 'error', title, message }); }
+  catch (error) { terminalLog(process.stderr, `${title}: ${error.message}`); }
+}
+
+if (!app.requestSingleInstanceLock({ quitRequested }) || quitRequested) {
   app.quit();
 } else {
-  app.on('second-instance', (_event, argv) => {
+  app.on('second-instance', (_event, argv, _directory, data) => {
+    if (quitting) return;
+    if (data?.quitRequested === true) return app.quit();
     const sources = sourcesFromArgs(argv);
     if (sources.length) deliverSources(sources);
     else {
@@ -235,12 +247,19 @@ if (!app.requestSingleInstanceLock()) {
     deliverSources(sourcesFromArgs([path]));
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => {
-    quitting = true;
-    backend?.stdin.end();
+  app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', event => {
+    if (!backend?.pid || backend.exitCode !== null || backend.signalCode !== null) return;
+    event.preventDefault();
+    if (backendShutdown) return;
+    // EOF asks the engine to stop and save. Keep the singleton until it has exited.
+    backendShutdown = once(backend, 'exit');
+    backend.stdin.end();
+    void backendShutdown.then(() => app.quit());
   });
-  app.whenReady().then(launch).catch(error => {
-    dialog.showErrorBox('ATOMIC Downloader could not start', error.message);
+  app.whenReady().then(() => { if (!quitting) return launch(); }).catch(async error => {
+    if (quitting) return;
+    await showError('ATOMIC Downloader could not start', error.message);
     app.quit();
   });
 }

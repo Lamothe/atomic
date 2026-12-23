@@ -88,7 +88,7 @@ ENTRY
         printf 'MimeType=%s\n' "$mime" >> "$system/applications/$id.desktop"
     fi
     case "$id" in
-        atomic-home)
+        atomic-home|atomic-downloader)
             sed -i '/^StartupWMClass=/a Actions=Quit;' "$system/applications/$id.desktop"
             cat >> "$system/applications/$id.desktop" <<ENTRY
 

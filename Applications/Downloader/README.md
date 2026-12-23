@@ -15,6 +15,8 @@ If Electron's binary was not installed by `npm ci`, run `npm run setup:electron`
 
 If you are upgrading from an older installation, close ATOMIC Downloader before opening the updated app. It migrates your saved transfers and settings without moving any downloaded files.
 
+Use **Quit** in the taskbar context menu to exit Downloader and save transfer state.
+
 Add `.torrent` files with the toolbar or drag and drop, or paste magnet links. Select a transfer for its files, trackers, limits and controls. Removing a transfer keeps downloaded files unless the delete option is explicitly selected.
 
 ## Verification
