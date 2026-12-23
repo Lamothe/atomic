@@ -30,6 +30,30 @@ ATOMIC keeps regular browsing data in a local Chromium profile. Its app code inc
 
 Use the page zoom control or **Ctrl +**, **Ctrl −**, and **Ctrl 0** to zoom in, out, or reset. Use **Command** on macOS. ATOMIC remembers the zoom for each site. Guardian crosswords, Connections, and Strands open in dark mode. Use the moon button to switch between dark mode and the site's appearance. ATOMIC remembers each site's choice.
 
+## Protected playback
+
+ATOMIC Browser’s standard Electron runtime does not include Widevine. Netflix and other services that require it cannot play protected video in this build. Netflix may display `M7701-1003` and suggest changing Chrome’s protected-content settings, but those settings do not apply to ATOMIC.
+
+With the streaming page open, choose **Settings → Playback → Open this page in your default browser** if your default browser supports the service. Otherwise, copy the address into a supported browser such as Google Chrome. Only the page address is passed; sign-in and site data stay in each browser. See [Netflix’s supported browsers and system requirements](https://help.netflix.com/en/node/30081).
+
+### Experimental Widevine build (Linux x86-64)
+
+This is a separate test build, not a replacement for the pinned Electron runtime. It uses Castlabs’ prerelease runtime and an isolated profile, `ATOMIC Browser (Widevine test)`, under your configuration directory. Do not use the prerelease for everyday browsing. Keep the stock build installed.
+
+Install the [Castlabs test release](https://github.com/castlabs/electron-releases/releases/tag/v46.0.0-alpha.15%2Bwvcus) runtime in the cache directory expected by the launcher. For a fresh install:
+
+```sh
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/atomic/browser-widevine"
+mkdir -p "$cache"
+curl -fL 'https://github.com/castlabs/electron-releases/releases/download/v46.0.0-alpha.15%2Bwvcus/electron-v46.0.0-alpha.15%2Bwvcus-linux-x64.zip' -o "$cache/ecs.zip"
+(cd "$cache" && printf '%s  ecs.zip\n' 03e6dbcc2108914e3ab963494f9b4a5d85208a227236f0414d4c25ed9f4d3fa8 | sha256sum -c -) &&
+  unzip "$cache/ecs.zip" -d "$cache/v46.0.0-alpha.15+wvcus-linux-x64"
+```
+
+Run `./launch-widevine` from this directory. In **Settings → Playback**, select **Play DRM-controlled content**, then close and relaunch the test build. Only then does the runtime ask its component updater to download and register Widevine. To turn it off, clear the setting and relaunch; the downloaded files stay in the test profile. Widevine is not bundled or downloaded by the standard build.
+
+The [Castlabs test player](https://castlabs.github.io/wv-vmp-lab/) checks protected playback without a Netflix account. A passing sample does not guarantee that Netflix or another streaming service accepts the test build. Sign in as usual to test an actual service. The experiment does not change browser identity or service licence checks.
+
 ## Site customisation
 
 Open **Settings → Site customisation** to see the rules that match the current page and the other saved rules. Select **Edit** to inspect or change a rule's CSS and JavaScript. **Add rule** starts with the current hostname when a webpage is open. Enter exact hosts and an optional path prefix, or choose **All websites** for a rule such as:

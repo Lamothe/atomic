@@ -1,4 +1,4 @@
-const { app, clipboard, dialog, Menu, protocol, safeStorage, session, shell } = require('electron');
+const { app, clipboard, components, dialog, Menu, protocol, safeStorage, session, shell } = require('electron');
 const { existsSync, mkdirSync, readFileSync, rmSync } = require('node:fs');
 const path = require('node:path');
 const { Blocker } = require('./blocker.cjs');
@@ -9,6 +9,7 @@ const { BookmarkIcons } = require('./bookmark-icons.cjs');
 const { Browser, chromeUrl } = require('./browser.cjs');
 const { Preferences, profileDirectory } = require('./profile.cjs');
 const { Vault } = require('./vault.cjs');
+const { WidevinePlayback } = require('./widevine.cjs');
 const { startBridge, descriptorPath } = require('./mcp-bridge.cjs');
 const { aiOrigin, launchUrls, siteKey, webUrl } = require('./urls.cjs');
 
@@ -45,6 +46,7 @@ let bridge;
 let changingAi = false;
 const importBookmarks = process.argv.includes('--import-chrome-bookmarks');
 const pendingLinks = launchUrls(process.argv);
+const widevine = WidevinePlayback.forRuntime(components, app.commandLine.hasSwitch('atomic-experimental-widevine'));
 
 if (!app.requestSingleInstanceLock()) {
   if (importBookmarks) {
@@ -94,8 +96,10 @@ function openLaunchLinks() {
   }
 }
 
-function start() {
+async function start() {
   const { ipcMain } = require('electron');
+  const preferences = new Preferences(profile);
+  if (widevine) await widevine.start(preferences.data.protectedPlayback);
   const bookmarkIcons = new BookmarkIcons(profile);
   protocol.handle('atomic', request => {
     const url = new URL(request.url);
@@ -123,10 +127,9 @@ function start() {
 
   rmSync(descriptorPath(profile), { force: true });
   Menu.setApplicationMenu(null);
-  const preferences = new Preferences(profile);
   const siteRuleSync = new SiteRuleSync(preferences, profile);
   browser = new Browser(preferences, new Blocker(preferences, profile, siteRuleSync.bundled),
-    new Vault(profile, safeStorage), bookmarkIcons, siteRuleSync);
+    new Vault(profile, safeStorage), bookmarkIcons, siteRuleSync, widevine);
   applyStagedChromeBookmarks(profile, browser.bookmarks);
   bookmarkIcons.retain(browser.bookmarks.origins());
   browser.profile = session.fromPartition('persist:atomic-web');
@@ -169,6 +172,20 @@ async function command(action, data) {
     case 'panel':
       if (['', 'shield', 'settings', 'passwords'].includes(data)) browser.setPanel(data);
       return;
+    case 'playback:enable':
+      if (!widevine || browser.panel !== 'settings' || typeof data !== 'boolean') {
+        throw new Error('Protected playback can only be changed in the Widevine test build.');
+      }
+      preferences.set('protectedPlayback', data);
+      browser.publish();
+      return data;
+    case 'playback:open-external': {
+      const page = browser.externalPage();
+      if (!page || page.id !== data?.id || page.url !== data?.url) {
+        throw new Error('The page is no longer available to open in your default browser.');
+      }
+      return shell.openExternal(page.url);
+    }
     case 'bookmark': return browser.bookmark();
     case 'appearance:toggle': return browser.toggleSiteAppearance();
     case 'site-rules:details': return browser.siteRuleSync.details(data);

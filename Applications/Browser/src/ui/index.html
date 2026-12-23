@@ -108,6 +108,7 @@
       <div id="settings-panel" hidden>
         <nav class="sections" aria-label="Settings sections">
           <button data-section="privacy" aria-current="page">Privacy</button>
+          <button data-section="playback">Playback</button>
           <button data-section="site-rules">Site customisation</button>
           <button data-section="vault">Passwords</button>
           <button data-section="ai">AI browsing</button>
@@ -125,6 +126,20 @@
             <h3>Paused sites</h3>
             <div id="exceptions" class="rows"></div>
           </div>
+        </article>
+        <article class="card settings-card" data-card="playback" hidden>
+          <div class="card-title"><span class="panel-icon" data-icon="lock" aria-hidden="true"></span><h2>Protected playback</h2></div>
+          <p id="playback-unavailable">This build doesn’t include Widevine support. Netflix and other services that require Widevine cannot play protected video here. Chrome’s protected-content settings don’t apply to ATOMIC.</p>
+          <div id="playback-experiment" hidden>
+            <p>This experimental build can download Google’s Widevine module for protected video. Some services, including Netflix, may not support this browser.</p>
+            <label class="autofill-option"><input type="checkbox" id="playback-enable"> Play DRM-controlled content</label>
+            <p id="playback-status" role="status"></p>
+          </div>
+          <p>If protected playback is unavailable, use a supported browser such as Google Chrome. ATOMIC passes only the page address, so you may need to sign in again.</p>
+          <div class="actions">
+            <button id="playback-open-external" class="quiet" type="button" disabled>Open this page in your default browser <span data-icon="external"></span></button>
+          </div>
+          <p id="playback-no-page" class="fine-print">Open a website in a regular tab to use this option.</p>
         </article>
         <article class="card settings-card" data-card="site-rules" hidden>
           <div class="card-title site-rule-heading">

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $(uname -sm) != 'Linux x86_64' ]]; then
+  printf '%s\n' 'The ATOMIC Widevine experiment currently requires Linux x86-64.' >&2
+  exit 1
+fi
+project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+export ELECTRON_OVERRIDE_DIST_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/atomic/browser-widevine/v46.0.0-alpha.15+wvcus-linux-x64"
+if [[ ! -x "$ELECTRON_OVERRIDE_DIST_PATH/electron" ]]; then
+  printf '%s\n' 'Install the test runtime as described in the ATOMIC Browser README first.' >&2
+  exit 1
+fi
+
+export ATOMIC_PROFILE="${XDG_CONFIG_HOME:-$HOME/.config}/ATOMIC Browser (Widevine test)"
+flags=(--atomic-experimental-widevine --class=local.atomic.Browser.WidevineTest)
+if [[ -n ${WAYLAND_DISPLAY:-} ]]; then flags+=(--ozone-platform=wayland); fi
+exec "$project/launch-atomic" "${flags[@]}" "$@"

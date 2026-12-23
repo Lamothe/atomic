@@ -27,13 +27,14 @@ const knownPermissions = new Map([
 ]);
 
 class Browser {
-  constructor(preferences, blocker, vault, bookmarkIcons, siteRuleSync) {
+  constructor(preferences, blocker, vault, bookmarkIcons, siteRuleSync, widevine) {
     this.preferences = preferences;
     this.bookmarks = new Bookmarks(preferences);
     this.bookmarkIcons = bookmarkIcons;
     this.blocker = blocker;
     this.vault = vault;
     this.siteRuleSync = siteRuleSync;
+    this.widevine = widevine;
     this.tabs = new Map();
     this.byContents = new Map();
     this.recentlyClosed = [];
@@ -44,7 +45,7 @@ class Browser {
     this.panel = '';
     this.closed = false;
     this.window = createInlineControlsWindow({
-      title: 'ATOMIC Browser',
+      title: widevine ? 'ATOMIC Browser — Widevine test' : 'ATOMIC Browser',
       icon: path.join(__dirname, '..', 'resources', 'atomic-launcher.png'),
       width: 1240,
       height: 800,
@@ -498,6 +499,13 @@ class Browser {
     return tab && !tab.home ? tab.deferredUrl || tab.pending || (tab.error ? tab.failedUrl : tab.contents.getURL()) || '' : '';
   }
 
+  externalPage() {
+    const tab = this.active;
+    if (this.panel !== 'settings' || !tab || tab.home || tab.aiOrigin || tab.pending || tab.error) return null;
+    const url = webUrl(tab.contents.getURL());
+    return url && { id: tab.id, url: url.href };
+  }
+
   summarize(tab) {
     return {
       id: tab.id, url: this.addressOf(tab), title: tab.home ? 'New tab' : tab.title || webUrl(this.addressOf(tab))?.hostname || 'Page',
@@ -527,6 +535,8 @@ class Browser {
       bookmarkRevision: this.bookmarks.revision + this.bookmarkIcons.revision,
       bookmarkSyncStatus: this.bookmarkSync?.status || '',
       siteRuleRegistry: this.panel === 'settings' ? this.siteRuleSync.state(tab?.aiOrigin ? null : webUrl(url)) : null,
+      externalPage: this.externalPage(),
+      protectedPlayback: this.widevine?.state(this.preferences.data.protectedPlayback),
       siteAppearance: appearance && {
         label: appearance.label, enabled: siteStyleEnabled(appearance, this.preferences.data.siteStyles)
       },

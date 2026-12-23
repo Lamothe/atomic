@@ -296,6 +296,22 @@ function endBookmarkDrag() {
 function drawSettings(current) {
   $('filter-mode').value = current.filterMode;
   $('filter-date').textContent = current.filterDate || '';
+  const playback = current.protectedPlayback;
+  $('playback-unavailable').hidden = Boolean(playback);
+  $('playback-experiment').hidden = !playback;
+  if (playback) {
+    $('playback-enable').checked = playback.enabled;
+    const status = playback.restartRequired
+      ? `Close and relaunch this test build to ${playback.enabled ? 'enable' : 'disable'} Widevine.`
+      : {
+          off: 'Widevine is off.',
+          ready: `Widevine ${playback.version} is ready. The streaming service still decides whether to allow playback.`,
+          failed: 'Widevine could not start. Check your connection and relaunch this test build to retry.'
+        }[playback.status];
+    if ($('playback-status').textContent !== status) $('playback-status').textContent = status;
+  }
+  $('playback-open-external').disabled = !current.externalPage;
+  $('playback-no-page').hidden = Boolean(current.externalPage);
   $('mcp-state').textContent = current.mcpOrigin ? `Enabled · ${current.mcpOrigin}` : 'Disabled';
   $('mcp-form').hidden = Boolean(current.mcpOrigin);
   $('mcp-disable').hidden = !current.mcpOrigin;
@@ -660,6 +676,16 @@ for (const [id, field] of [['address-form', 'address'], ['start-form', 'start-se
   });
 }
 $('filter-mode').addEventListener('change', event => send('shield:mode', event.target.value));
+$('playback-enable').addEventListener('change', async event => {
+  const control = event.currentTarget;
+  control.disabled = true;
+  try {
+    if (await send('playback:enable', control.checked) === undefined) control.checked = state.protectedPlayback.enabled;
+  } finally {
+    control.disabled = false;
+  }
+});
+$('playback-open-external').addEventListener('click', () => send('playback:open-external', state?.externalPage));
 $('update-filters').addEventListener('click', async () => {
   $('update-filters').disabled = true;
   if (await send('shield:update')) notify('Filters updated.');
