@@ -316,8 +316,10 @@ public class WindowStateTests
 
             var tile = WindowTitleBar.Button(WindowChrome.Bounds(window), TitleBarAction.Tile);
             harness.Router.PlaceCursor(200, 200);
-            Assert.Equal(WindowTitleBar.ActiveTileColor, PixelAt(harness.RenderFrame(), 1920 * 4,
+            var frame = harness.RenderFrame();
+            Assert.Equal(WindowTitleBar.ActiveTileColor, PixelAt(frame, 1920 * 4,
                 tile.X + tile.W / 2 - 5, tile.Y + tile.H / 2));
+            Assert.Equal(0xFF121212u, PixelAt(frame, 1920 * 4, bar.X + 10, bar.Y + bar.H / 2));
 
             File.WriteAllText(path, "invalid assembly");
             Assert.Throws<InvalidOperationException>(() => harness.Router.ReloadModule(WindowChromeModules.Id));

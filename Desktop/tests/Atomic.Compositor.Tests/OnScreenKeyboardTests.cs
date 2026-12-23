@@ -79,7 +79,7 @@ public class OnScreenKeyboardTests
             Key(harness, code, pressed: false);
         }
         var (width, height) = harness.Scene.OutputSize;
-        var layout = DashboardLayout.Create(width, height);
+        var layout = shell.Dashboard.Layout(width, height);
         var app = CompositorSessionTests.WaitFor(() => shell.Dashboard.SelectedApp(layout), item => item is { IsKeyboard: true });
         Assert.Equal(OnScreenKeyboard.Name, app?.Name);
         harness.CollectUntilRoundTrip();
@@ -195,9 +195,10 @@ public class OnScreenKeyboardTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void GlassBlursTheLiveBackdropAndSupportsPartialDamage(int scale)
+    [InlineData(1, 100)]
+    [InlineData(2, 200)]
+    [InlineData(2, 125)]
+    public void GlassBlursTheLiveBackdropAndSupportsPartialDamage(int scale, int presentationPercent)
     {
         const int logicalWidth = 736, logicalHeight = 424;
         var (width, height) = (logicalWidth * scale, logicalHeight * scale);
@@ -205,7 +206,7 @@ public class OnScreenKeyboardTests
         var shell = new Shell();
         var scene = new Scene
         {
-            Scale = scale, OutputSize = (logicalWidth, logicalHeight), Shell = shell,
+            Scale = scale, PresentationScalePercent = presentationPercent, OutputSize = (logicalWidth, logicalHeight), Shell = shell,
         };
         shell.Keyboard.IsOpen = true;
         var keyboard = shell.Keyboard.Layout(logicalWidth, logicalHeight);
