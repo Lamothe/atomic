@@ -18,9 +18,10 @@ internal sealed class WindowTitleBar : IWindowChromeModule
     private static readonly Lazy<TextRenderer?> TitleFont = new(() => TextRenderer.Load(
         ["AdwaitaSans-Bold.ttf", "Cantarell-Bold.otf", "Cantarell-Bold.ttf", "Inter-Bold.ttf", "Inter-Bold.otf",
          "OpenSans-Bold.ttf", "LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf"]));
-    internal const uint Background = 0xFF2C2C2E;
-    internal const uint ButtonBackground = 0xFF454547;
-    internal const uint HoverButtonBackground = 0xFF69696B;
+    // Match Browser's tab row and the shared controls' 12% and 29% white overlays.
+    internal const uint Background = 0xFF121212;
+    internal const uint ButtonBackground = 0xFF2E2E2E;
+    internal const uint HoverButtonBackground = 0xFF575757;
     internal const uint HoverCloseBackground = 0xFFC01C28;
     internal const uint ActiveTileColor = 0xFF8CBDFF;
 

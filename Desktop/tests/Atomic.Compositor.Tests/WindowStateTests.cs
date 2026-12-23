@@ -226,8 +226,8 @@ public class WindowStateTests
 
         foreach (var (x, y) in new[] { close, minimize })
         {
-            Assert.Equal(WindowTitleBar.Background, PixelAt(frame, stride, x - 10, y - 10));
-            Assert.Equal(WindowTitleBar.ButtonBackground, PixelAt(frame, stride, x - 10, y));
+            Assert.Equal(0xFF121212u, PixelAt(frame, stride, x - 10, y - 10));
+            Assert.Equal(0xFF2E2E2Eu, PixelAt(frame, stride, x - 10, y));
         }
         Assert.Equal(Chrome.PanelText, PixelAt(frame, stride, close.X, close.Y));
         Assert.Equal(Chrome.PanelText, PixelAt(frame, stride, minimize.X, minimize.Y + 3));
