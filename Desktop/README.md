@@ -127,8 +127,9 @@ messages are in `/tmp/atomic.log`.
 
 ### Reload desktop modules in an installed session
 
-Open the dashboard’s **Audio → Modules** and choose **Reload** beside the
-module you want. Each row shows its active build and reload result.
+In **ATOMIC Updater**, expand **Desktop Modules** in the **ATOMIC** tab.
+Choose **Reload** beside a module or **Reload All Available** when several are ready.
+The Dashboard’s **Audio → Modules** controls are also available.
 Open applications and keyboard focus stay in place. The clock’s right-click
 menu also offers **Reload Taskbar**.
 

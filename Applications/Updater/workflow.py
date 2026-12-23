@@ -3,11 +3,15 @@
 import argparse
 from contextlib import contextmanager
 import fcntl
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
+
+from release_status import InstalledBuild, describe_update
 
 ASSETS = Path(__file__).resolve().parent
 ORIGIN = "git@github.com:Lamothe/atomic.git"
@@ -38,7 +42,19 @@ def revision_for(target):
     if target == "updater" and (release / ".updater-bundled").is_file():
         return "bundled"
     path = release / ".revision"
+    if not release.exists():
+        path = Path(SUITE_PREFIX) / ".revision"
     return path.read_text().strip() if path.is_file() else None
+
+
+def installed_builds():
+    for key, (name, _) in TARGETS.items():
+        revision = revision_for(key)
+        if key == "updater" and revision in (None, "bundled"):
+            continue
+        receipt = install_root() / "current" / key / ".source-revision"
+        source = receipt.read_text().strip() if receipt.is_file() else revision
+        yield key, (name, InstalledBuild(revision, source))
 
 
 def log(message):
@@ -61,7 +77,7 @@ def locked():
         yield
 
 
-def fetch(remote, branch):
+def fetch(remote, branch, report=log):
     state = xdg("XDG_CACHE_HOME", ".cache") / "atomic/updater"
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     cache = state / "repo.git"
@@ -72,16 +88,17 @@ def fetch(remote, branch):
     if "GIT_SSH_COMMAND" not in env:
         env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=15"
     run("git", "check-ref-format", f"refs/heads/{branch}")
-    log(f"Fetching {branch} from {remote}")
-    run("git", "-C", cache, "fetch", "--no-tags", "--depth=1", "--", remote,
-        f"refs/heads/{branch}", env=env)
+    history = ["--unshallow"] if (cache / "shallow").is_file() else []
+    report(f"Fetching {branch} from {remote}")
+    run("git", "-C", cache, "fetch", "--no-tags", *history, "--", remote,
+        f"+refs/heads/{branch}:refs/atomic/upstream", env=env)
     commit = subprocess.check_output(
         ["git", "-C", cache, "rev-parse", "FETCH_HEAD"], text=True
     ).strip()
     summary = subprocess.check_output(
         ["git", "-C", cache, "log", "-1", "--format=%h %s", commit], text=True
     ).strip()
-    log(f"Upstream: {summary}")
+    report(f"Upstream: {summary}")
     return cache, commit
 
 
@@ -110,6 +127,10 @@ def build(cache, commit, selected, scratch):
     env = dict(os.environ, ATOMIC_BUILD_SOURCE=str(source), ATOMIC_UPDATER_ASSETS=str(ASSETS),
                DOTNET_CLI_TELEMETRY_OPTOUT="1")
     run(recipe, tree, *selected, env=env)
+    if "updater" in selected and not (source / "Applications/Updater/release_status.py").is_file():
+        # Older source snapshots can build the suite using the installed Updater.
+        run(ASSETS / "stage.sh", tree)
+        (tree / "release/.updater-bundled").touch()
     return tree
 
 
@@ -297,10 +318,12 @@ def main(argv=None):
     parser.add_argument("--remote", default=ORIGIN)
     parser.add_argument("--branch", default=BRANCH)
     actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("check", help="Fetch and show the latest upstream commit")
+    check = actions.add_parser("check", help="Check for suite updates and show commit messages")
+    check.add_argument("--json", action="store_true", help="Print update status as JSON")
     update = actions.add_parser("update", help="Fetch, build and publish selected targets")
     update.add_argument("targets", nargs="*", metavar="TARGET")
     update.add_argument("--all", action="store_true", help="Select all targets")
+    update.add_argument("--revision", help="Build only if this is still the latest upstream revision")
     actions.add_parser("list", help="List target IDs and installed revisions")
     actions.add_parser("install-launcher", help="Install this copy of Updater")
     args = parser.parse_args(argv)
@@ -315,7 +338,27 @@ def main(argv=None):
     try:
         with locked():
             if args.action == "check":
-                fetch(args.remote, args.branch)
+                def report(message):
+                    print(message, file=sys.stderr, flush=True)
+
+                cache, commit = fetch(args.remote, args.branch, report if args.json else log)
+                info = describe_update(cache, commit, dict(installed_builds()))
+                if args.json:
+                    log(json.dumps(info))
+                else:
+                    log({
+                        "current": "ATOMIC is up to date.",
+                        "available": "An ATOMIC update is available.",
+                        "untracked": "The current installation could not be compared with upstream.",
+                    }[info["state"]])
+                    for change in info["commits"]:
+                        components = ", ".join(change["components"])
+                        suffix = f" · {components}" if components else ""
+                        log(f"  {change['subject']}{suffix}")
+                    if info["untracked"]:
+                        log("No comparable source revision for " + ", ".join(info["untracked"]))
+                    if info["local"]:
+                        log("This update replaces local builds of " + ", ".join(info["local"]))
                 return 0
 
             with tempfile.TemporaryDirectory(prefix=".atomic-update-", dir=install_root()) as staging:
@@ -335,6 +378,8 @@ def main(argv=None):
                 selected = tuple(TARGETS if args.all else dict.fromkeys(args.targets))
                 legacy_desktop = desktop_compatibility() if "desktop" in selected else None
                 cache, commit = fetch(args.remote, args.branch)
+                if args.revision and args.revision != commit:
+                    raise RuntimeError("The upstream version changed. Check for updates before building.")
                 tree = build(cache, commit, selected, scratch)
                 log("Publishing to your account")
                 publish(tree, selected, commit, legacy_desktop)
@@ -344,7 +389,10 @@ def main(argv=None):
                 log("Reopen any updated apps that are running.")
         return 0
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
-        log(f"Update failed: {error}")
+        if args.action == "check" and args.json:
+            print(f"Update check failed: {error}", file=sys.stderr, flush=True)
+        else:
+            log(f"Update failed: {error}")
         return 1
 
 

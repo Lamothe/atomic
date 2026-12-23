@@ -54,7 +54,7 @@ if [[ -z "$stage" ]]; then
     printf '\nInstalling Fedora prerequisites\n'
     sudo dnf install -y \
         dotnet-sdk-10.0 nodejs24 nodejs24-npm git-core curl ca-certificates uv cpio unzip \
-        greetd dbus-tools gtk3 gtk4 libadwaita gvfs gvfs-smb gvfs-fuse python3-gobject libnotify mesa-dri-drivers mesa-libEGL libglvnd-gles mesa-libgbm \
+        greetd dbus-tools PackageKit gtk3 gtk4 libadwaita gvfs gvfs-smb gvfs-fuse python3-gobject libnotify mesa-dri-drivers mesa-libEGL libglvnd-gles mesa-libgbm \
         at-spi2-core atk cups-libs alsa-lib libXrandr libXcomposite libXdamage nss \
         google-noto-sans-fonts google-noto-sans-mono-fonts adwaita-icon-theme \
         xorg-x11-server-Xwayland xwayland-satellite \
