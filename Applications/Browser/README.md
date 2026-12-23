@@ -22,6 +22,8 @@ Searches from the start page and address bar use DuckDuckGo. ATOMIC ships with E
 
 Links opened in background tabs start loading when you first select the tab, so media cannot autoplay in an unseen tab.
 
+Clicking a magnet link opens your desktop’s magnet handler. When ATOMIC Downloader is the handler, it shows the link for review before starting a transfer.
+
 Press **Ctrl+Shift+T** (**Command+Shift+T** on macOS) to reopen the last closed tab with its Back and Forward history. Repeat the shortcut to reopen earlier tabs from this browser session.
 
 Press **Ctrl+F** (**Command+F** on macOS) to find text on the current page. Use **Enter** for the next match, **Shift+Enter** for the previous match, and **Esc** to close the search bar.

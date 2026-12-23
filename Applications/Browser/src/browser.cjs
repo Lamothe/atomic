@@ -1,4 +1,4 @@
-const { Menu, WebContentsView, dialog } = require('electron');
+const { Menu, WebContentsView, dialog, shell } = require('electron');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
@@ -132,7 +132,10 @@ class Browser {
   addTab(url, { aiOrigin = '', profile = this.profile, activate = true, reopened } = {}) {
     if (this.tabs.size >= 40) throw new Error('Close a tab before opening another.');
     const view = new WebContentsView({
-      webPreferences: { ...webPreferences, session: profile }
+      webPreferences: {
+        ...webPreferences, session: profile,
+        preload: aiOrigin ? undefined : path.join(__dirname, 'page-preload.cjs')
+      }
     });
     view.setBackgroundColor(loadingBackground);
     const contents = view.webContents;
@@ -154,6 +157,17 @@ class Browser {
     this.byContents.set(contents.id, tab);
     view.setVisible(false);
     this.window.contentView.addChildView(view);
+
+    if (!aiOrigin) {
+      contents.ipc.on('page:open-magnet', (event, link) => {
+        if (tab !== this.active || this.panel || event.senderFrame !== contents.mainFrame ||
+            !webUrl(event.senderFrame?.url) || typeof link !== 'string' || !/^magnet:\?/i.test(link)) return;
+        void shell.openExternal(link).catch(() => {
+          if (!this.closed) dialog.showErrorBox('Could not open magnet link',
+            'Install ATOMIC Downloader or set a default app for magnet links, then try again.');
+        });
+      });
+    }
 
     const mayNavigate = address => {
       const target = webUrl(address);
