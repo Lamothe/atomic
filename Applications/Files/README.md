@@ -22,5 +22,6 @@ Run `Applications/Files/stage.sh /path/to/stage` to publish Files and stage its 
 - Use **Ctrl+L** for a path or URI, **Ctrl+T** for a new tab, and **Ctrl+H** to show hidden files.
 - Drag files onto a highlighted folder in the sidebar, file view, or location bar. Drops within the same local filesystem move files. Hold **Ctrl** to copy. Drops across filesystems and drops from other apps copy files.
 - List and grid views load image thumbnails for local files as you browse.
+- **Open in Terminal** opens the current local folder in ATOMIC Terminal when it is installed, falling back to the system terminal.
 
 The available server protocols and remote file operations depend on the installed GVfs backends and server permissions. ATOMIC Files stores its bookmarks and display preferences under `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/files/`.

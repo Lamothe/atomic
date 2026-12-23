@@ -1,5 +1,6 @@
 desktop	ATOMIC Desktop	-
 files	ATOMIC Files	local.atomic.Files
+terminal	ATOMIC Terminal	local.atomic.Terminal
 browser	ATOMIC Browser	local.atomic.Browser
 netflix	ATOMIC Netflix	local.atomic.Netflix
 downloader	ATOMIC Downloader	swarm

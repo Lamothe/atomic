@@ -33,6 +33,7 @@ Open **ATOMIC Updater** to build and publish updates for individual ATOMIC apps 
 | [ATOMIC Keyboard](Desktop/README.md#atomic-keyboard) | `Desktop/` | Built-in on-screen keyboard for ATOMIC Desktop |
 | [ATOMIC Updater](Applications/Updater/README.md) | `Applications/Updater/` | Fetch, build, and publish updates for the ATOMIC suite |
 | [ATOMIC Files](Applications/Files/README.md) | `Applications/Files/` | Native file manager with a folder tree and network share browsing |
+| [ATOMIC Terminal](Applications/Terminal/README.md) | `Applications/Terminal/` | Native terminal with tabs and fixed Ptyxis-style defaults |
 | [ATOMIC Browser](Applications/Browser/README.md) | `Applications/Browser/` | Chromium browser with built-in tracking protection, site customisations, and local AI browsing |
 | [ATOMIC Netflix](Applications/Netflix/README.md) | `Applications/Netflix/` | Dedicated Netflix viewer with its own Widevine runtime and sign-in profile |
 | [ATOMIC Downloader](Applications/Swarm/README.md) | `Applications/Swarm/` | BitTorrent downloads and transfers |
@@ -49,4 +50,4 @@ The development launcher expects the checkout at `~/Projects/atomic`. Desktop bu
 
 First-party .NET namespaces use `Atomic.Desktop` for the desktop and `Atomic.<App>` for each application, with subnamespaces such as `Atomic.Desktop.Compositor` and `Atomic.Katana.Core`.
 
-The Electron apps share [window chrome](Applications/Shared/WindowChrome/window.mjs). Each app supplies its colours and window settings. On ATOMIC, the library draws minimise and close controls in the app canvas. ATOMIC 3D Viewer uses the same control layout in its GTK header. ATOMIC ComfyUI Launcher opens in the user's browser and uses that browser's window controls.
+The Electron apps share [window chrome](Applications/Shared/WindowChrome/window.mjs). Each app supplies its colours and window settings. On ATOMIC, the library draws minimise and close controls in the app canvas. Native apps such as ATOMIC Terminal and ATOMIC 3D Viewer use the same control layout in their GTK headers. ATOMIC ComfyUI Launcher opens in the user's browser and uses that browser's window controls.

@@ -14,6 +14,7 @@ class InstalledBuild:
 APP_SOURCES = {
     "desktop": ("Desktop/",),
     "files": ("Applications/Files/", "Applications/Shared/WindowChrome/GtkWindowChrome.cs"),
+    "terminal": ("Applications/Terminal/", "Applications/Shared/WindowChrome/GtkWindowChrome.cs"),
     "netflix": ("Applications/Netflix/",),
     "browser": ("Applications/Browser/", "Applications/Shared/WindowChrome/controls.cjs",
                 "Applications/Shared/WindowChrome/window.css"),

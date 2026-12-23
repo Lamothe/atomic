@@ -19,8 +19,7 @@ internal sealed class FileWindow
     private readonly Gio.Cancellable volumeRequests = Gio.Cancellable.New();
     private readonly Gtk.Box breadcrumbs = Gtk.Box.New(Gtk.Orientation.Horizontal, 2);
     private readonly Gtk.MenuButton locationMenu = Gtk.MenuButton.New();
-    private readonly string? consoleProgram = GLib.Functions.FindProgramInPath("ptyxis") ??
-        GLib.Functions.FindProgramInPath("kgx") ?? GLib.Functions.FindProgramInPath("gnome-terminal");
+    private readonly string? consoleProgram = FindTerminal();
     private readonly Gtk.Stack path = Gtk.Stack.New();
     private readonly Gtk.Entry address = Gtk.Entry.New();
     private readonly Gtk.SearchEntry search = Gtk.SearchEntry.New();
@@ -1123,6 +1122,17 @@ internal sealed class FileWindow
             await RunFileOperation(tab, () => FileSystem.CreateDocument(parent, name, template));
     }
 
+    private static string? FindTerminal()
+    {
+        var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        if (!Path.IsPathFullyQualified(dataHome ?? ""))
+            dataHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share");
+        return GLib.Functions.FindProgramInPath(Path.Combine(dataHome!, "atomic/updater/current/terminal/bin/local.atomic.Terminal")) ??
+            GLib.Functions.FindProgramInPath("/usr/local/lib/atomic-suite/current/bin/local.atomic.Terminal") ??
+            GLib.Functions.FindProgramInPath("ptyxis") ?? GLib.Functions.FindProgramInPath("kgx") ??
+            GLib.Functions.FindProgramInPath("gnome-terminal");
+    }
+
     private void OpenConsole()
     {
         if (consoleProgram is null || Active is not { IsVirtual: false } tab || tab.Location.GetPath() is not { } location)
@@ -1131,7 +1141,7 @@ internal sealed class FileWindow
         try
         {
             var start = new ProcessStartInfo(consoleProgram) { WorkingDirectory = location, UseShellExecute = false };
-            if (Path.GetFileName(consoleProgram) == "ptyxis")
+            if (Path.GetFileName(consoleProgram) is "local.atomic.Terminal" or "ptyxis")
                 start.ArgumentList.Add("--new-window");
             start.ArgumentList.Add($"--working-directory={location}");
             using var console = Process.Start(start);

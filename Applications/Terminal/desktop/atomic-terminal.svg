@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="shell" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#383844"/><stop offset="1" stop-color="#1c1c24"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="17" width="116" height="99" rx="19" fill="#121218"/>
+  <rect x="6" y="12" width="116" height="99" rx="19" fill="url(#shell)" stroke="#525261" stroke-width="2"/>
+  <path d="M7 34h114" stroke="#535361" stroke-width="2"/>
+  <g fill="#a6a6b4"><circle cx="23" cy="24" r="3"/><circle cx="34" cy="24" r="3"/><circle cx="45" cy="24" r="3"/></g>
+  <path d="m32 54 19 14-19 14m31 0h31" fill="none" stroke="#8fd2ff" stroke-linecap="round" stroke-linejoin="round" stroke-width="7"/>
+</svg>
