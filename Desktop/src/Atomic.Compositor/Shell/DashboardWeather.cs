@@ -4,12 +4,17 @@ using System.Text.Json;
 
 namespace Atomic.Desktop.Compositor;
 
-internal sealed class DashboardWeather(string? locationPath = null)
+internal sealed class DashboardWeather(string? locationPath = null, Func<WeatherLocation, Task<WeatherForecast>>? fetch = null)
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
+    internal static readonly WeatherLocation DefaultLocation = new("Amaroo, Canberra, Australia", -35.1696, 149.128,
+        "https://www.bom.gov.au/places/act/amaroo/forecast/");
+    private static readonly JsonSerializerOptions LocationJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private readonly object _gate = new();
     private DateTimeOffset _refreshAfter;
-    private volatile WeatherView _view = new(null, null, locationPath is null ? "Set a weather location" : "Loading weather…");
+    private int _generation;
+    private WeatherLocation? _location;
+    private volatile WeatherView _view = new(DefaultLocation.Name, null, "Loading weather…", DefaultLocation.BomUrl);
 
     internal Action? Dirty { get; set; }
     internal WeatherView View => _view;
@@ -24,57 +29,98 @@ internal sealed class DashboardWeather(string? locationPath = null)
         return Path.Combine(config!, "atomic", "dashboard-weather.json");
     }
 
-    internal void Refresh()
+    internal void Refresh() => _ = RefreshAsync();
+
+    internal Task RefreshAsync()
     {
-        if (locationPath is null)
-        {
-            return;
-        }
+        if (locationPath is null) return Task.CompletedTask;
         lock (_gate)
         {
-            var now = DateTimeOffset.UtcNow;
-            if (now < _refreshAfter)
-            {
-                return;
-            }
-
-            _refreshAfter = now.AddMinutes(15);
+            return DateTimeOffset.UtcNow < _refreshAfter ? Task.CompletedTask : QueueRefresh(locationPath);
         }
-
-        _ = Task.Run(UpdateAsync);
     }
 
-    private async Task UpdateAsync()
+    internal Task SaveLocationAsync(WeatherLocation location)
+    {
+        var path = locationPath ?? throw new InvalidOperationException("The weather settings path is unavailable.");
+        lock (_gate)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temporary, JsonSerializer.Serialize(location, LocationJson));
+                File.Move(temporary, path, overwrite: true);
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+            return QueueRefresh(path);
+        }
+    }
+
+    // Called under _gate. A user change supersedes even an in-flight forecast.
+    private Task QueueRefresh(string path)
+    {
+        _refreshAfter = DateTimeOffset.UtcNow.AddMinutes(15);
+        var generation = ++_generation;
+        return Task.Run(() => UpdateAsync(path, generation));
+    }
+
+    private async Task UpdateAsync(string path, int generation)
     {
         WeatherLocation? location = null;
+        WeatherForecast? cached = null;
         try
         {
-            location = File.Exists(locationPath) ? ReadLocation(File.ReadAllText(locationPath!)) : null;
-            if (location is null)
+            location = LoadLocation(path);
+            lock (_gate)
             {
-                _view = new(null, null, "Set a weather location");
-                return;
+                if (generation != _generation) return;
+                cached = _location == location ? _view.Forecast : null;
+                _location = location;
+                if (cached is null) _view = new(location.Name, null, "Loading weather…", location.BomUrl);
             }
-
-            var request = FormattableString.Invariant(
-                $"https://api.open-meteo.com/v1/forecast?latitude={location.Latitude}&longitude={location.Longitude}&current=temperature_2m,apparent_temperature,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto");
-            var forecast = ReadForecast(await Http.GetStringAsync(request).ConfigureAwait(false));
-            _view = new(location.Name, forecast, "", location.BomUrl);
+            if (cached is null) Dirty?.Invoke();
+            var forecast = await (fetch ?? FetchForecast)(location).ConfigureAwait(false);
+            Publish(new(location.Name, forecast, "", location.BomUrl), retry: false);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or HttpRequestException or
             OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException or IndexOutOfRangeException)
         {
-            var previous = _view;
-            _view = new(location?.Name, location?.Name == previous.Location ? previous.Forecast : null, "Weather unavailable", location?.BomUrl);
+            Publish(new(location?.Name, cached, "Weather unavailable", location?.BomUrl), retry: true);
+        }
+
+        void Publish(WeatherView view, bool retry)
+        {
             lock (_gate)
             {
-                _refreshAfter = DateTimeOffset.UtcNow.AddMinutes(2);
+                if (generation != _generation) return;
+                _view = view;
+                if (retry) _refreshAfter = DateTimeOffset.UtcNow.AddMinutes(2);
             }
-        }
-        finally
-        {
             Dirty?.Invoke();
         }
+    }
+
+    private static WeatherLocation LoadLocation(string path)
+    {
+        try
+        {
+            return ReadLocation(File.ReadAllText(path)) ?? DefaultLocation;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException or JsonException)
+        {
+            return DefaultLocation;
+        }
+    }
+
+    private static async Task<WeatherForecast> FetchForecast(WeatherLocation location)
+    {
+        var request = FormattableString.Invariant(
+            $"https://api.open-meteo.com/v1/forecast?latitude={location.Latitude}&longitude={location.Longitude}&current=temperature_2m,apparent_temperature,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto");
+        return ReadForecast(await Http.GetStringAsync(request).ConfigureAwait(false));
     }
 
     internal static WeatherLocation? ReadLocation(string json)
@@ -82,19 +128,13 @@ internal sealed class DashboardWeather(string? locationPath = null)
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("name", out var name) ||
-            name.ValueKind != JsonValueKind.String || name.GetString()?.Trim() is not { Length: > 0 } label ||
+            name.ValueKind != JsonValueKind.String || name.GetString() is not { } label ||
             !root.TryGetProperty("latitude", out var latitude) || latitude.ValueKind != JsonValueKind.Number ||
             !root.TryGetProperty("longitude", out var longitude) || longitude.ValueKind != JsonValueKind.Number)
         {
             return null;
         }
 
-        var lat = latitude.GetDouble();
-        var lon = longitude.GetDouble();
-        if (lat is < -90 or > 90 || lon is < -180 or > 180)
-        {
-            return null;
-        }
         string? bomUrl = null;
         if (root.TryGetProperty("bomUrl", out var bom) && bom.ValueKind == JsonValueKind.String &&
             Uri.TryCreate(bom.GetString(), UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps &&
@@ -102,11 +142,20 @@ internal sealed class DashboardWeather(string? locationPath = null)
         {
             bomUrl = url.AbsoluteUri;
         }
-        else if (Math.Abs(lat + 35.1696) < 0.025 && Math.Abs(lon - 149.128) < 0.025)
+        return CreateLocation(label, latitude.GetDouble(), longitude.GetDouble(), bomUrl);
+    }
+
+    internal static WeatherLocation? CreateLocation(string name, double latitude, double longitude, string? bomUrl = null)
+    {
+        if (string.IsNullOrWhiteSpace(name) || !(latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180))
         {
-            bomUrl = "https://www.bom.gov.au/places/act/amaroo/forecast/";
+            return null;
         }
-        return new(label, lat, lon, bomUrl);
+        if (Math.Abs(latitude - DefaultLocation.Latitude) < 0.025 && Math.Abs(longitude - DefaultLocation.Longitude) < 0.025)
+        {
+            bomUrl ??= DefaultLocation.BomUrl;
+        }
+        return new(name.Trim(), latitude, longitude, bomUrl);
     }
 
     internal static WeatherForecast ReadForecast(string json)

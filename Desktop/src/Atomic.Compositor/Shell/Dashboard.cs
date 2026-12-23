@@ -451,6 +451,9 @@ internal sealed class Dashboard
         return grid.AppAt(SelectedIndex(grid, FirstAppRow(grid)));
     }
 
+    internal bool WeatherLocationButtonAt(DashboardLayout layout, int x, int y) =>
+        (!layout.Compact || Page == DashboardPage.Weather) && WeatherLocationButton(layout.Weather).Contains(x, y);
+
     internal string? WeatherLinkAt(DashboardLayout layout, int x, int y)
     {
         if (layout.Compact && Page != DashboardPage.Weather)
@@ -628,10 +631,22 @@ internal sealed class Dashboard
     internal bool PressCalendar(DashboardLayout layout, int x, int y) =>
         CalendarVisible(layout) && Calendar.Click(CalendarPanel(layout.Calendar), x, y);
 
+    internal static Rect WeatherCard(Rect bounds) => bounds with { H = Math.Min(bounds.H, DashboardLayout.WeatherCardHeight) };
+
+    internal static Rect WeatherLocationButton(Rect bounds)
+    {
+        var card = WeatherCard(bounds);
+        if (card.H < 46 || card.W < 120) return default;
+        var width = Math.Min(132, card.W / 2);
+        return new(card.X + card.W - 24 - width, card.Y + (card.H >= 172 ? 108 : 10), width, 36);
+    }
+
     internal static Rect WeatherLink(Rect box, bool right)
     {
-        var width = Math.Max(0, box.W - 48) / 2;
-        return new Rect(box.X + 24 + (right ? width : 0), box.Y + Math.Min(box.H, DashboardLayout.WeatherCardHeight) - 32, width, 22);
+        var card = WeatherCard(box);
+        if (card.H < 140) return default;
+        var width = Math.Max(0, card.W - 48) / 2;
+        return new(card.X + 24 + (right ? width : 0), card.Y + card.H - 32, width, 22);
     }
 
     private IconImage? Icon(string icon, int size)

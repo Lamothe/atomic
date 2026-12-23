@@ -42,7 +42,7 @@ public sealed class DeployScriptTests : IDisposable
             Convert.ToHexString(SHA256.HashData(taskbarBytes)));
         WriteExecutable(Path.Combine(scripts, "publish-taskbar.sh"), System.Text.Encoding.UTF8.GetString(taskbarBytes));
         var dashboardBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "publish-dashboard.sh"));
-        Assert.Equal("AC383B3FCA6792BB87A4A76755099A6DD303543E6F0A767384D353FAAC9505EC",
+        Assert.Equal("FAAEE3E6704FBA49C8D5F7E19BCAC4309CF60D3B813DB62DDDF007D148D5B757",
             Convert.ToHexString(SHA256.HashData(dashboardBytes)));
         WriteExecutable(Path.Combine(scripts, "publish-dashboard.sh"), System.Text.Encoding.UTF8.GetString(dashboardBytes));
         var chromeBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "publish-window-chrome.sh"));
