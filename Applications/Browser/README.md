@@ -14,7 +14,7 @@ npm start
 
 `npm run setup` installs the pinned Electron runtime. From this directory, run `./launch-atomic` on Linux or `npm start` to build and launch through .NET.
 
-Open **ATOMIC Browser** from the application menu after installing the suite or the prepared workspace launcher.
+Open **ATOMIC Browser** from the application menu after installing the suite or the prepared workspace launcher. On Fedora, the suite registers ATOMIC Browser for HTTP and HTTPS links. The ATOMIC session reapplies this default at login; there is no browser selector in ATOMIC settings.
 
 ## Browse and adjust protection
 

@@ -86,7 +86,7 @@ install -m 644 "$registration/greetd.toml" /etc/atomic/greetd.toml
 ln -s "releases/${next##*/}" "$registration/current"
 mv -Tf -- "$registration/current" "$base/current"
 published=1
-install -m 755 "$registration/"{atomic-session,atomic-greeter,atomic-driver,atomic-pin} "$tree/system/"{atomic-askpass,atomic-login-pin} /usr/local/bin/
+install -m 755 "$registration/"{atomic-session,atomic-greeter,atomic-driver,atomic-pin} "$tree/system/"{atomic-askpass,atomic-login-pin,atomic-web-browser} /usr/local/bin/
 install -m 644 "$tree/system/atomic.desktop" /usr/share/wayland-sessions/atomic.desktop
 install -m 644 "$tree/system/applications/"*.desktop /usr/local/share/applications/
 

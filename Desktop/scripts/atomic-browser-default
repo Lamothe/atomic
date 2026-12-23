@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Register the suite's browser for desktop links. ATOMIC's desktop-specific
+# default takes precedence over generic defaults changed by other desktops.
+set -euo pipefail
+
+browser=local.atomic.Browser
+app="$browser.desktop"
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+user_browser="$data/atomic/updater/current/browser/bin/$browser"
+system_browser="/usr/local/lib/atomic-suite/current/bin/$browser"
+[[ -x "$user_browser" || -x "$system_browser" ]] || exit 0
+
+# Use a plain command in the desktop entry: xdg-open does not parse quotes.
+if [[ ! -x /usr/local/bin/atomic-web-browser ]]; then
+    mkdir -p -- "$HOME/.local/bin"
+    install -m 755 -- "$(dirname -- "${BASH_SOURCE[0]}")/atomic-web-browser" "$HOME/.local/bin/atomic-web-browser"
+    export PATH="$HOME/.local/bin:$PATH"
+fi
+
+# Migrate existing per-user entries without changing their release or icon.
+entry="$data/applications/$app"
+if [[ -f "$entry" ]] && grep -Fxq "TryExec=$user_browser" "$entry"; then
+    tmp=$(mktemp "$data/applications/.atomic-browser.XXXXXXXX")
+    trap 'rm -f -- "$tmp"' EXIT
+    sed -e 's|^Exec=.*|Exec=atomic-web-browser %U|' -e 's|^TryExec=.*|TryExec=atomic-web-browser|' "$entry" > "$tmp"
+    chmod --reference="$entry" "$tmp"
+    mv -Tf -- "$tmp" "$entry"
+fi
+
+# Update the account-wide default too, for apps not running inside ATOMIC.
+for scheme in http https; do
+    gio mime "x-scheme-handler/$scheme" "$app" >/dev/null
+done
+
+mkdir -p -- "$config"
+policy="$config/atomic-mimeapps.list"
+tmp=$(mktemp "$config/.atomic-mimeapps.XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+source=/dev/null
+if [[ -f "$policy" ]]; then source="$policy"; fi
+awk -v app="$app" '
+    function defaults() {
+        print "x-scheme-handler/http=" app ";"
+        print "x-scheme-handler/https=" app ";"
+    }
+    /^\[/ {
+        active = ($0 == "[Default Applications]")
+        print
+        if (active && !found++) defaults()
+        next
+    }
+    !active || !/^x-scheme-handler\/https?=/ { print }
+    END { if (!found) { print "[Default Applications]"; defaults() } }
+' "$source" > "$tmp"
+if ! cmp -s -- "$policy" "$tmp"; then
+    mv -Tf -- "$tmp" "$policy"
+fi

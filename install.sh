@@ -113,7 +113,5 @@ else
     sudo -- "$repo/scripts/install-system.sh" "$work/tree" "$(id -un)" "$enable_greeter"
 
     printf '\nSetting ATOMIC Browser as the default for web links\n'
-    for scheme in http https; do
-        gio mime "x-scheme-handler/$scheme" local.atomic.Browser.desktop >/dev/null
-    done
+    "$repo/Desktop/scripts/atomic-browser-default"
 fi

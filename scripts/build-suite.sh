@@ -48,6 +48,7 @@ build_desktop() {
     install -m 755 "$repo/Desktop/scripts/atomic-login-pin" "$system/atomic-login-pin"
     install -m 755 "$repo/Desktop/scripts/"{atomic-session,atomic-greeter} "$release/session/"
     install -m 755 "$repo/Desktop/scripts/atomic-askpass" "$system/atomic-askpass"
+    install -m 755 "$repo/Desktop/scripts/atomic-web-browser" "$system/atomic-web-browser"
     install -m 644 "$repo/Desktop/scripts/atomic.desktop" "$system/atomic.desktop"
 }
 
@@ -241,8 +242,8 @@ for target in "${targets[@]}"; do
         browser)
             printf '\nBuilding ATOMIC Browser\n'
             "$applications/Browser/stage.sh" "$release"
-            register_launcher local.atomic.Browser 'ATOMIC Browser' Browser/resources/atomic-launcher.png \
-                '%U' 'x-scheme-handler/http;x-scheme-handler/https;'
+            install -m 644 "$applications/Browser/desktop/local.atomic.Browser.desktop" "$system/applications/"
+            desktop-file-validate "$system/applications/local.atomic.Browser.desktop"
             ;;
         netflix)
             printf '\nBuilding ATOMIC Netflix\n'

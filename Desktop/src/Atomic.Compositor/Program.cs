@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Atomic.Desktop.Control;
 using Atomic.Desktop.Compositor.Greeter;
@@ -82,6 +84,8 @@ internal static class Program
             Console.Error.WriteLine("atomic: refusing to start — no controlling VT (run from a console login, not ssh)");
             return 1;
         }
+
+        ApplyBrowserDefaults();
 
         using var cancellation = new CancellationTokenSource();
         using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
@@ -347,4 +351,21 @@ internal static class Program
         Console.WriteLine("atomic: scanout stopped");
         return exitCode;
     }
+
+    private static void ApplyBrowserDefaults()
+    {
+        var script = Path.Combine(AppContext.BaseDirectory, "atomic-browser-default");
+        if (!File.Exists(script)) return;
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo("/usr/bin/bash") { ArgumentList = { script } });
+            if (process is not null && process.WaitForExit(2000) && process.ExitCode != 0)
+                Console.Error.WriteLine("atomic: could not register ATOMIC Browser as the system browser");
+        }
+        catch (Win32Exception error)
+        {
+            Console.Error.WriteLine($"atomic: could not register ATOMIC Browser: {error.Message}");
+        }
+    }
+
 }

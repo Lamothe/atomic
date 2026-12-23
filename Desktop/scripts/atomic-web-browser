@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+user_browser="${XDG_DATA_HOME:-$HOME/.local/share}/atomic/updater/current/browser/bin/local.atomic.Browser"
+system_browser=/usr/local/lib/atomic-suite/current/bin/local.atomic.Browser
+if [[ -x "$user_browser" ]]; then exec "$user_browser" "$@"; fi
+if [[ -x "$system_browser" ]]; then exec "$system_browser" "$@"; fi
+printf 'ATOMIC Browser is not installed.\n' >&2
+exit 127
