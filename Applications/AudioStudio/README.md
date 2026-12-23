@@ -1,6 +1,6 @@
 # ATOMIC Studio
 
-ATOMIC Studio is a standalone desktop recorder and editor. It runs locally with Electron, Vue, and a .NET 10 backend. The project has its own local library and works offline after setup.
+ATOMIC Studio is a standalone desktop recorder and editor. It runs locally with Electron, Vue, and a .NET 10 backend. Project files and audio stay on your computer.
 
 ## Run from source
 
@@ -12,13 +12,17 @@ npm run setup:electron
 npm start
 ```
 
-`npm run build` type-checks and builds the renderer and compiles the backend. Once built, `npm exec -- electron .` launches the existing build.
+`npm run build` type-checks and builds the renderer and compiles the backend. Run `npm test` after building to test project file round trips and validation. Once built, `npm exec -- electron .` launches the existing build.
 
 ## Recording and storage
 
-Add and arm a track, select an input under **Recording input**, and press **Record**. Single-track mode supports overdubbing. Both recording modes use the same editor, mixer, and WAV export. **Projects** opens the local library. **Save** writes the project and its WAV assets, and the app keeps an autosaved draft of the current project.
+Add and arm a track, select an input under **Recording input**, and press **Record**. Single-track mode supports overdubbing. Both recording modes use the same editor, mixer, and WAV export.
 
-The Electron main process starts and stops the .NET backend. It keeps the loopback API private to the app and gives the renderer a stable origin for draft recovery. The library lives under `library` in Electron’s application data directory, usually `~/.config/Audio Studio/library` on Fedora.
+Use the **Open** folder icon (**Ctrl+O**) to open a project and the **Save** disk icon (**Ctrl+S**) to save it. Your first save asks where to put the file; subsequent saves update it in place. An `.atomicstudio` file contains the timeline, mixer settings and all referenced audio, so you can move or back it up without copying any other files. Studio keeps a separate recovery draft for interruptions, not a library of saved projects.
+
+Right-click either file icon (or press **Shift+F10** with one focused) for **New project**, **Save As**, **Export WAV**, and **Open from old library**. To convert an older project, open it from the old library and use **Save**. This leaves the old library copy unchanged. Use **Ctrl+N** for New, **Ctrl+Shift+S** for Save As, and **Ctrl+Shift+E** for exporting the mix.
+
+The Electron main process starts and stops the .NET backend. It keeps the loopback API private to the app and gives the renderer a stable origin for draft recovery. The read-only legacy library remains under `library` in Electron’s application data directory, usually `~/.config/Audio Studio/library` on Fedora.
 
 Use **Playback output** beside **Recording input** to choose where ATOMIC Studio plays. **System default** follows the desktop audio setting. Audio Studio remembers an explicit selection, and **Test output** plays a short tone on it without starting the transport.
 

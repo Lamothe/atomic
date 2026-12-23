@@ -1,13 +1,9 @@
 import type { Project, ProjectSummary } from './model';
 
 const prefix = '/api/audio-studio';
-interface ProjectRevision { project: Project; revision: string }
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(`${prefix}/${path}`, init);
-  if (response.status === 412) {
-    throw new Error('The saved project has changed. Your draft is retained. Save a copy or reopen the saved project.');
-  }
   if (!response.ok && path.startsWith('capture')) {
     const error = await response.json().catch(() => null) as { message?: string } | null;
     throw new Error(error?.message ?? `The recording backend returned an error (${response.status}).`);
@@ -18,24 +14,32 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   return response;
 }
 
-async function document(response: Response): Promise<ProjectRevision> {
-  const revision = response.headers.get('ETag');
-  if (!revision) throw new Error('The backend did not return a project revision.');
-  return { project: await response.json() as Project, revision };
+export const listProjects = async (): Promise<ProjectSummary[]> => (await request('projects')).json();
+export const readProject = async (id: string): Promise<Project> => (await request(`projects/${id}`)).json();
+
+async function projectFileRequest(file: StudioProjectFile, suffix = '', init?: RequestInit): Promise<Response> {
+  const response = await fetch(`${prefix}/project-file/${file.id}${suffix}`, init);
+  if (!response.ok) {
+    const error = await response.json().catch(() => null) as { message?: string } | null;
+    throw new Error(error?.message ?? `Project file request failed (${response.status}).`);
+  }
+  return response;
 }
 
-export const listProjects = async (): Promise<ProjectSummary[]> => (await request('projects')).json();
-export const readProject = async (id: string): Promise<ProjectRevision> => document(await request(`projects/${id}`));
-export const saveProject = async (project: Project, revision: string | null): Promise<ProjectRevision> =>
-  document(await request(`projects/${project.id}`, {
-    method: 'PUT',
-    body: JSON.stringify(project),
-    headers: { 'Content-Type': 'application/json', ...(revision ? { 'If-Match': revision } : { 'If-None-Match': '*' }) },
-  }));
-export const uploadAsset = async (buffer: ArrayBuffer): Promise<string> => {
-  const response = await request('assets', { method: 'POST', body: new Blob([buffer], { type: 'audio/wav' }) });
-  return ((await response.json()) as { id: string }).id;
-};
+export const openProjectFile = async (file: StudioProjectFile): Promise<Project> => (await projectFileRequest(file)).json();
+export const readProjectAudio = async (file: StudioProjectFile, id: string): Promise<ArrayBuffer> =>
+  (await projectFileRequest(file, `/assets/${id}`)).arrayBuffer();
+export async function writeProjectFile(file: StudioProjectFile, project: Project, assets: ReadonlyMap<string, ArrayBuffer>): Promise<void> {
+  const body = new FormData();
+  body.append('project.json', new Blob([JSON.stringify(project)], { type: 'application/json' }), 'project.json');
+  for (const id of new Set(project.tracks.flatMap(track => track.clips.map(clip => clip.assetId)))) {
+    const bytes = assets.get(id);
+    if (!bytes) throw new Error('A clip references missing audio. The project was not saved.');
+    body.append(`audio/${id}.wav`, new Blob([bytes], { type: 'audio/wav' }), `${id}.wav`);
+  }
+  await projectFileRequest(file, '', { method: 'PUT', body });
+}
+
 export const readAsset = async (id: string): Promise<ArrayBuffer> => (await request(`assets/${id}`)).arrayBuffer();
 
 export interface CaptureSource { name: string; label: string; channels: string[] }

@@ -15,7 +15,6 @@ public sealed class AudioStudioStore(string directory)
     public const double MaxTimelineSeconds = 1200;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string _directory = Path.GetFullPath(directory);
-    private readonly SemaphoreSlim _manifestLock = new(1, 1);
 
     private string UserDirectory(string userId)
     {
@@ -38,31 +37,21 @@ public sealed class AudioStudioStore(string directory)
     }
 
     public async Task<AudioStudioProject> ReadAsync(string userId, Guid id, CancellationToken cancellationToken = default)
-        => (await ReadWithRevisionAsync(userId, id, cancellationToken)).Project;
-
-    public async Task<(AudioStudioProject Project, string ETag)> ReadWithRevisionAsync(string userId, Guid id, CancellationToken cancellationToken = default)
     {
-        await _manifestLock.WaitAsync(cancellationToken);
-        try
-        {
-            var path = ProjectPath(userId, id);
-            if (!File.Exists(path))
-            {
-                throw new KeyNotFoundException("Audio project not found.");
-            }
-            var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
-            var project = JsonSerializer.Deserialize<AudioStudioProject>(bytes, JsonOptions)
-                ?? throw new InvalidDataException("Invalid audio project document.");
-            Validate(userId, id, project);
-            return (project, Revision(bytes));
-        }
-        finally
-        {
-            _manifestLock.Release();
-        }
+        var path = ProjectPath(userId, id);
+        if (!File.Exists(path)) throw new KeyNotFoundException("Audio project not found.");
+        await using var stream = File.OpenRead(path);
+        var project = await ReadManifestAsync(stream, cancellationToken);
+        if (project.Id != id) throw new ArgumentException("The legacy project ID does not match its filename.");
+        Validate(project, assetId => File.OpenRead(AssetPath(userId, assetId)));
+        return project;
     }
 
-    private static string Revision(byte[] bytes) => "\"" + Convert.ToHexString(SHA256.HashData(bytes)) + "\"";
+    internal static async Task<AudioStudioProject> ReadManifestAsync(Stream stream, CancellationToken ct) =>
+        await JsonSerializer.DeserializeAsync<AudioStudioProject>(stream, JsonOptions, ct)
+            ?? throw new ArgumentException("Invalid audio project document.");
+
+    internal static byte[] WriteManifest(AudioStudioProject project) => JsonSerializer.SerializeToUtf8Bytes(project, JsonOptions);
 
     public async Task<IReadOnlyList<AudioStudioProjectSummary>> ListAsync(string userId, CancellationToken cancellationToken = default)
     {
@@ -83,58 +72,11 @@ public sealed class AudioStudioStore(string directory)
         return result.OrderByDescending(project => project.UpdatedAt).ToArray();
     }
 
-    // A matching strong ETag is required for updates; createOnly represents If-None-Match: *.
-    public async Task<string> SaveAsync(string userId, Guid id, AudioStudioProject project,
-        string? expectedETag = null, bool createOnly = false, CancellationToken cancellationToken = default)
+    internal static void Validate(AudioStudioProject project, Func<Guid, Stream> openAsset)
     {
-        Validate(userId, id, project);
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(project, JsonOptions);
-        if (bytes.Length > MaxManifestBytes)
+        if (project.Version != 1 || project.Id == Guid.Empty)
         {
-            throw new AudioStudioSizeException();
-        }
-        var path = ProjectPath(userId, id);
-        await _manifestLock.WaitAsync(cancellationToken);
-        try
-        {
-            var exists = File.Exists(path);
-            if (createOnly ? exists || expectedETag is not null : !exists || expectedETag is null)
-            {
-                throw new AudioStudioRevisionException();
-            }
-            if (exists && !string.Equals(expectedETag, Revision(await File.ReadAllBytesAsync(path, cancellationToken)), StringComparison.Ordinal))
-            {
-                throw new AudioStudioRevisionException();
-            }
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    await stream.WriteAsync(bytes, cancellationToken);
-                    stream.Flush(true);
-                }
-                cancellationToken.ThrowIfCancellationRequested();
-                File.Move(temporary, path, true);
-                return Revision(bytes);
-            }
-            finally
-            {
-                File.Delete(temporary);
-            }
-        }
-        finally
-        {
-            _manifestLock.Release();
-        }
-    }
-
-    public void Validate(string userId, Guid id, AudioStudioProject project)
-    {
-        if (project is null || project.Version != 1 || id == Guid.Empty || project.Id != id)
-        {
-            throw new ArgumentException("A version-1 manifest with matching non-empty project ID is required.");
+            throw new ArgumentException("A version-1 manifest with a non-empty project ID is required.");
         }
         ValidateName(project.Name);
         if (project.Metronome is { } metronome && (!InRange(metronome.Bpm, 30, 240)
@@ -185,7 +127,7 @@ public sealed class AudioStudioStore(string directory)
                 {
                     if (!assets.TryGetValue(clip.AssetId, out var asset))
                     {
-                        using var stream = File.OpenRead(AssetPath(userId, clip.AssetId));
+                        using var stream = openAsset(clip.AssetId);
                         asset = ValidateWave(stream);
                         assets.Add(clip.AssetId, asset);
                     }
@@ -337,5 +279,3 @@ public sealed class AudioStudioStore(string directory)
 }
 
 public sealed class AudioStudioSizeException : Exception;
-
-public sealed class AudioStudioRevisionException : Exception;

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /* global AudioBuffer, MediaDeviceInfo, navigator, crypto, PointerEvent, WheelEvent, URL, Blob */
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import ClipWaveform from '../components/ClipWaveform.vue';
 import { AudioEngine, type RecordingLatency } from '../modules/audio-studio/engine';
 import { defaultEq, defaultMetronome, trimClip, cloneProject, encodeWav, newProject, newTrack, projectDuration, splitClip, type EqSettings, type Clip, type Project, type ProjectSummary, type Track } from '../modules/audio-studio/model';
 import { timelineGrid, snapStep, snapPosition, adjacentGridPosition, musicalPosition, type TimelineMode, type SnapResolution } from '../modules/audio-studio/timeline';
 import { decodeCapture, peakLabel } from '../modules/audio-studio/native-capture';
-import { captureFinished, captureSources, listProjects, readAsset, readCaptureMixer, readProject, saveProject, setCaptureGain, setCaptureRoute, startCapture, stopCapture, uploadAsset, type CaptureMixerState, type CaptureSource, type CaptureTake } from '../modules/audio-studio/api';
+import { captureFinished, captureSources, listProjects, openProjectFile, readAsset, readCaptureMixer, readProject, readProjectAudio, setCaptureGain, setCaptureRoute, startCapture, stopCapture, writeProjectFile, type CaptureMixerState, type CaptureSource, type CaptureTake } from '../modules/audio-studio/api';
 import { assetIds, clipCount, MAX_CLIPS, MAX_SECONDS, MAX_TRACKS, requireAudioSize, requireClipSpace, requireTrackSpace } from '../modules/audio-studio/limits';
 import { applyOperations } from '../modules/audio-studio/commands';
 import { clipLanes, nextClipPosition } from '../modules/audio-studio/arrangement';
@@ -60,15 +60,17 @@ function commitOperations(operations: unknown): void {
 }
 const mixMeter = ref<{ master: number; tracks: Record<string, number> }>({ master: 0, tracks: {} });
 const countIn = ref(0);
-const projectDialog = ref<HTMLDialogElement | null>(null);
-async function showProjects(): Promise<void> {
+const legacyDialog = ref<HTMLDialogElement | null>(null);
+const fileMenu = ref<HTMLElement | null>(null);
+const projectFile = ref<StudioProjectFile | null>(null);
+const projectName = computed(() => projectFile.value?.name ?? project.value.name);
+async function showLegacyProjects(): Promise<void> {
   if (locked.value) return;
-  projectToOpen.value = ''; error.value = ''; projectDialog.value?.showModal();
+  projects.value = []; projectToOpen.value = ''; error.value = ''; legacyDialog.value?.showModal();
   await action(async () => { projects.value = await listProjects(); });
 }
-async function copyFromDialog(): Promise<void> { if (locked.value || !draftReady) return; await saveCopy(); if (!error.value) projectDialog.value?.close(); }
 const projects = ref<ProjectSummary[]>([]); const projectToOpen = ref('');
-type ProjectChange = { kind: 'new' } | { kind: 'open'; id: string; name: string };
+type ProjectChange = { kind: 'new' | 'open' } | { kind: 'legacy'; id: string };
 const projectChange = ref<ProjectChange>();
 const projectChangeDialog = ref<HTMLDialogElement | null>(null);
 const assets = new Map<string, AudioBuffer>(); const localAssets = new Map<string, ArrayBuffer>();
@@ -89,12 +91,12 @@ engine.onOutputUnavailable = () => {
   outputError.value = 'The selected output is unavailable. Using System default.';
   status.value = outputError.value;
 };
-const uploaded = new Set<string>();
-let revision: string | null = null;
+let assetScope: string = crypto.randomUUID();
 let draftReady = false;
 let discardingDraft = false;
 const busy = ref(true); const recording = ref(false); const playing = ref(false); const dirty = ref(false);
 const error = ref(''); const status = ref(''); const draftError = ref('');
+watchEffect(() => { document.title = `${dirty.value ? '• ' : ''}${projectName.value} — ATOMIC Studio`; });
 const inputDialog = ref<HTMLDialogElement | null>(null);
 const meterActive = ref(false);
 const inputPeak = ref(0);
@@ -340,13 +342,13 @@ function pruneAssets(): void {
   const keep = assetIds([project.value, ...undoStack.value, ...redoStack.value]);
   if (copiedClip) keep.add(copiedClip.clip.assetId);
   for (const id of assets.keys()) if (!keep.has(id)) assets.delete(id);
-  for (const id of localAssets.keys()) if (!keep.has(id)) { localAssets.delete(id); uploaded.delete(id); }
+  for (const id of localAssets.keys()) if (!keep.has(id)) localAssets.delete(id);
 }
 function memoryBytes(): number { return [...assets.values()].reduce((sum, buffer) => sum + buffer.length * buffer.numberOfChannels * 4, 0); }
 function autosave(): Promise<void> {
   if (!draftReady || discardingDraft) return Promise.resolve();
   pruneAssets();
-  const draft = { project: cloneProject(project.value), assets: [...localAssets.entries()], dirty: dirty.value, revision, uploaded: [...uploaded] };
+  const draft = { project: cloneProject(project.value), assets: [...localAssets.entries()], dirty: dirty.value, fileId: projectFile.value?.id, assetScope };
   draftQueue = draftQueue.catch(() => {}).then(() => writeDraft(draft)).then(() => { draftError.value = ''; }).catch(caught => { draftError.value = `Local autosave failed: ${message(caught)}. Use Save project before closing.`; });
   return draftQueue;
 }
@@ -538,44 +540,54 @@ watch(nativeSourceName, () => {
 watch([deviceId, inputChannel], () => {
   if (!recording.value && (hearingInput.value || inputDialog.value?.open || meterActive.value)) void previewInput();
 });
-async function hydrate(next: Project, useLocal = true): Promise<void> {
+async function hydrate(next: Project, fetchAudio: (id: string) => Promise<ArrayBuffer>): Promise<void> {
   if (next.version !== 1 || next.tracks.length > MAX_TRACKS || clipCount(next) > MAX_CLIPS || !Number.isFinite(projectDuration(next)) || projectDuration(next) > MAX_SECONDS) throw new Error('This project exceeds ATOMIC Studio version one limits.');
-  const loaded = new Map<string, AudioBuffer>();
-  for (const id of new Set(next.tracks.flatMap(track => track.clips.map(clip => clip.assetId)))) {
-    const bytes = (useLocal ? localAssets.get(id) : undefined) ?? await readAsset(id);
-    const buffer = await engine.decode(bytes); requireAudioSize(buffer, [...loaded.values()].reduce((sum, item) => sum + item.length * item.numberOfChannels * 4, 0)); loaded.set(id, buffer);
+  const loaded = new Map<string, { buffer: AudioBuffer; bytes: ArrayBuffer }>();
+  let allocated = 0;
+  for (const id of assetIds([next])) {
+    const bytes = await fetchAudio(id);
+    const buffer = await engine.decode(bytes);
+    requireAudioSize(buffer, allocated);
+    allocated += buffer.length * buffer.numberOfChannels * 4;
+    loaded.set(id, { bytes, buffer });
   }
   if (disposed) return;
-  assets.clear(); loaded.forEach((buffer, id) => assets.set(id, buffer));
+  assets.clear(); localAssets.clear();
+  for (const [id, { buffer, bytes }] of loaded) { assets.set(id, buffer); localAssets.set(id, bytes); }
+  assetScope = crypto.randomUUID();
   clipDialog.value?.close(); copiedClip = null;
   stopClickPreview();
   cancelDrag(); project.value = next; armedTrack.value = next.tracks[0]?.id ?? ''; selectClip(); playhead.value = 0;
   undoStack.value = []; redoStack.value = [];
   trackChannels.value = {};
 }
-async function persistProject(refreshProjects: boolean): Promise<void> {
-  const next = cloneProject(project.value); const mappings = new Map<string, string>();
-  for (const id of new Set(next.tracks.flatMap(track => track.clips.map(clip => clip.assetId)))) {
-    const bytes = localAssets.get(id); if (bytes && !uploaded.has(id)) mappings.set(id, await uploadAsset(bytes));
-  }
-  for (const track of next.tracks) for (const clip of track.clips) clip.assetId = mappings.get(clip.assetId) ?? clip.assetId;
-  const saved = await saveProject(next, revision);
-  revision = saved.revision;
-  for (const [oldId, newId] of mappings) {
-    assets.set(newId, assets.get(oldId)!); localAssets.set(newId, localAssets.get(oldId)!); uploaded.add(newId);
-  }
-  for (const snapshot of [...undoStack.value, ...redoStack.value]) for (const track of snapshot.tracks) for (const clip of track.clips) clip.assetId = mappings.get(clip.assetId) ?? clip.assetId;
-  if (copiedClip) copiedClip.clip.assetId = mappings.get(copiedClip.clip.assetId) ?? copiedClip.clip.assetId;
-  cancelDrag(); project.value = next; dirty.value = false;
-  status.value = 'Saved'; await autosave(); if (refreshProjects) projects.value = await listProjects();
+
+async function rememberFile(file: StudioProjectFile | null): Promise<void> {
+  projectFile.value = file;
+  try { await window.audioStudio.rememberProjectFile(file?.id ?? null); }
+  catch (caught) { error.value = `Could not remember the project location: ${message(caught)}`; }
 }
 
-async function save(refreshProjects = true): Promise<void> {
+async function persistProject(saveAs = false): Promise<boolean> {
+  const file = (!saveAs && projectFile.value) || await window.audioStudio.pickProjectFile('save', projectName.value);
+  if (!file) return false;
+  const snapshot = cloneProject(project.value);
+  snapshot.name = file.name.replace(/[\u0000-\u001f\u007f-\u009f]/g, '_').trim().slice(0, 120).trim() || 'Untitled backing track';
+  await writeProjectFile(file, snapshot, localAssets);
+  cancelDrag();
+  project.value = snapshot;
+  dirty.value = false;
+  status.value = `Saved ${file.name}`;
+  await rememberFile(file);
+  await autosave();
+  return true;
+}
+
+async function save(saveAs = false): Promise<void> {
+  if (locked.value) return;
   if (!draftReady) { error.value = 'Choose New or Open after the recovery error before saving.'; return; }
-  await action(() => persistProject(refreshProjects));
+  await action(async () => { await persistProject(saveAs); });
 }
-
-async function saveCopy(): Promise<void> { if (locked.value || !draftReady) return; undoStack.value = []; redoStack.value = []; dirty.value = true; project.value.id = crypto.randomUUID(); project.value.name = `${project.value.name.slice(0, 113)} (copy)`; revision = null; await save(); }
 
 async function requestProjectChange(change: ProjectChange): Promise<void> {
   if (locked.value || projectChangeDialog.value?.open) return;
@@ -583,7 +595,6 @@ async function requestProjectChange(change: ProjectChange): Promise<void> {
     await switchProject(change, false);
     return;
   }
-
   error.value = '';
   projectChange.value = change;
   projectChangeDialog.value?.showModal();
@@ -591,20 +602,25 @@ async function requestProjectChange(change: ProjectChange): Promise<void> {
 
 async function switchProject(change: ProjectChange, saveFirst: boolean): Promise<void> {
   await action(async () => {
-    if (saveFirst) await persistProject(false);
-
-    const next = change.kind === 'open' ? await readProject(change.id) : null;
-    await hydrate(next?.project ?? newProject(), false);
-
-    revision = next?.revision ?? null;
+    if (saveFirst && !await persistProject()) return;
+    let file: StudioProjectFile | null = null;
+    if (change.kind === 'open') {
+      file = await window.audioStudio.pickProjectFile('open');
+      if (!file) { projectChangeDialog.value?.close(); return; }
+      const chosen = file;
+      await hydrate(await openProjectFile(chosen), id => readProjectAudio(chosen, id));
+    } else if (change.kind === 'legacy') {
+      await hydrate(await readProject(change.id), readAsset);
+    } else {
+      await hydrate(newProject(), readAsset);
+    }
     draftReady = true;
-    dirty.value = next === null;
-    localAssets.clear();
-    uploaded.clear();
+    dirty.value = false;
+    status.value = change.kind === 'new' ? 'New project' : change.kind === 'legacy' ? 'Legacy project opened. Use Save to make a project file.' : `Opened ${file?.name}`;
+    await rememberFile(file);
     await autosave();
-    status.value = next ? 'Opened' : 'New project';
     projectChangeDialog.value?.close();
-    projectDialog.value?.close();
+    legacyDialog.value?.close();
   });
 }
 
@@ -614,13 +630,20 @@ function confirmProjectChange(saveFirst: boolean): void {
   }
 }
 
-async function open(): Promise<void> {
-  const target = projects.value.find(item => item.id === projectToOpen.value);
-  if (target) await requestProjectChange({ kind: 'open', id: target.id, name: target.name });
+function openLegacy(): void {
+  if (projectToOpen.value) void requestProjectChange({ kind: 'legacy', id: projectToOpen.value });
 }
-async function create(): Promise<void> {
-  await requestProjectChange({ kind: 'new' });
+
+function showFileMenu(event: Event): void {
+  const menu = fileMenu.value;
+  const anchor = event.currentTarget;
+  if (locked.value || !menu || !(anchor instanceof HTMLElement) || menu.matches(':popover-open')) return;
+  const box = anchor.getBoundingClientRect();
+  menu.style.left = `${box.left}px`;
+  menu.style.top = `${box.bottom + 6}px`;
+  menu.showPopover();
 }
+function runFileAction(work: () => void): void { fileMenu.value?.hidePopover(); work(); }
 function addTrack(): void { if (!draftReady) { error.value = 'Recovery failed. Choose New explicitly or reopen a saved project before editing.'; return; } if (locked.value) return; try { requireTrackSpace(project.value); } catch (caught) { error.value = message(caught); return; } edit(() => { const track = newTrack(project.value.tracks.length + 1); project.value.tracks.push(track); armedTrack.value = track.id; }); }
 async function removeTrack(track: Track): Promise<void> {
   if (disposed || !draftReady || locked.value || trackToRemove.value || removeTrackDialog.value?.open || !project.value.tracks.some(item => item.id === track.id)) return;
@@ -701,14 +724,15 @@ async function stopNative(session: NonNullable<typeof nativeSession>): Promise<v
     const track = project.value.tracks.find(item => item.id === route.trackId);
     const asset = take.assets.find(item => item.channel === route.channel);
     if (!track || !asset) throw new Error('The recording backend returned an incomplete take.');
-    const buffer = decodeCapture(await readAsset(asset.assetId), take);
+    const bytes = await readAsset(asset.assetId);
+    const buffer = decodeCapture(bytes, take);
     requireAudioSize(buffer, allocated);
     allocated += buffer.length * 4;
-    results.push({ track, asset, buffer });
+    results.push({ track, asset, buffer, bytes });
   }
   checkpoint();
-  for (const { track, asset, buffer } of results) {
-    assets.set(asset.assetId, buffer);
+  for (const { track, asset, buffer, bytes } of results) {
+    assets.set(asset.assetId, buffer); localAssets.set(asset.assetId, bytes);
     track.clips.push({ id: crypto.randomUUID(), assetId: asset.assetId, start: session.position, offset: 0, duration: take.frames / take.sampleRate });
   }
   await autosave();
@@ -865,9 +889,22 @@ function duplicate(): void {
 function openClipEditor(clip: Clip): void { selectClip(clip.id); if (!locked.value) clipDialog.value?.showModal(); }
 function clipKeys(event: KeyboardEvent): void {
   const target = event.target as HTMLElement | null;
-  if (event.defaultPrevented || locked.value || clipMenu.value?.matches(':popover-open') || clipDialog.value?.open || projectDialog.value?.open || metronomeDialog.value?.open || inputDialog.value?.open || outputDialog.value?.open || eqDialog.value?.open || trackToRemove.value || removeTrackDialog.value?.open) return;
+  if (event.defaultPrevented || locked.value || clipMenu.value?.matches(':popover-open') || clipDialog.value?.open || legacyDialog.value?.open || projectChangeDialog.value?.open || exitDialog.value?.open || fileMenu.value?.matches(':popover-open') || metronomeDialog.value?.open || inputDialog.value?.open || outputDialog.value?.open || eqDialog.value?.open || trackToRemove.value || removeTrackDialog.value?.open) return;
   // Body receives keys after clicking non-focusable timeline areas. Other shell controls keep their own keys.
   if (target && studioElement.value && !studioElement.value.contains(target) && target.tagName !== 'BODY' && target.tagName !== 'HTML') return;
+  if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+    const key = event.key.toLowerCase();
+    if (key === 'o' || key === 'n' || key === 's' || (key === 'e' && event.shiftKey)) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (target instanceof HTMLInputElement) target.blur();
+      if (key === 'o') void requestProjectChange({ kind: 'open' });
+      else if (key === 'n') void requestProjectChange({ kind: 'new' });
+      else if (key === 's') void save(event.shiftKey);
+      else if (duration.value) void exportMix();
+      return;
+    }
+  }
   if (target?.isContentEditable || target?.closest?.('dialog[open], [role="dialog"], [aria-modal="true"], textarea, input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"])')) return;
   const focusedClipId = target?.closest<HTMLElement>('.clip')?.dataset.clipId;
   const editsFocusedClip = ['ArrowLeft', 'ArrowRight', 'Delete', 'Backspace'].includes(event.key) ||
@@ -957,7 +994,7 @@ async function exportMix(): Promise<void> {
     const buffer = await engine.export(project.value, assets);
     const blob = new Blob([encodeWav(buffer)], { type: 'audio/wav' });
     const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a'); anchor.href = url; anchor.download = `${project.value.name.replace(/[^\p{L}\p{N} _-]/gu, '_')}.wav`; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const anchor = document.createElement('a'); anchor.href = url; anchor.download = `${projectName.value.replace(/[^\p{L}\p{N} _-]/gu, '_')}.wav`; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     status.value = 'WAV ready to save';
   });
 }
@@ -980,8 +1017,9 @@ const removeCloseHandler = window.audioStudio.onCloseRequest(async () => {
   if (dirty.value) {
     const choice = await askToSaveOnExit();
     if (choice === 'save') {
-      await save(false);
-      return !dirty.value && !draftError.value;
+      let saved = false;
+      await action(async () => { saved = await persistProject(); });
+      return saved;
     }
     if (choice !== 'discard') return false;
     await action(async () => {
@@ -1027,9 +1065,16 @@ onMounted(async () => {
   }, 50);
   try {
     const draft = await readDraft();
-    if (draft) { draft.assets.forEach(([id, bytes]) => localAssets.set(id, bytes)); draft.uploaded.forEach(id => uploaded.add(id)); await hydrate(draft.project); revision = draft.revision; dirty.value = draft.dirty; }
+    if (draft) {
+      const restored = draft.fileId ? await window.audioStudio.restoreProjectFile(draft.fileId).catch(() => null) : null;
+      const cached = new Map(draft.assets);
+      await hydrate(draft.project, id => cached.has(id) ? Promise.resolve(cached.get(id)!) : restored ? readProjectAudio(restored, id) : readAsset(id));
+      assetScope = draft.assetScope ?? assetScope;
+      if (draft.fileId && !restored) status.value = 'Choose a file location the next time you save.';
+      projectFile.value = restored;
+      dirty.value = draft.dirty;
+    }
     draftReady = true;
-    projects.value = await listProjects();
   } catch (caught) { error.value = message(caught); } finally { busy.value = false; }
 });
 onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObserver?.disconnect(); disposed = true; window.clearInterval(timer); window.clearTimeout(nativePollTimer); window.clearTimeout(autosaveTimer); window.removeEventListener('pagehide', persistOnHide); window.removeEventListener('keydown', clipKeys); navigator.mediaDevices?.removeEventListener?.('devicechange', devicesChanged); void autosave(); void engine.dispose(); });
@@ -1040,38 +1085,6 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
         class="audio-studio"
         :style="{ '--track-header-width': `${trackHeaderWidth}px` }"
   >
-    <div class="project-bar" role="group" aria-label="Project controls">
-      <input :value="project.name"
-             aria-label="Project name"
-             maxlength="120"
-             :disabled="locked"
-             @change="edit(() => { project.name = ($event.target as HTMLInputElement).value; })"
-      />
-      <button class="btn"
-              :disabled="locked"
-              @click="showProjects"
-      >
-        Projects
-      </button>
-      <button class="btn btn-primary save-button"
-              :disabled="locked"
-              @click="save()"
-      >
-        Save{{ dirty ? ' *' : '' }}
-      </button>
-      <button class="btn"
-              :disabled="locked || !duration"
-              @click="exportMix()"
-      >
-        Export
-      </button>
-      <p v-if="status"
-         class="studio-status"
-         role="status"
-      >
-        {{ status }}
-      </p>
-    </div>
     <div class="studio-controls"
          role="region"
          aria-label="Studio controls"
@@ -1086,6 +1099,17 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
 
       <div class="workspace-header">
         <div class="studio-toolbar">
+          <div class="file-buttons" role="group" aria-label="Project files" @contextmenu.prevent="showFileMenu" @keydown.shift.f10.prevent="showFileMenu">
+            <button type="button" class="btn icon-button" aria-label="Open project" title="Open project (Ctrl+O)"
+                    :disabled="locked" @click="requestProjectChange({ kind: 'open' })">
+              <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+            </button>
+            <button type="button" class="btn icon-button save-project" :class="{ unsaved: dirty }" aria-label="Save project"
+                    :title="dirty ? 'Save project — unsaved changes (Ctrl+S)' : 'Save project (Ctrl+S)'"
+                    :disabled="locked || !draftReady" @click="save()">
+              <span class="material-symbols-outlined" aria-hidden="true">save</span>
+            </button>
+          </div>
           <div class="playback-controls">
             <div class="transport-buttons"
                  role="group"
@@ -1329,6 +1353,7 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
             </select></label>
           </div>
         </div>
+        <p class="studio-status" role="status" v-show="status">{{ status }}</p>
         <div class="timeline-navigation">
           <div ref="timelineScrollbar"
                class="timeline-scrollbar"
@@ -1603,13 +1628,19 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
       <div class="project-dialog-heading">
         <h2 id="exit-title">Save changes before exiting?</h2>
       </div>
-      <p id="exit-description">Unsaved changes to “{{ project.name }}” will be lost if you discard them.</p>
+      <p id="exit-description">Unsaved changes to “{{ projectName }}” will be lost if you discard them.</p>
       <form method="dialog" class="project-dialog-actions">
         <button class="btn" value="cancel" autofocus>Cancel</button>
         <button class="btn btn-danger" value="discard">Discard Changes</button>
         <button class="btn btn-primary" value="save">Save &amp; Exit</button>
       </form>
     </dialog>
+    <div ref="fileMenu" class="clip-context-menu" popover role="group" aria-label="Project file actions" tabindex="-1">
+      <button type="button" class="btn" @click="runFileAction(() => requestProjectChange({ kind: 'new' }))">New project <kbd>Ctrl+N</kbd></button>
+      <button type="button" class="btn" :disabled="!draftReady" @click="runFileAction(() => save(true))">Save As… <kbd>Ctrl+Shift+S</kbd></button>
+      <button type="button" class="btn" :disabled="!duration" @click="runFileAction(exportMix)">Export WAV… <kbd>Ctrl+Shift+E</kbd></button>
+      <button type="button" class="btn" @click="runFileAction(showLegacyProjects)">Open from old library…</button>
+    </div>
     <div ref="clipMenu" class="clip-context-menu" popover tabindex="-1">
       <button type="button" class="btn" :disabled="!canSplitFromMenu" @click="splitFromMenu">Split track</button>
       <button type="button"
@@ -1922,65 +1953,18 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
         </button>
       </div>
     </dialog>
-    <dialog ref="projectDialog"
-            class="project-dialog"
-            aria-labelledby="projects-title"
-            @cancel="busy && $event.preventDefault()"
-    >
-      <div class="project-dialog-heading">
-        <h2 id="projects-title">Projects</h2><button class="btn"
-                                                     aria-label="Close projects"
-                                                     :disabled="busy"
-                                                     @click="projectDialog?.close()"
-        >
-          <span class="material-symbols-outlined"
-                aria-hidden="true"
-          >close</span>
-        </button>
-      </div>
-      <p v-if="error"
-         class="error"
-         role="alert"
-      >
-        {{ error }}
-      </p>
-      <select v-model="projectToOpen"
-              class="project-list"
-              size="8"
-              aria-label="Saved projects"
-              :disabled="busy || !projects.length"
-              @dblclick="open"
-              @keydown.enter.prevent="open"
-      >
-        <option v-for="item in projects"
-                :key="item.id"
-                :value="item.id"
-        >
-          {{ item.name }}
-        </option>
+    <dialog ref="legacyDialog" class="project-dialog" aria-labelledby="legacy-title" @cancel="busy && $event.preventDefault()">
+      <div class="project-dialog-heading"><h2 id="legacy-title">Open from old library</h2></div>
+      <p>Open an older project, then use Save to keep it as a project file. The library copy is not changed.</p>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <select v-if="projects.length" v-model="projectToOpen" class="project-list" size="6" aria-label="Older projects"
+              :disabled="busy" @dblclick="openLegacy" @keydown.enter.prevent="openLegacy">
+        <option v-for="item in projects" :key="item.id" :value="item.id">{{ item.name }}</option>
       </select>
-      <p v-if="!projects.length && !busy"
-         class="projects-empty"
-      >
-        No saved projects
-      </p>
+      <p v-else-if="!busy" class="projects-empty">No projects in the old library.</p>
       <div class="project-dialog-actions">
-        <button class="btn"
-                :disabled="locked"
-                @click="create"
-        >
-          New
-        </button><button class="btn"
-                         :disabled="locked || !draftReady"
-                         @click="copyFromDialog"
-        >
-          Save copy
-        </button><button class="btn btn-primary"
-                         :disabled="locked || !projectToOpen"
-                         @click="open"
-        >
-          Open
-        </button>
+        <button class="btn" :disabled="busy" @click="legacyDialog?.close()">Cancel</button>
+        <button class="btn btn-primary" :disabled="locked || !projectToOpen" @click="openLegacy">Open</button>
       </div>
     </dialog>
     <dialog ref="projectChangeDialog"
@@ -1991,23 +1975,23 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
     >
       <div class="project-dialog-heading">
         <h2 id="project-switch-title">
-          {{ projectChange?.kind === 'open' ? `Open “${projectChange.name}”?` : 'Create a new project?' }}
+          {{ projectChange?.kind === 'new' ? 'Create a new project?' : 'Open another project?' }}
         </h2>
       </div>
       <p id="project-switch-description">
         <template v-if="!draftReady">Continuing replaces the local draft that ATOMIC Studio couldn’t recover.</template>
-        <template v-else-if="dirty">Save your changes to “{{ project.name }}” before switching projects?</template>
-        <template v-else>Your changes to “{{ project.name }}” are saved.</template>
+        <template v-else-if="dirty">Save your changes to “{{ projectName }}” before switching projects?</template>
+        <template v-else>Your changes to “{{ projectName }}” are saved.</template>
       </p>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <div class="project-dialog-actions">
         <button class="btn" :disabled="busy" autofocus @click="projectChangeDialog?.close()">Cancel</button>
         <button v-if="draftReady && dirty" class="btn btn-danger" :disabled="busy" @click="confirmProjectChange(false)">
-          {{ projectChange?.kind === 'open' ? 'Open Without Saving' : 'Create Without Saving' }}
+          {{ projectChange?.kind === 'new' ? 'Create Without Saving' : 'Open Without Saving' }}
         </button>
         <button class="btn btn-primary" :disabled="busy" @click="confirmProjectChange(draftReady && dirty)">
-          {{ projectChange?.kind === 'open' ? (draftReady && dirty ? 'Save & Open' : 'Open Project')
-            : (draftReady && dirty ? 'Save & Create' : 'Create Project') }}
+          {{ projectChange?.kind === 'new' ? (draftReady && dirty ? 'Save & Create' : 'Create Project')
+            : (draftReady && dirty ? 'Save & Open' : 'Open Project') }}
         </button>
       </div>
     </dialog>
@@ -2150,9 +2134,6 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
    Negative margin preserves the toolbar's original position before scrolling. */
 .studio-controls { position: sticky; top: calc(-1 * var(--page-padding, 16px)); z-index: 4; background: var(--bg); padding-top: var(--page-padding, 16px); margin-top: calc(-1 * var(--page-padding, 16px)); }
 .studio-controls:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; }
-.control-caption { font-size: 10px; letter-spacing: .13em; text-transform: uppercase; color: var(--studio-muted); }
-.project-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 10px; }
-.project-bar > input { flex: 1 1 180px; min-width: 140px; max-width: 320px; }
 .audio-studio .btn { display: inline-flex; justify-content: center; align-items: center; gap: 5px; min-height: 34px; padding: 7px 12px; border: 1px solid #ffffff1c; border-radius: 7px; background: #ffffff04; color: #dce3e5; font-size: 12px; line-height: 1.2; white-space: nowrap; }
 .audio-studio .btn:hover:not(:disabled) { background: #ffffff0c; border-color: #ffffff38; }
 .audio-studio .btn:disabled { opacity: .38; cursor: default; }
@@ -2164,7 +2145,11 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
 .audio-studio input:focus-visible, .audio-studio select:focus-visible, .audio-studio button:focus-visible, .audio-studio summary:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 3px; }
 .audio-studio input[type=checkbox], .audio-studio input[type=radio] { accent-color: var(--studio-accent); }
 .audio-studio select option { color: #e1e8ea; background: #191d20; }
-.studio-status { margin: 0; color: var(--studio-muted); font-size: 11px; }
+.studio-status { margin: 0; padding: 2px 12px 6px; color: var(--studio-muted); font-size: 11px; }
+.file-buttons { display: flex; gap: 7px; padding-right: 12px; border-right: 1px solid var(--studio-border); }
+.save-project { position: relative; }
+.save-project.unsaved::after { content: ""; position: absolute; inset: 4px 4px auto auto; width: 5px; height: 5px; border-radius: 50%; background: var(--studio-accent); }
+.clip-context-menu kbd { margin-left: auto; font: 10px var(--font-mono); color: var(--studio-muted); }
 .studio-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; background: linear-gradient(120deg, #272e31, #222629); }
 .system-input-controls { border-top: 1px solid var(--studio-border); padding-top: 14px; }
 .capture-gain { display: grid; grid-template-columns: 1fr 7em; gap: 10px; align-items: center; }
@@ -2294,7 +2279,7 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
   .clip-time { visibility: hidden; }
 }
 .clip:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
-@media (max-width: 700px) { .track-controls { padding: 10px 8px; } .track-buttons { gap: 3px; } .audio-studio .track-buttons .btn { padding: 3px 6px; } .clock { margin: 0 6px; } .project-bar > input { flex-basis: 100%; } .input-controls > select { width: 100%; } }
+@media (max-width: 700px) { .track-controls { padding: 10px 8px; } .track-buttons { gap: 3px; } .audio-studio .track-buttons .btn { padding: 3px 6px; } .clock { margin: 0 6px; } .input-controls > select { width: 100%; } }
 .metronome-controls { display: grid; gap: 16px; }
 .metronome-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 12px; font-size: 12px; color: var(--studio-muted); }
 .metronome-controls .metronome-row > input, .metronome-controls .metronome-row > select, .metronome-controls .metronome-row > button { width: 100%; min-width: 0; box-sizing: border-box; }

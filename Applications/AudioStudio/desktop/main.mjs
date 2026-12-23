@@ -1,4 +1,5 @@
 import { BrowserWindow, app, dialog, ipcMain, protocol, session } from 'electron';
+import { projectFiles } from './project-files.mjs';
 import { keepAppProfile } from '../../Shared/profile.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -118,17 +119,21 @@ function createWindow() {
 async function launch() {
   const token = randomBytes(32).toString('hex');
   const address = await startBackend(token);
+  const forwardProjectFile = projectFiles(() => mainWindow, isStudio);
 
   // Keep a stable origin for drafts while the backend uses an ephemeral port.
   protocol.handle(scheme, async request => {
     if (!isStudio(request.url)) return new Response(null, { status: 403 });
     const url = new URL(request.url);
     const headers = new Headers();
-    for (const name of ['content-type', 'if-match', 'if-none-match', 'range']) {
+    for (const name of ['content-type', 'range']) {
       const value = request.headers.get(name);
       if (value !== null) headers.set(name, value);
     }
     headers.set('X-Audio-Studio-Token', token);
+    if (url.pathname.startsWith('/api/audio-studio/project-file/')) {
+      return forwardProjectFile(url.pathname, request, headers, address);
+    }
     try {
       return await fetch(address + url.pathname + url.search, {
         method: request.method,

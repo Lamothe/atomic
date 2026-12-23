@@ -23,7 +23,9 @@ internal static class Program
         var builder = WebApplication.CreateBuilder(args);
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
         builder.Services.AddSingleton(new AudioStudioStore(stateDirectory));
-        builder.Services.AddSingleton<NativeCapture>();
+        var captureDirectory = Directory.CreateTempSubdirectory("atomic-studio-captures-");
+        var captureStore = new AudioStudioStore(captureDirectory.FullName);
+        builder.Services.AddSingleton(services => new NativeCapture(captureStore, services.GetRequiredService<IHostApplicationLifetime>()));
         var app = builder.Build();
 
         app.Use(async (context, next) =>
@@ -47,12 +49,11 @@ internal static class Program
             {
                 var status = error switch
                 {
-                    CaptureException => StatusCodes.Status409Conflict,
-                    AudioStudioRevisionException => StatusCodes.Status412PreconditionFailed,
+                    CaptureException or AudioStudioFileChangedException => StatusCodes.Status409Conflict,
                     AudioStudioSizeException => StatusCodes.Status413PayloadTooLarge,
                     BadHttpRequestException badRequest => badRequest.StatusCode,
-                    KeyNotFoundException => StatusCodes.Status404NotFound,
-                    ArgumentException or JsonException => StatusCodes.Status400BadRequest,
+                    KeyNotFoundException or FileNotFoundException or DirectoryNotFoundException => StatusCodes.Status404NotFound,
+                    ArgumentException or JsonException or InvalidDataException or FormatException or EndOfStreamException => StatusCodes.Status400BadRequest,
                     _ => StatusCodes.Status500InternalServerError
                 };
                 if (status == 500)
@@ -60,7 +61,18 @@ internal static class Program
                     app.Logger.LogError(error, "ATOMIC Studio request failed");
                 }
                 context.Response.StatusCode = status;
-                if (error is CaptureException) await context.Response.WriteAsJsonAsync(new { message = error.Message });
+                if (error is CaptureException || context.Request.Path.StartsWithSegments("/studio-file"))
+                {
+                    var message = error switch
+                    {
+                        AudioStudioSizeException => "This project exceeds ATOMIC Studio’s file size limits.",
+                        JsonException or EndOfStreamException or InvalidDataException => "This is not a complete ATOMIC Studio project file.",
+                        UnauthorizedAccessException => "The selected project file is not accessible.",
+                        _ when status != 500 => error.Message,
+                        _ => "The project file could not be read or written. Check permissions and available disk space."
+                    };
+                    await context.Response.WriteAsJsonAsync(new { message });
+                }
             }
         });
 
@@ -89,44 +101,30 @@ internal static class Program
         api.MapPost("/capture/{id:guid}/stop", (Guid id, NativeCapture capture) => capture.StopAsync(id));
 
         api.MapGet("/projects", (AudioStudioStore store, CancellationToken ct) => store.ListAsync(owner, ct));
-        api.MapGet("/projects/{id:guid}", async (Guid id, HttpContext context, AudioStudioStore store, CancellationToken ct) =>
-        {
-            var saved = await store.ReadWithRevisionAsync(owner, id, ct);
-            context.Response.Headers.ETag = saved.ETag;
-            return Results.Ok(saved.Project);
-        });
-        api.MapPut("/projects/{id:guid}", async (Guid id, HttpContext context, AudioStudioStore store, CancellationToken ct) =>
-        {
-            var request = context.Request;
-            if (!request.HasJsonContentType())
-            {
-                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
-            }
-            context.Features.Get<IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = AudioStudioStore.MaxManifestBytes;
-            var project = await request.ReadFromJsonAsync<AudioStudioProject>(ct)
-                ?? throw new ArgumentException("An audio project manifest is required.");
-            var match = request.Headers.IfMatch.ToString();
-            var noneMatch = request.Headers.IfNoneMatch.ToString();
-            if (noneMatch.Length > 0 && (noneMatch != "*" || match.Length > 0))
-            {
-                throw new AudioStudioRevisionException();
-            }
-            context.Response.Headers.ETag = await store.SaveAsync(owner, id, project,
-                match.Length == 0 ? null : match, noneMatch == "*", ct);
-            return Results.Ok(project);
-        });
-        api.MapPost("/assets", async (HttpContext context, AudioStudioStore store, CancellationToken ct) =>
-        {
-            var request = context.Request;
-            if (!string.Equals(request.ContentType?.Split(';')[0].Trim(), "audio/wav", StringComparison.OrdinalIgnoreCase))
-            {
-                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
-            }
-            context.Features.Get<IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = AudioStudioStore.MaxAssetBytes;
-            return Results.Ok(new { id = await store.AddAssetAsync(owner, request.Body, ct) });
-        });
+        api.MapGet("/projects/{id:guid}", (Guid id, AudioStudioStore store, CancellationToken ct) => store.ReadAsync(owner, id, ct));
         api.MapGet("/assets/{id:guid}", (Guid id, AudioStudioStore store) =>
-            Results.File(store.AssetPath(owner, id), "audio/wav", enableRangeProcessing: true));
+        {
+            string path;
+            try { path = captureStore.AssetPath(owner, id); }
+            catch (KeyNotFoundException) { path = store.AssetPath(owner, id); }
+            return Results.File(path, "audio/wav", enableRangeProcessing: true);
+        });
+
+        // The desktop adds the selected path only for a native picker capability.
+        app.MapGet("/studio-file", (HttpRequest request, CancellationToken ct) =>
+            AudioStudioProjectFile.ReadAsync(AudioStudioProjectFile.SelectedPath(request), ct));
+        app.MapGet("/studio-file/assets/{id:guid}", (Guid id, HttpContext context, CancellationToken ct) =>
+            AudioStudioProjectFile.WriteAssetAsync(AudioStudioProjectFile.SelectedPath(context.Request), id, context.Response, ct));
+        app.MapPut("/studio-file", async (HttpContext context, CancellationToken ct) =>
+        {
+            var path = AudioStudioProjectFile.SelectedPath(context.Request);
+            if (!context.Request.HasFormContentType) return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+            context.Features.Get<IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = AudioStudioProjectFile.MaxRequestBytes;
+            var version = AudioStudioProjectFile.Version(path);
+            var form = await context.Request.ReadFormAsync(ct);
+            await AudioStudioProjectFile.SaveAsync(path, version, form.Files, ct);
+            return Results.NoContent();
+        });
 
         await app.StartAsync();
         Console.WriteLine($"AUDIO_STUDIO_READY {app.Urls.Single()}");
@@ -136,6 +134,7 @@ internal static class Program
             await Console.In.ReadLineAsync();
             app.Lifetime.StopApplication();
         });
-        await app.WaitForShutdownAsync();
+        try { await app.WaitForShutdownAsync(); }
+        finally { captureDirectory.Delete(recursive: true); }
     }
 }

@@ -9,6 +9,7 @@
   "scripts": {
     "setup:electron": "install-electron",
     "build": "vue-tsc --noEmit && vite build && dotnet build backend/AudioStudio.Backend.csproj -c Release",
+    "test": "node --test tests/*.test.mjs",
     "start": "npm run build && electron --class=\"$npm_package_name\" ."
   },
   "dependencies": {

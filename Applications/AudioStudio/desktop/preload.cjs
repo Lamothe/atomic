@@ -12,6 +12,9 @@ ipcRenderer.on('studio:close-request', async () => {
 });
 
 contextBridge.exposeInMainWorld('audioStudio', {
+  pickProjectFile: (mode, suggestedName) => ipcRenderer.invoke('studio:pick-project-file', mode, suggestedName),
+  rememberProjectFile: id => ipcRenderer.invoke('studio:remember-project-file', id),
+  restoreProjectFile: id => ipcRenderer.invoke('studio:restore-project-file', id),
   onCloseRequest(close) {
     closeHandler = close;
     return () => {
