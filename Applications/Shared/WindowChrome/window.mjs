@@ -9,7 +9,7 @@ const targetChannel = 'atomic-window:controls-target';
 
 // Only for apps whose content occupies the title-bar row. Standard windows
 // should use BrowserWindow directly and let the platform draw their frame.
-export function createInlineControlsWindow(options, { origin, color = options.backgroundColor, symbolColor, controlsTarget }) {
+export function createInlineControlsWindow(options, { origin, controlsTarget, color = '#121212', symbolColor = '#ededed' }) {
   if (!controlsTarget) throw new TypeError('Inline window controls need a mount point');
 
   const linux = process.platform === 'linux';

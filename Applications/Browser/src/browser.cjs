@@ -56,7 +56,7 @@ class Browser {
         ...webPreferences,
         preload: path.join(__dirname, 'chrome-preload.cjs')
       }
-    }, { origin: chromeOrigin, color: '#171717', symbolColor: '#ededed', controlsTarget: '.tabbar' });
+    }, { origin: chromeOrigin, controlsTarget: '.tabbar' });
     const chrome = this.window.webContents;
     chrome.setWindowOpenHandler(() => ({ action: 'deny' }));
     chrome.on('will-navigate', event => event.preventDefault());

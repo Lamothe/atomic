@@ -10,3 +10,6 @@ with ATOMIC Browser’s tabs. Pass the app origin and a selector for the control
 mount point. This helper supplies inline Minimise and Close buttons on ATOMIC;
 it does not lay out or draw a title bar. Tiling is still available from the dock
 menu and Super+Left/Right.
+
+On other Linux desktops, the Electron title-bar overlay defaults to Browser’s
+dark palette (`#121212` background, `#ededed` symbols).
