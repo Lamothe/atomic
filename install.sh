@@ -87,7 +87,16 @@ else
 fi
 trap 'rm -rf -- "$work"' EXIT
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
+# A clean checkout can identify the exact source used for the staged suite.
+revision=
+if status="$(git -C "$repo" status --porcelain 2>/dev/null)" && [[ -z "$status" ]]; then
+    revision="$(git -C "$repo" rev-parse HEAD)"
+fi
 "$repo/scripts/build-suite.sh" "$work/tree" 8<&-
+if [[ -n "$revision" ]] && [[ "$(git -C "$repo" rev-parse HEAD)" == "$revision" ]] &&
+    [[ -z "$(git -C "$repo" status --porcelain)" ]]; then
+    printf '%s\n' "$revision" > "$work/tree/release/.revision"
+fi
 
 if [[ -n "$stage" ]]; then
     mv -T -- "$work/tree" "$stage"
