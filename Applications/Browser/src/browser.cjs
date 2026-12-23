@@ -1,4 +1,5 @@
 const { Menu, WebContentsView, dialog, shell } = require('electron');
+const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
@@ -162,10 +163,7 @@ class Browser {
       contents.ipc.on('page:open-magnet', (event, link) => {
         if (tab !== this.active || this.panel || event.senderFrame !== contents.mainFrame ||
             !webUrl(event.senderFrame?.url) || typeof link !== 'string' || !/^magnet:\?/i.test(link)) return;
-        void shell.openExternal(link).catch(() => {
-          if (!this.closed) dialog.showErrorBox('Could not open magnet link',
-            'Install ATOMIC Downloader or set a default app for magnet links, then try again.');
-        });
+        this.openMagnet(link);
       });
     }
 
@@ -312,6 +310,22 @@ class Browser {
     if (reopened?.history) void this.restoreTabHistory(tab, url, reopened.history);
     else if (url && !deferredUrl) void this.navigate(tab, url);
     return tab;
+  }
+
+  openMagnet(link) {
+    if (process.platform === 'linux') {
+      // Launch the suite's desktop entry by ID. xdg-open can fall back to a web browser
+      // when it cannot parse the quoted Exec path in a per-user installation.
+      execFile('gtk-launch', ['swarm.desktop', link], error => {
+        if (error && !this.closed) dialog.showErrorBox('Could not open ATOMIC Downloader',
+          'Check that ATOMIC Downloader is installed and appears in your application menu.');
+      });
+    } else {
+      void shell.openExternal(link).catch(() => {
+        if (!this.closed) dialog.showErrorBox('Could not open magnet link',
+          'Set a default app for magnet links, then try again.');
+      });
+    }
   }
 
   fail(tab, url, description) {
