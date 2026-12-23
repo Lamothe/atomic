@@ -11,11 +11,11 @@ tree="${1:?Pass the staging tree path.}"
 shift
 targets=( "$@" )
 if (( ${#targets[@]} == 0 )); then
-    targets=(desktop slicer studio videos downloader katana home files browser netflix viewer comfyui updater)
+    targets=(desktop slicer studio piano videos downloader katana home files browser netflix viewer comfyui updater)
 fi
 for target in "${targets[@]}"; do
     case "$target" in
-        desktop|slicer|studio|videos|downloader|katana|home|files|browser|netflix|viewer|comfyui|updater) ;;
+        desktop|slicer|studio|piano|videos|downloader|katana|home|files|browser|netflix|viewer|comfyui|updater) ;;
         *) printf 'Unknown ATOMIC target: %s\n' "$target" >&2; exit 2 ;;
     esac
 done
@@ -183,6 +183,23 @@ LAUNCH
     register_launcher atomic-3d-viewer 'ATOMIC 3D Viewer' CentreStage/centrestage.svg '%F' 'model/gltf-binary;model/gltf+json;'
 }
 
+build_piano() {
+    printf '\nBuilding ATOMIC Piano\n'
+    local dst="$release/Applications/Piano" id=local.atomic.Piano
+    dotnet publish "$applications/Piano/src/Atomic.Piano/Atomic.Piano.csproj" \
+        -c Release --self-contained -o "$dst" --nologo -m:1
+    test -x "$dst/Atomic.Piano"
+    install -m 644 "$applications/Piano/desktop/atomic-piano.svg" "$dst/"
+    cat > "$release/bin/$id" <<'LAUNCH'
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+exec "$root/Applications/Piano/Atomic.Piano" "$@"
+LAUNCH
+    chmod 755 "$release/bin/$id"
+    register_launcher "$id" 'ATOMIC Piano' Piano/atomic-piano.svg
+}
+
 build_comfyui() {
     printf '\nStaging ATOMIC ComfyUI Launcher\n'
     mkdir -p "$release/Applications/ComfyUILauncher"
@@ -206,6 +223,7 @@ for target in "${targets[@]}"; do
             "$repo/scripts/install-slicer-profile.sh" "$release/Applications/Slicer/cura"
             ;;
         studio) build_electron_app AudioStudio audio-studio desktop/audio-studio.png AudioStudio.Backend ;;
+        piano) build_piano ;;
         videos) build_electron_app HomeTheatre home-theatre desktop/home-theatre.png HomeTheatre.Backend ;;
         downloader) build_electron_app Swarm swarm desktop/swarm.png Swarm.Backend ;;
         katana)

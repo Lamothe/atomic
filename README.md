@@ -34,6 +34,7 @@ Open **ATOMIC Updater** to build and publish updates for individual ATOMIC apps 
 | [ATOMIC Netflix](Applications/Netflix/README.md) | `Applications/Netflix/` | Dedicated Netflix viewer with its own Widevine runtime and sign-in profile |
 | [ATOMIC Downloader](Applications/Swarm/README.md) | `Applications/Swarm/` | BitTorrent downloads and transfers |
 | [ATOMIC Studio](Applications/AudioStudio/README.md) | `Applications/AudioStudio/` | Audio recording and editing |
+| [ATOMIC Piano](Applications/Piano/README.md) | `Applications/Piano/` | Self-paced piano note practice with live microphone feedback |
 | [ATOMIC Videos](Applications/HomeTheatre/README.md) | `Applications/HomeTheatre/` | Movie and TV playback |
 | [ATOMIC Slicer](Applications/Slicer/README.md) | `Applications/Slicer/` | STL layout and G-code export for the Creality Ender-5 Pro |
 | [ATOMIC 3D Viewer](Applications/CentreStage/README.md) | `Applications/CentreStage/` | 3D model viewing and rendering |

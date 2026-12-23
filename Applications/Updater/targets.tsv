@@ -4,6 +4,7 @@ browser	ATOMIC Browser	local.atomic.Browser
 netflix	ATOMIC Netflix	local.atomic.Netflix
 downloader	ATOMIC Downloader	swarm
 studio	ATOMIC Studio	audio-studio
+piano	ATOMIC Piano	local.atomic.Piano
 videos	ATOMIC Videos	home-theatre
 slicer	ATOMIC Slicer	atomic-slicer
 viewer	ATOMIC 3D Viewer	atomic-3d-viewer
