@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+  <!-- Render the PNG with: magick -background none atomic-slicer.svg -depth 8 -strip PNG32:atomic-slicer.png -->
+  <rect x="4.5" y="4.5" width="119" height="119" rx="24" fill="#2e2623" stroke="#785943" stroke-width="2"/>
+  <g fill="none" stroke="#f4b477" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M64 27 100 46 64 65 28 46Z"/>
+    <path d="m28 64 36 19 36-19M28 82l36 19 36-19"/>
+  </g>
+</svg>
