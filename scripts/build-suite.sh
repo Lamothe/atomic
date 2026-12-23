@@ -241,7 +241,8 @@ for target in "${targets[@]}"; do
         browser)
             printf '\nBuilding ATOMIC Browser\n'
             "$applications/Browser/stage.sh" "$release"
-            register_launcher local.atomic.Browser 'ATOMIC Browser' Browser/resources/atomic-launcher.png
+            register_launcher local.atomic.Browser 'ATOMIC Browser' Browser/resources/atomic-launcher.png \
+                '%U' 'x-scheme-handler/http;x-scheme-handler/https;'
             ;;
         netflix)
             printf '\nBuilding ATOMIC Netflix\n'

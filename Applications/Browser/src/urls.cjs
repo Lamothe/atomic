@@ -11,6 +11,13 @@ function webUrl(input) {
   }
 }
 
+function launchUrls(args) {
+  return args.flatMap(argument => {
+    const url = webUrl(argument);
+    return url ? [url.href] : [];
+  });
+}
+
 function addressTarget(input) {
   const text = input.trim();
   if (!text) return null;
@@ -41,4 +48,4 @@ function aiOrigin(input) {
   return url.origin;
 }
 
-module.exports = { webUrl, addressTarget, siteKey, aiOrigin };
+module.exports = { webUrl, launchUrls, addressTarget, siteKey, aiOrigin };

@@ -5,7 +5,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { Blocker } = require('../src/blocker.cjs');
 const { startBridge, callBrowser } = require('../src/mcp-bridge.cjs');
-const { addressTarget, aiOrigin, siteKey } = require('../src/urls.cjs');
+const { addressTarget, aiOrigin, launchUrls, siteKey } = require('../src/urls.cjs');
 const { loadSiteStyles, findSiteStyle, siteStyleEnabled } = require('../src/site-styles.cjs');
 const { Preferences } = require('../src/profile.cjs');
 const { googleEntries } = require('../src/vault.cjs');
@@ -18,6 +18,13 @@ test('the address bar searches without Google and preserves explicit web URLs', 
   assert.equal(aiOrigin('https://127.0.0.1'), null);
   assert.equal(aiOrigin('https://alice@example.org'), null);
   assert.equal(aiOrigin('https://example.org/path'), 'https://example.org');
+});
+
+test('desktop launch accepts only HTTP and HTTPS links, not flags or other protocols', () => {
+  assert.deepEqual(launchUrls([
+    'electron', '.', '--ozone-platform=wayland', 'http://localhost:8080/path', 'https://example.org',
+    'https://alice@example.org', 'file:///tmp/page.html', 'javascript:alert(1)', '--flag=https://example.net'
+  ]), ['http://localhost:8080/path', 'https://example.org/']);
 });
 
 test('site styles match exact hosts and path boundaries, with independent settings', () => {

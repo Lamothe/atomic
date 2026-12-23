@@ -10,7 +10,7 @@ const { Browser, chromeUrl } = require('./browser.cjs');
 const { Preferences, profileDirectory } = require('./profile.cjs');
 const { Vault } = require('./vault.cjs');
 const { startBridge, descriptorPath } = require('./mcp-bridge.cjs');
-const { aiOrigin, siteKey, webUrl } = require('./urls.cjs');
+const { aiOrigin, launchUrls, siteKey, webUrl } = require('./urls.cjs');
 
 const profile = profileDirectory();
 mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -44,6 +44,7 @@ let browser;
 let bridge;
 let changingAi = false;
 const importBookmarks = process.argv.includes('--import-chrome-bookmarks');
+const pendingLinks = launchUrls(process.argv);
 
 if (!app.requestSingleInstanceLock()) {
   if (importBookmarks) {
@@ -67,8 +68,10 @@ if (!app.requestSingleInstanceLock()) {
     app.exit(1);
   });
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_, argv) => {
+    pendingLinks.push(...launchUrls(argv));
     if (!browser || browser.closed) return;
+    openLaunchLinks();
     if (browser.window.isMinimized()) browser.window.restore();
     browser.window.focus();
   });
@@ -82,6 +85,13 @@ if (!app.requestSingleInstanceLock()) {
     dialog.showErrorBox('ATOMIC Browser could not start', error.message);
     app.quit();
   });
+}
+
+function openLaunchLinks() {
+  for (const url of pendingLinks.splice(0)) {
+    if (browser.tabs.size >= 40) break;
+    browser.addTab(url);
+  }
 }
 
 function start() {
@@ -121,7 +131,8 @@ function start() {
   bookmarkIcons.retain(browser.bookmarks.origins());
   browser.profile = session.fromPartition('persist:atomic-web');
   browser.configureSession(browser.profile);
-  browser.addTab();
+  if (pendingLinks.length) openLaunchLinks();
+  else browser.addTab();
   browser.bookmarkSync = new BookmarkSync(browser.bookmarks, () => {
     bookmarkIcons.retain(browser.bookmarks.origins());
     browser.publish();
