@@ -46,3 +46,11 @@ public readonly record struct InputEvent(long Sec, long Usec, ushort Type, ushor
 
 /// <summary><c>struct input_id</c>: bus/vendor/product/version, all u16.</summary>
 public readonly record struct InputId(ushort Bustype, ushort Vendor, ushort Product, ushort Version);
+
+/// <summary>An evdev absolute axis with its initial value and calibrated bounds.</summary>
+public readonly record struct AbsoluteAxis(int Value, int Minimum, int Maximum)
+{
+    public double Normalise(int value) => Math.Clamp(((double)value - Minimum) / ((double)Maximum - Minimum), 0, 1);
+}
+
+public readonly record struct TouchscreenAxes(AbsoluteAxis X, AbsoluteAxis Y);

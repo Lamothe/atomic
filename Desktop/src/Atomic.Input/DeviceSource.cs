@@ -28,6 +28,8 @@ public interface IDeviceSource
     bool IsKeyboard(IInputDevice device);
 
     bool IsPointer(IInputDevice device);
+
+    TouchscreenAxes? GetTouchscreenAxes(IInputDevice device) => null;
 }
 
 /// <summary>The real evdev source over <c>/dev/input</c>.</summary>
@@ -41,4 +43,6 @@ public sealed class EvdevDeviceSource : IDeviceSource
     public bool IsKeyboard(IInputDevice device) => DeviceDiscovery.IsKeyboard((EvdevDevice)device);
 
     public bool IsPointer(IInputDevice device) => DeviceDiscovery.IsPointer((EvdevDevice)device);
+
+    public TouchscreenAxes? GetTouchscreenAxes(IInputDevice device) => DeviceDiscovery.GetTouchscreenAxes((EvdevDevice)device);
 }

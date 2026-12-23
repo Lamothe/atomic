@@ -55,6 +55,15 @@ public sealed class InputConstantsTests
     }
 
     [Fact]
+    public void DirectTouchCodesMatchKernelUapi()
+    {
+        Assert.Equal(0x00, InputConstants.AbsoluteX);
+        Assert.Equal(0x01, InputConstants.AbsoluteY);
+        Assert.Equal(0x140, InputConstants.ButtonToolPen);
+        Assert.Equal(0x14a, InputConstants.ButtonTouch);
+    }
+
+    [Fact]
     public void MultitouchCodesMatchKernelUapi()
     {
         Assert.Equal(0x2f, InputConstants.AbsMtSlot);

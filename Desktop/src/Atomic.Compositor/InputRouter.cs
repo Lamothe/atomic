@@ -553,7 +553,38 @@ internal sealed partial class InputRouter
         return total / TouchpadUnitsPerMm;
     }
 
-    private void MoveCursor(int dx, int dy, uint time)
+    internal bool TouchscreenMovedPast(double fromX, double fromY, double toX, double toY, int distance)
+    {
+        var (width, height) = _scene.OutputSize;
+        var dx = (toX - fromX) * Math.Max(0, width - 1);
+        var dy = (toY - fromY) * Math.Max(0, height - 1);
+        return dx * dx + dy * dy >= distance * distance;
+    }
+
+    internal void MoveTouchscreenPointer(double x, double y, uint time)
+    {
+        lock (_gate)
+        {
+            if (!_desktopActive || Suspended)
+            {
+                return;
+            }
+
+            if (_screenPower?.MarkActivity() == ScreenPowerAction.Unblank)
+            {
+                _scene.MarkDirty();
+            }
+
+            var (width, height) = _scene.OutputSize;
+            var scale = Math.Max(1, _scene.Scale);
+            var targetX = (int)Math.Round(x * Math.Max(0, width - 1));
+            var targetY = (int)Math.Round(y * Math.Max(0, height - 1));
+            _moveRemainderX = _moveRemainderY = 0;
+            MoveCursor((targetX - _cursorX) * scale, (targetY - _cursorY) * scale, time, trackShake: false);
+        }
+    }
+
+    private void MoveCursor(int dx, int dy, uint time, bool trackShake = true)
     {
         // Device deltas are physical pixels; the scene is logical (physical /
         // output scale). Dividing keeps the tuned pointer feel identical at
@@ -616,7 +647,7 @@ internal sealed partial class InputRouter
         // Shake to find the pointer: a few fast strokes grow it for a
         // moment. Never while dragging — swiping a selection back and forth
         // is not a search for the cursor.
-        if (dialogProcess == 0 && _heldButtons.Count == 0 && _shake.Add(moveX, moveY, time))
+        if (trackShake && dialogProcess == 0 && _heldButtons.Count == 0 && _shake.Add(moveX, moveY, time))
         {
             _scene.MagnifyCursor();
         }

@@ -163,6 +163,32 @@ public class InputTests
     }
 
     [Fact]
+    public void TouchscreenMotion_DragsAcrossTheClientWithTheLeftButtonHeld()
+    {
+        using var harness = new Harness();
+        harness.BindXdg();
+        harness.MapWindow(8, 11, 12);
+        harness.BindDragSource();
+        var surface = Assert.Single(harness.Scene.Surfaces, candidate => candidate.Id == 8);
+        var (width, height) = harness.Scene.OutputSize;
+
+        harness.Router.MoveTouchscreenPointer(100d / (width - 1), 120d / (height - 1), 100);
+        harness.Router.ProcessEvent(KeyAt(100, InputConstants.ButtonLeft, pressed: true));
+        var press = harness.Client.ReadUntil(22, "button");
+        Assert.Equal(1u, press.Arguments[3].AsUInt32());
+        Assert.Same(surface, harness.Seat.KeyboardFocus);
+
+        harness.Router.MoveTouchscreenPointer(140d / (width - 1), 135d / (height - 1), 150);
+        var move = harness.Client.ReadUntil(22, "motion");
+        Assert.Equal(surface.LocalX(140) << 8, move.Arguments[1].AsFixed().RawValue);
+        Assert.Equal(surface.LocalY(135) << 8, move.Arguments[2].AsFixed().RawValue);
+
+        harness.Router.ProcessEvent(KeyAt(200, InputConstants.ButtonLeft, pressed: false));
+        var release = harness.Client.ReadUntil(22, "button");
+        Assert.Equal(0u, release.Arguments[3].AsUInt32());
+    }
+
+    [Fact]
     public void DragAndDrop_ContinuesWhenTheSourceMenuCloses()
     {
         using var harness = new Harness();
@@ -1083,7 +1109,7 @@ public class InputTests
         Assert.Contains((22u, "button"), harness.CollectUntilRoundTrip());
     }
 
-    private sealed class Harness : IDisposable
+    internal sealed class Harness : IDisposable
     {
         private readonly DisplayServer _server;
         private readonly string _poolFile;

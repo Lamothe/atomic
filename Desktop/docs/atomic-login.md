@@ -1,6 +1,6 @@
 # ATOMIC login
 
-The ATOMIC compositor draws the login form directly over the blurred wallpaper. Fedora's `greetd` service authenticates through its packaged PAM configuration and launches ATOMIC. The greeter opens in PIN mode. Click the on-screen digits with a mouse or touchpad, then click **Sign in**. A physical keyboard also works. Select **Use password** or press **F2** to switch. Press **Tab** or click the username to edit it.
+The ATOMIC compositor draws the login form directly over the blurred wallpaper. Fedora's `greetd` service authenticates through its packaged PAM configuration and launches ATOMIC. The greeter opens in PIN mode. Tap the on-screen digits and **Sign in** on a touchscreen, or click them with a mouse or touchpad. A physical keyboard also works. Select **Use password** or press **F2** to switch. Press **Tab** or click the username to edit it.
 
 The desktop publishes its current wallpaper to `/var/cache/atomic/login-wallpaper.jpg`. The dedicated greeter account reads that image and blurs it for the login screen. The installer’s wallpaper at `/etc/atomic/login-wallpaper.jpg` remains the fallback.
 
@@ -30,7 +30,7 @@ Enter the same 4–12 digit PIN twice. This enrolls your local account for greet
 
 If your machine already has a customized greetd PAM configuration, keep using its existing PIN setup. The enrollment command preserves local PAM overrides.
 
-If the login screen asks for a username and you need to sign in using only the keypad, set `user = your-username` in `/etc/atomic/greeter.conf` ahead of time. ATOMIC preselects the account automatically when it finds only one eligible local user.
+For touch-only sign-in, enrol a PIN beforehand. The keypad does not enter account passwords. If the login screen asks for a username and you need to sign in using only the keypad, set `user = your-username` in `/etc/atomic/greeter.conf` ahead of time. ATOMIC preselects the account automatically when it finds only one eligible local user.
 
 ## Switch at the next boot
 

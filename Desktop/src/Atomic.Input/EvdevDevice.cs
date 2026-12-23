@@ -72,12 +72,38 @@ public sealed class EvdevDevice : IInputDevice
     public bool HasEventType(int eventType) => (EventBits & (1UL << eventType)) != 0;
 
     /// <summary>True if the device reports the given key code.</summary>
-    public bool HasKey(int code) => HasEventType(InputConstants.EventKey) && HasBit(GetBits(_fd, InputConstants.EventKey, 32), code);
+    public unsafe bool HasKey(int code)
+    {
+        const int bitmapSize = 96; // (KEY_MAX + 1) / 8
+        if (!HasEventType(InputConstants.EventKey) || code < 0 || code >= bitmapSize * 8)
+        {
+            return false;
+        }
+
+        var bits = stackalloc byte[bitmapSize];
+        new Span<byte>(bits, bitmapSize).Clear();
+        return Libc.ioctl(_fd, InputConstants.IoctlGetBits(InputConstants.EventKey, bitmapSize), (nint)bits) >= 0
+            && (bits[code / 8] & (1 << (code % 8))) != 0;
+    }
 
     /// <summary>True if the device reports the given REL_* axis.</summary>
     public bool HasRelative(int code) => HasEventType(InputConstants.EventRelative) && HasBit(GetBits(_fd, InputConstants.EventRelative, 8), code);
 
     public bool HasAbsolute(int code) => HasEventType(InputConstants.EventAbsolute) && HasBit(GetBits(_fd, InputConstants.EventAbsolute, 8), code);
+
+    internal unsafe bool HasDirectInputProperty()
+    {
+        uint properties = 0;
+        return Libc.ioctl(_fd, InputConstants.IoctlGetProperties, (nint)(&properties)) >= 0
+            && (properties & (1u << InputConstants.PropertyDirect)) != 0;
+    }
+
+    internal unsafe AbsoluteAxis? ReadAbsoluteAxis(ushort code)
+    {
+        var info = stackalloc int[6]; // input_absinfo: value, min, max, fuzz, flat, resolution
+        return Libc.ioctl(_fd, InputConstants.IoctlGetAbsolute(code), (nint)info) >= 0 && info[2] > info[1]
+            ? new AbsoluteAxis(info[0], info[1], info[2]) : null;
+    }
 
     /// <summary>Takes the device exclusively (EVIOCGRAB 1): no other client sees it.</summary>
     public void Grab() => SetGrab(true);

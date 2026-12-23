@@ -26,6 +26,14 @@ public static class DeviceDiscovery
             || device.HasKey(InputConstants.KeyMute) || device.HasKey(InputConstants.KeyVolumeDown)
             || device.HasKey(InputConstants.KeyVolumeUp));
 
+    /// <summary>Direct finger input is not a trackpad or a pen, even if it reports multitouch axes.</summary>
+    public static TouchscreenAxes? GetTouchscreenAxes(EvdevDevice device) =>
+        device.HasEventType(InputConstants.EventAbsolute) && device.HasDirectInputProperty()
+        && device.HasKey(InputConstants.ButtonTouch) && !device.HasKey(InputConstants.ButtonToolPen)
+        && device.ReadAbsoluteAxis(InputConstants.AbsoluteX) is { } x
+        && device.ReadAbsoluteAxis(InputConstants.AbsoluteY) is { } y
+            ? new TouchscreenAxes(x, y) : null;
+
     /// <summary>
     /// True for devices that move a cursor: relative mice/trackpoints, or
     /// multitouch trackpads (protocol B: the bcm5974-class devices report

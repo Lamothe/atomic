@@ -14,11 +14,11 @@ namespace Atomic.Desktop.Compositor;
 /// on another VT, hot-plugged devices join ungrabbed — the console owns
 /// input until Resume() grabs them with the rest.
 /// </summary>
-internal sealed class InputThread : IDisposable
+internal sealed partial class InputThread : IDisposable
 {
     private const int DragMotionThreshold = 12;
 
-    private sealed class DeviceEntry(IInputDevice device, string path, bool isKeyboard, bool isPointer)
+    private sealed class DeviceEntry(IInputDevice device, string path, bool isKeyboard, bool isPointer, TouchscreenAxes? touchscreen)
     {
         public IInputDevice Device { get; } = device;
 
@@ -27,6 +27,16 @@ internal sealed class InputThread : IDisposable
         public bool IsKeyboard { get; } = isKeyboard;
 
         public bool IsPointer { get; } = isPointer;
+
+        public TouchscreenPointer? Touchscreen { get; private set; } = touchscreen is { } axes ? new TouchscreenPointer(axes) : null;
+
+        public void ResetTouchscreen(TouchscreenAxes? currentAxes)
+        {
+            if ((currentAxes ?? touchscreen) is { } calibration)
+            {
+                Touchscreen = new TouchscreenPointer(calibration);
+            }
+        }
 
         /// <summary>Whether the exclusive grab is held. Guarded by the device gate.</summary>
         public volatile bool Grabbed;
@@ -54,6 +64,7 @@ internal sealed class InputThread : IDisposable
     private readonly HashSet<ushort> _untilRelease = new();
     private readonly IDeviceSource _source;
     private readonly string _handoverRole;
+    private readonly bool _isGreeter;
     private readonly List<DeviceEntry> _devices = new();
     private readonly HashSet<string> _knownPaths = new();
     private readonly List<Thread> _threads = new();
@@ -68,7 +79,8 @@ internal sealed class InputThread : IDisposable
         (InputRouter Router, SeatState Seat)? secondary = null, Action<int, int>? greeterClick = null)
     {
         _source = source ?? new EvdevDeviceSource();
-        _handoverRole = greeterKey is null ? "desktop" : "greeter";
+        _isGreeter = greeterKey is not null;
+        _handoverRole = _isGreeter ? "greeter" : "desktop";
         _seats = secondary is { } other && other.Seat != seat ? [seat, other.Seat] : [seat];
         _primaryRouter = new InputRouter(scene, seat, quit, shell, screenPower, switchVt, greeterKey, greeterClick);
         _secondaryRouter = secondary?.Router;
@@ -108,6 +120,11 @@ internal sealed class InputThread : IDisposable
                     {
                         if (destination != _activeRouter)
                         {
+                            if (_touchGesture is { } touch)
+                            {
+                                _touchGesture = null;
+                                ReleaseMissingInput(touch.Device, pressed: null);
+                            }
                             _untilRelease.UnionWith(_held);
                             _activeRouter.SetDesktopActive(false);
                             destination.SetDesktopActive(true);
@@ -153,6 +170,7 @@ internal sealed class InputThread : IDisposable
     {
         lock (_inputGate)
         {
+            _touchGesture = null;
             _primaryRouter.Suspended = true;
             if (_secondaryRouter is { } secondary)
             {
@@ -318,7 +336,10 @@ internal sealed class InputThread : IDisposable
             return;
         }
 
-        if (!_source.IsKeyboard(device) && !_source.IsPointer(device))
+        var touchscreen = _source.GetTouchscreenAxes(device);
+        var isKeyboard = _source.IsKeyboard(device);
+        var isPointer = touchscreen is not null || _source.IsPointer(device);
+        if (!isKeyboard && !isPointer)
         {
             Console.Error.WriteLine($"atomic: input: {device.Name} skipped (not keyboard or pointer)");
             device.Dispose();
@@ -330,9 +351,7 @@ internal sealed class InputThread : IDisposable
             return;
         }
 
-        var isKeyboard = _source.IsKeyboard(device);
-        var isPointer = _source.IsPointer(device);
-        var tag = (isKeyboard, isPointer) switch
+        var tag = touchscreen is not null ? "touchscreen" : (isKeyboard, isPointer) switch
         {
             (true, true) => "keyboard+pointer",
             (true, false) => "keyboard",
@@ -374,7 +393,7 @@ internal sealed class InputThread : IDisposable
 
                 added = true;
                 _knownPaths.Add(path);
-                _devices.Add(new DeviceEntry(device, path, isKeyboard, isPointer) { Grabbed = grabbed });
+                _devices.Add(new DeviceEntry(device, path, isKeyboard, isPointer, touchscreen) { Grabbed = grabbed });
                 if (isKeyboard && ++_keyboardCount == 1)
                 {
                     foreach (var seat in _seats)
@@ -551,6 +570,10 @@ internal sealed class InputThread : IDisposable
             if (input is { Type: InputConstants.EventSyn, Code: InputConstants.SynDropped })
             {
                 entry.Resynchronizing = true;
+                if (_touchGesture?.Device == entry)
+                {
+                    _touchGesture = null;
+                }
                 _bareAlt = null;
                 InputDiagnostics.Record($"Input queue overrun on {entry.Device.Name} ({entry.Path}).");
                 return;
@@ -559,6 +582,16 @@ internal sealed class InputThread : IDisposable
             {
                 if (input is { Type: InputConstants.EventSyn, Code: InputConstants.SynReport })
                 {
+                    if (entry.Touchscreen is not null)
+                    {
+                        // Lost contact frames cannot complete a click or drop. Forget the
+                        // contact and wait for a fresh BTN_TOUCH press from the device.
+                        ReleaseMissingInput(entry, pressed: null);
+                        entry.ResetTouchscreen(_source.GetTouchscreenAxes(entry.Device));
+                        entry.Resynchronizing = false;
+                        return;
+                    }
+
                     var pressed = entry.Device.ReadPressedKeys();
                     // Keep forwarded presses that still exist. A key newly
                     // found down must be released and pressed again before
@@ -572,11 +605,25 @@ internal sealed class InputThread : IDisposable
                 return;
             }
 
+            if (entry.Touchscreen is { } touchscreen)
+            {
+                if (touchscreen.Process(input) is { } frame)
+                {
+                    RouteTouchscreenFrame(entry, frame, input);
+                }
+                return;
+            }
+
             if (input.Type == InputConstants.EventKey)
             {
                 if (!AcceptDeviceKey(entry, input.Code, input.Value))
                 {
                     return;
+                }
+                if (_touchGesture is { Dragging: false } && input is { Value: InputConstants.KeyPressed,
+                    Code: >= InputConstants.ButtonLeft and <= InputConstants.ButtonMiddle })
+                {
+                    _touchGesture = null;
                 }
                 DiagnoseDeviceKey(entry, input);
             }
@@ -628,7 +675,7 @@ internal sealed class InputThread : IDisposable
         }
     }
 
-    private void ResetDeviceGeneration(DeviceEntry entry)
+    private void ResetDeviceGeneration(DeviceEntry entry, bool refreshTouchscreen = true)
     {
         if (entry.Generation == _inputGeneration)
         {
@@ -636,6 +683,10 @@ internal sealed class InputThread : IDisposable
         }
 
         entry.Generation = _inputGeneration;
+        if (refreshTouchscreen && entry.Touchscreen is not null && entry.Grabbed)
+        {
+            entry.ResetTouchscreen(_source.GetTouchscreenAxes(entry.Device));
+        }
         entry.Pressed.Clear();
         entry.Suppressed.Clear();
         entry.Resynchronizing = false;
@@ -748,7 +799,11 @@ internal sealed class InputThread : IDisposable
 
         lock (_inputGate)
         {
-            ResetDeviceGeneration(entry);
+            if (_touchGesture?.Device == entry)
+            {
+                _touchGesture = null;
+            }
+            ResetDeviceGeneration(entry, refreshTouchscreen: false);
             var hadInput = entry.Pressed.Count > 0 || entry.HasTouchEvents;
             ReleaseMissingInput(entry, pressed: null);
             if (hadInput)

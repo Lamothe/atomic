@@ -174,6 +174,10 @@ resolution and refresh rate for each mode. Mode changes apply on the next
 login. The taskbar stays visible, with power buttons in the dashboard footer.
 Alt+F4 closes a window, Alt+Tab switches windows and Super+Esc quits.
 
+On a touchscreen, tap to click, or hold still for at least half a second and
+lift your finger to right-click. Moving your finger before lifting starts a drag,
+even after a long hold. The greeter keypad still responds as soon as you touch it.
+
 Set local weather in `~/.config/atomic/dashboard-weather.json` (or under
 `$XDG_CONFIG_HOME`) with a place name and its latitude and longitude in degrees.
 The weather card refreshes when the dashboard is open. An optional `bomUrl`

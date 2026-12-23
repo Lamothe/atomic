@@ -72,6 +72,14 @@ public static class InputConstants
     public const ushort ButtonForward = 0x115;
     public const ushort ButtonBack = 0x116;
 
+    public const ushort ButtonToolPen = 0x140;
+    public const ushort ButtonTouch = 0x14a;
+
+    // Direct touch coordinates and the INPUT_PROP_DIRECT device flag.
+    public const ushort AbsoluteX = 0x00;
+    public const ushort AbsoluteY = 0x01;
+    internal const int PropertyDirect = 0x01;
+
     // Multitouch (protocol B) — bcm5974-class trackpads report finger
     // positions here instead of relative motion (include/uapi/linux/input-event-codes.h).
     public const ushort AbsMtSlot = 0x2f;
@@ -105,6 +113,11 @@ public static class InputConstants
 
     /// <summary>EVIOCGBIT(ev, len): capability bitmap for one event type.</summary>
     internal static uint IoctlGetBits(int eventType, uint length) => Read('E', 0x20 + (uint)eventType, length);
+
+    internal static readonly uint IoctlGetProperties = Read('E', 0x09, 4);
+
+    // EVIOCGABS(axis), with six signed 32-bit fields in input_absinfo.
+    internal static uint IoctlGetAbsolute(ushort axis) => Read('E', 0x40u + axis, 24);
 
     private static uint Size<T>() => (uint)Marshal.SizeOf<T>();
 }
