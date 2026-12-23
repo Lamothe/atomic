@@ -202,7 +202,11 @@ The layout is US QWERTY, matching the desktop's physical keymap.
 
 On a touchscreen, tap to click, or hold still for at least half a second and
 lift your finger to right-click. Moving your finger before lifting starts a drag,
-even after a long hold. The greeter keypad still responds as soon as you touch it.
+even after a long hold. On a compatible multi-touch screen, place two fingers
+on the content before moving them to scroll vertically or horizontally. Lift
+both fingers before starting another gesture. Touching the screen hides the
+mouse cursor until you use the mouse or touchpad again. The greeter keypad
+responds as soon as you touch it.
 
 ### Local weather
 

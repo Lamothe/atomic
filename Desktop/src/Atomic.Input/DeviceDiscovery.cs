@@ -32,7 +32,36 @@ public static class DeviceDiscovery
         && device.HasKey(InputConstants.ButtonTouch) && !device.HasKey(InputConstants.ButtonToolPen)
         && device.ReadAbsoluteAxis(InputConstants.AbsoluteX) is { } x
         && device.ReadAbsoluteAxis(InputConstants.AbsoluteY) is { } y
-            ? new TouchscreenAxes(x, y) : null;
+            ? new TouchscreenAxes(x, y, GetTouchscreenSlots(device)) : null;
+
+    private static TouchscreenSlots? GetTouchscreenSlots(EvdevDevice device)
+    {
+        // Type B slots start at zero. Keep the kernel's slot count bounded before allocating.
+        if (device.ReadAbsoluteAxis(InputConstants.AbsMtSlot) is not { Minimum: 0, Maximum: <= 255 } slots
+            || !device.HasAbsolute(InputConstants.AbsMtTrackingId)
+            || device.ReadAbsoluteAxis(InputConstants.AbsMtPositionX) is not { } x
+            || device.ReadAbsoluteAxis(InputConstants.AbsMtPositionY) is not { } y)
+        {
+            return null;
+        }
+
+        // The kernel can omit unchanged coordinates even for a new contact in a reused slot.
+        // Read the positions, not the tracking IDs: a contact already down is not a new gesture.
+        var count = slots.Maximum + 1;
+        Span<int> xs = stackalloc int[count];
+        Span<int> ys = stackalloc int[count];
+        if (!device.TryReadMultitouchSlotValues(InputConstants.AbsMtPositionX, xs)
+            || !device.TryReadMultitouchSlotValues(InputConstants.AbsMtPositionY, ys))
+        {
+            return null;
+        }
+        var positions = new (int X, int Y)[count];
+        for (var i = 0; i < count; i++)
+        {
+            positions[i] = (xs[i], ys[i]);
+        }
+        return new TouchscreenSlots(x, y, slots.Value, positions);
+    }
 
     /// <summary>
     /// True for devices that move a cursor: relative mice/trackpoints, or

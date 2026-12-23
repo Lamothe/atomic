@@ -198,7 +198,7 @@ public sealed class InputThreadTests
         private readonly InputThread _input;
         private readonly FakeDevice _digitiser;
 
-        public TouchDesktop()
+        public TouchDesktop(bool multitouch = false)
         {
             _harness.BindXdg();
             _harness.MapWindow(8, 11, 12);
@@ -206,13 +206,33 @@ public sealed class InputThreadTests
             var source = new FakeSource();
             _digitiser = source.Add("touchscreen", keyboard: false, pointer: false);
             var (width, height) = _harness.Scene.OutputSize;
-            _digitiser.Touchscreen = new TouchscreenAxes(new AbsoluteAxis(100, 0, width - 1), new AbsoluteAxis(120, 0, height - 1));
+            var slots = multitouch ? new TouchscreenSlots(
+                new AbsoluteAxis(0, 20, Raw(0, width - 1)), new AbsoluteAxis(0, 30, Raw(1, height - 1)),
+                Selected: 0, Positions: [(Raw(0, 100), Raw(1, 120)), (Raw(0, 160), Raw(1, 120)), (Raw(0, 220), Raw(1, 120))]) : null;
+            _digitiser.Touchscreen = new TouchscreenAxes(new AbsoluteAxis(100, 0, width - 1), new AbsoluteAxis(120, 0, height - 1), slots);
             _input = new InputThread(_harness.Scene, _harness.Seat, () => { }, source: source);
             _input.Discover();
             _input.Start();
         }
 
-        private Task Sync(long atMs) => _digitiser.Send(InputConstants.EventSyn, InputConstants.SynReport, timeMs: atMs);
+        public Task Sync(long atMs) => _digitiser.Send(InputConstants.EventSyn, InputConstants.SynReport, timeMs: atMs);
+
+        private static int Raw(int axis, int pixels) => (axis == 0 ? 20 : 30) + pixels * 2;
+
+        private Task Mt(ushort code, int value, long atMs) => _digitiser.Send(InputConstants.EventAbsolute, code, value, atMs);
+
+        public async Task Contact(int slot, int id, long atMs)
+        {
+            await Mt(InputConstants.AbsMtSlot, slot, atMs);
+            await Mt(InputConstants.AbsMtTrackingId, id, atMs);
+        }
+
+        public async Task MoveContact(int slot, int x, int y, long atMs)
+        {
+            await Mt(InputConstants.AbsMtSlot, slot, atMs);
+            await Mt(InputConstants.AbsMtPositionX, Raw(0, x), atMs);
+            await Mt(InputConstants.AbsMtPositionY, Raw(1, y), atMs);
+        }
 
         public async Task Down(long atMs)
         {
@@ -245,6 +265,17 @@ public sealed class InputThreadTests
         }
         public void NoButton() => Assert.DoesNotContain((22u, "button"), _harness.CollectUntilRoundTrip());
 
+        public void NoScrollOrButton() => Assert.DoesNotContain(_harness.CollectUntilRoundTrip(),
+            e => e.ObjectId == 22 && e.EventName is "axis" or "button");
+
+        public void ExpectAxis(uint axis, int delta, uint time)
+        {
+            var e = _harness.Client.ReadUntil(22, "axis");
+            Assert.Equal(time, e.Arguments[0].AsUInt32());
+            Assert.Equal(axis, e.Arguments[1].AsUInt32());
+            Assert.Equal(delta << 8, e.Arguments[2].AsFixed().RawValue);
+        }
+
         public void ExpectButton(ushort code, bool pressed)
         {
             var button = _harness.Client.ReadUntil(22, "button");
@@ -253,6 +284,7 @@ public sealed class InputThreadTests
         }
 
         public (int X, int Y) Cursor => _input.Router.Cursor;
+        public bool CursorHidden => _harness.Scene.TouchscreenCursorHidden;
         public void Dispose()
         {
             _input.Dispose();
@@ -281,11 +313,14 @@ public sealed class InputThreadTests
     public async Task Touchscreen_QuickTapSendsOnlyALeftClick()
     {
         using var desktop = new TouchDesktop();
+        Assert.False(desktop.CursorHidden);
         await desktop.Down(970);
+        Assert.True(desktop.CursorHidden);
         desktop.NoButton();
         await desktop.Lift(1469);
         desktop.ExpectButton(InputConstants.ButtonLeft, pressed: true);
         desktop.ExpectButton(InputConstants.ButtonLeft, pressed: false);
+        Assert.True(desktop.CursorHidden);
         desktop.NoButton();
     }
 
@@ -331,6 +366,118 @@ public sealed class InputThreadTests
                 break;
         }
         desktop.NoButton();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Touchscreen_TwoFingerScrollUsesTheWholeFrameAndNeverClicks(bool simultaneous)
+    {
+        using var desktop = new TouchDesktop(multitouch: true);
+        // A reused slot need not resend its unchanged X and Y on landing.
+        await desktop.Contact(0, 10, 100);
+        if (simultaneous)
+        {
+            await desktop.Contact(1, 11, 100);
+            await desktop.Down(100);
+        }
+        else
+        {
+            await desktop.Down(100);
+            await desktop.Contact(1, 11, 150);
+            await desktop.Sync(150);
+        }
+        desktop.NoScrollOrButton();
+
+        await desktop.MoveContact(1, 161, 116, 200); // Small adjustment stays within slop.
+        await desktop.Sync(200);
+        desktop.NoScrollOrButton();
+
+        // Both slots change in the same frame. Scroll by their mean, not their sum.
+        await desktop.MoveContact(0, 112, 92, 250);
+        await desktop.MoveContact(1, 184, 88, 250);
+        desktop.NoScrollOrButton();
+        await desktop.Sync(250);
+        desktop.ExpectAxis(axis: 0, delta: 30, time: 250);
+        desktop.ExpectAxis(axis: 1, delta: -18, time: 250);
+        Assert.Equal((130, 120), desktop.Cursor);
+
+        await desktop.MoveContact(0, 112, 96, 260);
+        await desktop.MoveContact(1, 184, 92, 260);
+        await desktop.Sync(260);
+        desktop.ExpectAxis(axis: 0, delta: -4, time: 260);
+        Assert.Equal((130, 120), desktop.Cursor);
+        desktop.NoScrollOrButton();
+
+        await desktop.Contact(0, -1, 300);
+        await desktop.MoveTo(184, 300); // ABS_X switches to the remaining finger: no pointer jump.
+        await desktop.MoveContact(1, 184, 50, 400);
+        await desktop.Sync(400);
+        Assert.Equal((130, 120), desktop.Cursor);
+        await desktop.Contact(1, -1, 800);
+        await desktop.Lift(800);
+        desktop.NoScrollOrButton();
+
+        await desktop.Contact(0, 12, 850);
+        await desktop.Down(850);
+        await desktop.Contact(0, -1, 900);
+        await desktop.Lift(900);
+        desktop.ExpectButton(InputConstants.ButtonLeft, pressed: true);
+        desktop.ExpectButton(InputConstants.ButtonLeft, pressed: false);
+        desktop.NoScrollOrButton();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Touchscreen_TwoFingerScrollStopsWhenThePairChanges(bool replaceInSameFrame)
+    {
+        using var desktop = new TouchDesktop(multitouch: true);
+        await desktop.Contact(0, 10, 100);
+        await desktop.Contact(1, 11, 100);
+        await desktop.Down(100);
+        await desktop.MoveContact(0, 100, 90, 150);
+        await desktop.MoveContact(1, 160, 90, 150);
+        await desktop.Sync(150);
+        desktop.ExpectAxis(axis: 0, delta: 30, time: 150);
+
+        if (replaceInSameFrame)
+        {
+            await desktop.Contact(1, -1, 200);
+        }
+        await desktop.Contact(2, 12, 200);
+        await desktop.Sync(200);
+        if (!replaceInSameFrame)
+        {
+            await desktop.Contact(1, -1, 250);
+            await desktop.Sync(250);
+        }
+        await desktop.MoveContact(0, 100, 40, 300);
+        await desktop.MoveContact(2, 220, 40, 300);
+        await desktop.Sync(300);
+        await desktop.Lift(700);
+        desktop.NoScrollOrButton();
+    }
+
+    [Fact]
+    public async Task Touchscreen_OverrunCancelsScrollAndIgnoresStaleSlots()
+    {
+        using var desktop = new TouchDesktop(multitouch: true);
+        await desktop.Contact(0, 10, 100);
+        await desktop.Contact(1, 11, 100);
+        await desktop.Down(100);
+        await desktop.MoveContact(0, 100, 90, 150);
+        await desktop.MoveContact(1, 160, 90, 150);
+        await desktop.Sync(150);
+        desktop.ExpectAxis(axis: 0, delta: 30, time: 150);
+
+        await desktop.Drop(200);
+        await desktop.Sync(200);
+        await desktop.MoveContact(0, 100, 40, 250);
+        await desktop.MoveContact(1, 160, 40, 250);
+        await desktop.Sync(250);
+        await desktop.Lift(300);
+        desktop.NoScrollOrButton();
     }
 
     [Fact]

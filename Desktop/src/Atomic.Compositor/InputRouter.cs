@@ -71,13 +71,18 @@ internal sealed partial class InputRouter
         _greeterKey = greeterKey;
         _greeterClick = greeterClick;
         _gestures = new TouchpadGestures(
-            move: (dx, dy, time) => MoveCursor(
-                dx == 0 ? 0 : ScaleTouchpadX(dx),
-                dy == 0 ? 0 : ScaleTouchpadY(dy),
-                time),
+            move: (dx, dy, time) =>
+            {
+                _scene.TouchscreenCursorHidden = false;
+                MoveCursor(dx == 0 ? 0 : ScaleTouchpadX(dx), dy == 0 ? 0 : ScaleTouchpadY(dy), time);
+            },
             scroll: SendTouchpadScroll,
             button: (code, pressed, time) =>
             {
+                if (pressed)
+                {
+                    _scene.TouchscreenCursorHidden = false;
+                }
                 HandleButton(code, pressed, time);
                 _scene.MarkDirty();
             },
@@ -390,7 +395,7 @@ internal sealed partial class InputRouter
     }
 
     /// <summary>Processes one evdev event (thread-safe; called by device readers).</summary>
-    internal void ProcessEvent(InputEvent e, bool touchpad = false)
+    internal void ProcessEvent(InputEvent e, bool touchpad = false, bool fromTouchscreen = false)
     {
         if (Suspended)
         {
@@ -402,6 +407,16 @@ internal sealed partial class InputRouter
             if (!_desktopActive || Suspended)
             {
                 return;
+            }
+
+            // A touchscreen click is also a pointer button for clients, but must not reveal the mouse cursor.
+            if (fromTouchscreen)
+            {
+                HideCursorForTouchscreen();
+            }
+            else if (IsMouseActivity(e))
+            {
+                _scene.TouchscreenCursorHidden = false;
             }
 
             // Only activity delivered to this desktop resets its idle timer.
@@ -478,11 +493,15 @@ internal sealed partial class InputRouter
         }
     }
 
+    private static bool IsMouseActivity(InputEvent e) => e is
+        { Type: InputConstants.EventKey, Code: >= InputConstants.ButtonLeft and <= InputConstants.ButtonBack, Value: InputConstants.KeyPressed }
+        or { Type: InputConstants.EventRelative, Value: not 0, Code: InputConstants.RelativeX or InputConstants.RelativeY
+            or InputConstants.RelativeWheel or InputConstants.RelativeHWheel };
+
     private static bool IsUserActivity(InputEvent e) => e.Type switch
     {
         InputConstants.EventKey => e.Code is < 0x100 or >= InputConstants.ButtonLeft and <= InputConstants.ButtonBack,
-        InputConstants.EventRelative => e.Value != 0 && e.Code is InputConstants.RelativeX or InputConstants.RelativeY
-            or InputConstants.RelativeWheel or InputConstants.RelativeHWheel,
+        InputConstants.EventRelative => IsMouseActivity(e),
         InputConstants.EventAbsolute => e.Code is InputConstants.AbsMtTrackingId or InputConstants.AbsMtPositionX or InputConstants.AbsMtPositionY,
         _ => false,
     };
@@ -591,6 +610,15 @@ internal sealed partial class InputRouter
         return dx * dx + dy * dy >= distance * distance;
     }
 
+    private void HideCursorForTouchscreen()
+    {
+        if (!_scene.TouchscreenCursorHidden)
+        {
+            _shake.Reset();
+            _scene.TouchscreenCursorHidden = true;
+        }
+    }
+
     internal void MoveTouchscreenPointer(double x, double y, uint time)
     {
         lock (_gate)
@@ -605,12 +633,54 @@ internal sealed partial class InputRouter
                 _scene.MarkDirty();
             }
 
+            HideCursorForTouchscreen();
             var (width, height) = _scene.OutputSize;
             var scale = _scene.OutputScalePercent;
             var targetX = (int)Math.Round(x * Math.Max(0, width - 1));
             var targetY = (int)Math.Round(y * Math.Max(0, height - 1));
             _moveRemainderX = _moveRemainderY = 0;
             MoveCursor((targetX - _cursorX) * scale, (targetY - _cursorY) * scale, time, trackShake: false);
+        }
+    }
+
+    internal void ScrollTouchscreen((double X, double Y) from, (double X, double Y) to, uint time)
+    {
+        lock (_gate)
+        {
+            if (!_desktopActive || Suspended || _greeterKey is not null || _shell?.Screenshot.IsSelecting == true)
+            {
+                return;
+            }
+
+            // Content follows the fingers. Quantise the two positions rather than the delta,
+            // so slow sub-pixel motion eventually produces a scroll without a stored remainder.
+            var (width, height) = _scene.OutputSize;
+            static int Axis(double from, double to, int size)
+            {
+                var extent = Math.Max(0, size - 1);
+                return (int)Math.Round(from * extent) - (int)Math.Round(to * extent);
+            }
+            var dx = Axis(from.X, to.X, width);
+            var dy = Axis(from.Y, to.Y, height);
+            if (dx == 0 && dy == 0)
+            {
+                return;
+            }
+
+            if (_screenPower?.MarkActivity() == ScreenPowerAction.Unblank)
+            {
+                _scene.MarkDirty();
+            }
+            HideCursorForTouchscreen();
+            FocusScrollTarget();
+            if (dy != 0)
+            {
+                SendAxis(axis: 0, dy, time);
+            }
+            if (dx != 0)
+            {
+                SendAxis(axis: 1, dx, time);
+            }
         }
     }
 
@@ -1857,17 +1927,13 @@ internal sealed partial class InputRouter
     /// </summary>
     private void SendTouchpadScroll(int dx, int dy, uint time)
     {
+        _scene.TouchscreenCursorHidden = false;
         if (_greeterKey is not null || _shell?.Screenshot.IsSelecting == true)
         {
             return;
         }
 
-        // Scrolling needs a focus too, and the cursor may never have moved
-        // (a first gesture can be a scroll): hit-test here like motion does.
-        var dialogProcess = _scene.DashboardDialogProcess;
-        var capture = dialogProcess == 0 ? _seat.CapturedPointer(_scene) : null;
-        var target = capture ?? PointerWindow(dialogProcess, out _);
-        _seat.SetPointerFocus(target, LocalX(target), LocalY(target));
+        FocusScrollTarget();
 
         if (dy != 0)
         {
@@ -1878,6 +1944,15 @@ internal sealed partial class InputRouter
         {
             SendAxis(axis: 1, ScaleScrollX(dx), time);
         }
+    }
+
+    private void FocusScrollTarget()
+    {
+        // As with pointer motion, use the current target, including any pointer capture.
+        var dialogProcess = _scene.DashboardDialogProcess;
+        var capture = dialogProcess == 0 ? _seat.CapturedPointer(_scene) : null;
+        var target = capture ?? PointerWindow(dialogProcess, out _);
+        _seat.SetPointerFocus(target, LocalX(target), LocalY(target));
     }
 
     private int LocalX(SurfaceHandler? target) => target is null ? 0 : target.LocalX(_cursorX);

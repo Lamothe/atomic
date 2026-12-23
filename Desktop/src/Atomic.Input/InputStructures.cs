@@ -53,4 +53,8 @@ public readonly record struct AbsoluteAxis(int Value, int Minimum, int Maximum)
     public double Normalise(int value) => Math.Clamp(((double)value - Minimum) / ((double)Maximum - Minimum), 0, 1);
 }
 
-public readonly record struct TouchscreenAxes(AbsoluteAxis X, AbsoluteAxis Y);
+public readonly record struct TouchscreenAxes(AbsoluteAxis X, AbsoluteAxis Y, TouchscreenSlots? Multitouch = null);
+
+/// <summary>Protocol B slot calibration and the kernel's last position for each slot.</summary>
+public sealed record TouchscreenSlots(AbsoluteAxis X, AbsoluteAxis Y, int Selected,
+    IReadOnlyList<(int X, int Y)> Positions);

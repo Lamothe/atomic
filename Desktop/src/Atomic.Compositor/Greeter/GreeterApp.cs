@@ -55,7 +55,8 @@ internal static class GreeterApp
 
         var defaultUser = GreeterUser.Default();
         var state = new GreeterState(defaultUser);
-        var screen = new GreeterScreen(state, GreeterWallpaper.LoadCurrent(), pointer: () => scene.Cursor);
+        var screen = new GreeterScreen(state, GreeterWallpaper.LoadCurrent(), pointer: () => scene.Cursor,
+            cursorVisible: () => !scene.TouchscreenCursorHidden);
         var screenPower = new ScreenPower();
         using var caretTimer = new Timer(_ =>
         {

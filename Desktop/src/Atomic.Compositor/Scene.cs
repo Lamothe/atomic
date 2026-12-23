@@ -973,6 +973,35 @@ public sealed class Scene
 
     private (int X, int Y) _cursor;
     private volatile bool _desktopActive = true;
+    private volatile bool _touchscreenCursorHidden;
+
+    /// <summary>Suppresses the cursor image without changing the pointer's position or focus.</summary>
+    internal bool TouchscreenCursorHidden
+    {
+        get => _touchscreenCursorHidden;
+        set
+        {
+            if (_touchscreenCursorHidden == value)
+            {
+                return;
+            }
+
+            // Hiding must erase the last image, including a magnified or client cursor,
+            // even when the new input lands at the same position as the old pointer.
+            var footprint = CursorFootprint(Magnified);
+            lock (_gate)
+            {
+                _touchscreenCursorHidden = value;
+                if (value)
+                {
+                    _magnifyUntil = 0;
+                }
+                _dirty = true;
+                _damage.Add(CursorDamage(_cursor, footprint));
+                Monitor.PulseAll(_gate);
+            }
+        }
+    }
 
     // A hover transition changes the whole highlight, outside the cursor footprint.
     private void DamageHoverChange(Rect previous, Rect current, int scale)
@@ -1505,6 +1534,11 @@ public sealed class Scene
             dragIcon.BlitAt(pixels, width, height, stride, cursorX * scale, cursorY * scale,
                 dragIcon.ContentWidth * scale, dragIcon.ContentHeight * scale, region);
         }
+        if (TouchscreenCursorHidden)
+        {
+            return; // The drag icon, unlike the mouse cursor, represents the object being moved.
+        }
+
         var cursor = Seat?.CurrentCursor() ?? default;
         var factor = Magnified ? MagnifyFactor : 1;
 

@@ -13,6 +13,9 @@ internal sealed partial class InputThread
         public TouchscreenPointer.Frame Origin { get; } = origin;
         public InputEvent Start { get; } = start;
         public bool Dragging { get; set; }
+        public bool Multitouch { get; set; }
+        public bool Scrolling { get; set; }
+        public (double X, double Y)? ScrollPoint { get; set; }
     }
 
     // Like the simulated pointer, the gesture belongs to the seat, not to each screen.
@@ -41,7 +44,6 @@ internal sealed partial class InputThread
 
             _activeRouter.MoveTouchscreenPointer(frame.X, frame.Y, input.TimeMs);
             _touchGesture = new TouchGesture(entry, frame, input);
-            return;
         }
 
         if (_touchGesture is not { } touch || touch.Device != entry)
@@ -50,6 +52,18 @@ internal sealed partial class InputThread
         }
 
         var lifted = frame.Pressed == false;
+        if (!touch.Dragging && (touch.Multitouch || frame.MultipleContacts))
+        {
+            if (lifted)
+            {
+                _touchGesture = null;
+                return;
+            }
+
+            RouteTouchscreenScroll(touch, frame, input.TimeMs);
+            return;
+        }
+
         if (!touch.Dragging)
         {
             var origin = touch.Origin;
@@ -89,6 +103,41 @@ internal sealed partial class InputThread
         }
     }
 
+    private void RouteTouchscreenScroll(TouchGesture touch, TouchscreenPointer.Frame frame, uint time)
+    {
+        if (!touch.Multitouch)
+        {
+            touch.Multitouch = true;
+            touch.ScrollPoint = frame.Centre;
+            return;
+        }
+
+        if (frame.ContactsChanged || frame.Centre is not { } to)
+        {
+            // Never resume with a different pair or turn the remaining finger into a click or drag.
+            touch.ScrollPoint = null;
+            return;
+        }
+
+        if (touch.ScrollPoint is not { } from)
+        {
+            return;
+        }
+
+        if (!touch.Scrolling)
+        {
+            if (!_activeRouter.TouchscreenMovedPast(from.X, from.Y, to.X, to.Y, TouchDragSlop))
+            {
+                return;
+            }
+            _activeRouter.MoveTouchscreenPointer(from.X, from.Y, time);
+            touch.Scrolling = true;
+        }
+
+        touch.ScrollPoint = to;
+        _activeRouter.ScrollTouchscreen(from, to, time);
+    }
+
     private void SendTouchClick(DeviceEntry entry, ushort button, InputEvent input)
     {
         try
@@ -106,7 +155,7 @@ internal sealed partial class InputThread
         var value = pressed ? InputConstants.KeyPressed : InputConstants.KeyReleased;
         if (AcceptDeviceKey(entry, button, value))
         {
-            ProcessEvent(input with { Type = InputConstants.EventKey, Code = button, Value = value });
+            ProcessEvent(input with { Type = InputConstants.EventKey, Code = button, Value = value }, fromTouchscreen: true);
         }
     }
 }

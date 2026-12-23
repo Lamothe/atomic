@@ -305,6 +305,67 @@ public sealed class CursorMagnifyTests : IDisposable
         Assert.Equal(0xFFFF0000u, Pixel(pixels, 256, 128, 128 - 30));
     }
 
+    [Fact]
+    public void Touchscreen_ErasesAStationaryCursorAndMouseClickRedrawsIt()
+    {
+        const int size = 256;
+        const int stride = size * 4;
+        var theme = Theme((24, 24, 24, 12, 12, 0xFFFF0000u), (72, 72, 72, 36, 36, 0xFF00FF00u));
+        var scene = new Scene { OutputSize = (size, size), Cursors = theme, Now = () => 0 };
+        var router = new InputRouter(scene, new SeatState(), () => { });
+        router.PlaceCursor(128, 128);
+        scene.MagnifyCursor();
+        var pixels = Render(scene, size, size);
+        Assert.Equal(0xFF00FF00u, Pixel(pixels, size, 158, 128));
+        var damage = new DamageRect[DamageTracker.Capacity];
+        scene.TakeDamage(size, size, damage);
+
+        router.MoveTouchscreenPointer(128d / (size - 1), 128d / (size - 1), 100);
+        Assert.Null(scene.UntilPointerShrinks);
+        RenderDamaged();
+        Assert.Equal(Background.ColourAt(128, size), Pixel(pixels, size, 158, 128));
+        Assert.Equal(Background.ColourAt(128, size), Pixel(pixels, size, 128, 128));
+
+        var gpuCursor = Array.Empty<byte>();
+        var gpuBounds = scene.PaintGpuPointer(new byte[pixels.Length], ref gpuCursor, size, size);
+        Assert.DoesNotContain(gpuCursor.Take(gpuBounds.W * gpuBounds.H * 4), channel => channel != 0);
+
+        router.ProcessEvent(new InputEvent(0, 150_000, InputConstants.EventKey, InputConstants.KeyA, InputConstants.KeyPressed));
+        Assert.True(scene.TouchscreenCursorHidden);
+
+        router.ProcessEvent(new InputEvent(0, 200_000, InputConstants.EventKey, InputConstants.ButtonLeft, InputConstants.KeyPressed));
+        Assert.Equal((128, 128), router.Cursor);
+        RenderDamaged();
+        Assert.Equal(0xFFFF0000u, Pixel(pixels, size, 128, 128));
+
+        void RenderDamaged()
+        {
+            var count = scene.TakeDamage(size, size, damage);
+            Assert.True(count > 0);
+            foreach (var region in damage.AsSpan(0, count))
+            {
+                scene.RenderRegion(pixels, size, size, stride, frame: 1, region);
+            }
+        }
+    }
+
+    [Fact]
+    public void Touchscreen_TouchpadMotionButNotIdleReportsRestoresTheCursor()
+    {
+        var scene = new Scene();
+        var router = new InputRouter(scene, new SeatState(), () => { });
+        router.MoveTouchscreenPointer(.5, .5, 100);
+        router.ProcessEvent(new InputEvent(0, 150_000, InputConstants.EventSyn, InputConstants.SynReport, 0));
+        router.ProcessEvent(new InputEvent(0, 150_000, InputConstants.EventRelative, InputConstants.RelativeX, 0));
+        Assert.True(scene.TouchscreenCursorHidden);
+
+        router.ProcessEvent(new InputEvent(0, 200_000, InputConstants.EventAbsolute, InputConstants.AbsMtTrackingId, 5), touchpad: true);
+        router.ProcessEvent(new InputEvent(0, 200_000, InputConstants.EventAbsolute, InputConstants.AbsMtPositionX, 100), touchpad: true);
+        Assert.True(scene.TouchscreenCursorHidden);
+        router.ProcessEvent(new InputEvent(0, 210_000, InputConstants.EventAbsolute, InputConstants.AbsMtPositionX, 140), touchpad: true);
+        Assert.False(scene.TouchscreenCursorHidden);
+    }
+
     // --- The idle wake ----------------------------------------------------
 
     [Fact]

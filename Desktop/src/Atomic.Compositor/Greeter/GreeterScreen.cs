@@ -35,16 +35,18 @@ internal sealed class GreeterScreen : ISceneOverlay
     private readonly IconImage? _wallpaper;
     private readonly Func<long> _milliseconds;
     private readonly Func<(int X, int Y)>? _pointer;
+    private readonly Func<bool>? _cursorVisible;
     private long _caretEpoch;
     private (int Width, int Height, int Scale) _backdropSize;
     private uint[]? _backdrop;
 
     internal GreeterScreen(GreeterState state, IconImage? wallpaper = null, Func<long>? milliseconds = null,
-        Func<(int X, int Y)>? pointer = null)
+        Func<(int X, int Y)>? pointer = null, Func<bool>? cursorVisible = null)
     {
         _state = state;
         _wallpaper = wallpaper;
         _pointer = pointer;
+        _cursorVisible = cursorVisible;
         _milliseconds = milliseconds ?? (() => Environment.TickCount64);
         RestartCaretBlink();
     }
@@ -168,7 +170,7 @@ internal sealed class GreeterScreen : ISceneOverlay
             : snapshot.Mode == GreeterMode.Pin ? "Use password (F2)" : "Use PIN (F2)";
         Button(pixels, layout.ModeSwitch, modeLabel, 0x1EFFFFFF, 0x40FFFFFF);
 
-        if (pointer is { } cursor)
+        if (pointer is { } cursor && _cursorVisible?.Invoke() != false)
         {
             CursorSprite.Draw(pixels, width, height, stride, cursor.X * scale, cursor.Y * scale, scale);
         }

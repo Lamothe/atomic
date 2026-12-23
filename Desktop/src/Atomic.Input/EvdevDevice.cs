@@ -105,6 +105,22 @@ public sealed class EvdevDevice : IInputDevice
             ? new AbsoluteAxis(info[0], info[1], info[2]) : null;
     }
 
+    internal unsafe bool TryReadMultitouchSlotValues(ushort code, Span<int> values)
+    {
+        Span<int> data = stackalloc int[values.Length + 1];
+        data[0] = code;
+        fixed (int* pointer = data)
+        {
+            var request = InputConstants.Read('E', 0x0a, (uint)data.Length * sizeof(int)); // EVIOCGMTSLOTS
+            if (Libc.ioctl(_fd, request, (nint)pointer) < 0)
+            {
+                return false;
+            }
+        }
+        data[1..].CopyTo(values);
+        return true;
+    }
+
     /// <summary>Takes the device exclusively (EVIOCGRAB 1): no other client sees it.</summary>
     public void Grab() => SetGrab(true);
 

@@ -91,11 +91,11 @@ internal sealed partial class InputThread : IDisposable
     internal InputRouter Router => _activeRouter;
     internal InputRouter PrimaryRouter => _primaryRouter;
 
-    internal void ProcessEvent(InputEvent e, bool touchpad = false)
+    internal void ProcessEvent(InputEvent e, bool touchpad = false, bool fromTouchscreen = false)
     {
         if (_secondaryRouter is not { } secondary)
         {
-            _primaryRouter.ProcessEvent(e, touchpad);
+            _primaryRouter.ProcessEvent(e, touchpad, fromTouchscreen);
             return;
         }
 
@@ -133,7 +133,7 @@ internal sealed partial class InputThread : IDisposable
                         }
                         else
                         {
-                            _activeRouter.ProcessEvent(e, touchpad);
+                            _activeRouter.ProcessEvent(e, touchpad, fromTouchscreen);
                         }
                     }
                     return;
@@ -157,7 +157,7 @@ internal sealed partial class InputThread : IDisposable
                 }
             }
 
-            _activeRouter.ProcessEvent(e, touchpad);
+            _activeRouter.ProcessEvent(e, touchpad, fromTouchscreen);
         }
     }
 
