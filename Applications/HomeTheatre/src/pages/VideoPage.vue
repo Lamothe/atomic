@@ -1381,7 +1381,7 @@ function onPlayerKeydown(e: KeyboardEvent) {
   if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
   e.preventDefault();
   e.stopPropagation();
-  // Keyboard focus draws a ring and keeps Chromium's controls and cursor visible.
+  // Drop keyboard focus so Chromium's controls and cursor can hide after seeking.
   if (document.activeElement === video) video.blur();
   video.currentTime += e.key === "ArrowRight" ? 5 : -5;
 }
@@ -1920,6 +1920,11 @@ onBeforeUnmount(() => {
   max-height: 100%;
   object-fit: contain;
   background: #000;
+}
+
+/* Restored keyboard focus must not draw a ring around the video frame. */
+.video:focus-visible {
+  outline: none;
 }
 
 .video::-webkit-media-controls-fullscreen-button {
