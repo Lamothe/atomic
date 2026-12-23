@@ -13,3 +13,11 @@ menu and Super+Left/Right.
 
 On other Linux desktops, the Electron title-bar overlay defaults to Browser’s
 dark palette (`#121212` background, `#ededed` symbols).
+
+## GTK apps
+
+`GtkWindowChrome.DecorationLayout` selects the window buttons on ATOMIC; it
+leaves styling to the app. When setting a custom background for a libadwaita
+`Adw.ToolbarView`, style its `toolbarview > .top-bar` node rather than just the
+`headerbar`. The top-bar container also paints the spacing around the header
+and any tabs or search controls.

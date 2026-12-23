@@ -25,8 +25,9 @@ internal sealed class TerminalApplication
             Shortcuts.Install(GtkApp);
             using var style = Gtk.CssProvider.New();
             style.LoadFromString("""
-                .terminal-window headerbar { background: #2e2e32; color: #fff; }
-                .terminal-window.atomic-chrome headerbar { background: #121212; color: #ededed; }
+                /* Paint the spacing around the header, tabs and search bar too. */
+                .terminal-window toolbarview > .top-bar { background: #2e2e32; color: #fff; }
+                .terminal-window.atomic-chrome toolbarview > .top-bar { background: #121212; color: #ededed; }
                 .terminal-window vte-terminal { padding: 6px 8px; }
                 .terminal-bell { background: alpha(white, 0.16); }
                 .terminal-search { padding: 5px 8px; }
