@@ -23,7 +23,7 @@ install -m 644 "$app/"{release_status.py,workflow.py,targets.tsv} "$dst/"
 install -Dm644 "$app/desktop/atomic-updater.png" "$dst/desktop/atomic-updater.png"
 install -m 755 "$recipe" "$dst/build-suite.sh"
 install -m 755 "$app/stage.sh" "$dst/stage.sh"
-cat > "$tree/release/bin/local.atomic.Updater" <<'LAUNCH'
+cat > "$tree/release/bin/atomic-updater" <<'LAUNCH'
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -36,18 +36,18 @@ if (( $# )); then
 fi
 exec "$assets/ui/Atomic.Updater" "$assets"
 LAUNCH
-chmod 755 "$tree/release/bin/local.atomic.Updater"
-cat > "$tree/system/applications/local.atomic.Updater.desktop" <<'ENTRY'
+chmod 755 "$tree/release/bin/atomic-updater"
+cat > "$tree/system/applications/atomic-updater.desktop" <<'ENTRY'
 [Desktop Entry]
 Type=Application
 Name=ATOMIC Updater
 Comment=Update Fedora packages and the ATOMIC suite
-Exec=/usr/local/lib/atomic-suite/current/bin/local.atomic.Updater %u
-TryExec=/usr/local/lib/atomic-suite/current/bin/local.atomic.Updater
+Exec=/usr/local/lib/atomic-suite/current/bin/atomic-updater %u
+TryExec=/usr/local/lib/atomic-suite/current/bin/atomic-updater
 Icon=/usr/local/lib/atomic-suite/current/Applications/Updater/desktop/atomic-updater.png
 Terminal=false
 StartupNotify=true
 StartupWMClass=local.atomic.Updater
 Categories=System;
 ENTRY
-desktop-file-validate "$tree/system/applications/local.atomic.Updater.desktop"
+desktop-file-validate "$tree/system/applications/atomic-updater.desktop"

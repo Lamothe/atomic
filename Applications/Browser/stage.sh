@@ -16,12 +16,14 @@ cp -a "$source/"{package.json,launch-atomic,src,resources,node_modules} "$browse
 mkdir -p "$browser/sdk/Atomic.Desktop/bin/Release"
 cp -a "$source/sdk/Atomic.Desktop/bin/Release/net10.0" "$browser/sdk/Atomic.Desktop/bin/Release/"
 
-cat > "$release/bin/local.atomic.Browser" <<'LAUNCH'
+cat > "$release/bin/atomic-browser" <<'LAUNCH'
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-flags=(--class=local.atomic.Browser)
+flags=(--class=atomic-browser)
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then flags+=(--ozone-platform=wayland); fi
 exec "$root/Applications/Browser/launch-atomic" "${flags[@]}" "$@"
 LAUNCH
-chmod 755 "$release/bin/local.atomic.Browser"
+chmod 755 "$release/bin/atomic-browser"
+# Older login wrappers still look up this launcher.
+ln -s atomic-browser "$release/bin/local.atomic.Browser"

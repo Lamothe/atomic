@@ -79,7 +79,8 @@ internal sealed class StartupApps(string path)
     {
         try
         {
-            return File.ReadLines(path).ToHashSet(StringComparer.Ordinal);
+            var searchDirs = DesktopLocator.DefaultSearchDirs();
+            return File.ReadLines(path).Select(id => DesktopLocator.PreferCurrentId(id, searchDirs)).ToHashSet(StringComparer.Ordinal);
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {

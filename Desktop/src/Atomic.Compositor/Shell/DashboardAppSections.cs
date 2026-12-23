@@ -37,7 +37,12 @@ internal static class DashboardAppSections
         {
             throw new InvalidDataException("Invalid app section configuration.");
         }
-        return sections;
+        var searchDirs = DesktopLocator.DefaultSearchDirs();
+        ids.Clear();
+        return [.. sections.Select(section => section with
+        {
+            AppIds = [.. section.AppIds.Select(id => DesktopLocator.PreferCurrentId(id, searchDirs)).Where(ids.Add)]
+        })];
     }
 
     internal static void Save(string path, DashboardAppSection[] sections)

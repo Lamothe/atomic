@@ -18,7 +18,7 @@ APP_SOURCES = {
     "netflix": ("Applications/Netflix/",),
     "browser": ("Applications/Browser/", "Applications/Shared/WindowChrome/controls.cjs",
                 "Applications/Shared/WindowChrome/window.css"),
-    "downloader": ("Applications/Swarm/",),
+    "downloader": ("Applications/Downloader/",),
     "studio": ("Applications/AudioStudio/",),
     "piano": ("Applications/Piano/", "Applications/Shared/WindowChrome/GtkWindowChrome.cs"),
     "videos": ("Applications/HomeTheatre/",),

@@ -10,7 +10,7 @@ Install the .NET 10 SDK, GTK 4, libadwaita and GVfs. On Fedora, install `gvfs-sm
 dotnet run --project Applications/Files/src/Atomic.Files -- /path/to/folder
 ```
 
-Run `Applications/Files/stage.sh /path/to/stage` to publish Files and stage its launcher independently of the rest of the suite. The staged executable is `release/bin/local.atomic.Files`.
+Run `Applications/Files/stage.sh /path/to/stage` to publish Files and stage its launcher independently of the rest of the suite. The staged executable is `release/bin/atomic-files`.
 
 ## Browse and connect
 

@@ -40,6 +40,7 @@ internal sealed record DashboardApp(string Id, string Name, string Icon, string?
                 {
                     var id = Path.GetFileName(path);
                     if (PinnedConfiguration.IsValidDesktopId(id) && seen.Add(id) &&
+                        DesktopLocator.PreferCurrentId(id, searchDirs) == id &&
                         DesktopEntry.ParseFile(path) is { IsHidden: false } entry &&
                         DesktopEntry.ParseExec(entry.Exec) is { Length: > 0 })
                     {

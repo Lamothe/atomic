@@ -18,6 +18,6 @@ dotnet test Applications/Terminal/tests/Atomic.Terminal.Tests
 scripts/build-suite.sh /path/to/stage terminal
 ```
 
-Run `Applications/Terminal/tests/smoke.sh /path/to/stage/release/bin/local.atomic.Terminal` for a PTY and launcher smoke test with `xvfb-run` and `dbus-run-session`.
+Run `Applications/Terminal/tests/smoke.sh /path/to/stage/release/bin/atomic-terminal` for a PTY and launcher smoke test with `xvfb-run` and `dbus-run-session`.
 
-The staged launcher is `release/bin/local.atomic.Terminal`. Use `--working-directory DIR` to start in a particular folder, `--tab` to open in the active window, or `-- COMMAND ARGUMENTS` to run a command directly instead of starting your shell.
+The staged launcher is `release/bin/atomic-terminal`. Use `--working-directory DIR` to start in a particular folder, `--tab` to open in the active window, or `-- COMMAND ARGUMENTS` to run a command directly instead of starting your shell.

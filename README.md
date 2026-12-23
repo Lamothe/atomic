@@ -26,6 +26,8 @@ ATOMIC starts the Fedora `lxqt-policykit` agent at login so desktop apps can ask
 Open **ATOMIC Updater** to build and publish updates for individual ATOMIC apps or the full suite. See [ATOMIC Updater](Applications/Updater/README.md) for setup on an existing installation.
 
 ## Projects
+Suite launchers and desktop-entry IDs use `atomic-<app>` (for example, `atomic-downloader` and `atomic-downloader.desktop`). Keep previous IDs only in compatibility or migration code.
+
 
 | Project | Source | Purpose |
 | --- | --- | --- |
@@ -36,7 +38,7 @@ Open **ATOMIC Updater** to build and publish updates for individual ATOMIC apps 
 | [ATOMIC Terminal](Applications/Terminal/README.md) | `Applications/Terminal/` | Native terminal with tabs and fixed Ptyxis-style defaults |
 | [ATOMIC Browser](Applications/Browser/README.md) | `Applications/Browser/` | Chromium browser with built-in tracking protection, site customisations, and local AI browsing |
 | [ATOMIC Netflix](Applications/Netflix/README.md) | `Applications/Netflix/` | Dedicated Netflix viewer with its own Widevine runtime and sign-in profile |
-| [ATOMIC Downloader](Applications/Swarm/README.md) | `Applications/Swarm/` | BitTorrent downloads and transfers |
+| [ATOMIC Downloader](Applications/Downloader/README.md) | `Applications/Downloader/` | BitTorrent downloads and transfers |
 | [ATOMIC Studio](Applications/AudioStudio/README.md) | `Applications/AudioStudio/` | Audio recording and editing |
 | [ATOMIC Piano](Applications/Piano/README.md) | `Applications/Piano/` | Self-paced piano note practice with live microphone feedback |
 | [ATOMIC Videos](Applications/HomeTheatre/README.md) | `Applications/HomeTheatre/` | Movie and TV playback |

@@ -12,10 +12,10 @@ install -m 644 "$app/"{main.cjs,navigation.cjs,runtime.sh} "$dst/"
 install -m 644 "$app/desktop/atomic-netflix.png" "$dst/desktop/"
 cp -a -- "$runtime" "$dst/runtime"
 
-cat > "$release/bin/local.atomic.Netflix" <<'LAUNCH'
+cat > "$release/bin/atomic-netflix" <<'LAUNCH'
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/Netflix/launch-atomic"
 LAUNCH
-chmod 755 "$release/bin/local.atomic.Netflix"
+chmod 755 "$release/bin/atomic-netflix"

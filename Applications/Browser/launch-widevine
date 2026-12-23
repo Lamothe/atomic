@@ -13,6 +13,6 @@ if [[ ! -x "$ELECTRON_OVERRIDE_DIST_PATH/electron" ]]; then
 fi
 
 export ATOMIC_PROFILE="${XDG_CONFIG_HOME:-$HOME/.config}/ATOMIC Browser (Widevine test)"
-flags=(--atomic-experimental-widevine --class=local.atomic.Browser.WidevineTest)
+flags=(--atomic-experimental-widevine --class=atomic-browser-widevine-test)
 if [[ -n ${WAYLAND_DISPLAY:-} ]]; then flags+=(--ozone-platform=wayland); fi
 exec "$project/launch-atomic" "${flags[@]}" "$@"

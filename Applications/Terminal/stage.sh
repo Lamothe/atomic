@@ -4,7 +4,7 @@ set -euo pipefail
 app="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 tree="${1:?Pass the staging tree path.}"
 release="$tree/release"
-id=local.atomic.Terminal
+id=atomic-terminal
 destination="$release/Applications/Terminal"
 install_root=/usr/local/lib/atomic-suite/current
 
@@ -31,7 +31,7 @@ TryExec=$install_root/bin/$id
 Icon=$install_root/Applications/Terminal/atomic-terminal.svg
 Terminal=false
 StartupNotify=true
-StartupWMClass=$id
+StartupWMClass=local.atomic.Terminal
 Categories=System;TerminalEmulator;
 Keywords=terminal;shell;console;command line;
 X-ExecArg=--

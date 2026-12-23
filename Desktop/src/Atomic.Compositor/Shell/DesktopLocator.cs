@@ -46,6 +46,30 @@ internal static class DesktopLocator
         return roots;
     }
 
+    // Previously published IDs can appear in saved pins, startup apps and menu sections.
+    internal static string PreferCurrentId(string id, IReadOnlyList<string> searchDirs)
+    {
+        var current = id switch
+        {
+            "local.atomic.Files.desktop" => "atomic-files.desktop",
+            "local.atomic.Terminal.desktop" => "atomic-terminal.desktop",
+            "local.atomic.Browser.desktop" => "atomic-browser.desktop",
+            "local.atomic.Netflix.desktop" => "atomic-netflix.desktop",
+            "swarm.desktop" => "atomic-downloader.desktop",
+            "audio-studio.desktop" => "atomic-studio.desktop",
+            "local.atomic.Piano.desktop" => "atomic-piano.desktop",
+            "home-theatre.desktop" => "atomic-videos.desktop",
+            "comfyui-launcher.desktop" => "atomic-comfyui-launcher.desktop",
+            "smart-home.desktop" => "atomic-home.desktop",
+            "katana.desktop" => "atomic-katana.desktop",
+            "local.atomic.Updater.desktop" => "atomic-updater.desktop",
+            _ => null
+        };
+        return current is not null && FindDesktopFile([current], searchDirs) is { } path &&
+            DesktopEntry.ParseFile(path) is { IsHidden: false } entry && DesktopEntry.ParseExec(entry.Exec) is { Length: > 0 }
+            ? current : id;
+    }
+
     /// <summary>
     /// Finds the first existing desktop file: directories in priority order,
     /// with candidate ids breaking ties within each directory.

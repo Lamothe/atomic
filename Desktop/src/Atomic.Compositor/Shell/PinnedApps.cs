@@ -11,8 +11,8 @@ internal static class PinnedApps
     [
         ("Google Chrome", ["google-chrome.desktop", "google-chrome-stable.desktop", "com.google.Chrome.desktop"], []),
         ("Firefox", ["org.mozilla.firefox.desktop", "firefox.desktop"], []),
-        ("Terminal", ["local.atomic.Terminal.desktop", "org.gnome.Ptyxis.desktop", "org.gnome.Console.desktop", "gnome-terminal.desktop", "org.gnome.Terminal.desktop"], []),
-        ("Files", ["local.atomic.Files.desktop", "org.gnome.Nautilus.desktop", "nautilus.desktop"], []),
+        ("Terminal", ["atomic-terminal.desktop", "local.atomic.Terminal.desktop", "org.gnome.Ptyxis.desktop", "org.gnome.Console.desktop", "gnome-terminal.desktop", "org.gnome.Terminal.desktop"], []),
+        ("Files", ["atomic-files.desktop", "local.atomic.Files.desktop", "org.gnome.Nautilus.desktop", "nautilus.desktop"], []),
         ("Visual Studio Code", ["com.visualstudio.code.desktop", "com.microsoft.VSCode.desktop", "code.desktop", "code-oss.desktop"], []),
         ("Resources", ["net.nokyan.Resources.desktop", "org.gnome.World.Resources.desktop", "resources.desktop"], []),
         ("ChatGPT", ["chatgpt.desktop"], ["--ozone-platform=wayland"]),
@@ -43,7 +43,7 @@ internal static class PinnedApps
     internal static string? DesktopIdForWindow(string appId, IReadOnlyList<string> searchDirs)
     {
         var id = PinnedMatch.WindowId(appId);
-        var desktopId = id + ".desktop";
+        var desktopId = DesktopLocator.PreferCurrentId(id + ".desktop", searchDirs);
         if (!PinnedConfiguration.IsValidDesktopId(desktopId))
         {
             return null;
@@ -68,6 +68,7 @@ internal static class PinnedApps
                 {
                     var candidate = Path.GetFileName(path);
                     if (!PinnedConfiguration.IsValidDesktopId(candidate) || !ids.Add(candidate) ||
+                        DesktopLocator.PreferCurrentId(candidate, searchDirs) != candidate ||
                         DesktopEntry.ParseFile(path) is not { } entry || !CanLaunch(entry))
                     {
                         continue;
@@ -103,7 +104,8 @@ internal static class PinnedApps
         foreach (var desktopIds in groups)
         {
             var fallbackName = Table.FirstOrDefault(entry => entry.DesktopIds.SequenceEqual(desktopIds)).Name ?? desktopIds[0];
-            var path = DesktopLocator.FindDesktopFile(desktopIds, searchDirs);
+            var currentIds = desktopIds.Select(id => DesktopLocator.PreferCurrentId(id, searchDirs)).Distinct().ToArray();
+            var path = DesktopLocator.FindDesktopFile(currentIds, searchDirs);
             if (path is null)
             {
                 Console.WriteLine($"pinned: {fallbackName}: no desktop file among [{string.Join(", ", desktopIds)}]; skipped");
@@ -176,8 +178,8 @@ internal static class PinnedApps
                 isChrome ? argv => ChromeProfile.Prepare(argv, display, secondary) : desktopId switch
                 {
                     // Keep the shared GVfs mounts and open the window on this display.
-                    "local.atomic.Files.desktop" when secondary => argv => ["env", "ATOMIC_FILES_NEW_INSTANCE=1", .. argv],
-                    "local.atomic.Terminal.desktop" when secondary => argv => ["env", "ATOMIC_TERMINAL_NEW_INSTANCE=1", .. argv],
+                    "atomic-files.desktop" or "local.atomic.Files.desktop" when secondary => argv => ["env", "ATOMIC_FILES_NEW_INSTANCE=1", .. argv],
+                    "atomic-terminal.desktop" or "local.atomic.Terminal.desktop" when secondary => argv => ["env", "ATOMIC_TERMINAL_NEW_INSTANCE=1", .. argv],
                     // The shared bus activates file handlers on the primary
                     // desktop. Keep secondary Files windows on their own display.
                     "org.gnome.Nautilus.desktop" or "nautilus.desktop" when secondary => PreparePrivateBus,

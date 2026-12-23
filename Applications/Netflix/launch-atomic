@@ -10,6 +10,6 @@ else
     exit 1
   fi
 fi
-flags=(--class=local.atomic.Netflix)
+flags=(--class=atomic-netflix)
 if [[ -n ${WAYLAND_DISPLAY:-} ]]; then flags+=(--ozone-platform=wayland); fi
 exec "$runtime/electron" "${flags[@]}" "$project/main.cjs"

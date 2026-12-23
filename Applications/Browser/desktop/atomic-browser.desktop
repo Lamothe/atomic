@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ATOMIC Browser
+Exec=atomic-web-browser %U
+TryExec=atomic-web-browser
+Icon=/usr/local/lib/atomic-suite/current/Applications/Browser/resources/atomic-launcher.png
+Terminal=false
+StartupWMClass=atomic-browser
+MimeType=x-scheme-handler/http;x-scheme-handler/https;

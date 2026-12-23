@@ -3,7 +3,7 @@
 # default takes precedence over generic defaults changed by other desktops.
 set -euo pipefail
 
-browser=local.atomic.Browser
+browser=atomic-browser
 app="$browser.desktop"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 config="${XDG_CONFIG_HOME:-$HOME/.config}"

@@ -1,9 +1,10 @@
 const { Menu, WebContentsView, dialog, shell } = require('electron');
-const { execFile } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
-const { existsSync } = require('node:fs');
+const { homedir } = require('node:os');
+const { accessSync, constants, existsSync } = require('node:fs');
 const { addressTarget, siteKey, webUrl } = require('./urls.cjs');
 const { Bookmarks } = require('./bookmarks.cjs');
 const { runPasswordFill } = require('./password-fill.cjs');
@@ -314,12 +315,19 @@ class Browser {
 
   openMagnet(link) {
     if (process.platform === 'linux') {
-      // Launch the suite's desktop entry by ID. xdg-open can fall back to a web browser
-      // when it cannot parse the quoted Exec path in a per-user installation.
-      execFile('gtk-launch', ['swarm.desktop', link], error => {
-        if (error && !this.closed) dialog.showErrorBox('Could not open ATOMIC Downloader',
-          'Check that ATOMIC Downloader is installed and appears in your application menu.');
+      const data = process.env.XDG_DATA_HOME || path.join(homedir(), '.local', 'share');
+      const launcher = [path.join(data, 'atomic/updater/current/downloader/bin/atomic-downloader'),
+        '/usr/local/lib/atomic-suite/current/bin/atomic-downloader'].find(file => {
+        try { accessSync(file, constants.X_OK); return true; } catch { return false; }
       });
+      const failed = () => {
+        if (!this.closed) dialog.showErrorBox('Could not open ATOMIC Downloader',
+          'Check that ATOMIC Downloader is installed and appears in your application menu.');
+      };
+      if (!launcher) return failed();
+      const downloader = spawn(launcher, [link], { detached: true, stdio: 'ignore' });
+      downloader.on('error', failed);
+      downloader.unref();
     } else {
       void shell.openExternal(link).catch(() => {
         if (!this.closed) dialog.showErrorBox('Could not open magnet link',

@@ -1129,7 +1129,9 @@ internal sealed class FileWindow
         var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         if (!Path.IsPathFullyQualified(dataHome ?? ""))
             dataHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share");
-        return GLib.Functions.FindProgramInPath(Path.Combine(dataHome!, "atomic/updater/current/terminal/bin/local.atomic.Terminal")) ??
+        return GLib.Functions.FindProgramInPath(Path.Combine(dataHome!, "atomic/updater/current/terminal/bin/atomic-terminal")) ??
+            GLib.Functions.FindProgramInPath("/usr/local/lib/atomic-suite/current/bin/atomic-terminal") ??
+            GLib.Functions.FindProgramInPath(Path.Combine(dataHome!, "atomic/updater/current/terminal/bin/local.atomic.Terminal")) ??
             GLib.Functions.FindProgramInPath("/usr/local/lib/atomic-suite/current/bin/local.atomic.Terminal") ??
             GLib.Functions.FindProgramInPath("ptyxis") ?? GLib.Functions.FindProgramInPath("kgx") ??
             GLib.Functions.FindProgramInPath("gnome-terminal");
@@ -1143,7 +1145,7 @@ internal sealed class FileWindow
         try
         {
             var start = new ProcessStartInfo(consoleProgram) { WorkingDirectory = location, UseShellExecute = false };
-            if (Path.GetFileName(consoleProgram) is "local.atomic.Terminal" or "ptyxis")
+            if (Path.GetFileName(consoleProgram) is "atomic-terminal" or "local.atomic.Terminal" or "ptyxis")
                 start.ArgumentList.Add("--new-window");
             start.ArgumentList.Add($"--working-directory={location}");
             using var console = Process.Start(start);

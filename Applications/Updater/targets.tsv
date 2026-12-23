@@ -1,15 +1,15 @@
 desktop	ATOMIC Desktop	-
-files	ATOMIC Files	local.atomic.Files
-terminal	ATOMIC Terminal	local.atomic.Terminal
-browser	ATOMIC Browser	local.atomic.Browser
-netflix	ATOMIC Netflix	local.atomic.Netflix
-downloader	ATOMIC Downloader	swarm
-studio	ATOMIC Studio	audio-studio
-piano	ATOMIC Piano	local.atomic.Piano
-videos	ATOMIC Videos	home-theatre
+files	ATOMIC Files	atomic-files
+terminal	ATOMIC Terminal	atomic-terminal
+browser	ATOMIC Browser	atomic-browser
+netflix	ATOMIC Netflix	atomic-netflix
+downloader	ATOMIC Downloader	atomic-downloader
+studio	ATOMIC Studio	atomic-studio
+piano	ATOMIC Piano	atomic-piano
+videos	ATOMIC Videos	atomic-videos
 slicer	ATOMIC Slicer	atomic-slicer
 viewer	ATOMIC 3D Viewer	atomic-3d-viewer
-comfyui	ATOMIC ComfyUI Launcher	comfyui-launcher
-home	ATOMIC Home	smart-home
-katana	ATOMIC Katana	katana
-updater	ATOMIC Updater	local.atomic.Updater
+comfyui	ATOMIC ComfyUI Launcher	atomic-comfyui-launcher
+home	ATOMIC Home	atomic-home
+katana	ATOMIC Katana	atomic-katana
+updater	ATOMIC Updater	atomic-updater

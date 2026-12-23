@@ -17,7 +17,7 @@ const profile = profileDirectory();
 mkdirSync(profile, { recursive: true, mode: 0o700 });
 app.setName('ATOMIC Browser');
 if (process.platform === 'linux') {
-  app.setDesktopName('local.atomic.Browser.desktop');
+  app.setDesktopName('atomic-browser.desktop');
   const desktops = (process.env.XDG_CURRENT_DESKTOP || '').toUpperCase().split(':');
   // Chromium does not recognize ATOMIC, even though the session provides Secret Service.
   if (desktops.includes('ATOMIC') && !app.commandLine.hasSwitch('password-store')) {

@@ -22,4 +22,4 @@ dotnet run --project Applications/Piano/src/Atomic.Piano
 dotnet test Applications/Piano/tests/Atomic.Piano.Tests
 ```
 
-To stage just Piano, run `scripts/build-suite.sh /path/to/stage piano`. The launcher is `release/bin/local.atomic.Piano` in the staging tree. The full installer and ATOMIC Updater register **ATOMIC Piano** in the application menu.
+To stage just Piano, run `scripts/build-suite.sh /path/to/stage piano`. The launcher is `release/bin/atomic-piano` in the staging tree. The full installer and ATOMIC Updater register **ATOMIC Piano** in the application menu.

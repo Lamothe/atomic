@@ -88,7 +88,7 @@ ENTRY
         printf 'MimeType=%s\n' "$mime" >> "$system/applications/$id.desktop"
     fi
     case "$id" in
-        smart-home)
+        atomic-home)
             sed -i '/^StartupWMClass=/a Actions=Quit;' "$system/applications/$id.desktop"
             cat >> "$system/applications/$id.desktop" <<ENTRY
 
@@ -97,7 +97,7 @@ Name=Quit
 Exec=$install_root/bin/$id --quit
 ENTRY
             ;;
-        comfyui-launcher)
+        atomic-comfyui-launcher)
             sed -i '/^StartupWMClass=/a Actions=LaunchWithoutUpdate;' "$system/applications/$id.desktop"
             cat >> "$system/applications/$id.desktop" <<ENTRY
 
@@ -159,7 +159,7 @@ LAUNCH
     printf 'exec "$root/electron/electron" "${flags[@]}" "$root/Applications/%s" "$@"\n' "$app" >> "$release/bin/$id"
     chmod 755 "$release/bin/$id"
 
-    if [[ "$id" == swarm ]]; then
+    if [[ "$id" == atomic-downloader ]]; then
         register_launcher "$id" "$label" "$app/$icon" '%U' 'application/x-bittorrent;x-scheme-handler/magnet;' "$window_class"
     else
         register_launcher "$id" "$label" "$app/$icon" '' '' "$window_class"
@@ -186,7 +186,7 @@ LAUNCH
 
 build_piano() {
     printf '\nBuilding ATOMIC Piano\n'
-    local dst="$release/Applications/Piano" id=local.atomic.Piano
+    local dst="$release/Applications/Piano" id=atomic-piano
     dotnet publish "$applications/Piano/src/Atomic.Piano/Atomic.Piano.csproj" \
         -c Release --self-contained -o "$dst" --nologo -m:1
     test -x "$dst/Atomic.Piano"
@@ -198,7 +198,7 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/Piano/Atomic.Piano" "$@"
 LAUNCH
     chmod 755 "$release/bin/$id"
-    register_launcher "$id" 'ATOMIC Piano' Piano/atomic-piano.svg
+    register_launcher "$id" 'ATOMIC Piano' Piano/atomic-piano.svg '' '' local.atomic.Piano
 }
 
 build_comfyui() {
@@ -206,14 +206,14 @@ build_comfyui() {
     mkdir -p "$release/Applications/ComfyUILauncher"
     install -m 755 "$applications/ComfyUILauncher/launch.sh" "$release/Applications/ComfyUILauncher/"
     install -m 644 "$applications/ComfyUILauncher/comfyui.png" "$release/Applications/ComfyUILauncher/"
-    cat > "$release/bin/comfyui-launcher" <<'LAUNCH'
+    cat > "$release/bin/atomic-comfyui-launcher" <<'LAUNCH'
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/ComfyUILauncher/launch.sh" "$@"
 LAUNCH
-    chmod 755 "$release/bin/comfyui-launcher"
-    register_launcher comfyui-launcher 'ATOMIC ComfyUI Launcher' ComfyUILauncher/comfyui.png
+    chmod 755 "$release/bin/atomic-comfyui-launcher"
+    register_launcher atomic-comfyui-launcher 'ATOMIC ComfyUI Launcher' ComfyUILauncher/comfyui.png
 }
 
 for target in "${targets[@]}"; do
@@ -223,17 +223,17 @@ for target in "${targets[@]}"; do
             build_electron_app Slicer atomic-slicer desktop/atomic-slicer.png
             "$repo/scripts/install-slicer-profile.sh" "$release/Applications/Slicer/cura"
             ;;
-        studio) build_electron_app AudioStudio audio-studio desktop/audio-studio.png AudioStudio.Backend ;;
+        studio) build_electron_app AudioStudio atomic-studio desktop/audio-studio.png AudioStudio.Backend ;;
         piano) build_piano ;;
-        videos) build_electron_app HomeTheatre home-theatre desktop/home-theatre.png HomeTheatre.Backend ;;
-        downloader) build_electron_app Swarm swarm desktop/swarm.png Swarm.Backend ;;
+        videos) build_electron_app HomeTheatre atomic-videos desktop/home-theatre.png HomeTheatre.Backend ;;
+        downloader) build_electron_app Downloader atomic-downloader desktop/atomic-downloader.png Atomic.Downloader.Backend ;;
         katana)
             install_js Katana/Katana.Web/UI
-            build_electron_app Katana/Katana.Desktop katana katana.png
+            build_electron_app Katana/Katana.Desktop atomic-katana katana.png
             ;;
         home)
             install_js SmartHome/SmartHome/UI
-            build_electron_app SmartHome/SmartHome.Desktop smart-home smart-home.png
+            build_electron_app SmartHome/SmartHome.Desktop atomic-home smart-home.png
             ;;
         files)
             printf '\nBuilding ATOMIC Files\n'
@@ -246,13 +246,13 @@ for target in "${targets[@]}"; do
         browser)
             printf '\nBuilding ATOMIC Browser\n'
             "$applications/Browser/stage.sh" "$release"
-            install -m 644 "$applications/Browser/desktop/local.atomic.Browser.desktop" "$system/applications/"
-            desktop-file-validate "$system/applications/local.atomic.Browser.desktop"
+            install -m 644 "$applications/Browser/desktop/atomic-browser.desktop" "$system/applications/"
+            desktop-file-validate "$system/applications/atomic-browser.desktop"
             ;;
         netflix)
             printf '\nBuilding ATOMIC Netflix\n'
             "$applications/Netflix/stage.sh" "$release"
-            register_launcher local.atomic.Netflix 'ATOMIC Netflix' Netflix/desktop/atomic-netflix.png
+            register_launcher atomic-netflix 'ATOMIC Netflix' Netflix/desktop/atomic-netflix.png
             ;;
         viewer) build_viewer ;;
         comfyui) build_comfyui ;;
@@ -268,3 +268,25 @@ for target in "${targets[@]}"; do
             ;;
     esac
 done
+
+# An already-installed Updater can still publish a new build using its old
+# manifest. Only stage the extra IDs when that consumer actually needs them.
+consumer="${ATOMIC_UPDATER_ASSETS:-$applications/Updater}/targets.tsv"
+if [[ -f "$consumer" ]]; then
+    for target in "${targets[@]}"; do
+        canonical="$(awk -F '\t' -v key="$target" '$1 == key { print $3 }' "$applications/Updater/targets.tsv")"
+        if [[ "$canonical" != - ]]; then
+            test -x "$release/bin/$canonical"
+            test -f "$system/applications/$canonical.desktop"
+        fi
+        previous="$(awk -F '\t' -v key="$target" '$1 == key { print $3 }' "$consumer")"
+        if [[ "$canonical" == - || -z "$canonical" || -z "$previous" || "$previous" == "$canonical" ]]; then
+            continue
+        fi
+        [[ "$previous" =~ ^[[:alnum:]._-]+$ ]] || exit 2
+        ln -sf "$canonical" "$release/bin/$previous"
+        sed -e "s|$install_root/bin/$canonical|$install_root/bin/$previous|g" \
+            "$system/applications/$canonical.desktop" > "$system/applications/$previous.desktop"
+        desktop-file-validate "$system/applications/$previous.desktop"
+    done
+fi

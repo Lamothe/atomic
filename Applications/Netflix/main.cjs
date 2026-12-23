@@ -4,7 +4,7 @@ const path = require('node:path');
 const { home, isNetflixPage } = require('./navigation.cjs');
 
 app.setName('ATOMIC Netflix');
-app.setDesktopName('local.atomic.Netflix.desktop');
+app.setDesktopName('atomic-netflix.desktop');
 const profile = path.join(app.getPath('appData'), 'ATOMIC Netflix');
 mkdirSync(profile, { recursive: true, mode: 0o700 });
 app.setPath('userData', profile);

@@ -9,6 +9,23 @@ namespace Atomic.Desktop.Compositor.Tests;
 public class DesktopLocatorTests
 {
     [Fact]
+    public void SavedDownloaderIdResolvesToItsCurrentLauncherWhenPresent()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            Assert.Equal("swarm.desktop", DesktopLocator.PreferCurrentId("swarm.desktop", [directory.FullName]));
+            File.WriteAllText(Path.Combine(directory.FullName, "atomic-downloader.desktop"),
+                "[Desktop Entry]\nName=ATOMIC Downloader\nExec=atomic-downloader %U\n");
+            Assert.Equal("atomic-downloader.desktop", DesktopLocator.PreferCurrentId("swarm.desktop", [directory.FullName]));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void XdgDataHome_ReplacesTheDefaultUserDataRoot()
     {
         var dataHome = Path.Combine(Path.GetTempPath(), $"atomic-data-home-{Guid.NewGuid():N}");

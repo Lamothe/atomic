@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the published launcher on an isolated display and session bus.
 set -euo pipefail
-app="$(realpath -- "${1:?Pass the staged release/bin/local.atomic.Terminal launcher.}")"
+app="$(realpath -- "${1:?Pass the staged release/bin/atomic-terminal launcher.}")"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -m 700 "$work/runtime"

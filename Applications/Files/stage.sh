@@ -4,7 +4,7 @@ set -euo pipefail
 app="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 tree="$1"
 release="$tree/release"
-id=local.atomic.Files
+id=atomic-files
 destination="$release/Applications/Files"
 install_root=/usr/local/lib/atomic-suite/current
 
@@ -31,7 +31,7 @@ TryExec=$install_root/bin/$id
 Icon=$install_root/Applications/Files/atomic-files.png
 Terminal=false
 StartupNotify=true
-StartupWMClass=$id
+StartupWMClass=local.atomic.Files
 Categories=System;FileTools;FileManager;
 MimeType=inode/directory;
 ENTRY
