@@ -36,15 +36,7 @@ body:has(> #app > .katana-editor) { margin: 0; background: #141619; }
 .katana-editor small { line-height: 1.5; }
 .katana-editor .app-shell { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 100dvh; padding: 12px 16px; }
 .katana-editor main { min-height: 0; }
-.katana-editor .topbar { padding-bottom: 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid var(--border); }
-.katana-editor .brand { display: flex; gap: 14px; align-items: center; }
-.katana-editor .brand-mark { display: grid; place-items: center; width: 46px; height: 46px; border: 1px solid #e9aa705c; border-radius: 12px; background: #e9aa701a; color: var(--accent); font-family: "Katana Brush", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", "Hiragino Kaku Gothic ProN", sans-serif; font-size: 30px; font-weight: 400; font-style: normal; line-height: 1; flex-shrink: 0; }
-/* Optical centring: the Japanese glyph sits below its font line-box centre. */
-.katana-editor .brand-glyph { display: block; transform: translateY(-2px); }
-.katana-editor .brand > div { display: flex; flex-direction: column; justify-content: center; gap: 4px; font-family: var(--font-body, ui-sans-serif, system-ui, sans-serif); }
-.katana-editor .brand h1 { font-size: 23px; letter-spacing: .025em; line-height: 1.2; margin: 0; font-weight: 700; }
-.katana-editor .brand p { font-size: 10px; letter-spacing: .13em; line-height: 1.2; text-transform: uppercase; color: var(--muted); margin: 0; }
-.katana-editor .connection-actions { display: flex; align-items: center; gap: 8px; }
+.katana-editor .connection-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .katana-editor .connection { font-size: .8rem; color: var(--muted); margin-right: 12px; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
 .katana-editor .connection > span { width: 6px; height: 6px; background: #a5a7aa; border-radius: 50%; flex-shrink: 0; }
 .katana-editor .connection.connected > span { background: #a7c8a6; box-shadow: 0 0 0 4px #a7c8a611; }
@@ -94,10 +86,7 @@ body:has(> #app > .katana-editor) { margin: 0; background: #141619; }
 .katana-editor .preset-icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .katana-editor .rename-form input { min-width: 0; padding: 3px 5px; font-size: .82rem; }
 @media (max-width: 540px) {
-.katana-editor .topbar { gap: 10px; }
-.katana-editor .brand { gap: 8px; }
-.katana-editor .connection-actions { flex-wrap: wrap; justify-content: flex-end; }
-.katana-editor .connection { flex-basis: 100%; justify-content: flex-end; margin-right: 0; font-size: .75rem; }
+.katana-editor .connection { margin-right: 0; font-size: .75rem; }
 .katana-editor .connection-actions button { padding: 7px 9px; white-space: nowrap; }
 }
 

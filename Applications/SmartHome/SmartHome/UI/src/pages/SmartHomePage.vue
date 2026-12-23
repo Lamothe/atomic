@@ -1,19 +1,5 @@
 <template>
   <div class="smart-home">
-    <header class="page-header">
-      <div class="brand">
-        <img class="brand-logo" src="../assets/smart-home.png" alt="" />
-        <h1 class="page-title">ATOMIC Home</h1>
-      </div>
-      <button
-        class="btn"
-        :disabled="loading"
-        @click="loadDevices"
-      >
-        {{ loading ? "Loading…" : "Refresh" }}
-      </button>
-    </header>
-
     <div
       v-if="error"
       class="error"
@@ -23,7 +9,12 @@
 
     <div class="home-columns">
       <section class="rooms-column" aria-labelledby="rooms-heading">
-        <h2 id="rooms-heading">Rooms &amp; devices</h2>
+        <div class="rooms-heading">
+          <h2 id="rooms-heading">Rooms &amp; devices</h2>
+          <button class="btn" :disabled="loading" @click="loadDevices">
+            {{ loading ? "Loading…" : "Refresh" }}
+          </button>
+        </div>
 
     <!-- Pairing UI -->
     <div
@@ -560,22 +551,16 @@ const onDialogKeydown = (e: KeyboardEvent) => {
   padding: 24px;
 }
 
-.brand {
+.rooms-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
 }
-.brand-logo {
-  width: 46px;
-  height: 46px;
-  flex-shrink: 0;
-}
-.brand .page-title {
-  font-size: 23px;
-  letter-spacing: .025em;
-}
-.rooms-column > h2 {
-  margin: 0 0 12px;
+.rooms-heading h2 {
+  margin: 0;
 }
 .home-columns {
   display: grid;

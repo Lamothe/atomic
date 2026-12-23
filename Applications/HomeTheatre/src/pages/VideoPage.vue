@@ -195,26 +195,6 @@
       v-else
       class="library-mode"
     >
-      <header class="library-header">
-        <div class="library-brand">
-          <img class="library-mark" :src="theatreMark" alt="" width="46" height="46" />
-          <div>
-            <h1>ATOMIC Videos</h1>
-            <p>Movies &amp; TV shows</p>
-          </div>
-        </div>
-        <div class="library-tools">
-          <label class="library-search">
-            <span class="material-symbols-outlined" aria-hidden="true">search</span>
-            <input v-model="titleSearch" type="search" placeholder="Search titles" aria-label="Search library titles" />
-          </label>
-          <button type="button" class="library-refresh" title="Reload library" aria-label="Reload library"
-            :disabled="loadingLibrary" @click="loadLibrary">
-            <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
-          </button>
-        </div>
-      </header>
-
       <div
         v-if="loadingLibrary"
         class="status"
@@ -229,8 +209,8 @@
       >
         {{ libraryError }}
       </div>
-      <ul v-else-if="visibleTitles.length" class="poster-grid" aria-label="Movies and TV shows">
-        <li v-for="item in visibleTitles" :key="item.encodedPath">
+      <ul v-else-if="posterTitles.length" class="poster-grid" aria-label="Movies and TV shows">
+        <li v-for="item in posterTitles" :key="item.encodedPath">
           <button
             type="button"
             class="poster-card"
@@ -262,7 +242,7 @@
         </li>
       </ul>
       <p v-else class="empty" role="status">
-        {{ libraryTitles.length ? 'No titles match your search.' : 'No videos found.' }}
+        No videos found.
       </p>
 
       <dialog
@@ -332,7 +312,6 @@ import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import { apiGet, apiPost } from "../services/api";
 import Hls from "hls.js";
-import theatreMark from "../../desktop/home-theatre.png";
 
 // --- Types ---
 interface LibraryMovie {
@@ -423,7 +402,6 @@ const router = useRouter();
 const mode = ref<"browse" | "play">("browse");
 const movies = ref<LibraryMovie[]>([]);
 const seasons = ref<LibrarySeason[]>([]);
-const titleSearch = ref("");
 const failedPosters = ref(new Set<string>());
 const titleOrder = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 const libraryTitles = computed(() => {
@@ -449,9 +427,8 @@ const libraryTitles = computed(() => {
     titleOrder.compare(a.title, b.title) || (a.year ?? Infinity) - (b.year ?? Infinity),
   );
 });
-const visibleTitles = computed(() => {
-  const search = titleSearch.value.trim().toLocaleLowerCase();
-  return libraryTitles.value.filter(item => item.title.toLocaleLowerCase().includes(search)).map(item => {
+const posterTitles = computed(() => {
+  return libraryTitles.value.map(item => {
     const posterSources = item.type === "movie"
       ? [item.posterUrl]
       : [
@@ -1456,113 +1433,6 @@ onBeforeUnmount(() => {
   padding: 1.125rem clamp(1rem, 2.25vw, 2.25rem) 2rem;
   overflow-y: auto;
   height: 100%;
-}
-
-.library-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  border-bottom: 1px solid var(--theatre-border);
-  padding-bottom: 0.875rem;
-  margin-bottom: 1.25rem;
-}
-
-.library-brand {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.library-mark {
-  display: block;
-  flex-shrink: 0;
-}
-
-.library-brand h1 {
-  margin: 0 0 4px;
-  font-size: 23px;
-  letter-spacing: 0.025em;
-  line-height: 1.2;
-}
-
-.library-brand p {
-  margin: 0;
-  color: var(--theatre-muted);
-  font-size: 10px;
-  line-height: 1.2;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-}
-
-.library-tools {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  max-width: 100%;
-}
-
-.library-refresh {
-  display: grid;
-  place-items: center;
-  flex: 0 0 38px;
-  height: 38px;
-  padding: 0;
-  border: 1px solid var(--theatre-border);
-  border-radius: 8px;
-  background: var(--theatre-panel);
-  color: var(--theatre-muted);
-  cursor: pointer;
-}
-
-.library-refresh:hover:enabled,
-.library-refresh:focus-visible {
-  border-color: var(--theatre-accent);
-  color: var(--theatre-accent);
-}
-
-.library-refresh:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.library-search {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  width: clamp(13rem, 24vw, 19rem);
-  max-width: 100%;
-  min-height: 38px;
-  padding: 0 0.65rem;
-  border: 1px solid var(--theatre-border);
-  border-radius: 8px;
-  background: var(--theatre-panel);
-  color: var(--theatre-muted);
-}
-
-.library-search:focus-within {
-  border-color: var(--theatre-accent);
-}
-
-.library-search .material-symbols-outlined {
-  font-size: 19px;
-}
-
-.library-search input {
-  width: 100%;
-  min-width: 0;
-  padding: 0.5rem 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 0.875rem;
-}
-
-.library-search input::placeholder {
-  color: var(--theatre-muted);
 }
 
 .poster-grid {

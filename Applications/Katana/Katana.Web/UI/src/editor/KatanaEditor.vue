@@ -455,43 +455,36 @@ onUnmounted(() => {
       </div>
     </Teleport>
     <div class="app-shell">
-      <header class="topbar">
-        <div class="brand">
-          <span class="brand-mark"
-                aria-hidden="true"
-          ><span class="brand-glyph">刀</span></span><div><h1>ATOMIC Katana</h1><p>ARTIST · LOCAL EDITOR</p></div>
-        </div>
-        <div class="connection-actions">
-          <span class="connection"
-                role="status"
-                :class="{ connected: device.connected }"
-          ><span aria-hidden="true" />{{ device.connected ? 'Amp online' : action === connectingAction ? 'Connecting…' : 'Amp offline' }}</span>
-          <button type="button"
-                  class="quiet"
-                  aria-haspopup="dialog"
-                  :disabled="busy"
-                  @click="openUsbAudio"
-          >
-            USB Audio
-          </button>
-          <button v-if="device.connected"
-                  type="button"
-                  class="quiet"
-                  :disabled="busy"
-                  @click="refresh"
-          >
-            Refresh
-          </button>
-          <button v-else
-                  type="button"
-                  class="primary"
-                  :disabled="busy"
-                  @click="connect()"
-          >
-            Connect to Amp
-          </button>
-        </div>
-      </header>
+      <div class="connection-actions" role="group" aria-label="Amplifier connection">
+        <span class="connection"
+              role="status"
+              :class="{ connected: device.connected }"
+        ><span aria-hidden="true" />{{ device.connected ? 'Amp online' : action === connectingAction ? 'Connecting…' : 'Amp offline' }}</span>
+        <button type="button"
+                class="quiet"
+                aria-haspopup="dialog"
+                :disabled="busy"
+                @click="openUsbAudio"
+        >
+          USB Audio
+        </button>
+        <button v-if="device.connected"
+                type="button"
+                class="quiet"
+                :disabled="busy"
+                @click="refresh"
+        >
+          Refresh
+        </button>
+        <button v-else
+                type="button"
+                class="primary"
+                :disabled="busy"
+                @click="connect()"
+        >
+          Connect to Amp
+        </button>
+      </div>
 
       <main>
         <div class="workspace">
@@ -688,5 +681,4 @@ onUnmounted(() => {
   </div>
 </template>
 
-<style src="./glyph.css"></style>
 <style src="./style.css"></style>

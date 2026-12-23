@@ -21,10 +21,10 @@ install -Dm644 desktop/atomic-slicer.desktop "${XDG_DATA_HOME:-$HOME/.local/shar
 
 ## Slice a plate
 
-1. Choose **Add STL** or drag one or more files onto the window. STL coordinates are interpreted as millimetres. The app preserves a model's original orientation when it already has a flat base and fits the printer.
+1. Choose **Browse**, press **Ctrl+O** (**Cmd+O** on macOS), or drag one or more files onto the window. STL coordinates are interpreted as millimetres. The app preserves a model's original orientation when it already has a flat base and fits the printer.
 2. Use **Auto-fit** to arrange the parts. It can turn parts by 90° around Z while keeping the same face down. Select a part to rotate it manually or use **Find flat base** to choose a broad flat face. Auto-fit uses rectangular footprints with 4 mm between parts.
 3. Check the perspective 3D view or the orthographic **Top** and **Bottom** views. Drag to orbit below the plate and inspect the parts from underneath. Choose PLA or PETG, then set the layer height and infill. The stock profile uses the 220 × 220 × 300 mm build volume, a 0.4 mm nozzle, and 1.75 mm filament. The engine prints all parts together with supports disabled.
-4. Choose **Export G-code** and save the file. Copy it to the printer's card and start the print from the printer.
+4. Under **Printer**, choose **Export G-code** and save the file. Copy it to the printer's card and start the print from the printer.
 
 The default preset is PLA at 200 °C with a 60 °C bed, 0.20 mm layers, and 20% infill. The stock bed is manually levelled.
 

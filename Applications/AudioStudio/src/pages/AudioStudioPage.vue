@@ -1040,46 +1040,38 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
         class="audio-studio"
         :style="{ '--track-header-width': `${trackHeaderWidth}px` }"
   >
-    <header class="studio-header">
-      <div class="studio-brand">
-        <span class="brand-mark material-symbols-outlined"
-              aria-hidden="true"
-        >graphic_eq</span>
-        <div class="brand-copy"><h1>ATOMIC Studio</h1><span class="brand-caption">Multitrack recorder</span></div>
-      </div>
-      <div class="project-bar">
-        <input :value="project.name"
-               aria-label="Project name"
-               maxlength="120"
-               :disabled="locked"
-               @change="edit(() => { project.name = ($event.target as HTMLInputElement).value; })"
-        />
-        <button class="btn"
-                :disabled="locked"
-                @click="showProjects"
-        >
-          Projects
-        </button>
-        <button class="btn btn-primary save-button"
-                :disabled="locked"
-                @click="save()"
-        >
-          Save{{ dirty ? ' *' : '' }}
-        </button>
-        <button class="btn"
-                :disabled="locked || !duration"
-                @click="exportMix()"
-        >
-          Export
-        </button>
-      </div>
+    <div class="project-bar" role="group" aria-label="Project controls">
+      <input :value="project.name"
+             aria-label="Project name"
+             maxlength="120"
+             :disabled="locked"
+             @change="edit(() => { project.name = ($event.target as HTMLInputElement).value; })"
+      />
+      <button class="btn"
+              :disabled="locked"
+              @click="showProjects"
+      >
+        Projects
+      </button>
+      <button class="btn btn-primary save-button"
+              :disabled="locked"
+              @click="save()"
+      >
+        Save{{ dirty ? ' *' : '' }}
+      </button>
+      <button class="btn"
+              :disabled="locked || !duration"
+              @click="exportMix()"
+      >
+        Export
+      </button>
       <p v-if="status"
          class="studio-status"
          role="status"
       >
         {{ status }}
       </p>
-    </header>
+    </div>
     <div class="studio-controls"
          role="region"
          aria-label="Studio controls"
@@ -2158,16 +2150,9 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
    Negative margin preserves the toolbar's original position before scrolling. */
 .studio-controls { position: sticky; top: calc(-1 * var(--page-padding, 16px)); z-index: 4; background: var(--bg); padding-top: var(--page-padding, 16px); margin-top: calc(-1 * var(--page-padding, 16px)); }
 .studio-controls:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; }
-.studio-header { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 32px; row-gap: 10px; align-items: center; padding-bottom: 14px; margin-bottom: 10px; border-bottom: 1px solid var(--studio-border); }
-.studio-brand { display: flex; align-items: center; gap: 14px; }
-.brand-mark { display: grid; place-items: center; width: 46px; height: 46px; font-size: 30px; border: 1px solid #69d5c55c; color: var(--studio-accent); border-radius: 12px; background: var(--studio-accent-soft); }
-.brand-copy { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
-.studio-brand h1 { font-size: 23px; letter-spacing: .025em; line-height: 1.2; margin: 0; }
-.brand-copy .brand-caption { display: block; line-height: 1.2; }
-.brand-caption, .control-caption { font-size: 10px; letter-spacing: .13em; text-transform: uppercase; color: var(--studio-muted); }
-.project-bar { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.control-caption { font-size: 10px; letter-spacing: .13em; text-transform: uppercase; color: var(--studio-muted); }
+.project-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 10px; }
 .project-bar > input { flex: 1 1 180px; min-width: 140px; max-width: 320px; }
-.project-bar > select { max-width: 170px; }
 .audio-studio .btn { display: inline-flex; justify-content: center; align-items: center; gap: 5px; min-height: 34px; padding: 7px 12px; border: 1px solid #ffffff1c; border-radius: 7px; background: #ffffff04; color: #dce3e5; font-size: 12px; line-height: 1.2; white-space: nowrap; }
 .audio-studio .btn:hover:not(:disabled) { background: #ffffff0c; border-color: #ffffff38; }
 .audio-studio .btn:disabled { opacity: .38; cursor: default; }
@@ -2179,7 +2164,7 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
 .audio-studio input:focus-visible, .audio-studio select:focus-visible, .audio-studio button:focus-visible, .audio-studio summary:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 3px; }
 .audio-studio input[type=checkbox], .audio-studio input[type=radio] { accent-color: var(--studio-accent); }
 .audio-studio select option { color: #e1e8ea; background: #191d20; }
-.studio-status { position: absolute; right: 0; bottom: 5px; margin: 0; color: var(--studio-muted); font-size: 11px; }
+.studio-status { margin: 0; color: var(--studio-muted); font-size: 11px; }
 .studio-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; background: linear-gradient(120deg, #272e31, #222629); }
 .system-input-controls { border-top: 1px solid var(--studio-border); padding-top: 14px; }
 .capture-gain { display: grid; grid-template-columns: 1fr 7em; gap: 10px; align-items: center; }
@@ -2309,7 +2294,6 @@ onBeforeUnmount(() => { stopTimelinePan(); removeCloseHandler(); arrangementObse
   .clip-time { visibility: hidden; }
 }
 .clip:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
-@media (max-width: 1150px) { .studio-header { grid-template-columns: 1fr; gap: 10px; } .project-bar { justify-content: flex-start; } .project-bar > input { max-width: none; } .studio-status { right: 0; } }
 @media (max-width: 700px) { .track-controls { padding: 10px 8px; } .track-buttons { gap: 3px; } .audio-studio .track-buttons .btn { padding: 3px 6px; } .clock { margin: 0 6px; } .project-bar > input { flex-basis: 100%; } .input-controls > select { width: 100%; } }
 .metronome-controls { display: grid; gap: 16px; }
 .metronome-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 12px; font-size: 12px; color: var(--studio-muted); }

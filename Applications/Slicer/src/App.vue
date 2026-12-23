@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
-import appIcon from '../desktop/atomic-slicer.png';
 import { defaultSettings, layerHeights, machine, materials, maxStlBytes, maxTriangles } from '../machine.mjs';
 import { createPart, findBase, printVertices, resetPart, rotatePart, type Axis, type Part } from './model.ts';
 import { autoFit, plateIssues } from './layout.ts';
@@ -189,27 +188,7 @@ onBeforeUnmount(() => {
     @dragover.prevent
     @dragleave.prevent="dragDepth = Math.max(0, dragDepth - 1)"
     @drop.prevent="drop">
-    <header class="top-bar">
-      <div class="brand">
-        <img class="brand-mark" :src="appIcon" alt="" />
-        <h1>ATOMIC <span>Slicer</span></h1>
-      </div>
-      <div class="header-actions">
-        <input ref="fileInput" type="file" accept=".stl" multiple hidden @change="onFiles" />
-        <button class="button open-button" title="Add STL files (Ctrl+O)" :disabled="busy" @click="pickFiles">
-          <span class="material-symbols-outlined" aria-hidden="true">create_new_folder</span>
-          Add STL
-        </button>
-        <button v-if="exporting" class="button" @click="cancelExport">
-          <span class="material-symbols-outlined" aria-hidden="true">close</span>
-          Cancel
-        </button>
-        <button v-else class="button primary" :disabled="!canExport" @click="exportGcode">
-          <span class="material-symbols-outlined" aria-hidden="true">download</span>
-          Export G-code
-        </button>
-      </div>
-    </header>
+    <input ref="fileInput" type="file" accept=".stl" multiple hidden @change="onFiles" />
 
     <main class="workbench">
       <aside class="left panel" aria-label="Parts and orientation">
@@ -295,10 +274,12 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div v-if="viewportError" class="preview-error">The 3D preview requires WebGL 2. You can still arrange and export from the parts list.</div>
-        <div v-if="!parts.length && !loading" class="drop-card">
-          <span class="material-symbols-outlined drop-icon" aria-hidden="true">upload_file</span>
-          <div><strong>Drop STL files here</strong><span>Add one or several parts</span></div>
-          <button class="button" @click="pickFiles">Browse</button>
+        <div class="browse-files" :class="{ 'drop-card': !parts.length && !loading }">
+          <template v-if="!parts.length && !loading">
+            <span class="material-symbols-outlined drop-icon" aria-hidden="true">upload_file</span>
+            <div><strong>Drop STL files here</strong><span>Add one or several parts</span></div>
+          </template>
+          <button class="button" title="Browse for STL files (Ctrl+O)" :disabled="busy" @click="pickFiles">Browse</button>
         </div>
         <div v-if="!viewportError" class="view-hints">
           <span><span class="material-symbols-outlined" aria-hidden="true">mouse</span> Drag to orbit</span>
@@ -319,6 +300,14 @@ onBeforeUnmount(() => {
             <div><dt>Build volume</dt><dd>{{ machine.width }} × {{ machine.depth }} × {{ machine.height }} mm</dd></div>
             <div><dt>Nozzle</dt><dd>{{ machine.nozzle.toFixed(2) }} mm</dd></div>
           </dl>
+          <button v-if="exporting" type="button" class="button export-button" @click="cancelExport">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            Cancel
+          </button>
+          <button v-else type="button" class="button primary export-button" :disabled="!canExport" @click="exportGcode">
+            <span class="material-symbols-outlined" aria-hidden="true">download</span>
+            Export G-code
+          </button>
         </section>
         <section class="print-section">
           <div class="section-heading"><h2>Print settings</h2></div>

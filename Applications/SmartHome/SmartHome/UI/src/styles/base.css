@@ -2,7 +2,7 @@
  * ATOMIC global styles: design tokens and shared page primitives.
  *
  * Every page shares this dark theme via the tokens below. Pages opt into the
- * shared primitives (.page-header, .page-title, .section-title, .btn, .error,
+ * shared primitives (.section-title, .btn, .error,
  * .status, .empty, .hint) and keep only genuinely page-specific rules in their
  * scoped styles. Do not redeclare these primitives per page.
  */
@@ -104,30 +104,6 @@ body {
 }
 
 /* ===== Page structure ===== */
-
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-  margin-bottom: 1.5rem;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 1.75rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.2;
-  color: var(--text-strong);
-}
-
-.page-subtitle {
-  margin: 0.25rem 0 0;
-  color: var(--text-muted);
-  font-size: 0.9rem;
-}
 
 .section-title {
   margin: 0 0 1rem;

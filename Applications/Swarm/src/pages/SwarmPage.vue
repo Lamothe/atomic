@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import downloaderIcon from '../../desktop/swarm.png';
 import { api } from '../services/api';
 import {
   formatBytes,
@@ -392,15 +391,7 @@ onUnmounted(() => {
 
 <template>
   <div class="swarm-app">
-    <header class="app-header">
-      <div class="brand">
-        <img class="brand-mark" :src="downloaderIcon" alt="">
-        <div>
-          <h1>ATOMIC Downloader</h1>
-          <p>Peer-to-peer transfers</p>
-        </div>
-      </div>
-
+    <div class="transfer-toolbar" role="group" aria-label="Transfer controls">
       <div class="live-rates" aria-label="Current transfer speeds">
         <div class="rate-chip down">
           <span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span>
@@ -412,7 +403,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div class="header-actions">
+      <div class="transfer-actions">
         <button class="icon-button" title="Resume all" aria-label="Resume all" @click="changeAll('start')">
           <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
         </button>
@@ -431,7 +422,7 @@ onUnmounted(() => {
           <span class="material-symbols-outlined" aria-hidden="true">settings</span>
         </button>
       </div>
-    </header>
+    </div>
 
     <main class="workspace">
       <section class="transfer-panel" @dragover.prevent @drop.prevent="onDrop">
@@ -653,15 +644,11 @@ onUnmounted(() => {
 <style scoped>
 .swarm-app { height: 100%; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
 
-.app-header {
-  display: flex; align-items: center; gap: 22px; flex-wrap: wrap;
-  padding: 14px 18px 12px; border-bottom: 1px solid var(--border); background: var(--bg-raised);
+.transfer-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 8px 18px; border-bottom: 1px solid var(--border); background: var(--bg-raised);
 }
-.brand { display: flex; align-items: center; gap: 12px; }
-.brand-mark { width: 42px; height: 42px; flex: none; }
-.brand h1 { margin: 0; font-size: 20px; letter-spacing: .01em; color: var(--text-strong); }
-.brand p { margin: 2px 0 0; font-size: 11px; color: var(--text-muted); letter-spacing: .06em; text-transform: uppercase; }
-.live-rates { display: flex; gap: 8px; margin-left: auto; }
+.live-rates { display: flex; gap: 8px; }
 .rate-chip {
   display: flex; align-items: center; gap: 6px; padding: 6px 11px; min-width: 104px;
   border: 1px solid var(--border); border-radius: 999px; background: var(--surface-card);
@@ -670,7 +657,7 @@ onUnmounted(() => {
 .rate-chip .material-symbols-outlined { font-size: 17px; }
 .rate-chip.down { color: var(--swarm-accent-bright); }
 .rate-chip.up { color: var(--success); }
-.header-actions { display: flex; align-items: center; gap: 8px; }
+.transfer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 
 .workspace { display: flex; flex: 1; min-height: 0; }
 .transfer-panel { display: flex; flex-direction: column; flex: 1; min-width: 0; }
