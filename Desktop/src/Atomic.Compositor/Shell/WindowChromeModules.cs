@@ -15,12 +15,6 @@ internal sealed class WindowChromeModules(string path)
 
     internal IWindowChromeModule Module => _active.Module;
 
-    internal (string Build, string? Result) ReadStatus()
-    {
-        var active = _active;
-        return (active.BuildLabel, active.LastReload);
-    }
-
     internal string Describe()
     {
         string installed;

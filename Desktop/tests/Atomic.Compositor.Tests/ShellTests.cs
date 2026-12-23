@@ -975,7 +975,7 @@ public class ShellTests
     }
 
     [Fact]
-    public void ModulesSubmenu_ShowsTheActiveBuildAfterSuccessAndFailure()
+    public void ControlReloadTaskbar_ReportsBuildStatusAndKeepsTheDashboardOpen()
     {
         var directory = Directory.CreateTempSubdirectory("atomic-modules-");
         var modulePath = Path.Combine(directory.FullName, TaskbarGeneration.AssemblyFile);
@@ -988,36 +988,28 @@ public class ShellTests
             harness.RevealDock();
             harness.RenderFrame();
             var clock = harness.Shell.LastBarLayout!.Clock;
-            void Click(Rect rect) => harness.ClickAt(rect.X + rect.W / 2, rect.Y + rect.H / 2);
-            Rect Panel() => harness.Shell.Dashboard.AudioPanel(harness.Shell.Dashboard.Layout(1920, 1080), harness.Shell.Settings);
-
-            Click(clock);
-            Click(Panel() with { Y = Panel().Y + SettingsPanel.DashboardHeight, H = SettingsSelector.Height });
-            Assert.True(harness.Shell.Settings.ModulesOpen);
-            Assert.Equal(("Built-in", null), harness.Shell.Settings.Modules!.ReadStatus());
+            harness.ClickAt(clock.X + clock.W / 2, clock.Y + clock.H / 2);
+            Assert.True(harness.Shell.Settings.IsOpen);
+            Assert.Contains("  active: built-in", harness.Router.DescribeModules());
 
             File.Copy(Path.Combine(AppContext.BaseDirectory, TaskbarGeneration.AssemblyFile), modulePath);
-            Click(ModulePicker.ReloadButton(Panel()));
+            var result = harness.Router.ReloadModule("taskbar");
             var active = harness.Shell.Taskbar;
             Assert.NotNull(active.Context);
             Assert.NotNull(active.BuildId);
-            Assert.True(harness.Shell.Settings.ModulesOpen);
-            Assert.Equal((active.BuildLabel, "New build loaded"), harness.Shell.Settings.Modules!.ReadStatus());
-            Assert.Contains($"  active: {active.BuildId}\n  installed: {active.BuildId}", harness.Shell.DescribeModules());
+            Assert.True(harness.Shell.Settings.IsOpen);
+            Assert.Equal($"New build loaded · {active.BuildLabel}", result);
+            Assert.Contains($"  active: {active.BuildId}\n  installed: {active.BuildId}", harness.Router.DescribeModules());
             Assert.Same(window, harness.Seat.KeyboardFocus);
             harness.RenderFrame();
 
             File.WriteAllText(modulePath, "invalid module");
-            Click(ModulePicker.ReloadButton(Panel()));
+            Assert.Throws<InvalidOperationException>(() => harness.Router.ReloadModule("taskbar"));
             Assert.Same(active, harness.Shell.Taskbar);
-            Assert.True(harness.Shell.Settings.ModulesOpen);
-            Assert.Equal((active.BuildLabel, "Reload failed · active build kept"),
-                harness.Shell.Settings.Modules!.ReadStatus());
-            harness.RenderFrame();
-
-            Click(ModulePicker.Back(Panel()));
             Assert.True(harness.Shell.Settings.IsOpen);
-            Assert.False(harness.Shell.Settings.ModulesOpen);
+            Assert.Contains($"  active: {active.BuildId}\n", harness.Router.DescribeModules());
+            Assert.Contains("  last reload: Reload failed · active build kept", harness.Router.DescribeModules());
+            harness.RenderFrame();
         }
         finally
         {

@@ -24,10 +24,13 @@ internal interface IVolumePopupRenderer
 internal interface ISettingsPanel
 {
     Action? Dirty { get; set; }
+    bool InDashboard { get; set; }
+
+    // Retained for compatibility with published taskbar and Dashboard modules.
     TaskbarModuleControls? Modules { get; set; }
     bool ModulesOpen { get; }
-    bool InDashboard { get; set; }
     void OpenModules();
+
     bool IsOpen { get; }
     bool IsDraggingSlider { get; }
     void HandleVolumeKey(ushort code, int value);

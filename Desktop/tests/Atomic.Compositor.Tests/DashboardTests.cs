@@ -112,14 +112,13 @@ public class DashboardTests
         Assert.All(DashboardWidgetModules.Entries, entry => Assert.True(original.Generation(entry.Page).Context?.IsCollectible));
         Assert.Equal(5, DashboardWidgetModules.Entries.Select(entry => original.Generation(entry.Page).Context).Distinct().Count());
         shell.Dashboard.Open(DashboardPage.Audio);
-        shell.Settings.OpenModules();
-        var controls = shell.Settings.Modules!;
-        const int calendarRow = 2;
-        Assert.Equal("Calendar", controls.Choices[calendarRow].Label);
+        shell.Settings.InDashboard = true;
+        shell.Settings.Toggle();
+        Assert.Equal(SettingsPanel.DashboardHeight, shell.Dashboard.AudioPanel(layout, shell.Settings).H);
 
-        var panel = shell.Settings.PanelRect(new Rect(700, 540, 100, 40), 800, 600);
-        var reload = ModulePicker.ReloadButton(panel, calendarRow);
-        Assert.True(shell.Settings.HandlePointer(reload.X + 5, reload.Y + 5, panel, pressed: true));
+        var result = shell.ReloadDashboardWidgets(DashboardPage.Calendar);
+
+        Assert.StartsWith("Calendar reloaded", result);
 
         Assert.NotSame(original[DashboardPage.Calendar], widgets.Active[DashboardPage.Calendar]);
         Assert.Same(original[DashboardPage.Weather], widgets.Active[DashboardPage.Weather]);
@@ -127,13 +126,13 @@ public class DashboardTests
         Assert.Same(taskbar, shell.Taskbar);
         Assert.True(shell.Dashboard.IsOpen);
         Assert.Equal(DashboardPage.Audio, shell.Dashboard.Page);
-        Assert.True(shell.Settings.ModulesOpen);
-        Assert.Equal("Same build reloaded", controls.Choices[calendarRow].ReadStatus().Result);
+        Assert.True(shell.Settings.IsOpen);
+        Assert.Contains("Same build reloaded", shell.DescribeModules());
 
         shell.ReloadDashboardWidgets(DashboardPage.Audio);
         Assert.NotSame(originalSettings, shell.Settings);
-        Assert.Same(controls, shell.Settings.Modules);
-        Assert.True(shell.Settings.ModulesOpen);
+        Assert.True(shell.Settings.IsOpen);
+        Assert.Equal(SettingsPanel.DashboardHeight, shell.Dashboard.AudioPanel(layout, shell.Settings).H);
 
         var active = widgets.Active;
         File.WriteAllText(path, "invalid dashboard assembly");

@@ -17,7 +17,6 @@ internal sealed class Shell
     private readonly IVolumeControl _volume;
     private readonly string? _taskbarPath;
     private readonly WindowChromeModules? _windowChrome;
-    private TaskbarModuleControls? _moduleControls;
     private volatile TaskbarGeneration _taskbar;
     private volatile string? _lastReload;
 
@@ -56,12 +55,6 @@ internal sealed class Shell
         _windowChrome = windowChromePath is null ? null : new WindowChromeModules(windowChromePath);
         var builtIn = new TaskbarImplementation();
         _taskbar = new TaskbarGeneration(builtIn, builtIn.CreateSettings(_systemActions, _volume), null);
-        var choices = ModuleChoices();
-        if (choices.Count > 0)
-        {
-            _moduleControls = new TaskbarModuleControls(choices);
-        }
-        _taskbar.Settings.Modules = _moduleControls;
         if (_taskbarPath is not null && File.Exists(_taskbarPath))
         {
             try
@@ -76,7 +69,7 @@ internal sealed class Shell
         }
         if (_windowChrome is { } chrome && File.Exists(windowChromePath))
         {
-            ReloadFromSettings(() => chrome.Reload(startup: true));
+            LoadAtStartup(() => chrome.Reload(startup: true));
         }
         Switcher = switcher ?? new TaskSwitcher();
         Spinner = spinner ?? new LaunchSpinner();
@@ -114,37 +107,13 @@ internal sealed class Shell
         return Dashboard.Widgets.Available ? status + "\n" + Dashboard.Widgets.Describe() : status;
     }
 
-    private List<ModuleReloadChoice> ModuleChoices()
-    {
-        var choices = new List<ModuleReloadChoice>();
-        if (_taskbarPath is not null)
-        {
-            choices.Add(new ModuleReloadChoice("Taskbar", () => (_taskbar.BuildLabel, _lastReload),
-                () => ReloadFromSettings(ReloadTaskbar)));
-        }
-        if (_windowChrome is { } chrome)
-        {
-            choices.Add(new ModuleReloadChoice(WindowChromeModules.Label, chrome.ReadStatus,
-                () => ReloadFromSettings(ReloadWindowChrome)));
-        }
-        return choices;
-    }
-
     internal void ConfigureDashboardWidgets(string path)
     {
         var widgets = Dashboard.Widgets;
-        var choices = ModuleChoices();
-        foreach (var (page, _, label) in DashboardWidgetModules.Entries)
-        {
-            choices.Add(new ModuleReloadChoice(label, () => widgets.ReadStatus(page),
-                () => ReloadFromSettings(() => ReloadDashboardWidgets(page))));
-        }
-        _moduleControls = new TaskbarModuleControls(choices);
-        Settings.Modules = _moduleControls;
         widgets.Configure(path, _systemActions, _volume, PrepareDashboardSettings);
         if (File.Exists(path))
         {
-            ReloadFromSettings(() => ReloadDashboardWidgets(null));
+            LoadAtStartup(() => ReloadDashboardWidgets(null));
         }
     }
 
@@ -152,12 +121,7 @@ internal sealed class Shell
     {
         var previous = Settings;
         next.InDashboard = previous.InDashboard;
-        next.Modules = _moduleControls;
-        if (previous.ModulesOpen)
-        {
-            next.OpenModules();
-        }
-        else if (previous.IsOpen)
+        if (previous.IsOpen)
         {
             next.Toggle();
         }
@@ -223,22 +187,17 @@ internal sealed class Shell
         }
 
         var previous = _taskbar;
-        var reopenModules = previous.Settings.ModulesOpen;
+        var reopenSettings = previous.Settings.IsOpen;
         previous.Settings.Close();
         next.Settings.Dirty = previous.Settings.Dirty;
         previous.Settings.Dirty = null;
         next.Settings.InDashboard = previous.Settings.InDashboard;
-        next.Settings.Modules = _moduleControls;
         DockMenu = null;
         TaskbarPress = null;
         Pinned = pinned;
         _taskbar = next;
         _lastReload = next.BuildId == previous.BuildId ? "Same build reloaded" : "New build loaded";
-        if (reopenModules)
-        {
-            next.Settings.OpenModules();
-        }
-        else if (Dashboard.IsOpen && Dashboard.Widgets.Active.Settings is null)
+        if (reopenSettings)
         {
             next.Settings.Toggle();
         }
@@ -269,7 +228,7 @@ internal sealed class Shell
         }
     }
 
-    private static void ReloadFromSettings(Func<string> reload)
+    private static void LoadAtStartup(Func<string> reload)
     {
         try
         {
@@ -277,7 +236,7 @@ internal sealed class Shell
         }
         catch (InvalidOperationException)
         {
-            // The Modules page displays the result while the active build stays loaded.
+            // Keep the built-in module if the published build fails to load.
         }
     }
 

@@ -134,7 +134,6 @@ messages are in `/tmp/atomic.log`.
 
 In **ATOMIC Updater**, expand **Desktop Modules** in the **ATOMIC** tab.
 Choose **Reload** beside a module or **Reload All Available** when several are ready.
-The Dashboard’s **Audio → Modules** controls are also available.
 Open applications and keyboard focus stay in place. The clock’s right-click
 menu also offers **Reload Taskbar**.
 
@@ -146,7 +145,7 @@ such as `reload dashboard-weather` to reload just that widget.
 
 Use `scripts/deploy.sh --window-chrome` to publish title-bar drawing, button
 placement, hit targets, and the tile icon. Choose **Window Chrome → Reload** in
-**Audio → Modules**, or run `dotnet run --project tools/Atomic.Driver -- reload window-chrome`.
+**Desktop Modules** in ATOMIC Updater, or run `dotnet run --project tools/Atomic.Driver -- reload window-chrome`.
 The current windows keep their geometry and focus. Wayland decoration
 negotiation and changes to the tiling layout still require a compositor update.
 

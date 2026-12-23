@@ -302,9 +302,7 @@ public class WindowStateTests
             Assert.Equal(WindowDock.Left, window.XdgRole!.Toplevel!.Dock);
 
             File.Copy(Path.Combine(AppContext.BaseDirectory, WindowChromeModules.AssemblyFile), path);
-            var control = Assert.Single(harness.Shell.Settings.Modules!.Choices);
-            Assert.Equal(WindowChromeModules.Label, control.Label);
-            control.Reload();
+            harness.Router.ReloadModule(WindowChromeModules.Id);
             var active = harness.Shell.WindowChromeModule;
             Assert.Equal("Atomic.WindowChrome", active.GetType().Assembly.GetName().Name);
             var bar = WindowChrome.Bounds(window);
@@ -324,7 +322,7 @@ public class WindowStateTests
             File.WriteAllText(path, "invalid assembly");
             Assert.Throws<InvalidOperationException>(() => harness.Router.ReloadModule(WindowChromeModules.Id));
             Assert.Same(active, harness.Shell.WindowChromeModule);
-            Assert.Contains("active build kept", control.ReadStatus().Result);
+            Assert.Contains("active build kept", harness.Router.DescribeModules());
             harness.OpenTilePicker(window);
             harness.ChooseTileSide(WindowDock.None);
             Assert.Equal(1920, window.Visible.W);

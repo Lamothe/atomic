@@ -17,7 +17,5 @@
     <Compile Include="../Atomic.Compositor/Shell/DashboardWidgetChrome.cs" />
     <Compile Include="../Atomic.Compositor/Shell/SettingsPanel.cs" />
     <Compile Include="../Atomic.Compositor/Shell/AudioDevicePicker.cs" />
-    <Compile Include="../Atomic.Compositor/Shell/SettingsSelector.cs" />
-    <Compile Include="../Atomic.Compositor/Shell/ModulePicker.cs" />
   </ItemGroup>
 </Project>

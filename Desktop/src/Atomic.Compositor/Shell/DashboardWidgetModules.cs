@@ -61,12 +61,6 @@ internal sealed class DashboardWidgetModules
         _prepareSettings = prepareSettings;
     }
 
-    internal (string Build, string? Result) ReadStatus(DashboardPage page)
-    {
-        var build = Active.Generation(page).Build;
-        return (build is null ? "Built-in" : $"Build {build[..12]}", Volatile.Read(ref _lastReload[(int)page]));
-    }
-
     internal string Describe()
     {
         var installed = "unavailable";

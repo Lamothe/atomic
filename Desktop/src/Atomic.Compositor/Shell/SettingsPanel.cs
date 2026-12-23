@@ -32,8 +32,6 @@ internal sealed class SettingsPanel : ISettingsPanel
     private const int ActionHeight = 56;
     private const int LabelEm = 12;
     private const int SliderLabelEm = 13;
-    private const int ReloadFeedbackMilliseconds = 450;
-    private const int ReopenedModules = -2;
 
     private static readonly (string Label, PowerGlyph Glyph)[] Actions =
     [
@@ -55,12 +53,14 @@ internal sealed class SettingsPanel : ISettingsPanel
     private bool _processingVolumeShortcuts;
 
     public Action? Dirty { get; set; }
-    public TaskbarModuleControls? Modules { get; set; }
 
-    private volatile bool _modulesOpen;
-    private volatile int _pressedReload = -1;
-    private ReloadFeedback? _reloadFeedback;
-    public bool ModulesOpen => _modulesOpen;
+    TaskbarModuleControls? ISettingsPanel.Modules { get => null; set { } }
+    bool ISettingsPanel.ModulesOpen => false;
+    void ISettingsPanel.OpenModules()
+    {
+        // An older host may be replacing a panel whose Modules page was open.
+        if (!IsOpen) Toggle();
+    }
 
     internal SettingsPanel(ISystemActions systemActions, IVolumeControl volume, bool fillWidth = false)
     {
@@ -237,7 +237,6 @@ internal sealed class SettingsPanel : ISettingsPanel
     public void Close()
     {
         IsOpen = false;
-        CloseModules();
         _outputDevices.SetActive(false);
         _inputDevices.SetActive(false);
         lock (_volumeGate)
@@ -246,34 +245,11 @@ internal sealed class SettingsPanel : ISettingsPanel
         }
     }
 
-    public void OpenModules()
-    {
-        if (!IsOpen)
-        {
-            Toggle();
-        }
-        _modulesOpen = true;
-        // A settings module can reload itself and reopen this view on a new
-        // panel instance. The next paint identifies the button under the pointer.
-        ShowReloadFeedback(ReopenedModules);
-    }
-
-    private void CloseModules()
-    {
-        _modulesOpen = false;
-        _pressedReload = -1;
-        Volatile.Write(ref _reloadFeedback, null);
-    }
-
     public bool HandleKey(ushort key)
     {
         if (IsOpen && key == InputConstants.KeyEsc)
         {
-            if (_modulesOpen)
-            {
-                CloseModules();
-            }
-            else if (!_outputDevices.Back() && !_inputDevices.Back())
+            if (!_outputDevices.Back() && !_inputDevices.Back())
             {
                 Close();
             }
@@ -287,10 +263,8 @@ internal sealed class SettingsPanel : ISettingsPanel
     public Rect PanelRect(Rect clock, int outputWidth, int outputHeight)
     {
         var width = clock == default && (InDashboard || _fillWidth) ? outputWidth : Math.Min(PanelWidth, outputWidth);
-        var detailHeight = _modulesOpen ? ModulePicker.Height(Modules?.Choices.Count ?? 0) :
-            _outputDevices.PanelHeight ?? _inputDevices.PanelHeight;
-        var height = detailHeight ?? (InDashboard ? DashboardHeight : 2 * PanelPad + AudioSectionHeight + PanelGap + ActionHeight) +
-            (Modules is null ? 0 : SettingsSelector.Height + PanelGap);
+        var detailHeight = _outputDevices.PanelHeight ?? _inputDevices.PanelHeight;
+        var height = detailHeight ?? (InDashboard ? DashboardHeight : 2 * PanelPad + AudioSectionHeight + PanelGap + ActionHeight);
         return new Rect(Math.Clamp(clock.X + clock.W - width, 0, Math.Max(0, outputWidth - width)),
             Math.Max(0, outputHeight - Shell.BarHeight - PanelGap - height), width, height);
     }
@@ -330,24 +304,17 @@ internal sealed class SettingsPanel : ISettingsPanel
             Math.Max(0, panel.W - left - right), TrackHeight);
     }
 
-    internal static Rect ActionRect(Rect panel, int index, bool showModules = false)
+    internal static Rect ActionRect(Rect panel, int index)
     {
         var innerWidth = Math.Max(0, panel.W - (2 * PanelPad) - (2 * ActionGap));
         var left = innerWidth * index / Actions.Length;
         var right = innerWidth * (index + 1) / Actions.Length;
-        var row = ModulesRow(panel);
-        if (showModules) row = row with { Y = row.Y + row.H + PanelGap };
         return new Rect(panel.X + PanelPad + left + (index * ActionGap),
-            row.Y, right - left, ActionHeight);
+            panel.Y + PanelPad + AudioSectionHeight + PanelGap, right - left, ActionHeight);
     }
 
     private Rect AudioPanel(Rect panel) => InDashboard
         ? panel with { Y = panel.Y + HeadingHeight + DashboardInset - PanelPad } : panel;
-
-    internal Rect ModulesButton(Rect panel) => ModulesRow(AudioPanel(panel));
-
-    private static Rect ModulesRow(Rect audio) => new(audio.X + PanelPad,
-        audio.Y + PanelPad + AudioSectionHeight + PanelGap, Math.Max(0, audio.W - 2 * PanelPad), SettingsSelector.Height);
 
     /// <summary>Handles panel press and slider drag. True if the point was consumed.</summary>
     public bool HandlePointer(int x, int y, Rect clock, int outputWidth, int outputHeight, bool pressed)
@@ -375,43 +342,8 @@ internal sealed class SettingsPanel : ISettingsPanel
             return true;
         }
 
-        if (_modulesOpen && Modules is { } modules)
-        {
-            if (pressed && ModulePicker.Back(panel).Contains(x, y))
-            {
-                CloseModules();
-                Dirty?.Invoke();
-            }
-            else if (pressed && ModulePicker.HitReload(panel, x, y, modules.Choices.Count) is var index && index >= 0)
-            {
-                Volatile.Write(ref _reloadFeedback, null);
-                _pressedReload = index;
-                Dirty?.Invoke();
-                try
-                {
-                    modules.Choices[index].Reload();
-                }
-                finally
-                {
-                    if (_modulesOpen)
-                    {
-                        ShowReloadFeedback(index);
-                    }
-                }
-            }
-            return true;
-        }
-
         if (pressed && (_outputDevices.HandlePress(panel, x, y) || _inputDevices.HandlePress(panel, x, y)))
         {
-            Dirty?.Invoke();
-            return true;
-        }
-
-        if (pressed && Modules is not null && ModulesButton(panel).Contains(x, y))
-        {
-            PointerReleased();
-            _modulesOpen = true;
             Dirty?.Invoke();
             return true;
         }
@@ -430,7 +362,7 @@ internal sealed class SettingsPanel : ISettingsPanel
             PointerReleased();
             for (var index = 0; !InDashboard && index < Actions.Length; index++)
             {
-                if (ActionRect(audio, index, Modules is not null).Contains(x, y))
+                if (ActionRect(audio, index).Contains(x, y))
                 {
                     Activate(index);
                     Close();
@@ -448,34 +380,6 @@ internal sealed class SettingsPanel : ISettingsPanel
         {
             _dragging = null;
         }
-
-        if (_pressedReload >= 0)
-        {
-            _pressedReload = -1;
-            Dirty?.Invoke();
-        }
-    }
-
-    private void ShowReloadFeedback(int index)
-    {
-        var feedback = new ReloadFeedback(index);
-        Volatile.Write(ref _reloadFeedback, feedback);
-        Dirty?.Invoke();
-        _ = ClearReloadFeedbackAfterDelay(feedback);
-    }
-
-    private async Task ClearReloadFeedbackAfterDelay(ReloadFeedback feedback)
-    {
-        await Task.Delay(ReloadFeedbackMilliseconds).ConfigureAwait(false);
-        if (Interlocked.CompareExchange(ref _reloadFeedback, null, feedback) == feedback)
-        {
-            Dirty?.Invoke();
-        }
-    }
-
-    private sealed class ReloadFeedback(int index)
-    {
-        internal int Index = index;
     }
 
     public void PointerMoved(int x, Rect clock, int outputWidth, int outputHeight)
@@ -521,19 +425,6 @@ internal sealed class SettingsPanel : ISettingsPanel
     {
         var clipW = stride / 4;
         var clipH = pixels.Length / stride;
-        if (_modulesOpen && Modules is { } modules)
-        {
-            var feedback = Volatile.Read(ref _reloadFeedback);
-            if (feedback is not null && Volatile.Read(ref feedback.Index) == ReopenedModules)
-            {
-                var hovered = pointer is { } point ? ModulePicker.HitReload(panel, point.X, point.Y, modules.Choices.Count) : -1;
-                Interlocked.CompareExchange(ref feedback.Index, hovered, ReopenedModules);
-            }
-            var completed = feedback is null ? -1 : Volatile.Read(ref feedback.Index);
-            ModulePicker.Draw(pixels, clipW, clipH, stride, scale, panel, pointer, modules, palette, _pressedReload, completed);
-            return;
-        }
-
         var devicePicker = _outputDevices.PanelHeight.HasValue ? _outputDevices :
             _inputDevices.PanelHeight.HasValue ? _inputDevices : null;
         if (devicePicker is not null)
@@ -550,15 +441,9 @@ internal sealed class SettingsPanel : ISettingsPanel
         }
         DrawSlider(pixels, clipW, clipH, stride, scale, audio, AudioEndpoint.Output, pointer, palette);
         DrawSlider(pixels, clipW, clipH, stride, scale, audio, AudioEndpoint.Input, pointer, palette);
-        if (Modules is not null)
-        {
-            SettingsSelector.Draw(pixels, clipW, clipH, stride, scale, ModulesButton(panel), pointer,
-                "Modules", Modules.HasChoices ? "Taskbar and dashboard" : Modules.Selected.Label, palette);
-        }
-
         for (var index = 0; !InDashboard && index < Actions.Length; index++)
         {
-            var button = ActionRect(audio, index, Modules is not null);
+            var button = ActionRect(audio, index);
             var hovered = pointer is { } point && button.Contains(point.X, point.Y);
             SettingsPalette.Fill(pixels, clipW, clipH, stride, button, 12, hovered ? palette.Hover : palette.Control, scale);
             PowerIcons.Draw(pixels, clipW, clipH, stride, Actions[index].Glyph,
@@ -570,7 +455,6 @@ internal sealed class SettingsPanel : ISettingsPanel
             var labelY = button.Y + 34;
             ShellText.DrawText(pixels, clipW, clipH, stride, label, labelX * scale, labelY * scale, palette.Text, LabelEm, scale);
         }
-
     }
 
     private static int SliderIndex(AudioEndpoint endpoint) =>
