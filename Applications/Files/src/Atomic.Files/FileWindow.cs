@@ -328,6 +328,7 @@ internal sealed class FileWindow
     private void SetupSidebar()
     {
         var toolbar = Adw.ToolbarView.New();
+        toolbar.AddCssClass("files-toolbar");
         var header = Adw.HeaderBar.New();
         header.ShowEndTitleButtons = false;
         header.TitleWidget = Adw.WindowTitle.New("ATOMIC Files", "");
@@ -359,6 +360,7 @@ internal sealed class FileWindow
     private void SetupContent()
     {
         var toolbar = Adw.ToolbarView.New();
+        toolbar.AddCssClass("files-toolbar");
         var header = Adw.HeaderBar.New();
         header.ShowStartTitleButtons = false;
         if (GtkWindowChrome.DecorationLayout is { } layout)

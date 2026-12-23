@@ -51,6 +51,8 @@ app.OnStartup += (_, _) =>
     {
         using var chromeStyle = Gtk.CssProvider.New();
         chromeStyle.LoadFromString("""
+            /* Include libadwaita's spacing around the header and tab bar. */
+            .files-toolbar > .top-bar,
             headerbar { background: #121212; color: #ededed; }
             """);
         Gtk.StyleContext.AddProviderForDisplay(display, chromeStyle, 600);
