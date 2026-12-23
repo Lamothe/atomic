@@ -18,7 +18,7 @@ internal sealed partial class AppsWidget
         var dashboard = shell.Dashboard;
         var layout = input.Layout;
         var left = button == InputConstants.ButtonLeft;
-        var power = DashboardPower.Hit(layout, height, (x, y));
+        var power = dashboard.ShowsPower(layout) ? DashboardPower.Hit(layout, height, (x, y)) : -1;
         var outsideWidgets = power < 0 && !ContainsWidget(layout, x, y);
         if (dashboard.Menu is { } menu)
         {
@@ -35,9 +35,16 @@ internal sealed partial class AppsWidget
             return DashboardPressRoute.Dashboard;
         }
 
-        var panel = dashboard.SettingsPanel(layout, shell.Settings);
-        if ((!layout.Compact || dashboard.Page == DashboardPage.Settings) &&
-            ((Dashboard.SettingsViewport(layout).Contains(x, y) && panel.Contains(x, y)) || shell.Settings.IsDraggingSlider))
+        var display = dashboard.DisplayPanel(layout);
+        if ((!layout.Compact || dashboard.Page == DashboardPage.Display) && layout.Display.Contains(x, y) && display.Contains(x, y))
+        {
+            if (left) dashboard.PressDisplay(layout, display, x, y);
+            return DashboardPressRoute.Dashboard;
+        }
+
+        var panel = dashboard.AudioPanel(layout, shell.Settings);
+        if ((!layout.Compact || dashboard.Page == DashboardPage.Audio) &&
+            ((layout.Audio.Contains(x, y) && panel.Contains(x, y)) || shell.Settings.IsDraggingSlider))
         {
             if (left)
             {
@@ -98,17 +105,6 @@ internal sealed partial class AppsWidget
             input.Close();
             shell.Windows?.Launch(["xdg-open", weatherLink]);
         }
-        else if (left && dashboard.UpdateAt(layout, x, y))
-        {
-            if (shell.Windows?.Launch(["gnome-software", "--refresh-updates"]) is null)
-            {
-                shell.Notifications.Show(default, "ATOMIC", "Could not open updates", "GNOME Software is unavailable.", 6000);
-            }
-            else
-            {
-                input.Close();
-            }
-        }
         else if (outsideWidgets)
         {
             input.Close();
@@ -117,7 +113,7 @@ internal sealed partial class AppsWidget
         return DashboardPressRoute.Dashboard;
     }
 
-    public void Key(DashboardInputContext input, ushort key, bool shiftDown)
+    public void Key(DashboardInputContext input, ushort key, bool shiftDown, bool textAllowed = true)
     {
         var shell = input.Shell;
         var dashboard = shell.Dashboard;
@@ -129,7 +125,15 @@ internal sealed partial class AppsWidget
                 {
                     dashboard.Menu = null;
                 }
-                else if (layout.Compact && dashboard.Page != DashboardPage.Settings
+                else if (dashboard.Searching && (!layout.Compact || dashboard.Page == DashboardPage.Applications))
+                {
+                    dashboard.ClearSearch();
+                }
+                else if (dashboard.BackFromDisplay(layout))
+                {
+                    // Back up to the display controls instead of closing the dashboard.
+                }
+                else if (layout.Compact && dashboard.Page != DashboardPage.Audio
                     || !shell.Settings.HandleKey(key) || !shell.Settings.IsOpen)
                 {
                     input.Close();
@@ -147,7 +151,10 @@ internal sealed partial class AppsWidget
             case InputConstants.KeyRight:
                 dashboard.MoveSelection(layout, 1, 0);
                 break;
-            case InputConstants.KeyEnter when (!layout.Compact || dashboard.Page == DashboardPage.Applications) &&
+            case InputConstants.KeyBackspace when textAllowed && (!layout.Compact || dashboard.Page == DashboardPage.Applications):
+                dashboard.BackspaceSearch();
+                break;
+            case InputConstants.KeyEnter or InputConstants.KeyPadEnter when textAllowed && (!layout.Compact || dashboard.Page == DashboardPage.Applications) &&
                 !dashboard.MenuOpen && dashboard.SelectedApp(layout) is { } app:
                 input.LaunchApp(app);
                 break;
@@ -155,13 +162,19 @@ internal sealed partial class AppsWidget
                 var step = shiftDown ? DashboardLayout.TabCount - 1 : 1;
                 dashboard.SelectPage((DashboardPage)(((int)dashboard.Page + step) % DashboardLayout.TabCount));
                 break;
+            default:
+                if (textAllowed && UsKeyText.Map(key, shiftDown) is { } character)
+                {
+                    dashboard.AppendSearch(character);
+                }
+                break;
         }
     }
 
     private static bool ContainsWidget(DashboardLayout layout, int x, int y) =>
         layout.Applications.Contains(x, y) || layout.Tabs.Contains(x, y) ||
         (!layout.Compact && (layout.Weather.Contains(x, y) || layout.Calendar.Contains(x, y) ||
-            layout.Notifications.Contains(x, y) || layout.Settings.Contains(x, y)));
+            layout.Audio.Contains(x, y) || layout.Display.Contains(x, y)));
 
     private static DashboardAppMenu AppMenu(DashboardInputContext input, int x, int y, DashboardApp app)
     {

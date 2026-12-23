@@ -54,6 +54,7 @@ public static class InputConstants
     public const ushort KeyF12 = 88;
     public const ushort KeyPrintScreen = 99; // Linux KEY_SYSRQ
     public const ushort KeyNumLock = 69;
+    public const ushort KeyPadEnter = 96;
     public const ushort KeyRightCtrl = 97;
     public const ushort KeyRightAlt = 100;
     public const ushort KeyUp = 103;

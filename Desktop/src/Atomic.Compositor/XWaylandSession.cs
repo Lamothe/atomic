@@ -45,7 +45,7 @@ internal sealed class XWaylandSession : IDisposable
             .FirstOrDefault(File.Exists);
     }
 
-    internal static XWaylandSession? Start(string executable, Scene scene, SeatState seat, OutputInfo output, DmaBufReader? dmaBuf)
+    internal static XWaylandSession? Start(string executable, Scene scene, SeatState seat, OutputState output, DmaBufReader? dmaBuf)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -62,7 +62,7 @@ internal sealed class XWaylandSession : IDisposable
             WriteAuthority(authority);
             // Only the bridge receives the DMA-BUF global on this socket.
             // Native clients use the normal desktop socket and its existing policy.
-            var factory = new CompositorHandlerFactory(scene, seat, output, dmaBuf, includeXwaylandProtocols: true);
+            var factory = new CompositorHandlerFactory(scene, seat, dmaBuf: dmaBuf, includeXwaylandProtocols: true, outputState: output);
             server = new DisplayServer(Path.Combine(directory.FullName, "wayland"), factory.Globals, factory);
             server.Start();
 

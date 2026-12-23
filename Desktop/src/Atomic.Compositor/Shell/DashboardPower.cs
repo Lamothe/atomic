@@ -14,8 +14,8 @@ internal static class DashboardPower
     internal static Rect Button(DashboardLayout layout, int height, int index)
     {
         const int gap = 8;
-        var right = layout.Settings.X + layout.Settings.W;
-        var width = Math.Max(0, Math.Min(350, layout.Settings.W) - gap * (Actions.Length - 1)) / Actions.Length;
+        var right = layout.Audio.X + layout.Audio.W;
+        var width = Math.Max(0, Math.Min(350, layout.Audio.W) - gap * (Actions.Length - 1)) / Actions.Length;
         var bottom = layout.Compact ? height - Shell.BarHeight - 12 : layout.Applications.Y + layout.Applications.H;
         return new Rect(right - (width + gap) * (Actions.Length - index) + gap, bottom - Height, width, Height);
     }

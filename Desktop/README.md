@@ -25,7 +25,7 @@ different installed applications.
 ## Features
 
 - Floating dock with pinned launchers, running app icons, and live taskbar reload.
-- Quick Settings for audio, display resolution, and session controls.
+- Dashboard with local app search, audio, display settings, and session controls.
 - Normal app windows open maximised; dialogs, popups and fixed-size utility windows are not maximised.
   Fullscreen and Alt+Tab are also supported.
 - Wayland clipboard and drag and drop, region screenshots, and notifications.
@@ -127,7 +127,7 @@ messages are in `/tmp/atomic.log`.
 
 ### Reload desktop modules in an installed session
 
-Open the dashboard’s **Settings → Modules** and choose **Reload** beside the
+Open the dashboard’s **Audio → Modules** and choose **Reload** beside the
 module you want. Each row shows its active build and reload result.
 Open applications and keyboard focus stay in place. The clock’s right-click
 menu also offers **Reload Taskbar**.
@@ -140,7 +140,7 @@ such as `reload dashboard-weather` to reload just that widget.
 
 Use `scripts/deploy.sh --window-chrome` to publish title-bar drawing, button
 placement, hit targets, and the tile icon. Choose **Window Chrome → Reload** in
-**Settings → Modules**, or run `dotnet run --project tools/Atomic.Driver -- reload window-chrome`.
+**Audio → Modules**, or run `dotnet run --project tools/Atomic.Driver -- reload window-chrome`.
 The current windows keep their geometry and focus. Wayland decoration
 negotiation and changes to the tiling layout still require a compositor update.
 
@@ -164,14 +164,22 @@ inhibits blanking. Supported BRAVIA displays can also use Simple IP Control
 for standby and wake with `gnome-bravia-screensaver.config` in
 `$XDG_CONFIG_HOME` (defaults to `~/.config`).
 
-Tap Super or click the taskbar clock to open or close the dashboard. Launch
-apps from the scrollable grid or right-click one and choose **Add to taskbar**.
-The dashboard includes a monthly calendar and system settings, shows pending DNF
-updates, and previews Flatpak app updates without installing them. Fedora system updates
-use cached package metadata. Select an update to open GNOME
-Software, refresh the available updates, and review and install them. Display settings show the
-resolution and refresh rate for each mode. Mode changes apply on the next
-login. The taskbar stays visible, with power buttons in the dashboard footer.
+Tap Super or click the taskbar clock to open or close the Dashboard. Start
+typing to search installed apps by name or launcher ID. Use the arrow keys
+and Enter, or click a result to launch it. Escape clears the search before
+closing the Dashboard. Right-click an app and choose **Add to taskbar** to pin it.
+
+In the Dashboard’s **Display** section, choose the resolution and refresh rate or set
+**Desktop scale**. Scale applies to the whole desktop on that display, including
+application windows. Select **100%**, **125%**, **150%**, **200%** or **300%**.
+Scale changes take effect immediately and are saved per machine and display
+connector. A resolution or refresh rate change still takes effect at the next
+login. Without a saved choice, ATOMIC picks an initial scale from the display's
+DPI and resolution. Output and microphone
+controls are in the separate **Audio** section. On smaller screens, **Display**
+and **Audio** each have their own tab. For updates, open **ATOMIC Updater**.
+
+The taskbar stays visible, with power buttons in the Dashboard footer.
 Alt+F4 closes a window, Alt+Tab switches windows and Super+Esc quits.
 
 ### ATOMIC Keyboard

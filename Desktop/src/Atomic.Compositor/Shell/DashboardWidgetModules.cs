@@ -11,7 +11,7 @@ internal sealed class DashboardWidgetSet(DashboardWidgetGeneration[] widgets)
 {
     internal IDashboardWidget this[DashboardPage page] => Generation(page).Widget;
     internal IDashboardInput Input => (IDashboardInput)this[DashboardPage.Applications];
-    internal ISettingsPanel? Settings => Generation(DashboardPage.Settings).Settings;
+    internal ISettingsPanel? Settings => Generation(DashboardPage.Audio).Settings;
     internal DashboardWidgetGeneration Generation(DashboardPage page) => widgets[(int)page];
 
     internal DashboardWidgetSet Replace(IReadOnlyList<(DashboardPage Page, DashboardWidgetGeneration Generation)> replacements)
@@ -30,19 +30,19 @@ internal sealed class DashboardWidgetModules
     private const string AssemblyName = "Atomic.DashboardWidgets";
     private const string WidgetNamespace = "Atomic.Desktop.DashboardWidgets";
     internal const string AssemblyFile = AssemblyName + ".dll";
-    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", "dashboard", "v8", AssemblyFile);
+    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", "dashboard", "v10", AssemblyFile);
 
     internal static IReadOnlyList<(DashboardPage Page, string Id, string Label)> Entries { get; } =
     [
         (DashboardPage.Applications, "dashboard-apps", "App grid"),
         (DashboardPage.Weather, "dashboard-weather", "Weather"),
         (DashboardPage.Calendar, "dashboard-calendar", "Calendar"),
-        (DashboardPage.Notifications, "dashboard-notifications", "Notifications"),
-        (DashboardPage.Settings, "dashboard-settings", "System settings"),
+        (DashboardPage.Display, "dashboard-display", "Display"),
+        (DashboardPage.Audio, "dashboard-audio", "Audio"),
     ];
 
     private volatile DashboardWidgetSet _active = new([
-        new(new AppsWidget()), new(new WeatherWidget()), new(new CalendarWidget()), new(new NotificationsWidget()), new(new SettingsWidget()),
+        new(new AppsWidget()), new(new WeatherWidget()), new(new CalendarWidget()), new(new DisplayWidget()), new(new AudioWidget()),
     ]);
     private readonly string?[] _lastReload = new string?[DashboardLayout.TabCount];
     private string? _path;
@@ -107,7 +107,7 @@ internal sealed class DashboardWidgetModules
                 loaded.Add((target, Load(target, bytes, build)));
             }
             var next = previous.Replace(loaded);
-            if (pages.Contains(DashboardPage.Settings))
+            if (pages.Contains(DashboardPage.Audio))
             {
                 _prepareSettings!(next.Settings!);
             }
@@ -151,8 +151,8 @@ internal sealed class DashboardWidgetModules
             {
                 throw new InvalidOperationException("The app grid module does not provide Dashboard input handling");
             }
-            var settings = page == DashboardPage.Settings
-                ? ((IDashboardSettingsWidget)implementation).CreateSettings(_actions!, _volume!) : null;
+            var settings = page == DashboardPage.Audio
+                ? ((IDashboardAudioWidget)implementation).CreateSettings(_actions!, _volume!) : null;
             return new DashboardWidgetGeneration(implementation, settings, context, build);
         }
         catch

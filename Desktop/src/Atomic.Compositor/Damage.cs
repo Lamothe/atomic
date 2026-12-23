@@ -1,9 +1,9 @@
 namespace Atomic.Desktop.Compositor;
 
 /// <summary>
-/// A rectangle in physical scanout pixels. Damage is spoken in output
-/// pixels, not logical ones: it is what the blitter and the dumb buffers
-/// index, so no scaling can be lost between the mark and the repaint.
+/// A rectangle in pixel coordinates, not logical ones. Scene damage refers
+/// to the integer raster; the scanout converts it to display pixels before
+/// tracking what the front and back buffers owe.
 /// </summary>
 internal readonly record struct DamageRect(int X, int Y, int W, int H)
 {
@@ -56,8 +56,7 @@ internal readonly record struct DamageRect(int X, int Y, int W, int H)
 }
 
 /// <summary>
-/// One frame's damage: a bounded list of disjoint rectangles, in physical
-/// output pixels.
+/// One frame's damage: a bounded list of disjoint rectangles in pixel coordinates.
 /// <para>
 /// A list rather than one bounding rectangle because the two things that
 /// change on their own sit in opposite corners: the pointer anywhere on the

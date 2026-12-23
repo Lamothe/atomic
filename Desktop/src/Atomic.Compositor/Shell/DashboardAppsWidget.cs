@@ -99,7 +99,9 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
             while (text.Length > 0 && ShellText.Measure("…" + text, em).Width > maximum);
             text = "…" + text;
         }
-        Label(pixels, frame.Stride, frame.Scale, text, box.X + 12, box.Y + 7, em, active ? Text : Secondary, maximum);
+        text = ShellText.Fit(text, em, maximum);
+        ShellText.DrawText(pixels, frame.Width, frame.Height, frame.Stride, text, (box.X + 12) * frame.Scale,
+            ShellText.InkCenteredY(text, em, box, frame.Scale), active ? Text : Secondary, em, frame.Scale);
         if (active)
         {
             CenteredLabel(pixels, frame.Stride, frame.Scale, "×", frame.Layout.ClearSearchButton, 20, Secondary);

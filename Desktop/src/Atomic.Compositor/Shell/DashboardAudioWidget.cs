@@ -7,24 +7,33 @@ using static Atomic.Desktop.Compositor.DashboardWidgetChrome;
 namespace Atomic.Desktop.Compositor;
 #endif
 
-internal sealed class SettingsWidget : IDashboardSettingsWidget
+internal sealed class AudioWidget : IDashboardAudioWidget
 {
-    private byte[] _settingsPixels = [];
+    private readonly DashboardControlCard _card = new();
 
     public ISettingsPanel CreateSettings(ISystemActions actions, IVolumeControl volume) => new SettingsPanel(actions, volume, fillWidth: true);
 
-    public void Draw(Span<byte> pixels, in DashboardWidgetFrame frame)
+    public void Draw(Span<byte> pixels, in DashboardWidgetFrame frame) =>
+        _card.Draw(pixels, frame, frame.Layout.Audio, frame.AudioPanel, frame.Settings.DrawControls);
+}
+
+internal sealed class DashboardControlCard
+{
+    internal delegate void DrawControls(Span<byte> pixels, int stride, int scale, Rect panel, (int X, int Y)? pointer);
+    private byte[] _visiblePixels = [];
+
+    internal void Draw(Span<byte> pixels, in DashboardWidgetFrame frame, Rect viewport, Rect panel, DrawControls draw)
     {
-        var (width, height, stride, scale, damage, layout, pointer, _, _, _, _, _, settings, panel) = frame;
-        var viewport = Dashboard.SettingsViewport(layout) with { X = panel.X, W = panel.W };
+        var (width, height, stride, scale, damage, pointer) =
+            (frame.Width, frame.Height, frame.Stride, frame.Scale, frame.Damage, frame.Pointer);
         if (viewport.W <= 0 || viewport.H <= 0)
         {
             return;
         }
-        DrawGlass(pixels, stride, scale, viewport, damage);
+        DrawGlass(pixels, stride, scale, viewport with { H = Math.Min(viewport.H, panel.H) }, damage);
         if (panel.H <= viewport.H)
         {
-            settings.DrawControls(pixels, stride, scale, panel, pointer);
+            draw(pixels, stride, scale, panel, pointer);
             return;
         }
 
@@ -33,11 +42,11 @@ internal sealed class SettingsWidget : IDashboardSettingsWidget
         var physical = viewport.Scaled(scale);
         var rowBytes = physical.W * 4;
         var length = rowBytes * physical.H;
-        if (_settingsPixels.Length < length)
+        if (_visiblePixels.Length < length)
         {
-            _settingsPixels = GC.AllocateUninitializedArray<byte>(length);
+            _visiblePixels = GC.AllocateUninitializedArray<byte>(length);
         }
-        var visible = _settingsPixels.AsSpan(0, length);
+        var visible = _visiblePixels.AsSpan(0, length);
         for (var row = 0; row < physical.H; row++)
         {
             pixels.Slice((physical.Y + row) * stride + physical.X * 4, rowBytes).CopyTo(visible.Slice(row * rowBytes, rowBytes));
@@ -45,7 +54,7 @@ internal sealed class SettingsWidget : IDashboardSettingsWidget
         (int X, int Y)? localPointer = pointer is { } point && viewport.Contains(point.X, point.Y)
             ? (point.X - viewport.X, point.Y - viewport.Y) : null;
         var localPanel = panel with { X = 0, Y = panel.Y - viewport.Y };
-        settings.DrawControls(visible, rowBytes, scale, localPanel, localPointer);
+        draw(visible, rowBytes, scale, localPanel, localPointer);
         Blitter.Copy(pixels, width, height, stride, visible, physical.W, physical.H, physical.X, physical.Y, damage);
         var track = new Rect(viewport.X + viewport.W - 8, viewport.Y + 8, 3, viewport.H - 16);
         DrawScrollBar(pixels, stride, scale, damage, track, viewport.H, panel.H, viewport.Y - panel.Y);

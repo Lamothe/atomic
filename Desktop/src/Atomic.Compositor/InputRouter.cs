@@ -185,6 +185,24 @@ internal sealed partial class InputRouter
         }
     }
 
+    internal void SetOutputScale(OutputScale scale, (int Width, int Height) logicalSize, Action notifyOutput)
+    {
+        lock (_gate)
+        {
+            var (width, height) = _scene.OutputSize;
+            // Keep the hot spot in the same place on the physical panel.
+            _cursorX = Remap(_cursorX, width, logicalSize.Width);
+            _cursorY = Remap(_cursorY, height, logicalSize.Height);
+            _moveRemainderX = _moveRemainderY = 0;
+            _touchpadRemainderX = _touchpadRemainderY = 0;
+            _shake.Reset();
+            _scene.SetOutputScale(scale, logicalSize, (_cursorX, _cursorY), notifyOutput);
+        }
+
+        static int Remap(int coordinate, int from, int to) =>
+            Math.Clamp((int)Math.Round(coordinate * (double)to / Math.Max(1, from)), 0, Math.Max(0, to - 1));
+    }
+
     /// <summary>
     /// While another VT owns the display, injected events are dropped: the
     /// session is invisible and must not move windows nobody can see.
@@ -399,11 +417,11 @@ internal sealed partial class InputRouter
             switch (e.Type)
             {
                 case InputConstants.EventRelative when e.Code == InputConstants.RelativeX:
-                    MoveCursor(e.Value, 0, e.TimeMs);
+                    MoveCursor(e.Value * 100L, 0, e.TimeMs);
                     break;
 
                 case InputConstants.EventRelative when e.Code == InputConstants.RelativeY:
-                    MoveCursor(0, e.Value, e.TimeMs);
+                    MoveCursor(0, e.Value * 100L, e.TimeMs);
                     break;
 
                 case InputConstants.EventRelative when e.Code == InputConstants.RelativeWheel:
@@ -532,20 +550,20 @@ internal sealed partial class InputRouter
     private int _scrollRemainderX;
     private int _scrollRemainderY;
 
-    private int ScaleTouchpadX(int raw) => ScalePointer(raw, ref _touchpadRemainderX);
+    private long ScaleTouchpadX(int raw) => ScalePointer(raw, ref _touchpadRemainderX);
 
-    private int ScaleTouchpadY(int raw) => ScalePointer(raw, ref _touchpadRemainderY);
+    private long ScaleTouchpadY(int raw) => ScalePointer(raw, ref _touchpadRemainderY);
 
     /// <summary>
-    /// Finger travel to pointer pixels. MoveCursor divides by the output
+    /// Finger travel in hundredths of a physical pixel. MoveCursor divides by the output
     /// scale to keep the cursor's path across the screen constant; the
     /// multiply here cancels that, so the policy stays in logical pixels.
     /// The remainder carries, so slow drags still move.
     /// </summary>
-    private int ScalePointer(int raw, ref int remainder)
+    private long ScalePointer(int raw, ref int remainder)
     {
-        var total = (raw * PointerPixelsPerMm * Math.Max(1, _scene.Scale)) + remainder;
-        remainder = total % TouchpadUnitsPerMm;
+        var total = (long)raw * PointerPixelsPerMm * _scene.OutputScalePercent + remainder;
+        remainder = (int)(total % TouchpadUnitsPerMm);
         return total / TouchpadUnitsPerMm;
     }
 
@@ -583,7 +601,7 @@ internal sealed partial class InputRouter
             }
 
             var (width, height) = _scene.OutputSize;
-            var scale = Math.Max(1, _scene.Scale);
+            var scale = _scene.OutputScalePercent;
             var targetX = (int)Math.Round(x * Math.Max(0, width - 1));
             var targetY = (int)Math.Round(y * Math.Max(0, height - 1));
             _moveRemainderX = _moveRemainderY = 0;
@@ -591,17 +609,16 @@ internal sealed partial class InputRouter
         }
     }
 
-    private void MoveCursor(int dx, int dy, uint time, bool trackShake = true)
+    private void MoveCursor(long dx, long dy, uint time, bool trackShake = true)
     {
-        // Device deltas are physical pixels; the scene is logical (physical /
+        // Device deltas are hundredths of a physical pixel; the scene is logical (physical /
         // output scale). Dividing keeps the tuned pointer feel identical at
         // every scale — the cursor crosses the same fraction of the screen
         // per swipe. The remainder carries, so slow motion still moves.
         var scale = Math.Max(1, _scene.Scale);
-        var moveX = (dx + _moveRemainderX) / scale;
-        _moveRemainderX = (dx + _moveRemainderX) % scale;
-        var moveY = (dy + _moveRemainderY) / scale;
-        _moveRemainderY = (dy + _moveRemainderY) % scale;
+        var outputScale = _scene.OutputScalePercent;
+        var moveX = MoveAxis(dx, outputScale, ref _moveRemainderX);
+        var moveY = MoveAxis(dy, outputScale, ref _moveRemainderY);
 
         var previous = (X: _cursorX, Y: _cursorY);
         var (outputWidth, outputHeight) = _scene.OutputSize;
@@ -619,7 +636,7 @@ internal sealed partial class InputRouter
         var capture = dialogProcess == 0 ? _seat.ConstrainPointer(_scene, previous, ref current, out locked) : null;
         if (locked && capture is not null)
         {
-            _seat.SendRelativeMotion(capture, (double)dx / scale, (double)dy / scale);
+            _seat.SendRelativeMotion(capture, (double)dx / outputScale, (double)dy / outputScale);
             _seat.SendPointerFrame(capture);
             return;
         }
@@ -686,9 +703,16 @@ internal sealed partial class InputRouter
         _seat.SetPointerFocus(target, LocalX(target), LocalY(target));
         if (target is not null)
         {
-            _seat.SendMotion(target, LocalX(target), LocalY(target), time, (double)dx / scale, (double)dy / scale);
+            _seat.SendMotion(target, LocalX(target), LocalY(target), time, (double)dx / outputScale, (double)dy / outputScale);
             _seat.SendPointerFrame(target);
         }
+    }
+
+    private static int MoveAxis(long delta, int scalePercent, ref int remainder)
+    {
+        var total = delta + remainder;
+        remainder = (int)(total % scalePercent);
+        return (int)(total / scalePercent);
     }
 
     private bool PointerOverShell()
@@ -1181,8 +1205,8 @@ internal sealed partial class InputRouter
         // Kernel autorepeat is not forwarded: clients repeat on their own
         // schedule via repeat_info, and re-sending press would violate the
         // "no release without a press" rule for focused-mid-type clients.
-        // The open switcher is the one exception: a held Tab walks its rows,
-        // and the repeats still reach no client.
+        // The switcher and Dashboard can repeat navigation or text editing
+        // keys locally, without forwarding them to a client.
         if (e.Value == InputConstants.KeyRepeated)
         {
             if (e.Code == InputConstants.KeyTab
@@ -1191,6 +1215,12 @@ internal sealed partial class InputRouter
             {
                 repeatShell.Switcher.Next(backwards: ShiftDown, _scene.TaskWindows());
                 _scene.MarkDirty();
+            }
+            else if (_scene.DashboardDialogProcess == 0 && _shell is { Dashboard.IsOpen: true } repeatDashboard &&
+                _consumedKeys.Contains(e.Code) && e.Code is InputConstants.KeyBackspace or InputConstants.KeyUp or
+                    InputConstants.KeyDown or InputConstants.KeyLeft or InputConstants.KeyRight)
+            {
+                HandleDashboardKey(repeatDashboard, e.Code);
             }
 
             return;
@@ -1630,7 +1660,7 @@ internal sealed partial class InputRouter
 
         if (layout.Clock.Contains(x, y))
         {
-            ToggleDashboard(shell, DashboardPage.Settings);
+            ToggleDashboard(shell, DashboardPage.Audio);
             return;
         }
 
@@ -1783,13 +1813,9 @@ internal sealed partial class InputRouter
             {
                 _scene.MarkDirty(layout.Applications.ToDamage(_scene.Scale));
             }
-            else if (axis == 0 && shell.Dashboard.ScrollSettings(layout, shell.Settings, _cursorX, _cursorY, value))
+            else if (axis == 0 && shell.Dashboard.ScrollSettings(layout, shell.Settings, _cursorX, _cursorY, value) is { H: > 0 } viewport)
             {
-                _scene.MarkDirty(Dashboard.SettingsViewport(layout).ToDamage(_scene.Scale));
-            }
-            else if (axis == 0 && shell.Dashboard.ScrollNotifications(layout, _cursorX, _cursorY, value))
-            {
-                _scene.MarkDirty(layout.Notifications.ToDamage(_scene.Scale));
+                _scene.MarkDirty(viewport.ToDamage(_scene.Scale));
             }
             return;
         }

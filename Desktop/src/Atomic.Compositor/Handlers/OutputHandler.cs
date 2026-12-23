@@ -13,50 +13,52 @@ internal sealed record OutputInfo(
     int Scale,
     string Make,
     string Model,
-    string Name);
+    string Name,
+    (int Width, int Height)? LogicalSize = null);
 
 /// <summary>
 /// Handles <c>wl_output</c>: tells clients the real geometry, mode and
 /// scale of the driven output, so toolkits size and render correctly
 /// (HiDPI clients render at the output scale and set buffer_scale to match).
 /// </summary>
-internal sealed class OutputHandler : IRequestHandler, IBindEvents
+internal sealed class OutputHandler(OutputState state) : IRequestHandler, IBindEvents, IDisposable
 {
-    private readonly OutputInfo _info;
-
-    internal OutputHandler(OutputInfo info)
-    {
-        _info = info;
-    }
+    private ServerObject? _bound;
 
     public void SendBindEvents(ClientSession session, ServerObject bound)
+    {
+        _bound = bound;
+        state.Bind(session, bound);
+    }
+
+    internal static void SendInitial(ClientSession session, ServerObject bound, OutputInfo info)
     {
         // physical size in mm, subpixel unknown (0), transform normal (0).
         SendIfSupported(session, bound, "geometry",
             WireArgument.Int32(0),
             WireArgument.Int32(0),
-            WireArgument.Int32((int)_info.MmWidth),
-            WireArgument.Int32((int)_info.MmHeight),
+            WireArgument.Int32((int)info.MmWidth),
+            WireArgument.Int32((int)info.MmHeight),
             WireArgument.Int32(0),
-            WireArgument.String(_info.Make),
-            WireArgument.String(_info.Model),
+            WireArgument.String(info.Make),
+            WireArgument.String(info.Model),
             WireArgument.Int32(0));
 
         // mode size is physical pixels; refresh is milli-Hz.
         SendIfSupported(session, bound, "mode",
             WireArgument.UInt32(1), // current
-            WireArgument.Int32(_info.Width),
-            WireArgument.Int32(_info.Height),
-            WireArgument.Int32(_info.RefreshMilliHz));
+            WireArgument.Int32(info.Width),
+            WireArgument.Int32(info.Height),
+            WireArgument.Int32(info.RefreshMilliHz));
 
-        SendIfSupported(session, bound, "scale", WireArgument.Int32(_info.Scale));
+        SendIfSupported(session, bound, "scale", WireArgument.Int32(info.Scale));
 
         // wl_output.name: the connector's identity ("HDMI-A-2"), the same
         // name DRM tools show; description is the human-readable form. Both
         // precede the closing done (wayland.xml: done is "sent after all
         // other properties"; name/description are "followed by a done").
-        SendIfSupported(session, bound, "name", WireArgument.String(_info.Name));
-        SendIfSupported(session, bound, "description", WireArgument.String($"{_info.Make} {_info.Model}"));
+        SendIfSupported(session, bound, "name", WireArgument.String(info.Name));
+        SendIfSupported(session, bound, "description", WireArgument.String($"{info.Make} {info.Model}"));
         SendIfSupported(session, bound, "done");
     }
 
@@ -68,7 +70,13 @@ internal sealed class OutputHandler : IRequestHandler, IBindEvents
             throw new ProtocolErrorException(target.Id, ClientSession.ErrorInvalidMethod, $"unhandled request '{description.Name}'");
         }
 
+        Dispose();
         session.DestroyObject(target);
+    }
+
+    public void Dispose()
+    {
+        if (_bound is { } bound) state.Unbind(bound);
     }
 
     /// <summary>Sends an event unless it is newer than the bound object's version.</summary>

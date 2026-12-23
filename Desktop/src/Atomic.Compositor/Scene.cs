@@ -760,14 +760,50 @@ public sealed class Scene
         }
     }
 
-    /// <summary>The scanout's logical size (physical pixels / Scale); windows are placed in it.</summary>
+    /// <summary>The logical workspace after applying the requested output scale.</summary>
     internal (int Width, int Height) OutputSize { get; set; } = (1920, 1080);
 
     /// <summary>
-    /// Physical pixels per logical pixel on this output (ScalePolicy): all
-    /// scene coordinates are logical, rendering multiplies by this.
+    /// Integer raster pixels per logical pixel. The scanout may downsample
+    /// this raster to the requested fractional scale.
     /// </summary>
     internal int Scale { get; set; } = 1;
+    internal int? PresentationScalePercent { get; set; }
+    internal int OutputScalePercent => PresentationScalePercent ?? Math.Max(1, Scale) * 100;
+
+    /// <summary>Reflow the desktop without destroying the windows or changing the DRM mode.</summary>
+    internal void SetOutputScale(OutputScale scale, (int Width, int Height) logicalSize, (int X, int Y) pointer,
+        Action notifyOutput)
+    {
+        SurfaceHandler[] surfaces;
+        lock (_gate)
+        {
+            OutputSize = logicalSize;
+            Scale = scale.RasterScale;
+            PresentationScalePercent = scale.Percent;
+            _cursor = pointer;
+            _dashboardBackdrop = null;
+            if (Shell is { } shell)
+            {
+                shell.LastBarLayout = null;
+                shell.DockMenu = null;
+                shell.TaskbarPress = null;
+                shell.Settings.PointerReleased();
+                shell.Screenshot.Cancel();
+                shell.Dashboard.OutputScaleChanged(logicalSize.Width, logicalSize.Height);
+                shell.UpdateDockReveal(pointer.Y, logicalSize.Height);
+            }
+            surfaces = OrderedSurfaces().ToArray();
+            foreach (var surface in surfaces)
+            {
+                if (surface.IsMapped && surface.XdgRole is { } role) role.Reflow();
+            }
+            MarkDirty();
+        }
+        // The new logical size must reach clients before their surface configures.
+        notifyOutput();
+        foreach (var surface in surfaces) surface.OutputChanged();
+    }
 
     /// <summary>Where windows live: the output minus the taskbar band.</summary>
     internal Rect WorkArea => new(0, 0, OutputSize.Width, OutputSize.Height);
@@ -1209,7 +1245,7 @@ public sealed class Scene
 
     /// <summary>
     /// Draws the background, the windows, the shell chrome, and the cursor —
-    /// all in logical pixels scaled to the physical scanout by Scale.
+    /// all in logical pixels scaled to the scene raster by Scale.
     /// </summary>
     public void Render(Span<byte> pixels, int width, int height, int stride, long frame)
     {

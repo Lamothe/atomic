@@ -87,7 +87,7 @@ public class QuickSettingsTests
         {
             var main = panel.PanelRect(Clock, OutputWidth, OutputHeight);
             var track = microphone ? panel.MicrophoneTrackRect(main) : panel.VolumeTrackRect(main);
-            var devices = SettingsPanel.DeviceButtonRect(main, endpoint);
+            var devices = panel.DeviceButtonRect(main, endpoint);
             Assert.Equal(track.Y + track.H / 2, devices.Y + devices.H / 2);
             Assert.True(devices.X > track.X + track.W);
             Press(panel, devices);

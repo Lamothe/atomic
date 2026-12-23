@@ -7,17 +7,17 @@ internal sealed class CompositorHandlerFactory : IGlobalHandlerFactory
 {
     private readonly Scene _scene;
     private readonly SeatState _seat;
-    private readonly OutputInfo? _output;
+    private readonly OutputState? _output;
     private readonly DmaBufReader? _dmaBuf;
     private readonly bool _includeXwaylandProtocols;
     private bool SupportsExplicitSync => _includeXwaylandProtocols && _dmaBuf?.TimelineDevice is not null;
 
     public CompositorHandlerFactory(Scene scene, SeatState seat, OutputInfo? output = null, DmaBufReader? dmaBuf = null,
-        bool includeXwaylandProtocols = false)
+        bool includeXwaylandProtocols = false, OutputState? outputState = null)
     {
         _scene = scene;
         _seat = seat;
-        _output = output;
+        _output = outputState ?? (output is null ? null : new OutputState(output));
         _dmaBuf = dmaBuf;
         _includeXwaylandProtocols = includeXwaylandProtocols;
         scene.Seat = seat;
@@ -54,6 +54,10 @@ internal sealed class CompositorHandlerFactory : IGlobalHandlerFactory
                 globals.Add(new(14, XdgDecorationManager.Interface, 1));
             }
             globals.Add(new(15, XdgActivationHandler.Interface, 1));
+            if (_output is not null)
+            {
+                globals.Add(new(16, XdgOutputManager.Interface, 3));
+            }
             return globals;
         }
     }
@@ -77,6 +81,7 @@ internal sealed class CompositorHandlerFactory : IGlobalHandlerFactory
             DrmSyncobjHandler.Interface when SupportsExplicitSync => new DrmSyncobjHandler(_dmaBuf!.TimelineDevice!),
             XdgDecorationManager.Interface when _scene.Shell is not null => new XdgDecorationManager(),
             XdgActivationHandler.Interface => new XdgActivationHandler(_seat),
+            XdgOutputManager.Interface when _output is not null => new XdgOutputManager(_output),
             _ => null,
         };
     }

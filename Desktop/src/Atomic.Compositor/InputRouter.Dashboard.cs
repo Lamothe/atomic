@@ -6,7 +6,11 @@ internal sealed partial class InputRouter
 {
     private SurfaceHandler? _dashboardReturnFocus;
 
-    private DashboardLayout CurrentDashboardLayout() => DashboardLayout.Create(_scene.OutputSize.Width, _scene.OutputSize.Height);
+    private DashboardLayout CurrentDashboardLayout()
+    {
+        var (width, height) = _scene.OutputSize;
+        return _shell?.Dashboard.Layout(width, height) ?? DashboardLayout.Create(width, height);
+    }
 
     private void ToggleDashboard(Shell shell, DashboardPage page = DashboardPage.Applications)
     {
@@ -63,8 +67,8 @@ internal sealed partial class InputRouter
         dashboard.UpdateTitleHover(layout, current);
         var scale = _scene.Scale;
         var height = _scene.OutputSize.Height;
-        var oldPower = DashboardPower.Hit(layout, height, previous);
-        var newPower = DashboardPower.Hit(layout, height, current);
+        var oldPower = dashboard.ShowsPower(layout) ? DashboardPower.Hit(layout, height, previous) : -1;
+        var newPower = dashboard.ShowsPower(layout) ? DashboardPower.Hit(layout, height, current) : -1;
         if (oldPower != newPower)
         {
             if (oldPower >= 0) { _scene.MarkDirty(DashboardPower.Button(layout, height, oldPower).ToDamage(scale)); }
@@ -90,16 +94,22 @@ internal sealed partial class InputRouter
             _scene.MarkDirty(layout.Calendar.ToDamage(scale));
         }
 
-        if (!layout.Compact || dashboard.Page == DashboardPage.Settings)
+        if (!layout.Compact || dashboard.Page == DashboardPage.Audio)
         {
-            var panel = dashboard.SettingsPanel(layout, shell.Settings);
+            var panel = dashboard.AudioPanel(layout, shell.Settings);
             shell.Settings.PointerMoved(_cursorX, panel);
-            var viewport = Dashboard.SettingsViewport(layout);
+            var viewport = layout.Audio;
             if (viewport.Contains(previous.X, previous.Y) || viewport.Contains(current.X, current.Y) ||
                 shell.Settings.IsDraggingSlider)
             {
                 _scene.MarkDirty(viewport.ToDamage(scale));
             }
+        }
+
+        if ((!layout.Compact || dashboard.Page == DashboardPage.Display) &&
+            (layout.Display.Contains(previous.X, previous.Y) || layout.Display.Contains(current.X, current.Y)))
+        {
+            _scene.MarkDirty(layout.Display.ToDamage(scale));
         }
 
         if (shell.DockMenu is { } menu && (menu.Bounds.Contains(previous.X, previous.Y) || menu.Bounds.Contains(current.X, current.Y)))
@@ -138,30 +148,9 @@ internal sealed partial class InputRouter
 
     private void HandleDashboardKey(Shell shell, ushort key)
     {
-        var dashboard = shell.Dashboard;
-        var input = DashboardInput(shell);
-        if ((!input.Layout.Compact || dashboard.Page == DashboardPage.Applications) && !dashboard.MenuOpen)
-        {
-            if (key == InputConstants.KeyEsc && dashboard.Searching)
-            {
-                dashboard.ClearSearch();
-                return;
-            }
-            if (!CtrlDown && !AltDown && !SuperDown)
-            {
-                if (key == InputConstants.KeyBackspace)
-                {
-                    dashboard.BackspaceSearch();
-                    return;
-                }
-                if (UsKeyText.Map(key, ShiftDown) is { } character)
-                {
-                    dashboard.AppendSearch(character);
-                    return;
-                }
-            }
-        }
-        dashboard.Widgets.Active.Input.Key(input, key, ShiftDown);
+        shell.Dashboard.Widgets.Active.Input.Key(DashboardInput(shell), key, ShiftDown,
+            textAllowed: !CtrlDown && !AltDown && !SuperDown);
+        _scene.MarkDirty();
     }
 
     private void HandleDashboardDialogKey(InputEvent input, bool pressed, int process)

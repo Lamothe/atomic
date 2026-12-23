@@ -22,7 +22,7 @@ internal static class GreeterKeys
 {
     internal static GreeterKey Map(ushort code, bool shift) => code switch
     {
-        InputConstants.KeyEnter => new(GreeterKeyAction.Enter),
+        InputConstants.KeyEnter or InputConstants.KeyPadEnter => new(GreeterKeyAction.Enter),
         InputConstants.KeyEsc => new(GreeterKeyAction.Escape),
         InputConstants.KeyTab => new(GreeterKeyAction.Tab),
         InputConstants.KeyF2 => new(GreeterKeyAction.ToggleMode),

@@ -24,11 +24,16 @@ internal sealed class Scanout : IDisposable
     private readonly uint[] _savedConnectors;
     private readonly DrmDumbBuffer[] _buffers = new DrmDumbBuffer[2];
     private readonly uint[] _framebuffers = new uint[2];
-    private readonly byte[] _compositePixels;
+    private byte[] _compositePixels;
+    private FractionalScanout? _fractional;
+    private byte[]? _scaledPixels;
+    private ScaleRequest? _scaleRequest;
+    private sealed record ScaleRequest(OutputScale Scale, Action<(int Width, int Height)> Apply, Action Failed);
     private readonly bool _streamingScanout;
     private readonly GpuWindowCompositor? _gpuWindows;
     private volatile uint _displayFramebuffer;
     private bool _loggedGpuFlip;
+    private bool _gpuWindowsFailed;
     private bool _disposed;
     private bool _initialized;
 
@@ -73,7 +78,7 @@ internal sealed class Scanout : IDisposable
         _screenPower = screenPower;
         _flips = flips;
         _streamingScanout = output.Mode.Area >= 3_000_000 && device.GetVersion().Name == "nvidia-drm";
-        _compositePixels = new byte[checked(output.Mode.HDisplay * output.Mode.VDisplay * 4)];
+        (_compositePixels, _fractional, _scaledPixels) = CreateRaster(new OutputScale(scene.OutputScalePercent));
         _savedState = device.GetCrtc(output.CrtcId);
         _savedConnectors = flips is null ? [output.Connector.Id] : SavedConnectors(device, output.CrtcId);
         try
@@ -96,10 +101,12 @@ internal sealed class Scanout : IDisposable
             throw;
         }
 
+        // The GPU presenter currently targets the physical mode directly.
+        // The fractional pass uses the software raster (including DMA-BUF readback).
         if (gpuReader is not null)
         {
             _gpuWindows = GpuWindowCompositor.TryCreate(device, gpuReader, output.Mode.HDisplay, output.Mode.VDisplay);
-            scene.GpuWindows = _gpuWindows is not null;
+            scene.GpuWindows = _gpuWindows is not null && _fractional is null;
         }
 
         if (screenPower is not null)
@@ -115,6 +122,50 @@ internal sealed class Scanout : IDisposable
                 }
             }
         }
+    }
+
+    internal void RequestScale(OutputScale scale, Action<(int Width, int Height)> apply, Action failed)
+    {
+        Interlocked.Exchange(ref _scaleRequest, new ScaleRequest(scale, apply, failed));
+        _scene.MarkDirty();
+    }
+
+    private (byte[] Composite, FractionalScanout? Fractional, byte[]? Resampled) CreateRaster(OutputScale scale)
+    {
+        var (width, height) = OutputSize;
+        if (!scale.IsFractional) return (new byte[checked(width * height * 4)], null, null);
+        var (logicalWidth, logicalHeight) = scale.LogicalSize(width, height);
+        var rasterWidth = logicalWidth * scale.RasterScale;
+        var rasterHeight = logicalHeight * scale.RasterScale;
+        return (new byte[checked(rasterWidth * rasterHeight * 4)],
+            new FractionalScanout(width, height, rasterWidth, rasterHeight), new byte[checked(width * height * 4)]);
+    }
+
+    // Only the render loop swaps buffers. KMS keeps scanning the old frame
+    // until the next flip; clients and the router then use the new geometry.
+    private void ApplyRequestedScale()
+    {
+        if (Interlocked.Exchange(ref _scaleRequest, null) is not { } request) return;
+        if (request.Scale.Percent != _scene.OutputScalePercent)
+        {
+            if (request.Scale.IsFractional || _fractional is not null)
+            {
+                try
+                {
+                    (_compositePixels, _fractional, _scaledPixels) = CreateRaster(request.Scale);
+                }
+                catch (Exception error) when (error is OutOfMemoryException or OverflowException)
+                {
+                    Console.Error.WriteLine($"atomic: could not allocate the scale raster: {error.Message}");
+                    request.Failed();
+                    return;
+                }
+            }
+            _scene.GpuWindows = _fractional is null && !_gpuWindowsFailed && _gpuWindows is not null;
+            _age.MarkFull();
+        }
+        var (width, height) = OutputSize;
+        request.Apply(request.Scale.LogicalSize(width, height));
     }
 
     private static uint[] SavedConnectors(DrmDevice device, uint crtc)
@@ -565,6 +616,7 @@ internal sealed class Scanout : IDisposable
             }
 
             ProcessScreenshot(frame);
+            ApplyRequestedScale();
 
             // The clock string the bar draws is the one thing that changes
             // without a commit, so its turn is this loop's own damage.
@@ -575,7 +627,15 @@ internal sealed class Scanout : IDisposable
                 MarkClockDamage();
             }
 
-            var pieces = _scene.TakeDamage(OutputSize.Width, OutputSize.Height, damage);
+            var (rasterWidth, rasterHeight) = RasterSize;
+            var pieces = _scene.TakeDamage(rasterWidth, rasterHeight, damage);
+            if (_fractional is { } fractional)
+            {
+                for (var i = 0; i < pieces; i++)
+                {
+                    damage[i] = fractional.PhysicalRegion(damage[i]);
+                }
+            }
             if (pieces == 0)
             {
                 // Nothing changed: the wake was the clock bound, a capture or
@@ -689,6 +749,7 @@ internal sealed class Scanout : IDisposable
 
     private void DisableGpuWindows(Exception? error)
     {
+        _gpuWindowsFailed = true;
         _scene.GpuWindows = false;
         _age.MarkFull();
         _remodeset = true;
@@ -798,7 +859,10 @@ internal sealed class Scanout : IDisposable
     }
 
     /// <summary>Physical output size, from the mode the buffers were made for.</summary>
-    private (int Width, int Height) OutputSize => (checked((int)_output.Mode.HDisplay), checked((int)_output.Mode.VDisplay));
+    private (int Width, int Height) OutputSize => (_output.Mode.HDisplay, _output.Mode.VDisplay);
+
+    private (int Width, int Height) RasterSize => _fractional is { } fractional
+        ? (fractional.RasterWidth, fractional.RasterHeight) : OutputSize;
 
     /// <summary>
     /// How long the loop may sleep with nothing to do: the clock face only
@@ -872,7 +936,7 @@ internal sealed class Scanout : IDisposable
             return;
         }
 
-        var (width, height) = OutputSize;
+        var (width, height) = RasterSize;
         var scale = Math.Max(1, _scene.Scale);
         var bandTop = Math.Max(0, ((height / scale) - Shell.BarHeight) * scale);
         _scene.MarkDirty(new DamageRect(0, bandTop, width, height - bandTop));
@@ -888,13 +952,19 @@ internal sealed class Scanout : IDisposable
         var target = targetBuffer.Pixels;
         var (width, height) = OutputSize;
         var targetStride = checked((int)targetBuffer.Pitch);
-        var compositeStride = width * 4;
+        var (rasterWidth, rasterHeight) = RasterSize;
+        var compositeStride = rasterWidth * 4;
         foreach (var region in damage)
         {
             // Translucent layers read the pixels behind them. Composite in
             // cached memory and write finished pixels to the DRM mapping.
-            _scene.RenderRegion(_compositePixels, width, height, compositeStride, frame, region);
-            Blitter.CopyToScanout(target, width, height, targetStride, _compositePixels, region, _streamingScanout);
+            var rasterRegion = _fractional?.RasterRegion(region) ?? region;
+            _scene.RenderRegion(_compositePixels, rasterWidth, rasterHeight, compositeStride, frame, rasterRegion);
+            if (_fractional is { } fractional)
+            {
+                fractional.Sample(_compositePixels, _scaledPixels!, region);
+            }
+            Blitter.CopyToScanout(target, width, height, targetStride, _scaledPixels ?? _compositePixels, region, _streamingScanout);
         }
     }
 
@@ -905,7 +975,7 @@ internal sealed class Scanout : IDisposable
             return;
         }
 
-        var (width, height) = OutputSize;
+        var (width, height) = RasterSize;
         if (screenshot.SnapshotRequest() is { } request)
         {
             // Snapshot once on the first render wake after the keypress.
@@ -934,7 +1004,22 @@ internal sealed class Scanout : IDisposable
         {
             var original = capture.Frame.Pixels;
             var stride = capture.Frame.Stride;
-            _ = Task.Run(() => FrameDump.SaveScreenshot(original, stride, region, png => _scene.Seat?.Clipboard.CopyPng(png)));
+            var resampler = _fractional;
+            _ = Task.Run(() =>
+            {
+                void Save(byte[] pixels, int pitch, DamageRect bounds) =>
+                    FrameDump.SaveScreenshot(pixels, pitch, bounds, png => _scene.Seat?.Clipboard.CopyPng(png));
+                if (resampler is not { } fractional)
+                {
+                    Save(original, stride, region);
+                    return;
+                }
+                var (physicalWidth, physicalHeight) = OutputSize;
+                var pixels = new byte[checked(physicalWidth * physicalHeight * 4)];
+                var physical = fractional.PhysicalRegion(region);
+                fractional.Sample(original, pixels, physical);
+                Save(pixels, physicalWidth * 4, physical);
+            });
         }
     }
 

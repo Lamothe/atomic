@@ -23,7 +23,6 @@ internal interface IVolumePopupRenderer
 
 internal interface ISettingsPanel
 {
-    ResolutionPicker? Resolution { get; set; }
     Action? Dirty { get; set; }
     TaskbarModuleControls? Modules { get; set; }
     bool ModulesOpen { get; }

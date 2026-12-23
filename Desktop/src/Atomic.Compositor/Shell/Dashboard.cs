@@ -5,17 +5,19 @@ using static Atomic.Desktop.Compositor.DashboardWidgetChrome;
 
 namespace Atomic.Desktop.Compositor;
 
-internal enum DashboardPage { Applications, Weather, Calendar, Notifications, Settings }
+internal enum DashboardPage { Applications, Weather, Calendar, Display, Audio }
 
 internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, Rect Weather, Rect Calendar,
-    Rect Notifications, Rect Settings, Rect Tabs)
+    Rect Display, Rect Audio, Rect Tabs)
 {
     internal const int GridPadding = 8;
     private const int MinimumGridRowHeight = 102;
     internal const int TabCount = 5;
+    private const int CalendarCardHeight = 232;
     internal const int WeatherCardHeight = 180;
 
     internal bool Compact => Tabs.W > 0;
+    internal bool TightDisplay => Compact && Display.H > Audio.H;
     internal int Columns => Math.Max(1, (Applications.W - 2 * GridPadding - 12) / 108);
     internal Rect SearchBox => new(Applications.X + GridPadding, Applications.Y + GridPadding,
         Math.Max(0, Applications.W - 2 * GridPadding - 12), 36);
@@ -49,41 +51,62 @@ internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, R
     {
         var margin = width >= 1000 && height >= 660 ? 24 : 10;
         var available = height - Shell.BarHeight - 16 - margin;
-        var compact = width < 850 || available < 750;
+        // Keep the wide layout while its cards fit. On a shorter workspace
+        // (such as 1080p at 125%), trade extra spacing for room before using tabs.
+        const int cardsHeight = WeatherCardHeight + CalendarCardHeight + DashboardDisplay.HomeHeight +
+            SettingsPanel.DashboardHeight + DashboardPower.Height;
+        const int roomyPadding = 24;
+        const int roomyGap = 12;
+        const int minimumPadding = 10;
+        const int minimumGap = 8;
+        var roomy = available >= cardsHeight + 2 * roomyPadding + 4 * roomyGap;
+        var verticalPadding = roomy ? roomyPadding : minimumPadding;
+        var sectionGap = roomy ? roomyGap : Math.Clamp((available - cardsHeight - 2 * verticalPadding) / 4, minimumGap, roomyGap);
+        var compact = width < 850 || available < cardsHeight + 2 * verticalPadding + 4 * sectionGap;
         var glass = new Rect(margin, margin, Math.Max(0, width - 2 * margin),
             Math.Max(0, available - (compact ? 38 : 0)));
 
         if (compact)
         {
-            var tabs = new Rect(glass.X + 12, glass.Y + 12, Math.Max(0, glass.W - 24), 36);
-            var body = new Rect(tabs.X, tabs.Y + 46, tabs.W, Math.Max(0, glass.H - 72));
-            return new(glass, body, body, body, body, body, tabs);
+            var veryShort = height < 220;
+            var tabs = veryShort ? new Rect(4, 6, Math.Max(0, width - 8), 26) :
+                new Rect(glass.X + 12, glass.Y + 12, Math.Max(0, glass.W - 24), 36);
+            var body = new Rect(tabs.X, tabs.Y + (veryShort ? 30 : 46), tabs.W, Math.Max(0, glass.H - 72));
+            // At high zoom, use the footer space on the Display tab so the
+            // scale picker remains accessible even on small touchscreens.
+            var displayArea = body.H < DashboardDisplay.HomeHeight
+                ? body with { H = Math.Max(body.H, height - Shell.BarHeight - (veryShort ? 2 : 8) - body.Y) } : body;
+            return new(glass, body, body, body, displayArea, body, tabs);
         }
 
         const int sidebar = 350;
-        const int gap = 14;
         var contentWidth = Math.Min(1340, glass.W - 64);
         var left = (width - contentWidth) / 2;
-        var top = glass.Y + 24;
-        var apps = new Rect(left, top, contentWidth - sidebar - 24, glass.H - 48);
+        var top = glass.Y + verticalPadding;
+        var apps = new Rect(left, top, contentWidth - sidebar - 24, glass.H - 2 * verticalPadding);
         var weather = new Rect(apps.X + apps.W + 24, top, sidebar, WeatherCardHeight);
-        var calendar = new Rect(weather.X, weather.Y + weather.H + gap, sidebar, 232);
-        const int minimumNotificationsHeight = 148;
-        const int maximumSettingsHeight = 352;
-        var notificationsY = calendar.Y + calendar.H + gap;
-        var settingsBottom = apps.Y + apps.H - DashboardPower.Height - gap;
-        var space = settingsBottom - notificationsY - gap;
-        var settingsHeight = Math.Min(maximumSettingsHeight, space - minimumNotificationsHeight);
-        var notifications = new Rect(weather.X, notificationsY, sidebar, space - settingsHeight);
-        var settings = new Rect(weather.X, notifications.Y + notifications.H + gap, sidebar, settingsHeight);
-        return new(glass, apps, weather, calendar, notifications, settings, default);
+        var calendar = new Rect(weather.X, weather.Y + weather.H + sectionGap, sidebar, CalendarCardHeight);
+        var displayY = calendar.Y + calendar.H + sectionGap;
+        var sidebarBottom = apps.Y + apps.H - DashboardPower.Height - sectionGap;
+        var display = new Rect(weather.X, displayY, sidebar, DashboardDisplay.HomeHeight);
+        var audioY = displayY + display.H + sectionGap;
+        var audio = new Rect(weather.X, audioY, sidebar, sidebarBottom - audioY);
+        return new(glass, apps, weather, calendar, display, audio, default);
+    }
+
+    internal int DisplayHeightLimit => Compact ? Display.H : Display.H + Audio.H - SettingsPanel.DashboardHeight;
+
+    internal DashboardLayout WithDisplayHeight(int height)
+    {
+        if (Compact) return this;
+        height = Math.Min(height, DisplayHeightLimit);
+        var change = height - Display.H;
+        return this with { Display = Display with { H = height }, Audio = Audio with { Y = Audio.Y + change, H = Audio.H - change } };
     }
 }
 
 internal sealed class Dashboard
 {
-    internal const int NotificationRowHeight = 50;
-
     private byte[] _backdrop = [];
     private readonly Func<DashboardApp[]> _installed;
     private readonly Func<string, int, IconImage?> _icon;
@@ -99,18 +122,18 @@ internal sealed class Dashboard
     private int _dialogProcess;
     private volatile DashboardPage _page;
     private volatile int _firstRow;
-    private volatile int _notificationOffset;
     private volatile int _keyboardIndex = -1;
     private volatile string _query = string.Empty;
     private volatile DashboardAppMenu? _menu;
-    private volatile int _settingsScroll;
+    private int _audioScroll;
+    private int _displayScroll;
     private int _scrollRemainder;
     private readonly object _appLoadLock = new();
     private (string Text, Rect Anchor)? _hoverTitle;
     private int _hoverGeneration;
     private long _hoverStarted;
 
-    internal Dashboard(Func<DashboardApp[]>? installed = null, DashboardWeather? weather = null, DashboardUpdates? updates = null,
+    internal Dashboard(Func<DashboardApp[]>? installed = null, DashboardWeather? weather = null,
         string? appSectionsPath = null)
     {
         _icon = Icon;
@@ -118,13 +141,13 @@ internal sealed class Dashboard
         _appSectionsPath = appSectionsPath ?? DashboardAppSections.DefaultPath();
         Weather = weather ?? new DashboardWeather();
         Weather.Dirty = Notify;
-        Updates = updates ?? new DashboardUpdates();
-        Updates.Dirty = Notify;
     }
 
     internal DashboardWeather Weather { get; }
     internal DashboardCalendar Calendar { get; } = new();
-    internal DashboardUpdates Updates { get; }
+    internal DashboardDisplay Display { get; } = new();
+    internal DashboardLayout Layout(int width, int height) => DashboardLayout.Create(width, height).WithDisplayHeight(Display.Height);
+    internal bool ShowsPower(DashboardLayout layout) => !layout.TightDisplay || Page != DashboardPage.Display;
     internal Action? Dirty { get; set; }
     internal bool IsOpen => _open;
     internal int Opening => Volatile.Read(ref _opening);
@@ -147,11 +170,10 @@ internal sealed class Dashboard
     {
         _firstRow = 0;
         _query = string.Empty;
-        _notificationOffset = 0;
         Calendar.Reset();
         _keyboardIndex = -1;
         _scrollRemainder = 0;
-        _settingsScroll = 0;
+        _audioScroll = _displayScroll = 0;
         _menu = null;
         _page = page;
         if (!_open)
@@ -160,7 +182,6 @@ internal sealed class Dashboard
             _open = true;
         }
         Weather.Refresh();
-        Updates.Refresh();
         RefreshApps();
     }
 
@@ -241,6 +262,7 @@ internal sealed class Dashboard
     internal void Close()
     {
         _open = false;
+        Display.Back();
         _hoverTitle = null;
         Interlocked.Increment(ref _hoverGeneration);
         _menu = null;
@@ -287,7 +309,8 @@ internal sealed class Dashboard
 
     internal void SelectPage(DashboardPage page)
     {
-        _settingsScroll = 0;
+        if (page != DashboardPage.Display) Display.Back();
+        _audioScroll = _displayScroll = 0;
         _page = page;
         _menu = null;
     }
@@ -300,7 +323,7 @@ internal sealed class Dashboard
         }
 
         var tab = (x - layout.Tabs.X) / Math.Max(1, layout.Tabs.W / DashboardLayout.TabCount);
-        SelectPage((DashboardPage)Math.Min(tab, (int)DashboardPage.Settings));
+        SelectPage((DashboardPage)Math.Min(tab, (int)DashboardPage.Audio));
         return true;
     }
 
@@ -350,18 +373,7 @@ internal sealed class Dashboard
     internal Rect HoverTile(DashboardLayout layout, (int X, int Y) pointer) =>
         HitApp(layout, pointer.X, pointer.Y)?.Bounds ?? default;
 
-    internal bool UpdateAt(DashboardLayout layout, int x, int y)
-    {
-        if ((layout.Compact && Page != DashboardPage.Notifications) || !layout.Notifications.Contains(x, y))
-            return false;
-        var panel = layout.Notifications;
-        var visible = VisibleNotifications(panel);
-        var first = Math.Clamp(_notificationOffset, 0, Math.Max(0, Updates.Items.Count - visible));
-        var row = (y - panel.Y - 39) / NotificationRowHeight;
-        return y >= panel.Y + 39 && row >= 0 && row < visible && first + row < Updates.Items.Count;
-    }
-
-    // Keep the hit testing in step with the two-line app label and update title drawing.
+    // Keep the hit testing in step with the two-line app label drawing.
     internal (string Text, Rect Anchor)? TitleAt(DashboardLayout layout, (int X, int Y) point)
     {
         if (_menu is not null) return null;
@@ -377,21 +389,6 @@ internal sealed class Dashboard
                     return ShellText.Measure(name[(split + 1)..], 14).Width > width ? (name, tile) : null;
             }
             return (name, tile);
-        }
-        if ((!layout.Compact || Page == DashboardPage.Notifications) && layout.Notifications.Contains(point.X, point.Y))
-        {
-            var panel = layout.Notifications;
-            var visible = VisibleNotifications(panel);
-            var records = Updates.Items;
-            var first = Math.Clamp(_notificationOffset, 0, Math.Max(0, records.Count - visible));
-            var row = (point.Y - panel.Y - 39) / NotificationRowHeight;
-            if (point.Y >= panel.Y + 39 && row >= 0 && row < visible && first + row < records.Count)
-            {
-                var anchor = new Rect(panel.X + 16, panel.Y + 39 + row * NotificationRowHeight, panel.W - 32, 20);
-                var title = records[first + row].Title;
-                if (anchor.Contains(point.X, point.Y) && ShellText.Measure(title, 14).Width > anchor.W)
-                    return (title, anchor);
-            }
         }
         return null;
     }
@@ -469,27 +466,62 @@ internal sealed class Dashboard
             ? "https://open-meteo.com/" : null;
     }
 
-    internal Rect SettingsPanel(DashboardLayout layout, ISettingsPanel settings)
+    internal Rect AudioPanel(DashboardLayout layout, ISettingsPanel settings) =>
+        ScrollPanel(layout.Audio, settings.PanelRect(default, layout.Audio.W, layout.Audio.H).H, Volatile.Read(ref _audioScroll));
+
+    internal Rect DisplayPanel(DashboardLayout layout) => ScrollPanel(layout.Display, Display.HeightFor(layout.TightDisplay), Volatile.Read(ref _displayScroll));
+
+    private static Rect ScrollPanel(Rect viewport, int height, int scroll) =>
+        viewport with { Y = viewport.Y - Math.Clamp(scroll, 0, Math.Max(0, height - viewport.H)), H = height };
+
+    internal void PressDisplay(DashboardLayout layout, Rect panel, int x, int y)
     {
-        var viewport = SettingsViewport(layout);
-        var height = settings.PanelRect(default, viewport.W, viewport.H).H;
-        var scroll = Math.Clamp(_settingsScroll, 0, Math.Max(0, height - viewport.H));
-        return new Rect(viewport.X, viewport.Y - scroll, viewport.W, height);
+        var height = Display.HeightFor(layout.TightDisplay);
+        Display.Press(panel, x, y, layout.TightDisplay);
+        if (height != Display.HeightFor(layout.TightDisplay)) _displayScroll = 0;
+        Notify();
     }
 
-    internal static Rect SettingsViewport(DashboardLayout layout) => layout.Settings;
-
-    internal bool ScrollSettings(DashboardLayout layout, ISettingsPanel settings, int x, int y, int value)
+    internal void OutputScaleChanged(int width, int height)
     {
-        var viewport = SettingsViewport(layout);
-        if ((layout.Compact && Page != DashboardPage.Settings) || !viewport.Contains(x, y))
+        if (IsOpen) _page = DashboardPage.Display;
+        _audioScroll = _displayScroll = 0;
+        _firstRow = _scrollRemainder = 0;
+        _keyboardIndex = -1;
+        _menu = null;
+        _hoverTitle = null;
+        Interlocked.Increment(ref _hoverGeneration);
+        Display.Resolution?.Resize(DashboardLayout.Create(width, height).DisplayHeightLimit);
+        Notify();
+    }
+
+    internal bool BackFromDisplay(DashboardLayout layout)
+    {
+        if ((layout.Compact && Page != DashboardPage.Display) || !Display.Back()) return false;
+        _displayScroll = 0;
+        Notify();
+        return true;
+    }
+
+    internal Rect ScrollSettings(DashboardLayout layout, ISettingsPanel settings, int x, int y, int value)
+    {
+        if ((!layout.Compact || Page == DashboardPage.Audio) && layout.Audio.Contains(x, y))
         {
-            return false;
+            return ScrollCard(layout.Audio, AudioPanel(layout, settings), ref _audioScroll, value);
         }
-        var panel = SettingsPanel(layout, settings);
+        if ((!layout.Compact || Page == DashboardPage.Display) && layout.Display.Contains(x, y))
+        {
+            return ScrollCard(layout.Display, DisplayPanel(layout), ref _displayScroll, value);
+        }
+        return default;
+    }
+
+    private static Rect ScrollCard(Rect viewport, Rect panel, ref int scroll, int value)
+    {
         var previous = viewport.Y - panel.Y;
-        _settingsScroll = Math.Clamp(previous + value * 4, 0, Math.Max(0, panel.H - viewport.H));
-        return previous != _settingsScroll;
+        var next = Math.Clamp(previous + value * 4, 0, Math.Max(0, panel.H - viewport.H));
+        Volatile.Write(ref scroll, next);
+        return previous != next ? viewport : default;
     }
 
     internal void CaptureBackdrop(ReadOnlySpan<byte> pixels, int width, int height, int stride, int scale)
@@ -534,14 +566,14 @@ internal sealed class Dashboard
         ISettingsPanel settings, (int X, int Y)? pointer)
     {
         DrawBackdrop(pixels, width, height, stride, damage);
-        var layout = DashboardLayout.Create(width / scale, height / scale);
-        DashboardPower.Draw(pixels, stride, scale, layout, height / scale, damage, pointer);
-        if (!damage.Intersects(layout.Glass.ToDamage(scale)))
+        var layout = Layout(width / scale, height / scale);
+        if (ShowsPower(layout)) DashboardPower.Draw(pixels, stride, scale, layout, height / scale, damage, pointer);
+        if (!damage.Intersects(layout.Glass.ToDamage(scale)) &&
+            !(layout.TightDisplay && Page == DashboardPage.Display && damage.Intersects(layout.Display.ToDamage(scale))))
         {
             return;
         }
         Weather.Refresh();
-        Updates.Refresh();
 
         var page = Page;
         if (layout.Compact && damage.Intersects(layout.Tabs.ToDamage(scale)))
@@ -554,34 +586,25 @@ internal sealed class Dashboard
                 {
                     Chrome.BlendRoundedRect(pixels, stride, tab, 10, 0x19FFFFFF, scale, damage);
                 }
-                var name = item switch
-                {
-                    DashboardPage.Applications => "Apps",
-                    DashboardPage.Notifications => "Updates",
-                    _ => item.ToString(),
-                };
+                var name = item == DashboardPage.Applications ? "Apps" : item.ToString();
                 var em = tab.W < 95 ? 12 : 14;
-                var x = tab.X + Math.Max(4, (tab.W - ShellText.Measure(name, em).Width) / 2);
-                Label(pixels, stride, scale, name, x, tab.Y + 9, em, maximum: tab.W - 8);
+                CenteredLabel(pixels, stride, scale, name, tab with { X = tab.X + 4, W = Math.Max(0, tab.W - 8) }, em);
             }
         }
         var active = Widgets.Active;
         settings = active.Settings ?? settings;
         var appGrid = AppGrid(layout);
+        var firstAppRow = FirstAppRow(appGrid);
         var frame = new DashboardWidgetFrame(width, height, stride, scale, damage, layout, pointer,
-            new(appGrid, FirstAppRow(appGrid), SelectedIndex(appGrid, FirstAppRow(appGrid)), _menu, _icon), Weather.View, Calendar, [],
-            _notificationOffset, settings, SettingsPanel(layout, settings));
+            new(appGrid, firstAppRow, SelectedIndex(appGrid, firstAppRow), _menu, _icon), Weather.View, Calendar,
+            settings, AudioPanel(layout, settings), Display, DisplayPanel(layout));
         Paint(active, DashboardPage.Applications, layout.Applications, pixels, frame, page);
         Paint(active, DashboardPage.Weather, layout.Weather, pixels, frame, page);
         Paint(active, DashboardPage.Calendar, layout.Calendar, pixels, frame, page);
-        if ((!layout.Compact || page == DashboardPage.Notifications) && damage.Intersects(layout.Notifications.ToDamage(scale)))
-        {
-            var records = Updates.Items.ToArray();
-            active[DashboardPage.Notifications].Draw(pixels, frame with { Notifications = records });
-        }
+        Paint(active, DashboardPage.Display, layout.Display, pixels, frame, page);
         if (settings.IsOpen)
         {
-            Paint(active, DashboardPage.Settings, layout.Settings, pixels, frame, page);
+            Paint(active, DashboardPage.Audio, layout.Audio, pixels, frame, page);
         }
         DrawTitlePopup(pixels, stride, scale, damage, layout, pointer);
     }
@@ -604,22 +627,6 @@ internal sealed class Dashboard
 
     internal bool PressCalendar(DashboardLayout layout, int x, int y) =>
         CalendarVisible(layout) && Calendar.Click(CalendarPanel(layout.Calendar), x, y);
-
-    internal bool ScrollNotifications(DashboardLayout layout, int x, int y, int value)
-    {
-        if ((layout.Compact && Page != DashboardPage.Notifications) || !layout.Notifications.Contains(x, y) || value == 0)
-        {
-            return false;
-        }
-
-        var count = Updates.Items.Count;
-        var maximum = Math.Max(0, count - VisibleNotifications(layout.Notifications));
-        var previous = _notificationOffset;
-        _notificationOffset = Math.Clamp(previous + Math.Sign(value), 0, maximum);
-        return previous != _notificationOffset;
-    }
-
-    internal static int VisibleNotifications(Rect panel) => Math.Max(0, (panel.H - 42) / NotificationRowHeight);
 
     internal static Rect WeatherLink(Rect box, bool right)
     {

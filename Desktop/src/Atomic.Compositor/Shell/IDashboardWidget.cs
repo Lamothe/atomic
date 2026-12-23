@@ -4,7 +4,7 @@ namespace Atomic.Desktop.Compositor;
 internal readonly record struct DashboardWidgetFrame(
     int Width, int Height, int Stride, int Scale, DamageRect Damage, DashboardLayout Layout, (int X, int Y)? Pointer,
     DashboardAppsFrame Apps, WeatherView Weather, DashboardCalendar Calendar,
-    NotificationRecord[] Notifications, int NotificationOffset, ISettingsPanel Settings, Rect SettingsPanel);
+    ISettingsPanel Settings, Rect AudioPanel, DashboardDisplay Display, Rect DisplayPanel);
 
 internal readonly record struct DashboardAppsFrame(
     DashboardAppGrid Grid, int FirstRow, int SelectedIndex, DashboardAppMenu? Menu, Func<string, int, IconImage?> Icon);
@@ -30,7 +30,7 @@ internal readonly record struct DashboardInputContext(
 internal interface IDashboardInput
 {
     DashboardPressRoute Press(DashboardInputContext input, int x, int y, int height, int button, Func<bool> overTaskbar);
-    void Key(DashboardInputContext input, ushort key, bool shiftDown);
+    void Key(DashboardInputContext input, ushort key, bool shiftDown, bool textAllowed = true);
 }
 
 internal interface IDashboardWidget
@@ -38,7 +38,7 @@ internal interface IDashboardWidget
     void Draw(Span<byte> pixels, in DashboardWidgetFrame frame);
 }
 
-internal interface IDashboardSettingsWidget : IDashboardWidget
+internal interface IDashboardAudioWidget : IDashboardWidget
 {
     ISettingsPanel CreateSettings(ISystemActions actions, IVolumeControl volume);
 }

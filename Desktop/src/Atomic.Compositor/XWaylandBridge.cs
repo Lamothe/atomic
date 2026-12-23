@@ -9,7 +9,7 @@ internal sealed class XWaylandBridge : IDisposable
     private readonly Task _watch;
     private volatile XWaylandSession? _current;
 
-    internal XWaylandBridge(string executable, Scene scene, SeatState seat, OutputInfo output, DmaBufReader? dmaBuf)
+    internal XWaylandBridge(string executable, Scene scene, SeatState seat, OutputState output, DmaBufReader? dmaBuf)
     {
         XWaylandSession? Start() => XWaylandSession.Start(executable, scene, seat, output, dmaBuf);
         _current = Start();

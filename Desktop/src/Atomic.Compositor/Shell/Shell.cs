@@ -151,7 +151,6 @@ internal sealed class Shell
     private void PrepareDashboardSettings(ISettingsPanel next)
     {
         var previous = Settings;
-        next.Resolution = previous.Resolution;
         next.InDashboard = previous.InDashboard;
         next.Modules = _moduleControls;
         if (previous.ModulesOpen)
@@ -228,7 +227,6 @@ internal sealed class Shell
         previous.Settings.Close();
         next.Settings.Dirty = previous.Settings.Dirty;
         previous.Settings.Dirty = null;
-        next.Settings.Resolution = previous.Settings.Resolution;
         next.Settings.InDashboard = previous.Settings.InDashboard;
         next.Settings.Modules = _moduleControls;
         DockMenu = null;

@@ -732,6 +732,64 @@ public class ShellTests
     }
 
     [Fact]
+    public void Dashboard_TypingFromAnyTabFindsAndLaunchesLocalApps()
+    {
+        var editor = new DashboardApp("editor.desktop", "Editor", "");
+        var reader = new DashboardApp("reader.desktop", "Reader", "");
+        var recorder = new DashboardApp("recorder.desktop", "Recorder", "");
+        string? launched = null;
+        using var harness = new Harness(installedApps: () => [editor, reader, recorder], resolvePin: id =>
+        {
+            launched = id;
+            return new PinnedLauncher(id, id, ["/bin/true"], [id], null, null);
+        });
+        var layout = DashboardLayout.Create(960, 540);
+        harness.Scene.OutputSize = (960, 540);
+        var dashboard = harness.Shell.Dashboard;
+        Tap(InputConstants.KeyLeftMeta);
+        var tile = layout.Tile(0);
+        CompositorSessionTests.WaitFor(() => dashboard.AppAt(layout, tile.X + 1, tile.Y + 1), app => app == editor);
+        var tab = layout.Tab(DashboardPage.Audio);
+        harness.ClickAt(tab.X + 1, tab.Y + 1);
+        Assert.Equal(DashboardPage.Audio, dashboard.Page);
+
+        harness.Press(InputConstants.KeyLeftCtrl);
+        Tap(InputConstants.KeyA);
+        harness.Release(InputConstants.KeyLeftCtrl);
+        Assert.False(dashboard.Searching);
+        Assert.Equal(DashboardPage.Audio, dashboard.Page);
+
+        Tap(19); // R
+        Assert.Equal(DashboardPage.Applications, dashboard.Page);
+        Assert.Equal(reader, dashboard.AppAt(layout, tile.X + 1, tile.Y + 1));
+        Tap(46); // C: no matches for "rc".
+        Assert.Null(dashboard.SelectedApp(layout));
+        Tap(InputConstants.KeyEnter);
+        Assert.Null(launched);
+        Tap(InputConstants.KeyBackspace);
+        Assert.Equal(reader, dashboard.SelectedApp(layout));
+        Tap(InputConstants.KeyEsc);
+        Assert.True(dashboard.IsOpen);
+        Assert.False(dashboard.Searching);
+        Assert.Equal(editor, dashboard.AppAt(layout, tile.X + 1, tile.Y + 1));
+
+        Tap(19);
+        Tap(InputConstants.KeyRight);
+        Assert.Equal(recorder, dashboard.SelectedApp(layout));
+        Tap(InputConstants.KeyEnter);
+        Assert.Equal(recorder.Id, launched);
+        Assert.False(dashboard.IsOpen);
+        Tap(InputConstants.KeyLeftMeta);
+        Assert.False(dashboard.Searching);
+
+        void Tap(ushort key)
+        {
+            harness.Press(key);
+            harness.Release(key);
+        }
+    }
+
+    [Fact]
     public void Dashboard_ReloadAppGridReplacesInputAndKeepsTheDashboardOpen()
     {
         var app = new DashboardApp("app.desktop", "App", "");
@@ -786,7 +844,7 @@ public class ShellTests
         var layout = DashboardLayout.Create(1920, 1080);
         var button = DashboardPower.Button(layout, 1080, index);
         Assert.Equal(layout.Applications.Y + layout.Applications.H, button.Y + button.H);
-        Assert.True(button.Y >= layout.Settings.Y + layout.Settings.H);
+        Assert.True(button.Y >= layout.Audio.Y + layout.Audio.H);
         harness.ClickAt(button.X + button.W / 2, button.Y + button.H / 2);
 
         Assert.Equal([action], harness.Actions.Calls);
@@ -855,14 +913,14 @@ public class ShellTests
         harness.Press(InputConstants.KeyLeftMeta);
         harness.Release(InputConstants.KeyLeftMeta);
         var layout = DashboardLayout.Create(640, height);
-        var tab = layout.Tab(DashboardPage.Settings);
+        var tab = layout.Tab(DashboardPage.Audio);
         harness.ClickAt(tab.X + 8, tab.Y + 8);
-        var viewport = Dashboard.SettingsViewport(layout);
-        var before = harness.Shell.Dashboard.SettingsPanel(layout, harness.Shell.Settings);
+        var viewport = layout.Audio;
+        var before = harness.Shell.Dashboard.AudioPanel(layout, harness.Shell.Settings);
         Assert.True(layout.Compact && before.H > viewport.H);
         harness.Router.PlaceCursor(before.X + 20, viewport.Y + 20);
         harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventRelative, InputConstants.RelativeWheel, -8));
-        var after = harness.Shell.Dashboard.SettingsPanel(layout, harness.Shell.Settings);
+        var after = harness.Shell.Dashboard.AudioPanel(layout, harness.Shell.Settings);
         Assert.True(after.Y < before.Y);
         var restart = DashboardPower.Button(layout, height, 1);
         Assert.True(restart.Y >= viewport.Y + viewport.H);
@@ -931,10 +989,10 @@ public class ShellTests
             harness.RenderFrame();
             var clock = harness.Shell.LastBarLayout!.Clock;
             void Click(Rect rect) => harness.ClickAt(rect.X + rect.W / 2, rect.Y + rect.H / 2);
-            Rect Panel() => harness.Shell.Dashboard.SettingsPanel(DashboardLayout.Create(1920, 1080), harness.Shell.Settings);
+            Rect Panel() => harness.Shell.Dashboard.AudioPanel(harness.Shell.Dashboard.Layout(1920, 1080), harness.Shell.Settings);
 
             Click(clock);
-            Click(SettingsPanel.ModulesRow(Panel(), showResolution: false));
+            Click(Panel() with { Y = Panel().Y + SettingsPanel.DashboardHeight, H = SettingsSelector.Height });
             Assert.True(harness.Shell.Settings.ModulesOpen);
             Assert.Equal(("Built-in", null), harness.Shell.Settings.Modules!.ReadStatus());
 
@@ -999,7 +1057,7 @@ public class ShellTests
 
         harness.ClickAt(layout.Clock.X + (layout.Clock.W / 2), layout.Clock.Y + (layout.Clock.H / 2));
         Assert.True(harness.Shell.Dashboard.IsOpen);
-        Assert.Equal(DashboardPage.Settings, harness.Shell.Dashboard.Page);
+        Assert.Equal(DashboardPage.Audio, harness.Shell.Dashboard.Page);
         Assert.True(harness.Shell.Settings.IsOpen);
 
         harness.ClickAt(layout.Clock.X + (layout.Clock.W / 2), layout.Clock.Y + (layout.Clock.H / 2));
@@ -1019,7 +1077,7 @@ public class ShellTests
         harness.ClickAt(row.X + (row.W / 2), row.Y + (row.H / 2));
 
         Assert.True(harness.Shell.Settings.IsOpen);
-        Assert.Equal(DashboardPage.Settings, harness.Shell.Dashboard.Page);
+        Assert.Equal(DashboardPage.Audio, harness.Shell.Dashboard.Page);
         Assert.Equal(["Restart"], harness.Actions.Calls);
     }
 
@@ -1041,7 +1099,7 @@ public class ShellTests
         using var harness = new Harness();
         var layout = Bar.ComputeLayout(1920, 1080, Bar.ClockString(), []);
         harness.ClickAt(layout.Clock.X + (layout.Clock.W / 2), layout.Clock.Y + (layout.Clock.H / 2));
-        var panel = harness.Shell.Dashboard.SettingsPanel(DashboardLayout.Create(1920, 1080), harness.Shell.Settings);
+        var panel = harness.Shell.Dashboard.AudioPanel(harness.Shell.Dashboard.Layout(1920, 1080), harness.Shell.Settings);
         var track = Assert.IsType<SettingsPanel>(harness.Shell.Settings).MicrophoneTrackRect(panel);
 
         harness.Router.PlaceCursor(track.X + (track.W / 2), track.Y);
