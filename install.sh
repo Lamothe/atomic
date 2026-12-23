@@ -59,7 +59,7 @@ if [[ -z "$stage" ]]; then
         google-noto-sans-fonts google-noto-sans-mono-fonts adwaita-icon-theme \
         xorg-x11-server-Xwayland xwayland-satellite \
         pipewire pipewire-pulseaudio pipewire-utils wireplumber pulseaudio-utils \
-        xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam zenity ptyxis nautilus \
+        xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam zenity \
         CuraEngine desktop-file-utils
     if ! ffmpeg -hide_banner -h encoder=libx264 2>/dev/null | grep -q '^Encoder libx264 '; then
         printf '\nInstalling FFmpeg with H.264 encoding from RPM Fusion Free for Home Theatre\n'
@@ -69,10 +69,9 @@ if [[ -z "$stage" ]]; then
         if rpm -q ffmpeg-free >/dev/null; then
             sudo dnf swap ffmpeg-free ffmpeg --allowerasing
         else
-            sudo dnf install -y ffmpeg
+            sudo dnf install -y ffmpeg --allowerasing
         fi
     fi
-    sudo dnf install -y firefox
 fi
 
 dotnet --list-sdks | awk '$1 ~ /^10\./ { found=1 } END { exit !found }' ||
@@ -83,7 +82,8 @@ if [[ -n "$stage" ]]; then
     mkdir -p -- "$(dirname -- "$stage")"
     work="$(mktemp -d "$(dirname -- "$stage")/.atomic-build-XXXXXXXX")"
 else
-    work="$(mktemp -d "${TMPDIR:-/tmp}/atomic-build-XXXXXXXX")"
+    # Fedora Server's RAM-backed /tmp can be too small for the full suite.
+    work="$(mktemp -d "${TMPDIR:-/var/tmp}/atomic-build-XXXXXXXX")"
 fi
 trap 'rm -rf -- "$work"' EXIT
 export DOTNET_CLI_TELEMETRY_OPTOUT=1

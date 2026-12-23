@@ -6,8 +6,8 @@ release="$1"
 browser="$release/Applications/Browser"
 
 # The browser carries its own patched Electron runtime independently of the suite runtime.
-npm --prefix "$source" ci --include=dev --no-audit --no-fund --prefer-offline
-env -u ELECTRON_SKIP_BINARY_DOWNLOAD npm --prefix "$source" run setup
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm --prefix "$source" ci --include=dev --no-audit --no-fund --prefer-offline
+"$source/../../scripts/install-electron-linux.sh" "$source"
 dotnet build "$source/sdk/Atomic.Desktop" -c Release --nologo
 
 mkdir -p "$release/bin" "$release/Applications/Shared" "$browser"

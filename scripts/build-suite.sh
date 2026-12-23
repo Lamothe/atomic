@@ -57,7 +57,7 @@ stage_electron() {
         return
     fi
     local src="$1" runtime="$1/node_modules/electron/dist"
-    env -u ELECTRON_SKIP_BINARY_DOWNLOAD npm --prefix "$src" run setup:electron
+    "$repo/scripts/install-electron-linux.sh" "$src"
     test -x "$runtime/electron"
     [[ "$(cat "$runtime/version")" == "$2" ]]
     cp -a "$runtime" "$release/electron"
