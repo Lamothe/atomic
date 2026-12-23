@@ -1,9 +1,16 @@
 namespace Atomic.Files;
 
+internal sealed record SidebarMount(Gio.File? Location, string Name, Gio.Icon? Icon,
+    string FallbackIcon, bool IsStorage, Func<Gtk.Window, Task>? Remove, Gio.Volume? UnmountedVolume = null, bool Detachable = false)
+{
+    public string Key => Location?.GetUri() ?? $"volume:{UnmountedVolume?.GetIdentifier("unix-device")}";
+}
+
 internal sealed class FolderTree
 {
     private const string FolderAttributes = "standard::name,standard::type,standard::display-name," +
         "standard::is-hidden,standard::is-backup,standard::symbolic-icon";
+    private const string MountAttribute = "atomic::mount";
     private readonly Gio.ListStore roots = Gio.ListStore.New(Gio.FileInfo.GetGType());
     private readonly Gio.File trashLocation = Gio.FileHelper.NewForUri(FileSystem.TrashUri);
     private readonly Gtk.CustomFilter folders;
@@ -14,13 +21,16 @@ internal sealed class FolderTree
     private readonly Dictionary<string, (Gio.ListModel Model, int Rows)> visibleChildren = [];
     private readonly Dictionary<Gtk.Widget, Action> unbindChildren = [];
     private Gio.File? followed;
-    private IReadOnlyList<Gio.Mount> mounts = [];
-    private (string Uri, string Name, bool CanUnmount)[] mountRows = [];
+    private Dictionary<string, SidebarMount> mounts = [];
+    private (string Key, string Name, bool CanRemove)[] storageRows = [];
+    private (string Key, string Name, bool CanRemove)[] otherRows = [];
+    private (string Key, string Name, bool CanRemove)[] detachableRows = [];
     private bool expandPath;
     private uint pendingReveal;
 
     public FolderTree(Preferences preferences, Action<Gio.File> navigate, Action<Gio.File, Gio.File[], bool> transfer,
-        Action<Gio.Mount> disconnect, Action<Gtk.Widget, double, double, Gio.FileInfo, bool> showContext)
+        Action<Gio.Volume> openVolume, Action<SidebarMount> removeMount,
+        Action<Gtk.Widget, double, double, Gio.FileInfo, bool, SidebarMount?> showContext)
     {
         roots.Append(FileSystem.MakeEntry(FileSystem.Home, "Home", "user-home-symbolic", Gio.FileType.Directory));
         roots.Append(FileSystem.MakeEntry(Gio.FileHelper.NewForPath("/"), "File System",
@@ -31,8 +41,8 @@ internal sealed class FolderTree
         names = Gtk.CustomSorter.New<Gio.FileInfo>(FileSystem.CompareNames);
         tree = Gtk.TreeListModel.New(roots, false, false, item =>
         {
-            var location = FileSystem.FileOf((Gio.FileInfo)item);
-            if (location.Equal(trashLocation))
+            var location = LocationOf((Gio.FileInfo)item);
+            if (location is null || location.Equal(trashLocation))
                 return null;
 
             var model = visibleChildren.TryGetValue(location.GetUri(), out var children) ? children.Model : LoadChildren(location);
@@ -55,8 +65,9 @@ internal sealed class FolderTree
                 row.Append(label);
                 var eject = Widgets.IconButton("media-eject-symbolic", "Disconnect", () =>
                 {
-                    if (FindMount(item) is { } mount && mount.CanUnmount())
-                        disconnect(mount);
+                    if (item.Item is Gtk.TreeListRow row && row.GetItem() is Gio.FileInfo entry &&
+                        FindMount(entry) is { Remove: not null } mount)
+                        removeMount(mount);
                 });
                 eject.AddCssClass("flat");
                 eject.Visible = false;
@@ -68,15 +79,15 @@ internal sealed class FolderTree
                 rightClick.OnPressed += (_, args) =>
                 {
                     if (expander.ListRow is { } treeRow && treeRow.GetItem() is Gio.FileInfo entry)
-                        showContext(expander, args.X, args.Y, entry, treeRow.GetDepth() == 0);
+                        showContext(expander, args.X, args.Y, entry, treeRow.GetDepth() == 0, FindMount(entry));
                 };
                 expander.AddController(rightClick);
                 FileDragDrop.EnableDrop(expander, (_, _) =>
                 {
                     if (item.Item is not Gtk.TreeListRow treeRow || treeRow.GetItem() is not Gio.FileInfo entry)
                         return null;
-                    var location = FileSystem.FileOf(entry);
-                    return location.Equal(trashLocation) ? null : new FileDragDrop.Destination(location, expander);
+                    var location = LocationOf(entry);
+                    return location is null || location.Equal(trashLocation) ? null : new FileDragDrop.Destination(location, expander);
                 }, transfer);
                 return expander;
             },
@@ -87,12 +98,14 @@ internal sealed class FolderTree
                     expander.Child is not Gtk.Box content || content.GetFirstChild() is not Gtk.Image image ||
                     image.GetNextSibling() is not Gtk.Label label || content.GetLastChild() is not Gtk.Button eject)
                     return;
-                BindChildren(expander, row, FileSystem.FileOf(entry));
+                var mount = FindMount(entry);
+                BindChildren(expander, row, LocationOf(entry));
                 Widgets.SetIcon(image, entry.GetSymbolicIcon(), "folder-symbolic");
                 label.SetText(entry.GetDisplayName());
-                expander.TooltipText = entry.GetDisplayName();
-                eject.Visible = FindMount(item)?.CanUnmount() == true;
-                eject.TooltipText = $"Disconnect {entry.GetDisplayName()}";
+                expander.TooltipText = mount?.UnmountedVolume is not null
+                    ? $"Mount {entry.GetDisplayName()}" : entry.GetDisplayName();
+                eject.Visible = mount?.Remove is not null;
+                eject.TooltipText = $"{(mount?.IsStorage == true ? "Eject" : "Disconnect")} {entry.GetDisplayName()}";
             },
             widget =>
             {
@@ -104,8 +117,12 @@ internal sealed class FolderTree
         list.SingleClickActivate = true;
         list.OnActivate += (_, args) =>
         {
-            if (tree.GetRow(args.Position)?.GetItem() is Gio.FileInfo entry)
-                navigate(FileSystem.FileOf(entry));
+            if (tree.GetRow(args.Position)?.GetItem() is not Gio.FileInfo entry)
+                return;
+            if (FindMount(entry)?.UnmountedVolume is { } volume)
+                openVolume(volume);
+            else if (LocationOf(entry) is { } location)
+                navigate(location);
         };
         list.OnMap += (_, _) => QueueReveal();
         list.OnUnmap += (_, _) =>
@@ -131,9 +148,9 @@ internal sealed class FolderTree
         return Gtk.SortListModel.New(Gtk.FilterListModel.New(directory, folders), names);
     }
 
-    private void BindChildren(Gtk.TreeExpander expander, Gtk.TreeListRow row, Gio.File location)
+    private void BindChildren(Gtk.TreeExpander expander, Gtk.TreeListRow row, Gio.File? location)
     {
-        if (location.Equal(trashLocation))
+        if (location is null || location.Equal(trashLocation))
         {
             expander.HideExpander = true;
             expander.ListRow = row;
@@ -180,33 +197,47 @@ internal sealed class FolderTree
         QueueReveal();
     }
 
-    public void UpdateMounts(IReadOnlyList<Gio.Mount> mounts)
+    public void UpdateMounts(SidebarMount[] storage, SidebarMount[] others)
     {
-        this.mounts = mounts;
-        var rows = mounts.Select(mount => (mount.GetRoot().GetUri(), mount.GetName(), mount.CanUnmount())).ToArray();
-        if (mountRows.SequenceEqual(rows))
+        mounts = storage.Concat(others).ToDictionary(mount => mount.Key, StringComparer.Ordinal);
+        var detachable = storage.Where(mount => mount.Detachable).ToArray();
+        var fixedStorage = storage.Where(mount => !mount.Detachable).ToArray();
+        // Work from the end so splicing one group doesn't change the indices of earlier groups.
+        UpdateMountRows(roots.GetNItems() - (uint)detachableRows.Length, detachable, ref detachableRows);
+        UpdateMountRows((uint)storageRows.Length + 2, others, ref otherRows);
+        UpdateMountRows(0, fixedStorage, ref storageRows);
+        QueueReveal();
+    }
+
+    private void UpdateMountRows(uint start, SidebarMount[] mounts, ref (string Key, string Name, bool CanRemove)[] previous)
+    {
+        var rows = mounts.Select(mount => (mount.Key, mount.Name, mount.Remove is not null)).ToArray();
+        if (previous.SequenceEqual(rows))
             return;
 
         var entries = mounts.Select(mount =>
         {
-            var location = mount.GetRoot();
-            var icon = FileSystem.IsServer(location) ? "folder-remote-symbolic" : "drive-harddisk-symbolic";
-            return FileSystem.MakeEntry(location, mount.GetName(), icon, Gio.FileType.Directory);
+            var entry = mount.Location is { } location
+                ? FileSystem.MakeEntry(location, mount.Name, mount.FallbackIcon, Gio.FileType.Directory)
+                : Gio.FileInfo.New();
+            if (mount.Location is null)
+            {
+                entry.SetDisplayName(mount.Name);
+                entry.SetFileType(Gio.FileType.Mountable);
+            }
+            entry.SetSymbolicIcon(mount.Icon ?? Gio.ThemedIcon.New(mount.FallbackIcon));
+            entry.SetAttributeString(MountAttribute, mount.Key);
+            return entry;
         }).ToArray();
-        roots.Splice(2, (uint)mountRows.Length, entries, (uint)entries.Length);
-        mountRows = rows;
-        QueueReveal();
+        roots.Splice(start, (uint)previous.Length, entries, (uint)entries.Length);
+        previous = rows;
     }
 
-    private Gio.Mount? FindMount(Gtk.ListItem item)
-    {
-        if (item.Item is not Gtk.TreeListRow row || row.GetDepth() != 0 ||
-            row.GetItem() is not Gio.FileInfo entry)
-            return null;
+    private SidebarMount? FindMount(Gio.FileInfo entry) => entry.GetAttributeString(MountAttribute) is { } key
+        ? mounts.GetValueOrDefault(key) : null;
 
-        var location = FileSystem.FileOf(entry);
-        return mounts.FirstOrDefault(mount => mount.GetRoot().Equal(location));
-    }
+    private Gio.File? LocationOf(Gio.FileInfo entry) => entry.HasAttribute(MountAttribute)
+        ? FindMount(entry)?.Location : FileSystem.FileOf(entry);
 
     private void QueueReveal()
     {
@@ -238,8 +269,8 @@ internal sealed class FolderTree
                 if (row?.GetItem() is not Gio.FileInfo entry)
                     continue;
 
-                var location = FileSystem.FileOf(entry);
-                if (!FileSystem.IsWithin(followed, location) ||
+                var location = LocationOf(entry);
+                if (location is null || !FileSystem.IsWithin(followed, location) ||
                     (bestMatch is not null && !location.HasPrefix(bestMatch)))
                     continue;
 

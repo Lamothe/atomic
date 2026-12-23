@@ -19,21 +19,70 @@ internal static class VolumeAccess
                 Handle(mount), Gio.MountUnmountFlags.None, Handle(operation), IntPtr.Zero, Completion, done),
             Gio.Internal.Mount.UnmountWithOperationFinish, window, allowAlreadyMounted: false);
 
-    public static IReadOnlyList<Gio.Mount> GetMounts(Gio.VolumeMonitor monitor)
+    public static Func<Gtk.Window, Task>? EjectAction(Gio.Mount mount, MountedStorage.Filesystem storage)
     {
-        var list = monitor.GetMounts();
+        if (storage.ProtectFromEject)
+            return null;
+        if (mount.CanEject())
+            return window => Run((operation, done) => Gio.Internal.Mount.EjectWithOperation(
+                    Handle(mount), Gio.MountUnmountFlags.None, Handle(operation), IntPtr.Zero, Completion, done),
+                Gio.Internal.Mount.EjectWithOperationFinish, window, allowAlreadyMounted: false);
+
+        var drive = mount.GetDrive();
+        if (drive?.CanEject() == true)
+            return window => Run((operation, done) => Gio.Internal.Drive.EjectWithOperation(
+                    Handle(drive), Gio.MountUnmountFlags.None, Handle(operation), IntPtr.Zero, Completion, done),
+                Gio.Internal.Drive.EjectWithOperationFinish, window, allowAlreadyMounted: false);
+        var removable = storage.Removable || drive?.IsRemovable() == true || drive?.IsMediaRemovable() == true;
+        if (!removable)
+            return null;
+        if (drive?.CanStop() == true)
+            return window => Run((operation, done) => Gio.Internal.Drive.Stop(
+                    Handle(drive), Gio.MountUnmountFlags.None, Handle(operation), IntPtr.Zero, Completion, done),
+                Gio.Internal.Drive.StopFinish, window, allowAlreadyMounted: false);
+        return mount.CanUnmount() ? window => Disconnect(mount, window) : null;
+    }
+
+    public static Task Mount(Gio.Volume volume, Gtk.Window window, Gio.Cancellable cancellation) =>
+        Run((operation, done) => Gio.Internal.Volume.Mount(
+                Handle(volume), Gio.MountMountFlags.None, Handle(operation), Handle(cancellation), Completion, done),
+            Gio.Internal.Volume.MountFinish, window, allowAlreadyMounted: true);
+
+    public static Func<Gtk.Window, Task>? EjectAction(Gio.Volume volume)
+    {
+        if (volume.CanEject())
+            return window => Run((operation, done) => Gio.Internal.Volume.EjectWithOperation(
+                    Handle(volume), Gio.MountUnmountFlags.None, Handle(operation), IntPtr.Zero, Completion, done),
+                Gio.Internal.Volume.EjectWithOperationFinish, window, allowAlreadyMounted: false);
+        var drive = volume.GetDrive();
+        if (drive?.CanEject() == true)
+            return window => Run((operation, done) => Gio.Internal.Drive.EjectWithOperation(
+                    Handle(drive), Gio.MountUnmountFlags.None, Handle(operation), IntPtr.Zero, Completion, done),
+                Gio.Internal.Drive.EjectWithOperationFinish, window, allowAlreadyMounted: false);
+        return drive?.CanStop() == true
+            ? window => Run((operation, done) => Gio.Internal.Drive.Stop(
+                    Handle(drive), Gio.MountUnmountFlags.None, Handle(operation), IntPtr.Zero, Completion, done),
+                Gio.Internal.Drive.StopFinish, window, allowAlreadyMounted: false)
+            : null;
+    }
+
+    public static IReadOnlyList<Gio.Mount> GetMounts(Gio.VolumeMonitor monitor) =>
+        ReadList<Gio.Mount>(monitor.GetMounts(), handle => new Gio.MountHelper(handle));
+
+    public static IReadOnlyList<Gio.Volume> GetVolumes(Gio.VolumeMonitor monitor) =>
+        ReadList<Gio.Volume>(monitor.GetVolumes(), handle => new Gio.VolumeHelper(handle));
+
+    private static IReadOnlyList<T> ReadList<T>(GLib.List? list, Func<GObject.Internal.ObjectHandle, T> wrap)
+    {
         if (list is null)
             return [];
 
         try
         {
-            var mounts = new List<Gio.Mount>();
+            var items = new List<T>();
             for (uint index = 0, length = GLib.List.Length(list); index < length; index++)
-            {
-                var pointer = GLib.List.NthData(list, index);
-                mounts.Add(new Gio.MountHelper(new GObject.Internal.ObjectHandle(pointer, true)));
-            }
-            return mounts;
+                items.Add(wrap(new GObject.Internal.ObjectHandle(GLib.List.NthData(list, index), true)));
+            return items;
         }
         finally
         {

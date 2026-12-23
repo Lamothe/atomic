@@ -518,7 +518,7 @@ internal sealed class BrowserTab
     private Gtk.SignalListItemFactory EntryFactory(bool gridMode, int iconSize) => Widgets.Factory(
         item =>
         {
-            var cell = Gtk.Box.New(gridMode ? Gtk.Orientation.Vertical : Gtk.Orientation.Horizontal, gridMode ? 8 : 10);
+            var cell = Gtk.Box.New(gridMode ? Gtk.Orientation.Vertical : Gtk.Orientation.Horizontal, gridMode ? 8 : 6);
             var image = Gtk.Image.New();
             image.PixelSize = iconSize;
             thumbnailCells.Add(cell, new FileThumbnailCell(image, iconSize));
@@ -540,7 +540,6 @@ internal sealed class BrowserTab
             }
             else
             {
-                Widgets.Margins(cell, 14, 2);
                 var text = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
                 text.Hexpand = true;
                 text.Valign = Gtk.Align.Center;

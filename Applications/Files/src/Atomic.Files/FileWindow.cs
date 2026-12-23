@@ -14,6 +14,9 @@ internal sealed class FileWindow
     private readonly Dictionary<string, Gio.SimpleAction> selectionActions = [];
     private readonly FolderTree tree;
     private readonly Gio.VolumeMonitor volumes = Gio.VolumeMonitor.Get();
+    private readonly UnixMountMonitor unixMounts = new();
+    private readonly HashSet<string> openingVolumes = new(StringComparer.Ordinal);
+    private readonly Gio.Cancellable volumeRequests = Gio.Cancellable.New();
     private readonly Gtk.Box breadcrumbs = Gtk.Box.New(Gtk.Orientation.Horizontal, 2);
     private readonly Gtk.MenuButton locationMenu = Gtk.MenuButton.New();
     private readonly string? consoleProgram = GLib.Functions.FindProgramInPath("ptyxis") ??
@@ -56,7 +59,7 @@ internal sealed class FileWindow
             desktopInterface.OnChanged += OnDesktopInterfaceChanged;
         }
 
-        tree = new FolderTree(preferences, location => Navigate(location), TransferDropped, Disconnect, ShowTreeContext);
+        tree = new FolderTree(preferences, location => Navigate(location), TransferDropped, OpenVolume, RemoveMount, ShowTreeContext);
         findFilters = new FindFiltersPopover(Window, ApplyFindFilters);
         back = Widgets.IconButton("go-previous-symbolic", "Back", () => Active?.Step(-1));
         forward = Widgets.IconButton("go-next-symbolic", "Forward", () => Active?.Step(1));
@@ -86,6 +89,11 @@ internal sealed class FileWindow
         };
         Window.AddBreakpoint(narrow);
         preferences.Changed += ApplyPreferences;
+        unixMounts.Changed += RefreshMounts;
+        volumes.OnDriveChanged += OnDriveChanged;
+        volumes.OnVolumeAdded += OnVolumeAdded;
+        volumes.OnVolumeChanged += OnVolumeChanged;
+        volumes.OnVolumeRemoved += OnVolumeRemoved;
         volumes.OnMountAdded += OnMountAdded;
         volumes.OnMountChanged += OnMountChanged;
         volumes.OnMountRemoved += OnMountRemoved;
@@ -96,6 +104,12 @@ internal sealed class FileWindow
             preferences.Changed -= ApplyPreferences;
             if (desktopInterface is not null)
                 desktopInterface.OnChanged -= OnDesktopInterfaceChanged;
+            unixMounts.Dispose();
+            volumes.OnDriveChanged -= OnDriveChanged;
+            volumes.OnVolumeAdded -= OnVolumeAdded;
+            volumes.OnVolumeChanged -= OnVolumeChanged;
+            volumes.OnVolumeRemoved -= OnVolumeRemoved;
+            volumeRequests.Cancel();
             volumes.OnMountAdded -= OnMountAdded;
             volumes.OnMountChanged -= OnMountChanged;
             volumes.OnMountRemoved -= OnMountRemoved;
@@ -236,10 +250,10 @@ internal sealed class FileWindow
         ShowContext(relativeTo, x, y, model);
     }
 
-    private void ShowTreeContext(Gtk.Widget relativeTo, double x, double y, Gio.FileInfo entry, bool root)
+    private void ShowTreeContext(Gtk.Widget relativeTo, double x, double y, Gio.FileInfo entry, bool root, SidebarMount? mount)
     {
-        var file = FileSystem.FileOf(entry);
-        if (file.HasUriScheme("trash"))
+        var file = mount?.Location ?? entry.GetAttributeObject(FileSystem.FileAttribute) as Gio.File;
+        if (file?.HasUriScheme("trash") == true)
         {
             ShowContext(relativeTo, x, y, Widgets.Menu([("Empty Trash…", "empty-trash")]));
             return;
@@ -247,23 +261,34 @@ internal sealed class FileWindow
         if (Active is not { } tab)
             return;
 
-        var canModify = !root && !file.Equal(FileSystem.Home);
         var actions = Gio.SimpleActionGroup.New();
         var model = Gio.Menu.New();
-        var editing = Gio.Menu.New();
-        var name = entry.GetDisplayName();
-        if (canModify)
-            Add(editing, "Cut", "cut", () => Copy([file], cut: true));
-        Add(editing, "Copy", "copy", () => Copy([file], cut: false));
-        if (canModify)
-            Add(editing, "Rename…", "rename", () => _ = Rename(tab, file, name));
-        model.AppendSection(null, editing);
-        if (canModify)
+        if (mount?.UnmountedVolume is { } volume)
+            Add(model, "Mount", "mount", () => OpenVolume(volume));
+        else if (file is not null)
         {
-            var removal = Gio.Menu.New();
-            Add(removal, "Move to Trash", "trash", () => _ = Trash(tab, [file]));
-            Add(removal, "Delete Permanently…", "delete", () => _ = Delete(tab, [file]));
-            model.AppendSection(null, removal);
+            var canModify = !root && !file.Equal(FileSystem.Home);
+            var editing = Gio.Menu.New();
+            var name = entry.GetDisplayName();
+            if (canModify)
+                Add(editing, "Cut", "cut", () => Copy([file], cut: true));
+            Add(editing, "Copy", "copy", () => Copy([file], cut: false));
+            if (canModify)
+                Add(editing, "Rename…", "rename", () => _ = Rename(tab, file, name));
+            model.AppendSection(null, editing);
+            if (canModify)
+            {
+                var removal = Gio.Menu.New();
+                Add(removal, "Move to Trash", "trash", () => _ = Trash(tab, [file]));
+                Add(removal, "Delete Permanently…", "delete", () => _ = Delete(tab, [file]));
+                model.AppendSection(null, removal);
+            }
+        }
+        if (mount is { IsStorage: true, Remove: not null })
+        {
+            var storage = Gio.Menu.New();
+            Add(storage, "Eject", "eject", () => RemoveMount(mount));
+            model.AppendSection(null, storage);
         }
         ShowContext(relativeTo, x, y, model, actions);
 
@@ -670,12 +695,60 @@ internal sealed class FileWindow
 
     private void RefreshMounts()
     {
-        var mounts = VolumeAccess.GetMounts(volumes)
-            .Where(mount => !mount.IsShadowed() && mount.GetRoot().GetUri() != "file:///")
-            .OrderBy(mount => mount.GetName(), StringComparer.CurrentCultureIgnoreCase)
-            .ToArray();
-        tree.UpdateMounts(mounts);
+        var gioMounts = VolumeAccess.GetMounts(volumes).Where(mount => !mount.IsShadowed())
+            .Select(mount => (Mount: mount, Root: mount.GetRoot()))
+            .Where(entry => entry.Root.GetPath() is not { } path || !MountedStorage.HideTopLevelPath(path))
+            .GroupBy(entry => entry.Root.GetUri(), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var snapshot = MountedStorage.Read();
+        var storage = new List<SidebarMount>();
+        foreach (var filesystem in snapshot.Filesystems)
+        {
+            var root = Gio.FileHelper.NewForPath(filesystem.Path);
+            gioMounts.Remove(root.GetUri(), out var entry);
+            var mount = entry.Mount;
+            var name = mount?.GetVolume()?.GetIdentifier("label") ?? filesystem.Label ??
+                mount?.GetName() ?? filesystem.DisplayName;
+            var detachable = IsDetachable(filesystem.Removable, mount?.GetDrive(), mount?.CanEject() == true);
+            storage.Add(new SidebarMount(root, name, mount?.GetSymbolicIcon(),
+                detachable ? "drive-removable-media-symbolic" : "drive-harddisk-symbolic", true,
+                mount is null ? null : VolumeAccess.EjectAction(mount, filesystem), Detachable: detachable));
+        }
+        var addedDevices = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var volume in VolumeAccess.GetVolumes(volumes))
+        {
+            if (!volume.CanMount() || volume.GetMount() is not null ||
+                volume.GetIdentifier("unix-device") is not { } path ||
+                MountedStorage.InspectDevice(path) is not { } device ||
+                snapshot.MountedDevices.Contains(device.Id) || snapshot.SystemDisks.Contains(device.DiskId))
+                continue;
+            if (!IsDetachable(device.Removable, volume.GetDrive(), volume.CanEject()) || !addedDevices.Add(device.Id))
+                continue;
+            var name = volume.GetIdentifier("label") ?? device.Label ?? volume.GetName();
+            storage.Add(new SidebarMount(null, name, volume.GetSymbolicIcon(), "drive-removable-media-symbolic", true,
+                VolumeAccess.EjectAction(volume), volume, Detachable: true));
+        }
+        var storageRows = SortMounts(storage);
+        var otherRows = SortMounts(gioMounts.Values.Select(entry => new SidebarMount(entry.Root,
+            entry.Mount.GetName(), null,
+            FileSystem.IsServer(entry.Root) ? "folder-remote-symbolic" : "drive-harddisk-symbolic", false,
+            entry.Mount.CanUnmount() ? window => VolumeAccess.Disconnect(entry.Mount, window) : null)));
+        tree.UpdateMounts(storageRows, otherRows);
+
+        static bool IsDetachable(bool removable, Gio.Drive? drive, bool canEject) => removable || canEject ||
+            drive?.IsRemovable() == true || drive?.IsMediaRemovable() == true || drive?.CanEject() == true;
+
+        static SidebarMount[] SortMounts(IEnumerable<SidebarMount> mounts) => mounts
+            .OrderBy(mount => mount.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
+
+    private void OnDriveChanged(Gio.VolumeMonitor monitor, Gio.VolumeMonitor.DriveChangedSignalArgs args) => RefreshMounts();
+
+    private void OnVolumeAdded(Gio.VolumeMonitor monitor, Gio.VolumeMonitor.VolumeAddedSignalArgs args) => RefreshMounts();
+
+    private void OnVolumeChanged(Gio.VolumeMonitor monitor, Gio.VolumeMonitor.VolumeChangedSignalArgs args) => RefreshMounts();
+
+    private void OnVolumeRemoved(Gio.VolumeMonitor monitor, Gio.VolumeMonitor.VolumeRemovedSignalArgs args) => RefreshMounts();
 
     private void OnMountAdded(Gio.VolumeMonitor monitor, Gio.VolumeMonitor.MountAddedSignalArgs args) => RefreshMounts();
 
@@ -690,9 +763,31 @@ internal sealed class FileWindow
         RefreshMounts();
     }
 
-    private async void Disconnect(Gio.Mount mount)
+    private async void OpenVolume(Gio.Volume volume)
     {
-        try { await VolumeAccess.Disconnect(mount, Window); }
+        if (Active is not { } tab || volume.GetIdentifier("unix-device") is not { } device || !openingVolumes.Add(device))
+            return;
+        var originalLocation = tab.Location;
+        try
+        {
+            if (volume.GetMount() is null)
+                await VolumeAccess.Mount(volume, Window, volumeRequests);
+            if (closed || Active != tab || !tab.Location.Equal(originalLocation))
+                return;
+            if (volume.GetMount()?.GetDefaultLocation() is not { } location)
+                throw new IOException($"The mounted location for {volume.GetName()} is unavailable.");
+            Navigate(location);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { Notify(error.Message); }
+        finally { openingVolumes.Remove(device); }
+    }
+
+    private async void RemoveMount(SidebarMount mount)
+    {
+        if (mount.Remove is not { } remove)
+            return;
+        try { await remove(Window); }
         catch (OperationCanceledException) { }
         catch (Exception error) { Notify(error.Message); }
     }

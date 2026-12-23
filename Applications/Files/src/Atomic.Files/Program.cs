@@ -1,4 +1,5 @@
 using Atomic.Files;
+using Atomic.Shared.WindowChrome;
 
 Adw.Module.Initialize();
 GLib.Functions.SetApplicationName("ATOMIC Files");
@@ -18,7 +19,25 @@ app.OnStartup += (_, _) =>
         .path-bar button { min-width: 0; padding: 4px 7px; }
         .path-bar .current-crumb { font-weight: bold; }
         .files-grid { padding: 12px; }
-        .files-list row { min-height: 36px; }
+        .files-list { padding: 0 24px; }
+        /* The outer padding aligns the header and rows. Extend the list's rubberband area into the gutters. */
+        .files-list > listview {
+            margin: 0 -24px;
+            min-width: 48px;
+            padding: 16px 0 24px;
+            border-spacing: 8px;
+        }
+        .files-list > listview > row {
+            margin: 0 24px;
+            min-height: 36px;
+            border-radius: 9px;
+        }
+        .files-list > listview > row > cell { padding: 6px; }
+        .files-list > header > button:not(:first-child),
+        .files-list > listview > row > cell:not(:first-child) {
+            padding-left: 10px;
+            padding-right: 10px;
+        }
         .file-drop-target {
             background-color: alpha(@accent_bg_color, 0.22);
             box-shadow: inset 0 0 0 2px @accent_bg_color;
@@ -26,6 +45,16 @@ app.OnStartup += (_, _) =>
         }
         """);
     Gtk.StyleContext.AddProviderForDisplay(display, style, 600);
+
+    // GTK draws Files' titlebar, so the compositor's window chrome does not style it.
+    if (GtkWindowChrome.DecorationLayout is not null)
+    {
+        using var chromeStyle = Gtk.CssProvider.New();
+        chromeStyle.LoadFromString("""
+            headerbar { background: #121212; color: #ededed; }
+            """);
+        Gtk.StyleContext.AddProviderForDisplay(display, chromeStyle, 600);
+    }
 };
 app.OnActivate += (_, _) =>
 {

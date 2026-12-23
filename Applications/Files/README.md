@@ -14,7 +14,7 @@ Run `Applications/Files/stage.sh /path/to/stage` to publish Files and stage its 
 
 ## Browse and connect
 
-- The left sidebar shows the folder tree and follows the active tab. **Home** starts expanded. Mounted locations appear below **File System** and can be disconnected from their tree rows.
+- The left sidebar shows the folder tree and follows the active tab. **File System** is the root (`/`). Storage appears by volume label where available, without separate `/home` or `/boot` rows. Fixed storage appears above **Home**; detachable drives appear below **Trash**, even before mounting. Click an unmounted drive to mount and open it. Right-click removable media and choose **Eject** when supported; Files uses the system eject or safe removal operation, or unmounts that filesystem if that is the only available operation. Network and virtual mounts keep their existing location below **File System**.
 - Use **Main Menu → Go To → Network** to browse locations discovered by GVfs. Use **Connect to Server** or **Ctrl+K** to enter an address such as `smb://server/share`, `sftp://server/folder` or `davs://server/path`. GTK handles server authentication. Bookmarks, recent servers, starred files, and Trash are also under **Go To**.
 - Start typing, click **Find** beside the location bar, or press **Ctrl+F** to search the current folder and its subfolders. **Find Filters** narrows matches by file type, modified date, and text matching. List results show their containing folder. Press **Esc** to return to the folder listing.
 - Use **Custom Date Range…** to choose dates from a calendar. Use **More File Types…** to find a type by name, description, extension, or MIME type.
