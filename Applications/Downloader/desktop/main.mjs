@@ -25,7 +25,12 @@ let backendShutdown;
 const quitRequested = app.commandLine.hasSwitch('quit');
 
 try {
-  if (!quitRequested && !app.commandLine.hasSwitch('user-data-dir')) migrateProfile(app.getPath('appData'));
+  if (!app.commandLine.hasSwitch('user-data-dir')) {
+    const appData = app.getPath('appData');
+    if (!quitRequested) migrateProfile(appData);
+    // Quit must not create an empty profile ahead of the first real launch.
+    else if (!existsSync(join(appData, profileName))) app.exit(0);
+  }
   keepAppProfile(profileName);
 } catch (error) {
   dialog.showErrorBox('ATOMIC Downloader could not open its profile', error.message);
