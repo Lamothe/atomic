@@ -51,5 +51,55 @@ public class BackgroundTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(125, 160, 126)]
+    [InlineData(150, 134, 104)]
+    [InlineData(200, 101, 79)]
+    [InlineData(300, 101, 79)]
+    public void Scene_KeepsItsOutputsWallpaperWhenScaleChanges(int percent, int rasterWidth, int rasterHeight)
+    {
+        const int width = 101, height = 79;
+        const uint wallpaper = 0xFFB0653C;
+        const uint untouched = 0xFF010203;
+        var scene = new Scene { OutputSize = (width, height), WallpaperSize = (width, height) };
+        Background.SetWallpaper(Enumerable.Repeat(wallpaper, width * height).ToArray(), width, height);
+        if (percent == 150)
+        {
+            // Another output's physical mode may happen to match the first output's raster.
+            Background.SetWallpaper(new uint[rasterWidth * rasterHeight], rasterWidth, rasterHeight);
+        }
+
+        CheckFrame(width, height);
+        var scale = new OutputScale(percent);
+        scene.SetOutputScale(scale, scale.LogicalSize(width, height), (0, 0), () => { });
+        CheckFrame(rasterWidth, rasterHeight);
+        scene.SetOutputScale(new OutputScale(100), (width, height), (0, 0), () => { });
+        CheckFrame(width, height);
+
+        void CheckFrame(int rw, int rh)
+        {
+            var raster = Enumerable.Repeat(untouched, rw * rh).ToArray();
+            var bytes = MemoryMarshal.AsBytes(raster.AsSpan());
+            var edge = new DamageRect(rw - 3, rh - 2, 3, 2);
+            scene.RenderRegion(bytes, rw, rh, rw * 4, 0, edge, includePointer: false);
+            Assert.Equal(wallpaper, raster[^1]);
+            Assert.Equal(untouched, raster[^4]);
+            Assert.Equal(untouched, raster[0]);
+
+            scene.RenderRegion(bytes, rw, rh, rw * 4, 0, DamageRect.For(rw, rh), includePointer: false);
+            if ((rw, rh) != (width, height))
+            {
+                var scanout = new FractionalScanout(width, height, rw, rh);
+                var output = new uint[width * height];
+                scanout.Sample(bytes, MemoryMarshal.AsBytes(output.AsSpan()), DamageRect.For(width, height));
+                Assert.All(output, pixel => Assert.Equal(wallpaper, pixel));
+            }
+            else
+            {
+                Assert.All(raster, pixel => Assert.Equal(wallpaper, pixel));
+            }
+        }
+    }
+
     public void Dispose() => Background.ClearWallpaper();
 }

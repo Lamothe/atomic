@@ -32,6 +32,7 @@ internal sealed class DesktopSession : IDisposable
         {
             Scale = scale,
             PresentationScalePercent = desktopScale.Percent,
+            WallpaperSize = (output.Mode.HDisplay, output.Mode.VDisplay),
             AnimateShell = true,
             OutputSize = desktopScale.LogicalSize(output.Mode.HDisplay, output.Mode.VDisplay),
         };

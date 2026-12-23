@@ -763,6 +763,9 @@ public sealed class Scene
     /// <summary>The logical workspace after applying the requested output scale.</summary>
     internal (int Width, int Height) OutputSize { get; set; } = (1920, 1080);
 
+    /// <summary>The physical output dimensions used to look up the cover-fitted wallpaper.</summary>
+    internal (int Width, int Height)? WallpaperSize { get; init; }
+
     /// <summary>
     /// Integer raster pixels per logical pixel. The scanout may downsample
     /// this raster to the requested fractional scale.
@@ -1864,13 +1867,13 @@ public sealed class Scene
         long backgroundPixels = 0;
         if (_uncovered.Overflowed)
         {
-            backgroundPixels += Background.RenderRegion(pixels, width, height, stride, region);
+            backgroundPixels += Background.RenderRegion(pixels, width, height, stride, region, WallpaperSize);
         }
         else
         {
             for (var index = 0; index < _uncovered.Count; index++)
             {
-                backgroundPixels += Background.RenderRegion(pixels, width, height, stride, _uncovered[index]);
+                backgroundPixels += Background.RenderRegion(pixels, width, height, stride, _uncovered[index], WallpaperSize);
             }
         }
 
@@ -1903,7 +1906,7 @@ public sealed class Scene
                     var under = wasOpaqueRect.Intersect(region);
                     if (!under.IsEmpty)
                     {
-                        backgroundPixels += Background.RenderRegion(pixels, width, height, stride, under);
+                        backgroundPixels += Background.RenderRegion(pixels, width, height, stride, under, WallpaperSize);
                     }
                 }
 

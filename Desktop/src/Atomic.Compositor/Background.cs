@@ -45,7 +45,8 @@ internal static class Background
     /// the fade instead of restarting at the region's top). Returns the
     /// pixels written, which is what damage tracking exists to shrink.
     /// </summary>
-    internal static int RenderRegion(Span<byte> pixels, int width, int height, int stride, in DamageRect region)
+    internal static int RenderRegion(Span<byte> pixels, int width, int height, int stride, in DamageRect region,
+        (int Width, int Height)? wallpaperSize = null)
     {
         var area = region.Intersect(DamageRect.For(width, height));
         if (area.IsEmpty)
@@ -53,10 +54,21 @@ internal static class Background
             return 0;
         }
 
+        var sourceSize = wallpaperSize ?? (width, height);
         var rows = MemoryMarshal.Cast<byte, uint>(pixels);
         var strideWords = stride / 4;
-        if (Wallpapers.TryGetValue((width, height), out var wallpaper))
+        if (Wallpapers.TryGetValue(sourceSize, out var wallpaper))
         {
+            if (sourceSize != (width, height))
+            {
+                // Fractional scale paints into an intermediate raster. Map the
+                // already cropped photo into it, touching only the damaged pixels.
+                Blitter.Blit(pixels, width, height, stride, MemoryMarshal.AsBytes(wallpaper.AsSpan()),
+                    sourceSize.Width, sourceSize.Height, sourceSize.Width * 4, ShmFormats.Xrgb8888,
+                    0, 0, width, height, area);
+                return area.W * area.H;
+            }
+
             // Scaled to the output already: one premultiplied row per row.
             for (var y = area.Y; y < area.Y + area.H; y++)
             {
