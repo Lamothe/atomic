@@ -11,11 +11,11 @@ tree="${1:?Pass the staging tree path.}"
 shift
 targets=( "$@" )
 if (( ${#targets[@]} == 0 )); then
-    targets=(desktop slicer studio piano videos downloader katana home files terminal browser netflix viewer comfyui updater)
+    targets=(desktop slicer studio piano videos downloader katana home files terminal browser viewer comfyui updater)
 fi
 for target in "${targets[@]}"; do
     case "$target" in
-        desktop|slicer|studio|piano|videos|downloader|katana|home|files|terminal|browser|netflix|viewer|comfyui|updater) ;;
+        desktop|slicer|studio|piano|videos|downloader|katana|home|files|terminal|browser|viewer|comfyui|updater) ;;
         *) printf 'Unknown ATOMIC target: %s\n' "$target" >&2; exit 2 ;;
     esac
 done
@@ -157,6 +157,22 @@ LAUNCH
     fi
 }
 
+build_videos() {
+    # ATOMIC Videos hosts Netflix and Crunchyroll alongside the local library,
+    # so the staged app runs under the pinned Castlabs runtime (which can
+    # register Widevine) rather than the shared stock Electron runtime. Local
+    # playback still works under either runtime; see HomeTheatre/README.md.
+    build_electron_app HomeTheatre atomic-videos desktop/home-theatre.png HomeTheatre.Backend
+    "$applications/HomeTheatre/setup-runtime"
+    source "$applications/HomeTheatre/runtime.sh"
+    local dst="$release/Applications/HomeTheatre"
+    mkdir -p "$dst/runtime"
+    cp -a "$runtime/." "$dst/runtime/"
+    test -x "$dst/runtime/electron"
+    sed -i 's|$root/electron/electron|$root/Applications/HomeTheatre/runtime/electron|' "$release/bin/atomic-videos"
+    grep -q 'Applications/HomeTheatre/runtime/electron' "$release/bin/atomic-videos"
+}
+
 build_viewer() {
     printf '\nBuilding ATOMIC 3D Viewer\n'
     centre="$release/Applications/CentreStage"
@@ -216,7 +232,7 @@ for target in "${targets[@]}"; do
             ;;
         studio) build_electron_app AudioStudio atomic-studio desktop/audio-studio.png AudioStudio.Backend ;;
         piano) build_piano ;;
-        videos) build_electron_app HomeTheatre atomic-videos desktop/home-theatre.png HomeTheatre.Backend ;;
+        videos) build_videos ;;
         downloader) build_electron_app Downloader atomic-downloader desktop/atomic-downloader.png Atomic.Downloader.Backend ;;
         katana)
             install_js Katana/Katana.Web/UI
@@ -240,11 +256,6 @@ for target in "${targets[@]}"; do
             install -m 644 "$applications/Browser/desktop/atomic-browser.desktop" "$system/applications/"
             desktop-file-validate "$system/applications/atomic-browser.desktop"
             ;;
-        netflix)
-            printf '\nBuilding ATOMIC Netflix\n'
-            "$applications/Netflix/stage.sh" "$release"
-            register_launcher atomic-netflix 'ATOMIC Netflix' Netflix/desktop/atomic-netflix.png
-            ;;
         viewer) build_viewer ;;
         comfyui) build_comfyui ;;
         updater)
@@ -260,7 +271,7 @@ consumer="${ATOMIC_UPDATER_ASSETS:-$applications/Updater}/targets.tsv"
 if [[ -f "$consumer" ]]; then
     for target in "${targets[@]}"; do
         canonical="$(awk -F '\t' -v key="$target" '$1 == key { print $3 }' "$applications/Updater/targets.tsv")"
-        if [[ "$canonical" != - ]]; then
+        if [[ -n "$canonical" && "$canonical" != - ]]; then
             test -x "$release/bin/$canonical"
             test -f "$system/applications/$canonical.desktop"
         fi

@@ -1,5 +1,5 @@
 if [[ $(uname -sm) != 'Linux x86_64' ]]; then
-  printf '%s\n' 'ATOMIC Netflix currently requires Linux x86-64.' >&2
+  printf '%s\n' 'ATOMIC Videos protected playback currently requires Linux x86-64.' >&2
   exit 1
 fi
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/atomic/browser-widevine"

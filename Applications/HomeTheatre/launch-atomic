@@ -6,10 +6,10 @@ if [[ -x "$project/runtime/electron" ]]; then
 else
   source "$project/runtime.sh"
   if [[ ! -x "$runtime/electron" ]]; then
-    printf '%s\n' 'Run setup-runtime before launching ATOMIC Netflix.' >&2
+    printf '%s\n' 'Run ./setup-runtime first, or use npm start for local playback only.' >&2
     exit 1
   fi
 fi
-flags=(--class=atomic-netflix)
+flags=(--class=atomic-videos)
 if [[ -n ${WAYLAND_DISPLAY:-} ]]; then flags+=(--ozone-platform=wayland); fi
-exec "$runtime/electron" "${flags[@]}" "$project/main.cjs"
+exec "$runtime/electron" "${flags[@]}" "$project" "$@"

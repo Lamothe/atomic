@@ -178,7 +178,7 @@ internal sealed partial class SuiteUpdate
         string[] paths = id switch
         {
             "desktop" => ["Desktop/"], "files" => ["Applications/Files/", gtk], "terminal" => ["Applications/Terminal/", gtk],
-            "netflix" => ["Applications/Netflix/"], "browser" => ["Applications/Browser/", "Applications/Shared/WindowChrome/controls.cjs", "Applications/Shared/WindowChrome/window.css"],
+            "browser" => ["Applications/Browser/", "Applications/Shared/WindowChrome/controls.cjs", "Applications/Shared/WindowChrome/window.css"],
             "downloader" => ["Applications/Downloader/"], "studio" => ["Applications/AudioStudio/"], "piano" => ["Applications/Piano/", gtk],
             "videos" => ["Applications/HomeTheatre/"], "slicer" => ["Applications/Slicer/", "scripts/install-slicer-profile.sh"],
             "viewer" => ["Applications/CentreStage/", gtk], "comfyui" => ["Applications/ComfyUILauncher/"],

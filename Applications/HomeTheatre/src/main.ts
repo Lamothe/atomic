@@ -1,8 +1,9 @@
 import { createApp } from "vue";
-import { createRouter, createWebHashHistory, RouterView } from "vue-router";
+import { createRouter, createWebHashHistory } from "vue-router";
 import "material-symbols/outlined.css";
 import "./style.css";
 import { importAtomicHistory } from "./services/history";
+import App from "./App.vue";
 import VideoPage from "./pages/VideoPage.vue";
 
 const router = createRouter({
@@ -18,4 +19,4 @@ try {
 } catch (error) {
   console.error("Could not import Atomic watch history", error);
 }
-createApp(RouterView).use(router).mount("#app");
+createApp(App).use(router).mount("#app");

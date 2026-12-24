@@ -2,7 +2,6 @@ desktop	ATOMIC Desktop	-
 files	ATOMIC Files	atomic-files
 terminal	ATOMIC Terminal	atomic-terminal
 browser	ATOMIC Browser	atomic-browser
-netflix	ATOMIC Netflix	atomic-netflix
 downloader	ATOMIC Downloader	atomic-downloader
 studio	ATOMIC Studio	atomic-studio
 piano	ATOMIC Piano	atomic-piano

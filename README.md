@@ -37,11 +37,10 @@ Suite launchers and desktop-entry IDs use `atomic-<app>` (for example, `atomic-d
 | [ATOMIC Files](Applications/Files/README.md) | `Applications/Files/` | Native file manager with a folder tree and network share browsing |
 | [ATOMIC Terminal](Applications/Terminal/README.md) | `Applications/Terminal/` | Native terminal with tabs and fixed Ptyxis-style defaults |
 | [ATOMIC Browser](Applications/Browser/README.md) | `Applications/Browser/` | Chromium browser with built-in tracking protection, site customisations, and local AI browsing |
-| [ATOMIC Netflix](Applications/Netflix/README.md) | `Applications/Netflix/` | Dedicated Netflix viewer with its own Widevine runtime and sign-in profile |
 | [ATOMIC Downloader](Applications/Downloader/README.md) | `Applications/Downloader/` | BitTorrent downloads and transfers |
 | [ATOMIC Studio](Applications/AudioStudio/README.md) | `Applications/AudioStudio/` | Audio recording and editing |
 | [ATOMIC Piano](Applications/Piano/README.md) | `Applications/Piano/` | Self-paced piano note practice with live microphone feedback |
-| [ATOMIC Videos](Applications/HomeTheatre/README.md) | `Applications/HomeTheatre/` | Movie and TV playback |
+| [ATOMIC Videos](Applications/HomeTheatre/README.md) | `Applications/HomeTheatre/` | Local movie and TV playback, plus Netflix and Crunchyroll in embedded Widevine views |
 | [ATOMIC Slicer](Applications/Slicer/README.md) | `Applications/Slicer/` | STL layout and G-code export for the Creality Ender-5 Pro |
 | [ATOMIC 3D Viewer](Applications/CentreStage/README.md) | `Applications/CentreStage/` | 3D model viewing and rendering |
 | [ATOMIC ComfyUI Launcher](Applications/ComfyUILauncher/README.md) | `Applications/ComfyUILauncher/` | Starts ComfyUI and opens it in a browser |
