@@ -28,7 +28,7 @@ A local-first .NET 10 + Vue/TypeScript editor for an **original-generation BOSS 
 ```sh
 dotnet build Katana.Web/Katana.Web.csproj
 dotnet run --project Katana.Tests -p:SkipUIBuild=true
-python Katana.Tests/verify-host.py  # needs ss; isolated host, never connects amp
+dotnet run --file Katana.Tests/VerifyHost.cs -- Katana.Web/bin/Debug/net10.0/Katana.Web.dll Katana.Web
 (cd Katana.Web/UI && npm test)
 dotnet run --project Katana.Web --no-build
 ```

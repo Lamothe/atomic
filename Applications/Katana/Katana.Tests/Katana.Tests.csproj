@@ -4,4 +4,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../Katana.Core/Katana.Core.csproj" /><ProjectReference Include="../Katana.Web/Katana.Web.csproj" /></ItemGroup>
+  <ItemGroup>
+    <Compile Remove="VerifyHost.cs" />
+  </ItemGroup>
 </Project>
