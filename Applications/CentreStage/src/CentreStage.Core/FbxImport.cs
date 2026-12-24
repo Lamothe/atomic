@@ -5,18 +5,6 @@ namespace Atomic.CentreStage.Core;
 
 internal static class FbxImport
 {
-    private const string ConvertToGlb = """
-        import bpy
-        import sys
-
-        source, destination = sys.argv[sys.argv.index("--") + 1:]
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        if "FINISHED" not in bpy.ops.import_scene.fbx(filepath=source):
-            raise RuntimeError("FBX import failed")
-        if "FINISHED" not in bpy.ops.export_scene.gltf(filepath=destination, export_format="GLB"):
-            raise RuntimeError("GLB export failed")
-        """;
-
     internal static bool IsFbx(string path) =>
         string.Equals(Path.GetExtension(path), ".fbx", StringComparison.OrdinalIgnoreCase);
 
@@ -30,19 +18,18 @@ internal static class FbxImport
         try
         {
             var destination = Path.Combine(temp.FullName, "model.glb");
-            var startInfo = new ProcessStartInfo("blender")
+            var startInfo = new ProcessStartInfo("assimp")
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 WorkingDirectory = Path.GetDirectoryName(source)!,
             };
-            string[] arguments = ["--background", "--factory-startup", "--disable-autoexec",
-                "--python-exit-code", "1", "--python-expr", ConvertToGlb, "--", source, destination];
+            string[] arguments = ["export", source, destination, "-fglb2", "-embtex"];
             foreach (var argument in arguments)
                 startInfo.ArgumentList.Add(argument);
 
-            using var process = StartBlender(startInfo);
+            using var process = StartAssimp(startInfo);
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(300_000))
@@ -56,8 +43,9 @@ internal static class FbxImport
             {
                 var details = stdout.GetAwaiter().GetResult() + "\n" + stderr.GetAwaiter().GetResult();
                 var error = details.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                    .FirstOrDefault(line => line.StartsWith("Error:", StringComparison.Ordinal))
-                    ?? $"Blender exited with code {process.ExitCode}.";
+                    .FirstOrDefault(line => line.Contains("error", StringComparison.OrdinalIgnoreCase) ||
+                        line.Contains("failed", StringComparison.OrdinalIgnoreCase))
+                    ?? $"Assimp exited with code {process.ExitCode}.";
                 throw new InvalidDataException($"FBX conversion failed. {error}");
             }
 
@@ -69,19 +57,19 @@ internal static class FbxImport
         }
     }
 
-    private static Process StartBlender(ProcessStartInfo startInfo)
+    private static Process StartAssimp(ProcessStartInfo startInfo)
     {
         try
         {
-            return Process.Start(startInfo) ?? throw new IOException("Blender did not start.");
+            return Process.Start(startInfo) ?? throw new IOException("Assimp did not start.");
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 2)
         {
-            throw new IOException("FBX import requires Blender. Install Blender and make sure it is on PATH.", ex);
+            throw new IOException("FBX import requires Assimp. Install assimp on Fedora and make sure it is on PATH.", ex);
         }
         catch (Win32Exception ex)
         {
-            throw new IOException($"Could not start Blender for FBX import. {ex.Message}", ex);
+            throw new IOException($"Could not start Assimp for FBX import. {ex.Message}", ex);
         }
     }
 }

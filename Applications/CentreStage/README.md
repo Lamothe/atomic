@@ -40,11 +40,10 @@ CENTRESTAGE_SCENE_LIBRARY="$PWD/src/CentreStage/runtimes/linux-x64/native/libsce
 ### FBX files
 
 Select an `.fbx` in the launcher's file picker or pass its path on the command line.
-FBX import requires Blender on `PATH`. The viewer runs Blender in the background
-to import the FBX and convert it to a temporary GLB, then opens it in the
-standard viewer. Keep any external textures alongside the FBX in their original
-relative locations. Material appearance and animation depend on the conversion.
-Blender’s FBX importer requires binary FBX.
+FBX import requires the Assimp command-line tool (`assimp` on Fedora). The
+viewer converts the FBX to a temporary GLB and opens it in the standard viewer.
+Keep external textures alongside the FBX in their original relative locations.
+Material appearance and animation depend on the conversion.
 
 ```
 dotnet run --project src/CentreStage -- model.fbx --inspect

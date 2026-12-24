@@ -4,8 +4,18 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DLSS5="${DLSS5_LINUX:-/home/michael/Projects/dlss5-linux}"
 TRAIN="$DLSS5/scene-train"
-TORCH_ROOT="${TORCH_ROOT:-/home/michael/Projects/ComfyUI/.venv/lib/python3.12/site-packages/torch}"
 OUT="$REPO/src/CentreStage/runtimes/linux-x64/native"
+
+# Accept a system libtorch or the one inside an existing ComfyUI virtualenv.
+find_torch() {
+    local candidate
+    for candidate in /opt/libtorch "$HOME"/.local/share/ComfyUI/.venv/lib/python*/site-packages/torch \
+                     "$HOME"/Projects/ComfyUI/.venv/lib/python*/site-packages/torch; do
+        if [[ -d "$candidate/include" ]]; then printf '%s\n' "$candidate"; return 0; fi
+    done
+    return 1
+}
+TORCH_ROOT="${TORCH_ROOT:-$(find_torch || true)}"
 
 if [[ ! -f "$TRAIN/host.cpp" || ! -d "$TORCH_ROOT/include" ]]; then
     echo "error: scene-train or libtorch not found (set DLSS5_LINUX / TORCH_ROOT)" >&2

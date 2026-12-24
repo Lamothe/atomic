@@ -69,8 +69,8 @@ if [ ! -x "$ROOT/linux/window-key.sh" ]; then
     echo "error: linux/window-key.sh missing or not executable" >&2
     exit 2
 fi
-if ! python3 -c "import PIL" 2>/dev/null; then
-    echo "error: python3-Pillow is required (the capture content check)" >&2
+if ! command -v magick >/dev/null; then
+    echo "error: ImageMagick is required (the capture content check)" >&2
     exit 2
 fi
 
@@ -128,7 +128,7 @@ shot_has_content() { # shot_has_content <log-file> — the newest F12 capture
     local shot colors
     shot=$(grep "screenshot:" "$1" | tail -1 | sed "s/.*screenshot: //")
     [ -n "$shot" ] || return 1
-    colors=$(python3 -c 'from PIL import Image; import sys; im = Image.open(sys.argv[1]).convert("RGB"); print(len(set(im.getdata())))' "$shot")
+    colors=$(magick "$shot" -alpha off -colorspace sRGB -format "%k" info:) || return 1
     [ "${colors:-0}" -gt 16 ]
 }
 
