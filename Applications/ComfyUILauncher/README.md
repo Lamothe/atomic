@@ -1,7 +1,5 @@
 # ATOMIC ComfyUI Launcher
 
-The launcher starts the local ComfyUI service and opens it in a browser. It uses the existing ComfyUI installation at `~/Projects/ComfyUI` and opens `http://127.0.0.1:8188/` when the service is ready.
+ComfyUI is optional and installed separately. Follow the [ComfyUI installation instructions](https://docs.comfy.org/installation) and configure it to listen locally on port 8188. The ATOMIC installer and launcher do not install or update ComfyUI or its runtime.
 
-Run `./launch.sh` to check for updates before starting. Use `./launch.sh --skip-update` to start the installed version directly. The desktop entry exposes both options.
-
-The launcher keeps its log at `${XDG_STATE_HOME:-$HOME/.local/state}/comfyui-launcher/launch.log`.
+The launcher opens an already-running server, starts `~/Projects/ComfyUI/comfyui.sh start` if that wrapper is available, or starts a `comfyui.service` unit from your user session. For an older ATOMIC-managed ComfyUI checkout, keep your models and workflows and configure a user service for that checkout, or start it before using the launcher.

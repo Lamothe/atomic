@@ -17,7 +17,7 @@ Reboot when the installer finishes to sign in through the ATOMIC greeter. Use `.
 
 The installer builds the current checkout as your user, including local changes, and switches the installed launchers to the completed build under `/usr/local/lib/atomic-suite`. For a full install, it stages the build under `/var/tmp` by default rather than the RAM-backed `/tmp`; set `TMPDIR` to use a different directory. A full install sets ATOMIC Browser as the installing user’s default for HTTP and HTTPS links. It provisions .NET 10, Node.js 24, the Fedora desktop prerequisites, and Slicer's CuraEngine with its printer definitions. ATOMIC Videos uses FFmpeg with H.264 encoding from RPM Fusion Free if the system is missing that encoder. Its installed profile reads `settings.local.json` from `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/home-theatre`.
 
-ComfyUI uses an existing configured installation in `~/Projects/ComfyUI` when present. Otherwise the installer provisions a CPU environment under `${XDG_DATA_HOME:-$HOME/.local/share}/atomic/comfyui`. Add your model files and workflows there.
+ATOMIC does not use Python or provision ComfyUI. The Fedora installer does not request Python directly, but Fedora packages such as GTK 4 and libinput can still pull it in as a system dependency. [Set up ComfyUI separately](Applications/ComfyUILauncher/README.md) if you want to use its launcher.
 
 The greeter uses Fedora's `greetd` and PAM. **Ctrl+Alt+Esc** opens the text login from the greeter. From a virtual console or SSH, `sudo systemctl set-default multi-user.target` restores text boot on the next restart. See [ATOMIC login](Desktop/docs/atomic-login.md) for recovery if you already use GDM.
 

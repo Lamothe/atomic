@@ -52,9 +52,9 @@ flock -n 8 || { printf 'ATOMIC is already building from this checkout.\n' >&2; e
 
 if [[ -z "$stage" ]]; then
     printf '\nInstalling Fedora prerequisites\n'
-    sudo dnf install -y \
-        dotnet-sdk-10.0 nodejs24 nodejs24-npm git-core curl ca-certificates uv cpio unzip \
-        greetd dbus-tools PackageKit gtk3 gtk4 libadwaita vte291-gtk4 adwaita-mono-fonts gvfs gvfs-smb gvfs-fuse python3-gobject libnotify mesa-dri-drivers mesa-libEGL libglvnd-gles mesa-libgbm \
+    sudo dnf install -y --setopt=install_weak_deps=False \
+        dotnet-sdk-10.0 nodejs24 nodejs24-npm git-core curl ca-certificates cpio unzip \
+        greetd dbus-tools PackageKit gtk3 gtk4 libadwaita vte291-gtk4 adwaita-mono-fonts gvfs gvfs-smb gvfs-fuse libnotify mesa-dri-drivers mesa-libEGL libglvnd-gles mesa-libgbm \
         at-spi2-core atk cups-libs alsa-lib libXrandr libXcomposite libXdamage nss \
         google-noto-sans-fonts google-noto-sans-mono-fonts adwaita-icon-theme \
         xorg-x11-server-Xwayland xwayland-satellite \
@@ -64,12 +64,12 @@ if [[ -z "$stage" ]]; then
     if ! ffmpeg -hide_banner -h encoder=libx264 2>/dev/null | grep -q '^Encoder libx264 '; then
         printf '\nInstalling FFmpeg with H.264 encoding from RPM Fusion Free for Home Theatre\n'
         if ! rpm -q rpmfusion-free-release >/dev/null; then
-            sudo dnf install "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$VERSION_ID.noarch.rpm"
+            sudo dnf install --setopt=install_weak_deps=False "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$VERSION_ID.noarch.rpm"
         fi
         if rpm -q ffmpeg-free >/dev/null; then
-            sudo dnf swap ffmpeg-free ffmpeg --allowerasing
+            sudo dnf swap --setopt=install_weak_deps=False ffmpeg-free ffmpeg --allowerasing
         else
-            sudo dnf install -y ffmpeg --allowerasing
+            sudo dnf install -y --setopt=install_weak_deps=False ffmpeg --allowerasing
         fi
     fi
 fi
@@ -102,7 +102,6 @@ if [[ -n "$stage" ]]; then
     mv -T -- "$work/tree" "$stage"
     printf '\nATOMIC build staged in %s\n' "$stage"
 else
-    "$repo/scripts/install-comfyui.sh"
     home_theatre_config="${HOME_THEATRE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/atomic/home-theatre}"
     for file in settings.local.json history.local.json history.mercury.local.json; do
         if [[ -f "$repo/Applications/HomeTheatre/$file" && ! -e "$home_theatre_config/$file" && ! -L "$home_theatre_config/$file" ]]; then

@@ -97,15 +97,6 @@ Name=Quit
 Exec=$install_root/bin/$id --quit
 ENTRY
             ;;
-        atomic-comfyui-launcher)
-            sed -i '/^StartupWMClass=/a Actions=LaunchWithoutUpdate;' "$system/applications/$id.desktop"
-            cat >> "$system/applications/$id.desktop" <<ENTRY
-
-[Desktop Action LaunchWithoutUpdate]
-Name=Launch Without Update
-Exec=$install_root/bin/$id --skip-update
-ENTRY
-            ;;
     esac
     desktop-file-validate "$system/applications/$id.desktop"
 }
