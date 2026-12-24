@@ -5,6 +5,8 @@ namespace Atomic.Desktop.Compositor;
 internal static class ShellDialog
 {
     internal const string AppId = "org.atomic.ShellDialog";
+    internal static string[] Command(string[] arguments) =>
+        [Path.Combine(AppContext.BaseDirectory, "Atomic.Compositor"), "--shell-dialog", .. arguments];
 
     internal static async Task<(int ExitCode, string Text)> Run(string display, string[] arguments,
         Dashboard? dashboard, bool readText = false)
@@ -17,8 +19,7 @@ internal static class ShellDialog
 
         try
         {
-            var helper = Path.Combine(AppContext.BaseDirectory, "atomic-dialog.py");
-            var start = AppLaunch.CreateStartInfo(["/usr/bin/python3", "-I", helper, .. arguments], display);
+            var start = AppLaunch.CreateStartInfo(Command(arguments), display);
             start.Environment["GDK_BACKEND"] = "wayland";
             start.RedirectStandardOutput = readText;
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the shell dialog.");

@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
+    <PackageReference Include="GirCore.Adw-1" Version="0.7.0" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.1" />
     <ProjectReference Include="../Atomic.Server/Atomic.Server.csproj" />
     <ProjectReference Include="../Atomic.Drm/Atomic.Drm.csproj" />
     <ProjectReference Include="../Atomic.Input/Atomic.Input.csproj" />
@@ -27,8 +29,6 @@
     <None Update="atomic-portals.conf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../scripts/atomic-browser-default" Link="atomic-browser-default" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../scripts/atomic-web-browser" Link="atomic-web-browser" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Update="atomic-dialog.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Update="atomic-uninstall.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -31,16 +31,16 @@ prepare_log() {
 
 if [ "${1:-}" = --live ]; then
     shift
-    if ! command -v dotnet >/dev/null || ! command -v python3 >/dev/null; then
-        echo "atomic-dev: live reload needs the .NET SDK and Python 3" >&2
+    if ! command -v dotnet >/dev/null; then
+        echo "atomic-dev: live reload needs the .NET SDK" >&2
         exit 1
     fi
     prepare_log
     echo "atomic-dev: starting $(date '+%d/%m/%Y %H:%M:%S') (live reload)" >> /tmp/atomic.log
     if id -nG | tr ' ' '\n' | grep -qx input; then
-        exec python3 "$ROOT/scripts/atomic-live.py" "$@" >> /tmp/atomic.log 2>&1
+        exec dotnet run --file "$ROOT/scripts/AtomicLive.cs" -- "$ROOT" "$@" >> /tmp/atomic.log 2>&1
     fi
-    printf -v live_command '%q ' python3 "$ROOT/scripts/atomic-live.py" "$@"
+    printf -v live_command '%q ' dotnet run --file "$ROOT/scripts/AtomicLive.cs" -- "$ROOT" "$@"
     exec sg input -c "$live_command" >> /tmp/atomic.log 2>&1
 fi
 

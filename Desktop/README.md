@@ -123,7 +123,7 @@ unsupported buffers, overlapping software content, and shell overlays such as
 Quick Settings and screenshots. A rejected GPU flip falls back to software.
 
 For a development session with live code updates, run `ATOMIC_DMABUF=1 atomic --live`
-from the VT. This uses the .NET SDK and Python 3. Saving a supported C# edit
+from the VT. This uses the .NET 10 SDK. Saving a supported C# edit
 updates the running compositor and redraws the desktop. The watcher covers
 the dock, Quick Settings, screenshot tool, renderer and their shared code.
 If the .NET 10 watcher requires a restart for an edit, ATOMIC keeps running

@@ -10,7 +10,6 @@ namespace Atomic.Desktop.Compositor;
 
 internal sealed partial class AppsWidget
 {
-    private static readonly string UninstallHelper = Path.Combine(AppContext.BaseDirectory, "atomic-uninstall.py");
 
     public DashboardPressRoute Press(DashboardInputContext input, int x, int y, int height, int button, Func<bool> overTaskbar)
     {
@@ -285,10 +284,6 @@ internal sealed partial class AppsWidget
 
     private static bool SupportsUninstall(string path)
     {
-        if (!File.Exists(UninstallHelper) || !File.Exists("/usr/bin/python3"))
-        {
-            return false;
-        }
         var directory = Path.GetDirectoryName(path);
         return directory == "/usr/share/applications"
             ? File.Exists("/usr/bin/rpm") && File.Exists("/usr/share/dbus-1/system-services/org.rpm.dnf.v0.service")
@@ -300,7 +295,7 @@ internal sealed partial class AppsWidget
     {
         input.Close();
         var shell = input.Shell;
-        if (shell.Windows?.Launch(["/usr/bin/python3", "-I", UninstallHelper, path, app.Name],
+        if (shell.Windows?.Launch(ShellDialog.Command(["--uninstall", path, app.Name]),
             shell.Dashboard.RefreshApps) is null)
         {
             shell.Notifications.Show(default, "ATOMIC", "Could not open uninstall dialog", app.Name, 6000);

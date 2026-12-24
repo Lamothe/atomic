@@ -13,6 +13,9 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (args is ["--shell-dialog", .. var dialog])
+            return ShellDialogProcess.Run(dialog);
+
         LiveReload.ReportProcess();
 
         if (args.Contains("--probe", StringComparer.Ordinal))
