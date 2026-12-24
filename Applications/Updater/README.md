@@ -24,7 +24,7 @@ Expand **Desktop Modules** in the **ATOMIC** tab to reload the taskbar, window c
 
 Reopen running apps after an update. In an ATOMIC session, choose **Log Out…** after a successful install and sign back in to load the new Desktop, or choose **Later** to keep working. Save your work before confirming. No reboot is needed, and Updater does not change the system greeter or login manager. Older user installs and the VT launcher use `~/Projects/atomic/Desktop/build/atomic`. Suite installs with the current login wrapper load the published Desktop from your user data directory. To enable that support on an older system-wide suite install, run the current suite installer once.
 
-The ATOMIC tab fetches and builds from an isolated snapshot that excludes local source changes. Releases and build metadata live under `${XDG_DATA_HOME:-$HOME/.local/share}/atomic/updater`. The updater retains prior builds so apps already running can continue using their files. The existing ATOMIC release and compositor launchers keep their current destinations if a build fails before publishing.
+The ATOMIC tab fetches and builds from an isolated snapshot that excludes local source changes. Releases and build metadata live under `${XDG_DATA_HOME:-$HOME/.local/share}/atomic/updater`. The updater retains the current and previous builds so apps already running can continue using their files, then removes older releases and build sets. The existing ATOMIC release and compositor launchers keep their current destinations if a build fails before publishing.
 
 ## Command line
 

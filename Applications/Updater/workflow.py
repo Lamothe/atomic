@@ -241,6 +241,59 @@ def keep_files_icon(tree, active):
             break
 
 
+def _in_tree(path, tree):
+    try:
+        return Path(path).resolve().is_relative_to(tree.resolve())
+    except (OSError, RuntimeError):
+        return False
+
+
+def releases_in_use(releases):
+    """Releases with a live process still holding files inside them."""
+    in_use = set()
+    for proc in Path("/proc").glob("[0-9]*"):
+        for entry in (proc / "exe", proc / "cwd", *proc.glob("fd/*")):
+            try:
+                target = os.readlink(entry)
+            except OSError:
+                continue
+            if _in_tree(target, releases):
+                in_use.add(Path(target).resolve().relative_to(releases.resolve()).parts[0])
+    return in_use
+
+
+def prune_old_releases(base, keep_sets=2):
+    """Drop superseded sets and releases after a successful publish.
+
+    The current set and the previous one are retained for rollback and for
+    apps already running from the previous build. Older sets and any release
+    no retained set points at are removed, unless a running process still
+    holds files inside the release.
+    """
+    releases = base / "releases"
+    sets = base / "sets"
+    if not releases.is_dir() or not sets.is_dir():
+        return
+    ordered = sorted(
+        (entry for entry in sets.iterdir() if entry.is_dir()),
+        key=lambda entry: entry.stat().st_mtime_ns, reverse=True)
+    kept_sets = ordered[:keep_sets]
+    kept = set()
+    for entry in kept_sets:
+        for link in entry.iterdir():
+            if link.is_symlink():
+                target = Path(os.readlink(link))
+                if target.parent == releases and target.name:
+                    kept.add(target.name)
+    kept |= releases_in_use(releases)
+    for entry in ordered[keep_sets:]:
+        shutil.rmtree(entry, ignore_errors=True)
+    for entry in releases.iterdir():
+        if entry.is_dir() and entry.name not in kept:
+            shutil.rmtree(entry, ignore_errors=True)
+            log(f"Removed superseded release: {entry.name}")
+
+
 def publish(tree, selected, commit, legacy_desktop=None):
     base = install_root()
     active = base / "current"
@@ -293,6 +346,10 @@ def publish(tree, selected, commit, legacy_desktop=None):
                 install_legacy_desktop(release / "session", legacy_desktop)
             replace_link(active, routes)
             published = True
+            try:
+                prune_old_releases(base)
+            except OSError as error:
+                log(f"Old releases retained: {error}")
             log("Builds published.")
             for entry in entries.iterdir():
                 entry.replace(menu / entry.name)
