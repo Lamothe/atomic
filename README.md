@@ -4,11 +4,11 @@ This repository is the canonical source for the ATOMIC Desktop Environment and i
 
 ## Install from Fedora Server
 
-On an x86-64 Fedora Server machine with network access, sign in with the regular account that will use ATOMIC. Install Git if needed, clone this repository using your GitHub access, and run the installer from the checkout.
+On an x86-64 Fedora Server machine with network access, sign in with the regular account that will use ATOMIC. Install Git if needed, clone this repository over HTTPS — the public repository needs no GitHub key — and run the installer from the checkout.
 
 ```sh
-sudo dnf install git-core openssh-clients
-git clone git@github.com:Lamothe/atomic.git
+sudo dnf install git-core
+git clone https://github.com/Lamothe/atomic.git
 cd atomic
 ./install.sh --enable-greeter
 ```

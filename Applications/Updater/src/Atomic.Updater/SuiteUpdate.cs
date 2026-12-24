@@ -6,7 +6,7 @@ namespace Atomic.Updater;
 
 internal sealed partial class SuiteUpdate
 {
-    internal const string Origin = "git@github.com:Lamothe/atomic.git";
+    internal const string Origin = "https://github.com/Lamothe/atomic.git";
     internal const string SuitePrefix = "/usr/local/lib/atomic-suite/current";
     private readonly string home, data, root, active, cache, remote, branch;
     private readonly Action<string> log;
@@ -121,8 +121,6 @@ internal sealed partial class SuiteUpdate
         Run("git", "check-ref-format", $"refs/heads/{branch}");
         log($"Fetching {branch} from {remote}");
         var environment = new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" };
-        if (Environment.GetEnvironmentVariable("GIT_SSH_COMMAND") is null)
-            environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=15";
         string[] history = File.Exists(Path.Combine(cache, "shallow")) ? ["--unshallow"] : [];
         Exec("git", ["-C", cache, "fetch", "--no-tags", .. history, "--", remote,
             $"+refs/heads/{branch}:refs/atomic/upstream"], log, environment);
