@@ -1,0 +1,50 @@
+using System.Text.Json.Serialization;
+
+namespace Atomic.Studio;
+
+public sealed record StudioProject(
+    [property: JsonRequired] int Version,
+    [property: JsonRequired] Guid Id,
+    [property: JsonRequired] string Name,
+    [property: JsonRequired] StudioTrack[] Tracks,
+    StudioMetronome? Metronome = null,
+    StudioEqSettings? MasterEq = null)
+{
+    public StudioEqSettings MasterEq { get; init; } = MasterEq ?? new();
+}
+
+// Low/high shelf frequencies are fixed at 200/6000 Hz in the audio engine.
+public sealed record StudioEqSettings(
+    bool Enabled = true,
+    double HighPass = 20,
+    double LowGain = 0,
+    double MidGain = 0,
+    double MidFrequency = 1000,
+    double HighGain = 0);
+
+public sealed record StudioMetronome(
+    [property: JsonRequired] bool Enabled,
+    [property: JsonRequired] double Bpm,
+    [property: JsonRequired] int BeatsPerBar,
+    [property: JsonRequired] double Volume,
+    int CountInBars = 0);
+
+public sealed record StudioTrack(
+    [property: JsonRequired] string Id,
+    [property: JsonRequired] string Name,
+    [property: JsonRequired] double Volume,
+    [property: JsonRequired] double Pan,
+    [property: JsonRequired] double Reverb,
+    [property: JsonRequired] bool Mute,
+    [property: JsonRequired] bool Solo,
+    [property: JsonRequired] StudioClip[] Clips,
+    StudioEqSettings? Eq = null);
+
+public sealed record StudioClip(
+    [property: JsonRequired] string Id,
+    [property: JsonRequired] Guid AssetId,
+    [property: JsonRequired] double Start,
+    [property: JsonRequired] double Offset,
+    [property: JsonRequired] double Duration);
+
+public sealed record StudioProjectSummary(Guid Id, string Name, DateTimeOffset UpdatedAt);

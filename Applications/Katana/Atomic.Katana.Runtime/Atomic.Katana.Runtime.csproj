@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Atomic.Katana.Runtime</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Atomic.Katana.Core/Atomic.Katana.Core.csproj" /></ItemGroup>
+</Project>

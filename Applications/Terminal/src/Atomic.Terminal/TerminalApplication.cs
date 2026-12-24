@@ -2,7 +2,7 @@ namespace Atomic.Terminal;
 
 internal sealed class TerminalApplication
 {
-    internal const string Id = "local.atomic.Terminal";
+    internal const string Id = "atomic.terminal";
     internal const string Name = "ATOMIC Terminal";
     private readonly List<TerminalWindow> windows = [];
     private readonly Dictionary<nint, TerminalTab> tabs = [];

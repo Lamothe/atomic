@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Atomic3dViewer.Core/Atomic3dViewer.Core.csproj" />
+    <Project Path="src/Atomic3dViewer/Atomic3dViewer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Atomic3dViewer.Core.Tests/Atomic3dViewer.Core.Tests.csproj" />
+  </Folder>
+</Solution>

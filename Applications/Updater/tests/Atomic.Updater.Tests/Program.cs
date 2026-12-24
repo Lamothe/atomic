@@ -9,7 +9,7 @@ if (args.SequenceEqual(["--check-fedora"]))
 }
 
 Adw.Module.Initialize();
-var app = Adw.Application.New("local.atomic.Updater.Test", Gio.ApplicationFlags.NonUnique);
+var app = Adw.Application.New("atomic.updater.test", Gio.ApplicationFlags.NonUnique);
 int exitCode = 1;
 app.OnActivate += async (_, _) =>
 {

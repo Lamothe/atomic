@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+flags=(--class=atomic-home)
+if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+    flags+=(--ozone-platform=wayland)
+fi
+exec "$root/Atomic.Home.Desktop/node_modules/electron/dist/electron" "${flags[@]}" "$root/Atomic.Home.Desktop" "$@"

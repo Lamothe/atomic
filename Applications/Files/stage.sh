@@ -31,7 +31,7 @@ TryExec=$install_root/bin/$id
 Icon=$install_root/Applications/Files/atomic-files.png
 Terminal=false
 StartupNotify=true
-StartupWMClass=local.atomic.Files
+StartupWMClass=atomic.files
 Categories=System;FileTools;FileManager;
 MimeType=inode/directory;
 ENTRY

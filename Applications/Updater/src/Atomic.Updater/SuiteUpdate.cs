@@ -179,10 +179,10 @@ internal sealed partial class SuiteUpdate
         {
             "desktop" => ["Desktop/"], "files" => ["Applications/Files/", gtk], "terminal" => ["Applications/Terminal/", gtk],
             "browser" => ["Applications/Browser/", "Applications/Shared/WindowChrome/controls.cjs", "Applications/Shared/WindowChrome/window.css"],
-            "downloader" => ["Applications/Downloader/"], "studio" => ["Applications/AudioStudio/"], "piano" => ["Applications/Piano/", gtk],
-            "videos" => ["Applications/HomeTheatre/"], "slicer" => ["Applications/Slicer/", "scripts/install-slicer-profile.sh"],
-            "viewer" => ["Applications/CentreStage/", gtk], "comfyui" => ["Applications/ComfyUILauncher/"],
-            "home" => ["Applications/SmartHome/"], "katana" => ["Applications/Katana/"], "updater" => ["Applications/Updater/"], _ => []
+            "downloader" => ["Applications/Downloader/"], "studio" => ["Applications/Studio/"], "piano" => ["Applications/Piano/", gtk],
+            "videos" => ["Applications/Videos/"], "slicer" => ["Applications/Slicer/", "scripts/install-slicer-profile.sh"],
+            "viewer" => ["Applications/Atomic3dViewer/", gtk], "comfyui" => ["Applications/ComfyUILauncher/"],
+            "home" => ["Applications/Home/"], "katana" => ["Applications/Katana/"], "updater" => ["Applications/Updater/"], _ => []
         };
         return id is "downloader" or "studio" or "videos" or "slicer" or "home" or "katana"
             ? [.. paths, "scripts/build-suite.sh", "Applications/Shared/profile.mjs", "Applications/Shared/WindowChrome/", "Applications/Slicer/package-lock.json"]

@@ -5,7 +5,7 @@ namespace Atomic.Files;
 
 internal sealed class FileWindow
 {
-    public const string ApplicationId = "local.atomic.Files";
+    public const string ApplicationId = "atomic.files";
     private readonly Adw.Application application;
     private readonly Preferences preferences;
     private readonly Adw.OverlaySplitView split = Adw.OverlaySplitView.New();

@@ -18,6 +18,10 @@ public class DesktopLocatorTests
             File.WriteAllText(Path.Combine(directory.FullName, "atomic-downloader.desktop"),
                 "[Desktop Entry]\nName=ATOMIC Downloader\nExec=atomic-downloader %U\n");
             Assert.Equal("atomic-downloader.desktop", DesktopLocator.PreferCurrentId("swarm.desktop", [directory.FullName]));
+            File.WriteAllText(Path.Combine(directory.FullName, "atomic-videos.desktop"),
+                "[Desktop Entry]\nName=ATOMIC Videos\nExec=atomic-videos %U\n");
+            Assert.Equal("atomic-videos.desktop", DesktopLocator.PreferCurrentId("local.atomic.Netflix.desktop", [directory.FullName]));
+            Assert.Equal("atomic-videos.desktop", DesktopLocator.PreferCurrentId("atomic-netflix.desktop", [directory.FullName]));
         }
         finally
         {

@@ -39,7 +39,7 @@ TryExec=/usr/local/lib/atomic-suite/current/bin/atomic-updater
 Icon=/usr/local/lib/atomic-suite/current/Applications/Updater/desktop/atomic-updater.png
 Terminal=false
 StartupNotify=true
-StartupWMClass=local.atomic.Updater
+StartupWMClass=atomic.updater
 Categories=System;
 ENTRY
 desktop-file-validate "$tree/system/applications/atomic-updater.desktop"

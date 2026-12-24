@@ -935,10 +935,10 @@ public class ShellTests
     [Fact]
     public void ReloadTaskbarFromClock_ReplacesCodeAndKeepsWindowAndFocus()
     {
-        var homeTheatre = Pin("Home Theatre", ["home-theatre"]);
+        var videos = Pin("ATOMIC Videos", ["atomic-videos"]);
         using var harness = new Harness(
             taskbarPath: Path.Combine(AppContext.BaseDirectory, TaskbarGeneration.AssemblyFile),
-            resolvePinned: () => [homeTheatre]);
+            resolvePinned: () => [videos]);
         harness.MapWindow(8, 11, 12);
         harness.ClickAt(500, 500);
         var window = harness.MappedSurface(8);
@@ -963,7 +963,7 @@ public class ShellTests
         Assert.NotSame(first.Module.GetType().Assembly, current.Module.GetType().Assembly);
         Assert.Same(first.Module.GetType().Assembly, first.VolumePopupRenderer.GetType().Assembly);
         Assert.Same(current.Module.GetType().Assembly, current.VolumePopupRenderer.GetType().Assembly);
-        Assert.Same(homeTheatre, Assert.Single(harness.Shell.ComputeBarLayout(1920, 1080, []).Pinned).Launcher);
+        Assert.Same(videos, Assert.Single(harness.Shell.ComputeBarLayout(1920, 1080, []).Pinned).Launcher);
         Assert.Same(window, harness.Scene.TaskWindows().Single().Surface);
         Assert.Same(window, harness.Seat.KeyboardFocus);
         Assert.Contains("Same build reloaded", harness.Shell.DescribeModules());

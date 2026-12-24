@@ -62,7 +62,7 @@ if [[ -z "$stage" ]]; then
         xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam lxqt-policykit qt6-qtwayland zenity \
         CuraEngine desktop-file-utils
     if ! ffmpeg -hide_banner -h encoder=libx264 2>/dev/null | grep -q '^Encoder libx264 '; then
-        printf '\nInstalling FFmpeg with H.264 encoding from RPM Fusion Free for Home Theatre\n'
+        printf '\nInstalling FFmpeg with H.264 encoding from RPM Fusion Free for ATOMIC Videos\n'
         if ! rpm -q rpmfusion-free-release >/dev/null; then
             sudo dnf install --setopt=install_weak_deps=False "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$VERSION_ID.noarch.rpm"
         fi
@@ -102,11 +102,18 @@ if [[ -n "$stage" ]]; then
     mv -T -- "$work/tree" "$stage"
     printf '\nATOMIC build staged in %s\n' "$stage"
 else
-    home_theatre_config="${HOME_THEATRE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/atomic/home-theatre}"
+    atomic_videos_config="${ATOMIC_VIDEOS_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/atomic/atomic-videos}"
+    legacy_videos_config="${XDG_CONFIG_HOME:-$HOME/.config}/atomic/home-theatre"
     for file in settings.local.json history.local.json history.mercury.local.json; do
-        if [[ -f "$repo/Applications/HomeTheatre/$file" && ! -e "$home_theatre_config/$file" && ! -L "$home_theatre_config/$file" ]]; then
-            mkdir -p -m 700 -- "$home_theatre_config"
-            install -m 600 "$repo/Applications/HomeTheatre/$file" "$home_theatre_config/$file"
+        if [[ -f "$legacy_videos_config/$file" && ! -e "$atomic_videos_config/$file" && ! -L "$atomic_videos_config/$file" ]]; then
+            mkdir -p -m 700 -- "$atomic_videos_config"
+            install -m 600 "$legacy_videos_config/$file" "$atomic_videos_config/$file"
+        fi
+    done
+    for file in settings.local.json history.local.json history.mercury.local.json; do
+        if [[ -f "$repo/Applications/Videos/$file" && ! -e "$atomic_videos_config/$file" && ! -L "$atomic_videos_config/$file" ]]; then
+            mkdir -p -m 700 -- "$atomic_videos_config"
+            install -m 600 "$repo/Applications/Videos/$file" "$atomic_videos_config/$file"
         fi
     done
     sudo -- "$repo/scripts/install-system.sh" "$work/tree" "$(id -un)" "$enable_greeter"

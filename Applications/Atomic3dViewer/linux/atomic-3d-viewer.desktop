@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=ATOMIC 3D Viewer
+Comment=View glTF and GLB 3D models
+Exec="@BINDIR@/run-atomic-3d-viewer.sh" %f
+Icon=atomic-3d-viewer
+Terminal=false
+Type=Application
+Categories=Graphics;3DGraphics;Viewer;
+MimeType=model/gltf-binary;model/gltf+json;
+StartupNotify=true
+StartupWMClass=atomic-3d-viewer

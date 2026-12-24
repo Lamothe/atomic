@@ -15,7 +15,7 @@ cd atomic
 
 Reboot when the installer finishes to sign in through the ATOMIC greeter. Use `./install.sh` to install or rebuild the suite while keeping the current boot target and login manager. Use `./install.sh --stage /tmp/atomic-stage` to build a standalone install tree with the prerequisites already available.
 
-The installer builds the current checkout as your user, including local changes, and switches the installed launchers to the completed build under `/usr/local/lib/atomic-suite`. For a full install, it stages the build under `/var/tmp` by default rather than the RAM-backed `/tmp`; set `TMPDIR` to use a different directory. A full install sets ATOMIC Browser as the installing user’s default for HTTP and HTTPS links. It provisions .NET 10, Node.js 24, the Fedora desktop prerequisites, and Slicer's CuraEngine with its printer definitions. ATOMIC Videos uses FFmpeg with H.264 encoding from RPM Fusion Free if the system is missing that encoder. Its installed profile reads `settings.local.json` from `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/home-theatre`.
+The installer builds the current checkout as your user, including local changes, and switches the installed launchers to the completed build under `/usr/local/lib/atomic-suite`. For a full install, it stages the build under `/var/tmp` by default rather than the RAM-backed `/tmp`; set `TMPDIR` to use a different directory. A full install sets ATOMIC Browser as the installing user’s default for HTTP and HTTPS links. It provisions .NET 10, Node.js 24, the Fedora desktop prerequisites, and Slicer's CuraEngine with its printer definitions. ATOMIC Videos uses FFmpeg with H.264 encoding from RPM Fusion Free if the system is missing that encoder. Its installed profile reads `settings.local.json` from `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/atomic-videos`.
 
 ATOMIC does not use Python or provision ComfyUI. The Fedora installer does not request Python directly, but Fedora packages such as GTK 4 and libinput can still pull it in as a system dependency. [Set up ComfyUI separately](Applications/ComfyUILauncher/README.md) if you want to use its launcher.
 
@@ -38,13 +38,13 @@ Suite launchers and desktop-entry IDs use `atomic-<app>` (for example, `atomic-d
 | [ATOMIC Terminal](Applications/Terminal/README.md) | `Applications/Terminal/` | Native terminal with tabs and fixed Ptyxis-style defaults |
 | [ATOMIC Browser](Applications/Browser/README.md) | `Applications/Browser/` | Chromium browser with built-in tracking protection, site customisations, and local AI browsing |
 | [ATOMIC Downloader](Applications/Downloader/README.md) | `Applications/Downloader/` | BitTorrent downloads and transfers |
-| [ATOMIC Studio](Applications/AudioStudio/README.md) | `Applications/AudioStudio/` | Audio recording and editing |
+| [ATOMIC Studio](Applications/Studio/README.md) | `Applications/Studio/` | Audio recording and editing |
 | [ATOMIC Piano](Applications/Piano/README.md) | `Applications/Piano/` | Self-paced piano note practice with live microphone feedback |
-| [ATOMIC Videos](Applications/HomeTheatre/README.md) | `Applications/HomeTheatre/` | Local movie and TV playback, plus Netflix and Crunchyroll in embedded Widevine views |
+| [ATOMIC Videos](Applications/Videos/README.md) | `Applications/Videos/` | Local movie and TV playback, plus Netflix and Crunchyroll in embedded Widevine views |
 | [ATOMIC Slicer](Applications/Slicer/README.md) | `Applications/Slicer/` | STL layout and G-code export for the Creality Ender-5 Pro |
-| [ATOMIC 3D Viewer](Applications/CentreStage/README.md) | `Applications/CentreStage/` | 3D model viewing and rendering |
+| [ATOMIC 3D Viewer](Applications/Atomic3dViewer/README.md) | `Applications/Atomic3dViewer/` | 3D model viewing and rendering |
 | [ATOMIC ComfyUI Launcher](Applications/ComfyUILauncher/README.md) | `Applications/ComfyUILauncher/` | Starts ComfyUI and opens it in a browser |
-| [ATOMIC Home](Applications/SmartHome/README.md) | `Applications/SmartHome/` | IKEA Dirigera controls and automation |
+| [ATOMIC Home](Applications/Home/README.md) | `Applications/Home/` | IKEA Dirigera controls and automation |
 | [ATOMIC Katana](Applications/Katana/README.md) | `Applications/Katana/` | BOSS Katana Artist editor and preset library |
 
 The development launcher expects the checkout at `~/Projects/atomic`. Desktop builds and tests use `Desktop/Atomic.slnx`.

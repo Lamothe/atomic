@@ -1,0 +1,17 @@
+{
+  "name": "atomic-katana",
+  "productName": "ATOMIC Katana",
+  "desktopName": "atomic-katana.desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "setup:electron": "install-electron",
+    "build": "dotnet publish ../Atomic.Katana.Web/Atomic.Katana.Web.csproj -c Release -o dist/backend",
+    "start": "electron --class=\"$npm_package_name\" ."
+  },
+  "devDependencies": {
+    "electron": "45.4.1"
+  }
+}

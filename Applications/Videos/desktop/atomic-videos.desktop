@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ATOMIC Videos
+Comment=Browse and watch your movies and TV series
+Exec=env GIO_USE_VFS=local /home/michael/Projects/atomic/Applications/Videos/node_modules/electron/dist/electron --ozone-platform=wayland --class=atomic-videos /home/michael/Projects/atomic/Applications/Videos
+Icon=/home/michael/Projects/atomic/Applications/Videos/desktop/atomic-videos.png
+Terminal=false
+StartupWMClass=atomic-videos
+Categories=AudioVideo;Video;Player;

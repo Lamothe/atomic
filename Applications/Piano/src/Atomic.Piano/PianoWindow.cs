@@ -6,7 +6,7 @@ namespace Atomic.Piano;
 
 internal sealed class PianoWindow
 {
-    public const string ApplicationId = "local.atomic.Piano";
+    public const string ApplicationId = "atomic.piano";
     private readonly Adw.Application app;
     private readonly Gtk.DropDown exercises = Gtk.DropDown.NewFromStrings([.. Exercise.Presets.Select(e => e.Name), "Custom sequence"]);
     private readonly Gtk.Entry custom = Gtk.Entry.New();

@@ -11,7 +11,7 @@ if (args.Length > 1 && args is not [_, "system"])
 
 Adw.Module.Initialize();
 GLib.Functions.SetApplicationName("ATOMIC Updater");
-const string applicationId = "local.atomic.Updater";
+const string applicationId = "atomic.updater";
 var app = Adw.Application.New(applicationId, Gio.ApplicationFlags.HandlesCommandLine);
 var workflow = new UpdateWorkflow(Path.GetFullPath(args[0]));
 UpdaterWindow? updater = null;

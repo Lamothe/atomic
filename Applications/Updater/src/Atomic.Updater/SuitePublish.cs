@@ -34,11 +34,13 @@ internal sealed partial class SuiteUpdate
 
     private void MigrateVideos()
     {
-        var checkout = Path.Combine(home, "Projects/atomic/Applications/HomeTheatre");
-        var config = Environment.GetEnvironmentVariable("HOME_THEATRE_CONFIG_DIR") ?? Path.Combine(Xdg("XDG_CONFIG_HOME", ".config"), "atomic/home-theatre");
+        var checkout = Path.Combine(home, "Projects/atomic/Applications/Videos");
+        var config = Environment.GetEnvironmentVariable("ATOMIC_VIDEOS_CONFIG_DIR") ?? Path.Combine(Xdg("XDG_CONFIG_HOME", ".config"), "atomic/atomic-videos");
+        var legacyConfig = Path.Combine(Xdg("XDG_CONFIG_HOME", ".config"), "atomic/home-theatre");
         foreach (var file in new[] { "settings.local.json", "history.local.json", "history.mercury.local.json" })
         {
-            var source = Path.Combine(checkout, file);
+            var source = Path.Combine(legacyConfig, file);
+            if (!File.Exists(source)) source = Path.Combine(checkout, file);
             var destination = Path.Combine(config, file);
             if (!File.Exists(source) || File.Exists(destination) || IsLink(destination)) continue;
             Directory.CreateDirectory(config, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);

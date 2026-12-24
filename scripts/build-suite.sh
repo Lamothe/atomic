@@ -142,9 +142,9 @@ LAUNCH
 export CURA_DEFINITIONS="${CURA_DEFINITIONS:-$root/Applications/Slicer/cura/definitions}"
 LAUNCH
     fi
-    if [[ "$app" == HomeTheatre ]]; then
+    if [[ "$app" == Videos ]]; then
         cat >> "$release/bin/$id" <<'LAUNCH'
-export HOME_THEATRE_CONFIG_DIR="${HOME_THEATRE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/atomic/home-theatre}"
+export ATOMIC_VIDEOS_CONFIG_DIR="${ATOMIC_VIDEOS_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/atomic/atomic-videos}"
 LAUNCH
     fi
     printf 'exec "$root/electron/electron" "${flags[@]}" "$root/Applications/%s" "$@"\n' "$app" >> "$release/bin/$id"
@@ -161,34 +161,34 @@ build_videos() {
     # ATOMIC Videos hosts Netflix and Crunchyroll alongside the local library,
     # so the staged app runs under the pinned Castlabs runtime (which can
     # register Widevine) rather than the shared stock Electron runtime. Local
-    # playback still works under either runtime; see HomeTheatre/README.md.
-    build_electron_app HomeTheatre atomic-videos desktop/home-theatre.png HomeTheatre.Backend
-    "$applications/HomeTheatre/setup-runtime"
-    source "$applications/HomeTheatre/runtime.sh"
-    local dst="$release/Applications/HomeTheatre"
+    # playback still works under either runtime; see Videos/README.md.
+    build_electron_app Videos atomic-videos desktop/atomic-videos.png Atomic.Videos.Backend
+    "$applications/Videos/setup-runtime"
+    source "$applications/Videos/runtime.sh"
+    local dst="$release/Applications/Videos"
     mkdir -p "$dst/runtime"
     cp -a "$runtime/." "$dst/runtime/"
     test -x "$dst/runtime/electron"
-    sed -i 's|$root/electron/electron|$root/Applications/HomeTheatre/runtime/electron|' "$release/bin/atomic-videos"
-    grep -q 'Applications/HomeTheatre/runtime/electron' "$release/bin/atomic-videos"
+    sed -i 's|$root/electron/electron|$root/Applications/Videos/runtime/electron|' "$release/bin/atomic-videos"
+    grep -q 'Applications/Videos/runtime/electron' "$release/bin/atomic-videos"
 }
 
 build_viewer() {
     printf '\nBuilding ATOMIC 3D Viewer\n'
-    centre="$release/Applications/CentreStage"
-    dotnet publish "$applications/CentreStage/src/CentreStage/CentreStage.csproj" \
-        -c Release --self-contained -o "$centre" --nologo -m:1
-    test -x "$centre/atomic-3d-viewer"
-    install -m 755 "$applications/CentreStage/linux/run-centrestage.sh" "$centre/"
-    install -m 644 "$applications/CentreStage/linux/centrestage.svg" "$centre/"
+    viewer="$release/Applications/Atomic3dViewer"
+    dotnet publish "$applications/Atomic3dViewer/src/Atomic3dViewer/Atomic3dViewer.csproj" \
+        -c Release --self-contained -o "$viewer" --nologo -m:1
+    test -x "$viewer/atomic-3d-viewer"
+    install -m 755 "$applications/Atomic3dViewer/linux/run-atomic-3d-viewer.sh" "$viewer/"
+    install -m 644 "$applications/Atomic3dViewer/linux/atomic-3d-viewer.svg" "$viewer/"
     cat > "$release/bin/atomic-3d-viewer" <<'LAUNCH'
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-exec "$root/Applications/CentreStage/run-centrestage.sh" "$@"
+exec "$root/Applications/Atomic3dViewer/run-atomic-3d-viewer.sh" "$@"
 LAUNCH
     chmod 755 "$release/bin/atomic-3d-viewer"
-    register_launcher atomic-3d-viewer 'ATOMIC 3D Viewer' CentreStage/centrestage.svg '%F' 'model/gltf-binary;model/gltf+json;'
+    register_launcher atomic-3d-viewer 'ATOMIC 3D Viewer' Atomic3dViewer/atomic-3d-viewer.svg '%F' 'model/gltf-binary;model/gltf+json;'
 }
 
 build_piano() {
@@ -205,14 +205,14 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/Piano/Atomic.Piano" "$@"
 LAUNCH
     chmod 755 "$release/bin/$id"
-    register_launcher "$id" 'ATOMIC Piano' Piano/atomic-piano.svg '' '' local.atomic.Piano
+    register_launcher "$id" 'ATOMIC Piano' Piano/atomic-piano.svg '' '' atomic.piano
 }
 
 build_comfyui() {
     printf '\nStaging ATOMIC ComfyUI Launcher\n'
     mkdir -p "$release/Applications/ComfyUILauncher"
     install -m 755 "$applications/ComfyUILauncher/launch.sh" "$release/Applications/ComfyUILauncher/"
-    install -m 644 "$applications/ComfyUILauncher/comfyui.png" "$release/Applications/ComfyUILauncher/"
+    install -m 644 "$applications/ComfyUILauncher/atomic-comfyui-launcher.png" "$release/Applications/ComfyUILauncher/"
     cat > "$release/bin/atomic-comfyui-launcher" <<'LAUNCH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -220,7 +220,7 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/ComfyUILauncher/launch.sh" "$@"
 LAUNCH
     chmod 755 "$release/bin/atomic-comfyui-launcher"
-    register_launcher atomic-comfyui-launcher 'ATOMIC ComfyUI Launcher' ComfyUILauncher/comfyui.png
+    register_launcher atomic-comfyui-launcher 'ATOMIC ComfyUI Launcher' ComfyUILauncher/atomic-comfyui-launcher.png
 }
 
 for target in "${targets[@]}"; do
@@ -230,17 +230,17 @@ for target in "${targets[@]}"; do
             build_electron_app Slicer atomic-slicer desktop/atomic-slicer.png
             "$repo/scripts/install-slicer-profile.sh" "$release/Applications/Slicer/cura"
             ;;
-        studio) build_electron_app AudioStudio atomic-studio desktop/audio-studio.png AudioStudio.Backend ;;
+        studio) build_electron_app Studio atomic-studio desktop/atomic-studio.png Atomic.Studio.Backend ;;
         piano) build_piano ;;
         videos) build_videos ;;
         downloader) build_electron_app Downloader atomic-downloader desktop/atomic-downloader.png Atomic.Downloader.Backend ;;
         katana)
-            install_js Katana/Katana.Web/UI
-            build_electron_app Katana/Katana.Desktop atomic-katana katana.png
+            install_js Katana/Atomic.Katana.Web/UI
+            build_electron_app Katana/Atomic.Katana.Desktop atomic-katana atomic-katana.png
             ;;
         home)
-            install_js SmartHome/SmartHome/UI
-            build_electron_app SmartHome/SmartHome.Desktop atomic-home smart-home.png
+            install_js Home/Atomic.Home/UI
+            build_electron_app Home/Atomic.Home.Desktop atomic-home atomic-home.png
             ;;
         files)
             printf '\nBuilding ATOMIC Files\n'

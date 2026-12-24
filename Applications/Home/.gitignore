@@ -1,0 +1,10 @@
+**/bin/
+!/bin/
+/bin/*
+!/bin/atomic-home
+!/bin/atomic-home-desktop
+**/obj/
+**/node_modules/
+**/dist/
+**/wwwroot/
+*.tsbuildinfo

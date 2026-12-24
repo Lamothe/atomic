@@ -26,24 +26,24 @@ A local-first .NET 10 + Vue/TypeScript editor for an **original-generation BOSS 
 ## Build, test and run
 
 ```sh
-dotnet build Katana.Web/Katana.Web.csproj
-dotnet run --project Katana.Tests -p:SkipUIBuild=true
-dotnet run --file Katana.Tests/VerifyHost.cs -- Katana.Web/bin/Debug/net10.0/Katana.Web.dll Katana.Web
-(cd Katana.Web/UI && npm test)
-dotnet run --project Katana.Web --no-build
+dotnet build Atomic.Katana.Web/Atomic.Katana.Web.csproj
+dotnet run --project Atomic.Katana.Tests -p:SkipUIBuild=true
+dotnet run --file Atomic.Katana.Tests/VerifyHost.cs -- Atomic.Katana.Web/bin/Debug/net10.0/Atomic.Katana.Web.dll Atomic.Katana.Web
+(cd Atomic.Katana.Web/UI && npm test)
+dotnet run --project Atomic.Katana.Web --no-build
 ```
 
 Optional `Katana:Port` selects a different port (default 5025); the listener remains loopback-only.
 
 Open **http://127.0.0.1:5025**. ATOMIC Katana tries to connect once at startup. If the amp is unavailable, use **Connect to Amp** in the top-right corner to retry. The web app binds to loopback only and accepts mutations through same-origin JSON requests.
 
-Frontend source is nested in `Katana.Web/UI`. `dotnet build` builds and type-checks it into `wwwroot`. First build installs locked npm dependencies if absent. After changing package dependencies run `npm ci` in UI. `dotnet watch --project Katana.Web` watches UI source and rebuilds it. Optional Vite HMR: `npm run dev` inside UI proxies `/api` to port 5025.
+Frontend source is nested in `Atomic.Katana.Web/UI`. `dotnet build` builds and type-checks it into `wwwroot`. First build installs locked npm dependencies if absent. After changing package dependencies run `npm ci` in UI. `dotnet watch --project Atomic.Katana.Web` watches UI source and rebuilds it. Optional Vite HMR: `npm run dev` inside UI proxies `/api` to port 5025.
 
 Publish:
 
 ```sh
-dotnet publish Katana.Web/Katana.Web.csproj -c Release -o artifacts/editor
-(cd artifacts/editor && dotnet Katana.Web.dll)
+dotnet publish Atomic.Katana.Web/Atomic.Katana.Web.csproj -c Release -o artifacts/editor
+(cd artifacts/editor && dotnet Atomic.Katana.Web.dll)
 ```
 
 ## Electron desktop app
@@ -51,7 +51,7 @@ dotnet publish Katana.Web/Katana.Web.csproj -c Release -o artifacts/editor
 From this directory, install Electron and publish the editor:
 
 ```sh
-cd Katana.Desktop
+cd Atomic.Katana.Desktop
 npm ci
 npm run setup:electron
 npm run build
@@ -118,16 +118,16 @@ Default: `~/.local/share/Katana/presets` (platform local application data folder
 Configuration overrides:
 
 ```sh
-Katana__MidiPort=hw:KATANA,0,0 Katana__PresetDirectory=/path/to/presets dotnet run --project Katana.Web --no-build
+AtomicKatana__MidiPort=hw:KATANA,0,0 AtomicKatana__PresetDirectory=/path/to/presets dotnet run --project Atomic.Katana.Web --no-build
 ```
 
 ## CLI hardware milestone
 
 ```sh
-dotnet build Katana.Cli/Katana.Cli.csproj
-dotnet run --project Katana.Cli -- identity
-dotnet run --project Katana.Cli -- gain
-dotnet run --project Katana.Cli -- test-gain
+dotnet build Atomic.Katana.Cli/Atomic.Katana.Cli.csproj
+dotnet run --project Atomic.Katana.Cli -- identity
+dotnet run --project Atomic.Katana.Cli -- gain
+dotnet run --project Atomic.Katana.Cli -- test-gain
 ```
 
 The CLI accepts a second argument for the ALSA port. `test-gain` decreases gain by one (or increases zero to one), verifies it, then restores and verifies the original in a `finally` block. It does not save a patch. Killing the process or disconnecting the amp can prevent restoration.
