@@ -4,7 +4,7 @@ set -euo pipefail
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="${ATOMIC_BUILD_SOURCE:-$repo}"
 if [[ "${1:-}" == --selective-targets-version ]]; then
-    printf '1\n'
+    printf '2\n'
     exit
 fi
 tree="${1:?Pass the staging tree path.}"
@@ -249,13 +249,7 @@ for target in "${targets[@]}"; do
         comfyui) build_comfyui ;;
         updater)
             printf '\nStaging ATOMIC Updater\n'
-            if [[ -x "$applications/Updater/stage.sh" ]]; then
-                "$applications/Updater/stage.sh" "$tree"
-            else
-                printf 'This revision predates Updater; staging the bundled version.\n'
-                "${ATOMIC_UPDATER_ASSETS:?Updater source unavailable}/stage.sh" "$tree"
-                touch "$release/.updater-bundled"
-            fi
+            "$applications/Updater/stage.sh" "$tree"
             ;;
     esac
 done

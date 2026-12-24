@@ -4,13 +4,15 @@ ATOMIC Updater installs Fedora RPM updates and builds ATOMIC from the canonical 
 
 ## Install and run
 
+If your installed updater still uses the legacy workflow, update the checkout and run the command below once. Then reopen Updater to build the rest of the suite.
+
 On an existing ATOMIC machine, register the updater for your account from the repository root:
 
 ```sh
-python3 -B Applications/Updater/workflow.py install-launcher
+dotnet run --project Applications/Updater/src/Atomic.Updater -- Applications/Updater install-launcher
 ```
 
-Open **ATOMIC Updater** from the application menu. It is also included in new suite installations. The updater window uses C# on .NET 10 with GTK 4 and libadwaita. The build workflow uses Python 3, Git and `desktop-file-utils`. Install the suite prerequisites before building applications.
+Open **ATOMIC Updater** from the application menu. It is also included in new suite installations. The updater window uses C# on .NET 10 with GTK 4 and libadwaita. The build workflow uses Git and `desktop-file-utils`. Install the suite prerequisites before building applications.
 
 ## System tab
 
@@ -31,9 +33,9 @@ The ATOMIC tab fetches and builds from an isolated snapshot that excludes local 
 Run the launcher with arguments to use the same workflow from a terminal:
 
 ```sh
-python3 -B Applications/Updater/workflow.py list
-python3 -B Applications/Updater/workflow.py check
-python3 -B Applications/Updater/workflow.py update --all
+atomic-updater list
+atomic-updater check
+atomic-updater update --all
 ```
 
 Use `--remote` and `--branch` before the command when testing against a different trusted Git repository or ref. Updates run the build recipes associated with the fetched source.
@@ -45,3 +47,6 @@ Run the GTK smoke test without fetching, building or logging out of the live des
 ```sh
 GDK_BACKEND=x11 xvfb-run -a dotnet run --project Applications/Updater/tests/Atomic.Updater.Tests
 ```
+
+Run `Applications/Updater/tests/verify-workflow.sh` from the repository root to check fetching,
+publishing and release retention against a temporary local Git repository.

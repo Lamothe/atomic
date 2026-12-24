@@ -1,10 +1,13 @@
 using Atomic.Updater;
 
-if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] != "system"))
+if (args.Length == 0)
 {
-    Console.Error.WriteLine("Pass the directory containing workflow.py, optionally followed by 'system'.");
+    Console.Error.WriteLine("Pass the Updater assets directory, optionally followed by a command.");
     return 2;
 }
+
+if (args.Length > 1 && args is not [_, "system"])
+    return UpdateWorkflow.CommandLine(Path.GetFullPath(args[0]), args[1..]);
 
 Adw.Module.Initialize();
 GLib.Functions.SetApplicationName("ATOMIC Updater");
