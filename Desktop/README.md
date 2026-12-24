@@ -209,21 +209,10 @@ responds as soon as you touch it.
 
 ### Local weather
 
-The Dashboard’s **Weather** card defaults to Amaroo, Canberra, Australia.
-Select **Change location** on the card (on smaller screens, open the **Weather**
-tab), search for a suburb or city, then select a result and choose **Save**.
-Choose **Use Amaroo** to restore the default. Forecasts refresh while the
-Dashboard is open. Place search and forecast data come from
-[Open-Meteo](https://open-meteo.com/).
-
-ATOMIC saves your choice in `~/.config/atomic/dashboard-weather.json` (or under
-`$XDG_CONFIG_HOME`). The file also accepts manual coordinates and an optional
-`bomUrl` for a Bureau of Meteorology forecast link. Amaroo gets its link
-automatically.
-
-```json
-{"name": "Canberra", "latitude": -35.28, "longitude": 149.13}
-```
+The Dashboard’s **Weather** card shows Amaroo, Canberra, Australia. Forecasts
+refresh while the Dashboard is open. Forecast data comes from
+[Open-Meteo](https://open-meteo.com/), with a link to the Bureau of Meteorology
+forecast for Amaroo.
 
 ### Customising pinned launchers
 

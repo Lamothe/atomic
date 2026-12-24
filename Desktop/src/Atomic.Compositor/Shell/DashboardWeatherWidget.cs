@@ -13,11 +13,9 @@ internal sealed class WeatherWidget : IDashboardWidget
     {
         var (_, _, stride, scale, damage, layout, _, _, _, _, _, _, _, _) = frame;
         var card = Dashboard.WeatherCard(layout.Weather);
-        var button = Dashboard.WeatherLocationButton(card);
         DrawGlass(pixels, stride, scale, card, damage);
         var view = frame.Weather;
-        var titleWidth = button.H > 0 && card.H < 172 ? button.X - card.X - 32 : card.W - 48;
-        Label(pixels, stride, scale, view.Location ?? "Weather", card.X + 24, card.Y + 18, 18, maximum: titleWidth);
+        Label(pixels, stride, scale, view.Location ?? "Weather", card.X + 24, card.Y + 18, 18, maximum: card.W - 48);
         if (view.Forecast is { } forecast && card.H >= 100)
         {
             var temperature = WeatherForecast.Degrees(forecast.Temperature);
@@ -28,8 +26,7 @@ internal sealed class WeatherWidget : IDashboardWidget
             Label(pixels, stride, scale, "Feels like " + WeatherForecast.Degrees(forecast.FeelsLike), detailX,
                 card.Y + 84, 13, Secondary, available);
             var extremes = "High " + WeatherForecast.Degrees(forecast.High) + "  Low " + WeatherForecast.Degrees(forecast.Low);
-            var extremesWidth = button.X - card.X - 32;
-            if (button.H > 0 && card.H >= 172) Label(pixels, stride, scale, extremes, card.X + 24, card.Y + 118, 14, Secondary, extremesWidth);
+            if (card.H >= 172) Label(pixels, stride, scale, extremes, card.X + 24, card.Y + 118, 14, Secondary, card.W - 48);
             DrawLink(view.Status.Length == 0 ? "Open-Meteo" : "Open-Meteo · last available", false, pixels, frame, card);
         }
         else if (card.H >= 74)
@@ -40,13 +37,6 @@ internal sealed class WeatherWidget : IDashboardWidget
         if (view.BomUrl is not null)
         {
             DrawLink("BOM forecast ↗", true, pixels, frame, card);
-        }
-
-        if (button.H > 0)
-        {
-            var hovered = frame.Pointer is { } mouse && button.Contains(mouse.X, mouse.Y);
-            Chrome.BlendRoundedRect(pixels, stride, button, 8, hovered ? 0x45C4E3FFu : 0x25C4E3FFu, scale, damage);
-            CenteredLabel(pixels, stride, scale, button.W >= 118 ? "Change location" : "Location…", button, 13);
         }
     }
 

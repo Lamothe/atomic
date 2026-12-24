@@ -451,9 +451,6 @@ internal sealed class Dashboard
         return grid.AppAt(SelectedIndex(grid, FirstAppRow(grid)));
     }
 
-    internal bool WeatherLocationButtonAt(DashboardLayout layout, int x, int y) =>
-        (!layout.Compact || Page == DashboardPage.Weather) && WeatherLocationButton(layout.Weather).Contains(x, y);
-
     internal string? WeatherLinkAt(DashboardLayout layout, int x, int y)
     {
         if (layout.Compact && Page != DashboardPage.Weather)
@@ -632,14 +629,6 @@ internal sealed class Dashboard
         CalendarVisible(layout) && Calendar.Click(CalendarPanel(layout.Calendar), x, y);
 
     internal static Rect WeatherCard(Rect bounds) => bounds with { H = Math.Min(bounds.H, DashboardLayout.WeatherCardHeight) };
-
-    internal static Rect WeatherLocationButton(Rect bounds)
-    {
-        var card = WeatherCard(bounds);
-        if (card.H < 46 || card.W < 120) return default;
-        var width = Math.Min(132, card.W / 2);
-        return new(card.X + card.W - 24 - width, card.Y + (card.H >= 172 ? 108 : 10), width, 36);
-    }
 
     internal static Rect WeatherLink(Rect box, bool right)
     {

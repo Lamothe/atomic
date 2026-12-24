@@ -99,10 +99,6 @@ internal sealed partial class AppsWidget
                 input.LaunchApp(app);
             }
         }
-        else if (left && dashboard.WeatherLocationButtonAt(layout, x, y))
-        {
-            _ = WeatherLocationPicker.EditAsync(input);
-        }
         else if (left && dashboard.WeatherLinkAt(layout, x, y) is { } weatherLink)
         {
             input.Close();
@@ -160,10 +156,6 @@ internal sealed partial class AppsWidget
             case InputConstants.KeyEnter or InputConstants.KeyPadEnter when textAllowed && (!layout.Compact || dashboard.Page == DashboardPage.Applications) &&
                 !dashboard.MenuOpen && dashboard.SelectedApp(layout) is { } app:
                 input.LaunchApp(app);
-                break;
-            case InputConstants.KeyEnter or InputConstants.KeyPadEnter when textAllowed && layout.Compact &&
-                dashboard.Page == DashboardPage.Weather:
-                _ = WeatherLocationPicker.EditAsync(input);
                 break;
             case InputConstants.KeyTab when layout.Compact:
                 var step = shiftDown ? DashboardLayout.TabCount - 1 : 1;

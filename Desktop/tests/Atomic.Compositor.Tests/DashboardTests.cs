@@ -483,10 +483,6 @@ public class DashboardTests
     [Fact]
     public void Weather_ReadsLocalConditionsAndTodaysRange()
     {
-        var location = DashboardWeather.ReadLocation("""{"name":"Test City","latitude":-35.17,"longitude":149.13}""");
-        Assert.Equal(new WeatherLocation("Test City", -35.17, 149.13, "https://www.bom.gov.au/places/act/amaroo/forecast/"), location);
-        Assert.Null(DashboardWeather.ReadLocation("""{"name":"Invalid","latitude":91,"longitude":149}"""));
-
         var forecast = DashboardWeather.ReadForecast("""
             {
               "current":{"temperature_2m":19.4,"apparent_temperature":17.8,"weather_code":80,"is_day":1},
@@ -499,17 +495,11 @@ public class DashboardTests
         Assert.Equal(13.1, forecast.Low);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("{}")]
-    [InlineData("{")]
-    public async Task Weather_UsesAmarooWithoutAUsableSavedLocation(string? contents)
+    [Fact]
+    public async Task Weather_UsesAmaroo()
     {
-        using var directory = new TempDirectories();
-        var path = Path.Combine(directory.User, "dashboard-weather.json");
-        if (contents is not null) File.WriteAllText(path, contents);
         var forecast = new WeatherForecast(20, 19, 25, 12, 0, true);
-        var weather = new DashboardWeather(path, location =>
+        var weather = new DashboardWeather(location =>
         {
             Assert.Equal(DashboardWeather.DefaultLocation, location);
             return Task.FromResult(forecast);
@@ -518,71 +508,6 @@ public class DashboardTests
         await weather.RefreshAsync();
 
         Assert.Equal(new WeatherView("Amaroo, Canberra, Australia", forecast, "", DashboardWeather.DefaultLocation.BomUrl), weather.View);
-        Assert.Equal(contents, File.Exists(path) ? File.ReadAllText(path) : null);
-    }
-
-    [Fact]
-    public async Task Weather_SavedLocationRefreshesImmediatelyAndSupersedesAnOlderRequest()
-    {
-        using var directory = new TempDirectories();
-        var path = Path.Combine(directory.User, "dashboard-weather.json");
-        File.WriteAllText(path, """{"name":"Sydney","latitude":-33.87,"longitude":151.21}""");
-        var oldLocation = new WeatherLocation("Sydney", -33.87, 151.21);
-        var newLocation = new WeatherLocation("Melbourne", -37.81, 144.96);
-        var oldStarted = new TaskCompletionSource<WeatherLocation>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var oldForecast = new TaskCompletionSource<WeatherForecast>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var forecast = new WeatherForecast(20, 19, 25, 12, 0, true);
-        var weather = new DashboardWeather(path, location =>
-        {
-            if (location == newLocation) return Task.FromResult(forecast);
-            oldStarted.SetResult(location);
-            return oldForecast.Task;
-        });
-        var pending = weather.RefreshAsync();
-        Assert.Equal(oldLocation, await oldStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)));
-
-        await weather.SaveLocationAsync(newLocation);
-        oldForecast.SetResult(forecast with { Temperature = 99 });
-        await pending;
-
-        Assert.Equal(newLocation, DashboardWeather.ReadLocation(File.ReadAllText(path)));
-        Assert.Equal(new WeatherView(newLocation.Name, forecast, ""), weather.View);
-    }
-
-    [Theory]
-    [InlineData(1920, 1080)]
-    [InlineData(960, 540)]
-    [InlineData(341, 256)]
-    public void Weather_LocationButtonIsOnlyClickableWhenTheCardIsVisible(int width, int height)
-    {
-        var dashboard = new Dashboard(() => []);
-        var layout = dashboard.Layout(width, height);
-        var button = Dashboard.WeatherLocationButton(layout.Weather);
-        var card = Dashboard.WeatherCard(layout.Weather);
-        Assert.True(card.Contains(button.X, button.Y));
-        Assert.True(card.Contains(button.X + button.W - 1, button.Y + button.H - 1));
-        Assert.Equal(!layout.Compact, dashboard.WeatherLocationButtonAt(layout, button.X, button.Y));
-        dashboard.SelectPage(DashboardPage.Weather);
-        Assert.True(dashboard.WeatherLocationButtonAt(layout, button.X, button.Y));
-        Assert.False(button.ToDamage(1).Intersects(Dashboard.WeatherLink(card, right: true).ToDamage(1)));
-        Assert.Null(dashboard.WeatherLinkAt(layout, button.X, button.Y));
-    }
-
-    [Fact]
-    public void Weather_PlaceSearchDistinguishesSameNamedSuburbsAndIgnoresInvalidCoordinates()
-    {
-        var places = WeatherLocationPicker.ReadPlaces("""
-            {"results":[
-                {"name":"Amaroo","latitude":-33.16,"longitude":148.93,"admin2":"Cabonne","admin1":"New South Wales","country":"Australia"},
-                {"name":"Amaroo","latitude":-35.1696,"longitude":149.128,"admin1":"Australian Capital Territory","country":"Australia"},
-                {"name":"Invalid","latitude":91,"longitude":150},
-                {"name":"Invalid","latitude":"91","longitude":150}
-            ]}
-            """);
-        Assert.Collection(places,
-            place => Assert.Equal(new WeatherLocation("Amaroo, Cabonne, New South Wales, Australia", -33.16, 148.93), place),
-            place => Assert.Equal(DashboardWeather.DefaultLocation with { Name = "Amaroo, Australian Capital Territory, Australia" }, place));
-        Assert.Empty(WeatherLocationPicker.ReadPlaces("""{"generationtime_ms":0.1}"""));
     }
 
     private sealed class TempDirectories : IDisposable

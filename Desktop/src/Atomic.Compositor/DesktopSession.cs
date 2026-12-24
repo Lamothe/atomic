@@ -40,7 +40,7 @@ internal sealed class DesktopSession : IDisposable
         var taskbarPath = TaskbarGeneration.PublishedPath(AppContext.BaseDirectory);
         PinnedLauncher[] ResolvePinned() => PinnedApps.Resolve(Bar.IconSize * Scene.Scale, Display, secondary);
         _windows = new SceneWindowRegistry(Scene, Seat, Display);
-        var dashboard = new Dashboard(weather: new DashboardWeather(DashboardWeather.ConfigurationPath()));
+        var dashboard = new Dashboard(weather: new DashboardWeather());
         Shell = new Shell(new SystemActions(quit, Display, dashboard: dashboard), taskbarPath: taskbarPath,
             windowChromePath: WindowChromeModules.PublishedPath(AppContext.BaseDirectory))
         {
