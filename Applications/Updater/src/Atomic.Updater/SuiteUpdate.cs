@@ -6,6 +6,11 @@ namespace Atomic.Updater;
 
 internal sealed partial class SuiteUpdate
 {
+    // The build-recipe workflow version this Updater speaks. A newer
+    // fetched recipe does not lock the user out:see Install, which
+    // bootstraps the fetched Updater and hands over to it.
+    internal const string SupportedWorkflowVersion = "2";
+    private const string BootstrappedVariable = "ATOMIC_UPDATER_BOOTSTRAPPED";
     internal const string Origin = "https://github.com/Lamothe/atomic.git";
     internal const string SuitePrefix = "/usr/local/lib/atomic-suite/current";
     private readonly string home, data, root, active, cache, remote, branch;
@@ -60,9 +65,30 @@ internal sealed partial class SuiteUpdate
         return Describe(latest);
     }
 
+    // Thrown (with the update lock released) to hand a mismatched update
+    // over to the freshly published Updater from the fetched source.
+    private sealed class BootstrapHandover(string[] arguments) : Exception
+    {
+        public string[] Arguments { get; } = arguments;
+    }
+
     internal void Install(string[] selectedIds, string? requested)
     {
-        using var updateLock = Lock();
+        try
+        {
+            using var updateLock = Lock();
+            InstallLocked(selectedIds, requested);
+        }
+        catch (BootstrapHandover handover)
+        {
+            // The lock is released, so the new Updater can take it and
+            // finish the update this process started.
+            RunBootstrappedUpdater(handover.Arguments);
+        }
+    }
+
+    private void InstallLocked(string[] selectedIds, string? requested)
+    {
         var commit = Fetch();
         if (requested is not null && requested != commit)
             throw new IOException("The upstream version changed. Check for updates before building.");
@@ -78,8 +104,10 @@ internal sealed partial class SuiteUpdate
         Run("tar", "-xf", archive, "-C", source);
         File.Delete(archive);
         var recipe = Path.Combine(source, "scripts/build-suite.sh");
-        if (Run(recipe, "--selective-targets-version").Trim() != "2")
-            throw new IOException("This source does not support the .NET-only updater workflow. Update the checkout first.");
+        var workflowVersion = WorkflowVersion(recipe);
+        if (workflowVersion != SupportedWorkflowVersion &&
+            Environment.GetEnvironmentVariable(BootstrappedVariable) != "1")
+            Bootstrap(recipe, source, commit, selectedIds, available);
         log("Selected: " + string.Join(", ", selected.Select(t => t.Name)));
         var tree = Path.Combine(scratch.Path, "tree");
         Exec(recipe, [tree, .. selected.Select(t => t.Id)], log, new Dictionary<string, string>
@@ -91,6 +119,61 @@ internal sealed partial class SuiteUpdate
         Publish(tree, selected, commit, legacy);
         if (desktop) log("Sign out of ATOMIC Desktop and back in to load the new desktop build.");
         if (selected.Any(t => t.Launcher is not null)) log("Reopen any updated apps that are running.");
+    }
+
+    private static string? WorkflowVersion(string recipe)
+    {
+        var (code, output) = Exec(recipe, ["--selective-targets-version"], required: false);
+        return code == 0 ? output.Trim() : null;
+    }
+
+    /// <summary>
+    /// The fetched source speaks a newer workflow version than this
+    /// Updater. Rather than refusing — which would lock out the very
+    /// update that carries the new Updater — build and publish just the
+    /// fetched Updater, then hand over to it to finish the update.
+    /// </summary>
+    private void Bootstrap(string recipe, string source, string commit, string[] selectedIds, Target[] available)
+    {
+        if (available.FirstOrDefault(target => target.Id == "updater") is not { } updater)
+            throw new IOException("This source uses a newer updater workflow and does not include an ATOMIC Updater to bootstrap from.");
+        log("This update needs a newer ATOMIC Updater. Installing it first, then restarting the update with it.");
+        using var scratch = new Scratch(root, ".atomic-bootstrap-");
+        var tree = Path.Combine(scratch.Path, "tree");
+        Exec(recipe, [tree, "updater"], log, new Dictionary<string, string>
+        {
+            ["ATOMIC_BUILD_SOURCE"] = source,
+            ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
+        });
+        Publish(tree, [updater], commit, null);
+        var arguments = new List<string> { "--remote", remote, "--branch", branch, "update" };
+        if (selectedIds.Length == 0)
+            arguments.Add("--all");
+        else
+            arguments.AddRange(selectedIds);
+        arguments.Add("--revision");
+        arguments.Add(commit);
+        throw new BootstrapHandover([.. arguments]);
+    }
+
+    private void RunBootstrappedUpdater(string[] arguments)
+    {
+        var launcher = Path.Combine(active, "updater", "bin", "atomic-updater");
+        if (!File.Exists(launcher))
+            throw new IOException("The updated ATOMIC Updater was installed but its launcher is missing.");
+        log("Restarting the update with the newer ATOMIC Updater.");
+        var start = new ProcessStartInfo(launcher) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+        start.Environment[BootstrappedVariable] = "1";
+        using var process = Process.Start(start) ?? throw new IOException("Could not start the updated ATOMIC Updater.");
+        var stdout = Drain(process.StandardOutput, log);
+        var stderr = Drain(process.StandardError, log);
+        process.WaitForExit();
+        stdout.GetAwaiter().GetResult();
+        stderr.GetAwaiter().GetResult();
+        if (process.ExitCode != 0)
+            throw new IOException($"The updated ATOMIC Updater could not finish the update (exit {process.ExitCode}).");
     }
 
     internal void InstallLauncher(string assets)
