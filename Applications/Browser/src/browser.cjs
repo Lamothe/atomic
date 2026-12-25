@@ -20,6 +20,7 @@ const { createInlineControlsWindow } = require(existsSync(suiteWindowChrome) ? s
 const toolbarHeight = 102;
 const findBarHeight = 46;
 const recentlyClosedLimit = 20;
+const downloadGraceMs = 150;
 const zoomPercents = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false };
 const knownPermissions = new Map([
@@ -72,7 +73,10 @@ class Browser {
     this.window.on('leave-full-screen', () => this.layout());
     this.window.on('closed', () => {
       this.closed = true;
-      for (const tab of this.tabs.values()) tab.contents.close();
+      for (const tab of this.tabs.values()) {
+        this.clearAttempt(tab);
+        tab.contents.close();
+      }
       this.tabs.clear();
       this.byContents.clear();
     });
@@ -107,6 +111,7 @@ class Browser {
     });
 
     if (ai) profile.on('will-download', event => event.preventDefault());
+    else profile.on('will-download', (_, _item, webContents) => this.handleDownload(webContents));
     profile.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
       const tab = this.byContents.get(details.webContentsId);
       if (ai && !this.permitsAiRequest(details, tab)) return callback({ cancel: true });
@@ -145,8 +150,10 @@ class Browser {
     const foreground = activate || this.active === null;
     // An unseen tab must not start playback before the user selects it.
     const deferredUrl = !foreground && !aiOrigin ? url : undefined;
+    const returnToId = !aiOrigin && url && !reopened ? this.active?.id ?? null : null;
     const tab = {
       id: this.nextId++, view, contents, aiOrigin, home: !url,
+      closeOnDownload: Boolean(!aiOrigin && url && !reopened), returnToId,
       deferredUrl, pending: reopened?.history ? url || '' : '', blocked: 0, error: '', title: ''
     };
     if (this.tabs.has(reopened?.beforeId)) {
@@ -189,6 +196,7 @@ class Browser {
 
     contents.on('did-start-navigation', event => {
       if (!event.isMainFrame || event.isSameDocument || tab.preparingHome) return;
+      if (tab.attempt?.timer) this.clearAttempt(tab);
       this.clearFind(tab);
       tab.pending = event.url;
       tab.passwordForm = null;
@@ -201,7 +209,9 @@ class Browser {
     });
     contents.on('did-navigate', (_, url) => {
       if (tab.preparingHome) return;
+      this.clearAttempt(tab);
       tab.home = url === homeHistoryUrl;
+      if (!tab.home) tab.closeOnDownload = false;
       tab.pending = '';
       tab.error = '';
       tab.title = '';
@@ -264,7 +274,10 @@ class Browser {
       this.watchLogin(tab);
     });
     contents.on('did-fail-load', (_, errorCode, description, url, main) => {
-      if (main && errorCode !== -3 && !tab.preparingHome) this.fail(tab, url, description);
+      if (main && errorCode !== -3 && !tab.preparingHome) {
+        if (tab.attempt) tab.attempt.failed = true;
+        this.fail(tab, url, description);
+      }
     });
     contents.on('render-process-gone', () => {
       this.clearFind(tab);
@@ -336,7 +349,77 @@ class Browser {
     }
   }
 
+  clearAttempt(tab) {
+    if (tab?.attempt?.timer) clearTimeout(tab.attempt.timer);
+    if (tab) tab.attempt = null;
+  }
+
+  hasCommittedPage(tab) {
+    const url = tab.contents.isDestroyed() ? '' : tab.contents.getURL();
+    return Boolean(url && url !== homeHistoryUrl);
+  }
+
+  handleDownload(webContents) {
+    const tab = this.byContents.get(webContents?.id);
+    if (!tab || tab.contents.isDestroyed()) return;
+    const hadAttempt = Boolean(tab.attempt);
+    const hadPending = Boolean(tab.pending);
+    const recoverError = tab.error === 'failed' && Boolean(tab.failedUrl);
+    this.clearAttempt(tab);
+
+    // Match Chrome: close a blank tab opened solely for a download when other tabs exist.
+    if (tab.closeOnDownload && !this.hasCommittedPage(tab)) {
+      tab.pending = '';
+      if (recoverError) {
+        tab.error = '';
+        tab.failedUrl = '';
+      }
+      if (this.tabs.size > 1) {
+        const returnToId = tab === this.active ? tab.returnToId : null;
+        setImmediate(() => {
+          if (!this.tabs.has(tab.id) || this.hasCommittedPage(tab) || !tab.closeOnDownload) return;
+          if (this.tabs.size > 1) this.closeTab(tab.id, { remember: false, selectId: returnToId });
+          else this.restoreHomeAfterDownload(tab);
+        });
+        return;
+      }
+      this.restoreHomeAfterDownload(tab);
+      return;
+    }
+
+    if (!hadAttempt && !hadPending && !recoverError) return;
+    tab.pending = '';
+    if (recoverError) {
+      tab.error = '';
+      tab.failedUrl = '';
+    }
+    if (!this.hasCommittedPage(tab)) {
+      this.restoreHomeAfterDownload(tab);
+      return;
+    }
+    if (!tab.home && !tab.appearanceLoad) tab.view.setBackgroundColor('#ffffff');
+    this.publish();
+    if (tab === this.active && !this.panel && !tab.error) {
+      tab.contents.focus();
+      this.watchLogin(tab);
+    }
+  }
+
+  restoreHomeAfterDownload(tab) {
+    tab.home = true;
+    tab.closeOnDownload = false;
+    tab.pending = '';
+    tab.error = '';
+    tab.failedUrl = '';
+    this.publish();
+    if (tab === this.active && !this.panel) {
+      this.window.webContents.focus();
+      this.window.webContents.send('chrome:focus-address', 'start');
+    }
+  }
+
   fail(tab, url, description) {
+    this.clearAttempt(tab);
     this.clearFind(tab);
     tab.home = false;
     tab.pending = '';
@@ -349,6 +432,9 @@ class Browser {
     const url = webUrl(input);
     if (!url || tab.aiOrigin && url.origin !== tab.aiOrigin) throw new Error('The address is outside the allowed HTTPS origin.');
     const addHome = rememberHome && tab.home && tab.contents.getURL() !== homeHistoryUrl;
+    this.clearAttempt(tab);
+    const attempt = { url: url.href, failed: false, timer: null };
+    tab.attempt = attempt;
     tab.home = false;
     tab.deferredUrl = undefined;
     tab.pending = url.href;
@@ -364,30 +450,41 @@ class Browser {
     this.publish();
     try {
       if (tab.homeReady) await tab.homeReady;
-      if (tab.contents.isDestroyed()) return;
+      if (tab.contents.isDestroyed() || tab.attempt !== attempt) return;
       await tab.contents.loadURL(url.href);
     } catch (error) {
-      if (!tab.contents.isDestroyed() && error.code !== 'ERR_ABORTED' && !tab.error) {
-        this.fail(tab, url.href, typeof error.code === 'string' ? error.code : 'The page could not be loaded.');
+      if (tab.contents.isDestroyed() || tab.attempt !== attempt || error.code === 'ERR_ABORTED' || tab.error) return;
+      const message = typeof error.code === 'string' ? error.code : 'The page could not be loaded.';
+      if (error.code === 'ERR_FAILED' && !attempt.failed && !tab.aiOrigin) {
+        // Chromium rejects loadURL with ERR_FAILED just before emitting will-download.
+        attempt.timer = setTimeout(() => {
+          if (tab.attempt !== attempt || tab.contents.isDestroyed() || tab.error) return;
+          this.fail(tab, tab.pending || url.href, message);
+        }, downloadGraceMs);
+        return;
       }
+      this.fail(tab, url.href, message);
     }
   }
 
   select(id) {
     const tab = this.tabs.get(id);
     if (!tab) return;
+    const previousId = this.active?.id ?? null;
     if (this.active !== tab) this.clearFind(this.active);
     if (this.fullscreenTab && this.fullscreenTab !== tab) this.exitPageFullscreen();
     this.active = tab;
     this.panel = '';
-    if (tab.deferredUrl) void this.navigate(tab, tab.deferredUrl);
-    else this.publish();
+    if (tab.deferredUrl) {
+      if (previousId !== null && previousId !== tab.id) tab.returnToId = previousId;
+      void this.navigate(tab, tab.deferredUrl);
+    } else this.publish();
     if (tab.home) this.window.webContents.send('chrome:focus-address', 'start');
     else if (!tab.error) tab.contents.focus();
     this.watchLogin(tab);
   }
 
-  async closeTab(id) {
+  async closeTab(id, { remember = true, selectId = null } = {}) {
     const tab = this.tabs.get(id);
     if (!tab) return;
     if (this.fullscreenTab === tab) {
@@ -401,14 +498,15 @@ class Browser {
     }
     const ids = [...this.tabs.keys()];
     const position = ids.indexOf(id);
-    this.rememberClosedTab(tab, ids[position + 1]);
+    if (remember) this.rememberClosedTab(tab, ids[position + 1]);
+    this.clearAttempt(tab);
     this.clearFind(tab);
     this.tabs.delete(id);
     this.byContents.delete(tab.contents.id);
     this.window.contentView.removeChildView(tab.view);
     tab.contents.close();
     if (this.active !== tab) return this.publish();
-    const adjacent = ids[position + 1] ?? ids[position - 1];
+    const adjacent = selectId !== null && this.tabs.has(selectId) ? selectId : ids[position + 1] ?? ids[position - 1];
     this.active = null;
     if (adjacent === undefined) this.addTab();
     else this.select(adjacent);
@@ -450,6 +548,7 @@ class Browser {
     const target = addressTarget(input);
     if (!target) return;
     if (this.active.aiOrigin) return this.addTab(target);
+    this.active.closeOnDownload = false;
     return this.navigate(this.active, target);
   }
 
