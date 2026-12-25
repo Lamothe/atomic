@@ -23,6 +23,10 @@ public sealed class PracticeTests
     [InlineData("C0")]
     [InlineData("C#8")]
     [InlineData("Q4")]
+    [InlineData("C4++E4")]
+    [InlineData("C4+C4")]
+    [InlineData("[C4 E4")]
+    [InlineData("[C4+D4+E4+F4+G4]")]
     public void RejectsInvalidSequences(string text)
     {
         Assert.False(Exercise.TryParse(text, out var exercise, out var error));
@@ -31,23 +35,71 @@ public sealed class PracticeTests
     }
 
     [Fact]
+    public void ParsesChordsJoinedWithPlusOrInBrackets()
+    {
+        Assert.True(Exercise.TryParse("C4 [E4+G4] [A3 C4] D4", out var exercise, out var error));
+        Assert.Null(error);
+        Assert.Equal(
+            [[new PianoNote(60)], [new PianoNote(64), new PianoNote(67)], [new PianoNote(57), new PianoNote(60)], [new PianoNote(62)]],
+            exercise!.Steps);
+    }
+
+    [Fact]
     public void WrongNotesAndOctavesDoNotAdvance()
     {
         Assert.True(Exercise.TryParse("C4, c4\tEb4", out var exercise, out _));
         var practice = new Practice(exercise!);
-        Assert.Equal(new Attempt(new(48), false), practice.Play(new(48)));
+        var wrong = practice.Play([new(48)])!;
+        Assert.False(wrong.Correct);
+        Assert.Equal([new PianoNote(60)], wrong.Missing);
         Assert.Equal(0, practice.Completed);
-        Assert.Equal(new Attempt(new(60), true), practice.Play(new(60)));
+        Assert.True(practice.Play([new(60)])!.Correct);
         Assert.Equal(1, practice.Completed);
-        Assert.Equal(new PianoNote(60), practice.Expected);
-        practice.Play(new(60));
-        Assert.Equal(new PianoNote(63), practice.Expected);
-        practice.Play(new(63));
-        Assert.Null(practice.Expected);
-        Assert.Null(practice.Play(new(62)));
+        Assert.Equal([new PianoNote(60)], practice.ExpectedStep);
+        practice.Play([new(60)]);
+        Assert.Equal([new PianoNote(63)], practice.ExpectedStep);
+        practice.Play([new(63)]);
+        Assert.Null(practice.ExpectedStep);
+        Assert.Null(practice.Play([new(62)]));
         Assert.Equal(3, practice.Completed);
         practice.Restart();
-        Assert.Equal(new PianoNote(60), practice.Expected);
+        Assert.Equal([new PianoNote(60)], practice.ExpectedStep);
+    }
+
+    [Fact]
+    public void ChordsMustBeCompleteAndExactToAdvance()
+    {
+        Assert.True(Exercise.TryParse("[C4+E4+G4] D4", out var exercise, out _));
+        var practice = new Practice(exercise!);
+
+        var partial = practice.Play([new(60), new(64)])!;
+        Assert.False(partial.Correct);
+        Assert.Equal([new PianoNote(67)], partial.Missing);
+        Assert.Equal(0, practice.Completed);
+
+        var extra = practice.Play([new(60), new(64), new(67), new(69)])!;
+        Assert.False(extra.Correct);
+        Assert.Equal([new PianoNote(69)], extra.Extra);
+        Assert.Equal(0, practice.Completed);
+
+        // The order the notes are reported in does not matter.
+        Assert.True(practice.Play([new(67), new(60), new(64)])!.Correct);
+        Assert.Equal(1, practice.Completed);
+        Assert.Equal([new PianoNote(62)], practice.ExpectedStep);
+    }
+
+    [Fact]
+    public void ChopsticksIsATwoNoteChordExercise()
+    {
+        var exercise = Exercise.Presets.Single(e => e.Name.StartsWith("Chopsticks", StringComparison.Ordinal));
+        Assert.Equal(42, exercise.Steps.Count);
+        Assert.All(exercise.Steps, step => Assert.Equal(2, step.Count));
+        Assert.Equal([new PianoNote(57), new PianoNote(60)], exercise.Steps[0]);
+        // The upper note of each chord is the Chopsticks melody.
+        var melody = exercise.Steps.Select(step => step[^1]).ToArray();
+        Assert.Equal(
+            [60, 60, 67, 67, 69, 69, 67, 65, 65, 64, 64, 62, 62, 60],
+            melody.Take(14).Select(note => note.Midi).ToArray());
     }
 
     [Fact]
@@ -63,7 +115,7 @@ public sealed class PracticeTests
         Assert.Equal(10, keys[1].X + keys[1].Width / 2);
         foreach (var key in keys)
         {
-            var zoom = KeyboardRange.Around(key.Note);
+            var zoom = KeyboardRange.AroundStep([key.Note]);
             Assert.True(zoom.Contains(key.Note));
             Assert.All(zoom.Layout(300), bounds => Assert.InRange(bounds.X, 0, 300));
         }

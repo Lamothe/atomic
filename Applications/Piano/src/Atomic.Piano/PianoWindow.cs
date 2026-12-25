@@ -29,7 +29,7 @@ internal sealed class PianoWindow
     private Practice practice = new(Exercise.Presets[0]);
     private Exercise? customExercise;
     private Attempt? lastAttempt;
-    private PianoNote? active;
+    private IReadOnlyList<PianoNote> active = [];
     private CancellationTokenSource? capture;
     private bool refreshing;
     private bool receivedAudio;
@@ -116,7 +116,7 @@ internal sealed class PianoWindow
         row.Append(restart);
         box.Append(row);
 
-        custom.PlaceholderText = "Enter notes, e.g. C4 D4 F#4 Bb4";
+        custom.PlaceholderText = "Enter notes, e.g. C4 D4 [E4+G4]";
         custom.Hexpand = true;
         custom.MaxLength = 1_536;
         custom.OnActivate += (_, _) => ApplyCustom();
@@ -272,7 +272,7 @@ internal sealed class PianoWindow
             app.Release();
             if (!closed)
             {
-                active = null;
+                active = [];
                 inputLevel.Value = 0;
                 UpdatePractice();
                 UpdateInputControls(status);
@@ -299,12 +299,12 @@ internal sealed class PianoWindow
         if (!receivedAudio)
         {
             receivedAudio = true;
-            inputStatus.Label_ = "Listening · Play one note at a time, without the sustain pedal.";
+            inputStatus.Label_ = "Listening · Play the blue note or chord together, without the sustain pedal.";
         }
         inputLevel.Value = Math.Clamp((60 + 20 * Math.Log10(Math.Max(frame.Level, 0.001f))) / 60, 0, 1);
-        var changed = active != frame.Active || frame.NewNote.HasValue;
+        var changed = !active.SequenceEqual(frame.Active) || frame.NewNotes.Count > 0;
         active = frame.Active;
-        if (frame.NewNote is { } note && practice.Play(note) is { } attempt)
+        if (frame.NewNotes.Count > 0 && practice.Play(frame.NewNotes) is { } attempt)
             lastAttempt = attempt;
         if (changed)
             UpdatePractice();
@@ -335,13 +335,13 @@ internal sealed class PianoWindow
 
     private void UpdatePractice(bool resetRange = false)
     {
-        var total = practice.Exercise.Notes.Count;
-        var expected = practice.Expected;
-        stage.Label_ = expected.HasValue
-            ? $"{practice.Exercise.Name.ToUpperInvariant()}  ·  NOTE {practice.Completed + 1} OF {total}"
-            : $"{practice.Exercise.Name.ToUpperInvariant()}  ·  {total} OF {total} NOTES";
-        target.Label_ = expected is { } note ? $"Play {note}" : "Exercise complete";
-        if (expected.HasValue)
+        var total = practice.Exercise.Steps.Count;
+        var expected = practice.ExpectedStep;
+        stage.Label_ = expected is not null
+            ? $"{practice.Exercise.Name.ToUpperInvariant()}  ·  STEP {practice.Completed + 1} OF {total}"
+            : $"{practice.Exercise.Name.ToUpperInvariant()}  ·  {total} OF {total} STEPS";
+        target.Label_ = expected is { } step ? $"Play {Exercise.FormatStep(step)}" : "Exercise complete";
+        if (expected is not null)
             target.RemoveCssClass("piano-complete");
         else
             target.AddCssClass("piano-complete");
@@ -351,9 +351,20 @@ internal sealed class PianoWindow
         if (lastAttempt is { } attempt)
         {
             feedback.AddCssClass(attempt.Correct ? "piano-good" : "piano-wrong");
-            feedback.Label_ = attempt.Correct
-                ? attempt.Note == expected ? $"Correct · Release and play {attempt.Note} again." : $"Correct · {attempt.Note}"
-                : $"Heard {attempt.Note} · Try {expected} again.";
+            if (attempt.Correct)
+            {
+                feedback.Label_ = expected is { } next && next.SequenceEqual(attempt.Heard)
+                    ? $"Correct · Release and play {Exercise.FormatStep(attempt.Heard)} again."
+                    : $"Correct · {Exercise.FormatStep(attempt.Heard)}";
+            }
+            else if (attempt.Missing.Count > 0)
+            {
+                feedback.Label_ = $"Heard {Exercise.FormatStep(attempt.Heard)} · Missing {Exercise.FormatStep(attempt.Missing)} · Try {Exercise.FormatStep(attempt.Expected)} again.";
+            }
+            else
+            {
+                feedback.Label_ = $"Heard {Exercise.FormatStep(attempt.Heard)} · Extra notes · Try {Exercise.FormatStep(attempt.Expected)} again.";
+            }
         }
         else
         {
@@ -361,11 +372,11 @@ internal sealed class PianoWindow
         }
 
         const int preview = 5;
-        var remaining = practice.Exercise.Notes.Skip(practice.Completed + 1).Take(preview).ToArray();
+        var remaining = practice.Exercise.Steps.Skip(practice.Completed + 1).Take(preview).ToArray();
         upcoming.Label_ = remaining.Length > 0
-            ? $"Next: {string.Join("  ·  ", remaining)}{(total > practice.Completed + preview + 1 ? "  …" : "")}"
-            : expected.HasValue ? "Last note" : "Restart or choose another exercise to keep practising.";
-        keyboard.Update(expected, lastAttempt is { } sounding && active == sounding.Note ? sounding : null, resetRange);
+            ? $"Next: {string.Join("  ·  ", remaining.Select(Exercise.FormatStep))}{(total > practice.Completed + preview + 1 ? "  …" : "")}"
+            : expected is not null ? "Last step" : "Restart or choose another exercise to keep practising.";
+        keyboard.Update(expected, lastAttempt is { } sounding && sounding.Heard.Any(active.Contains) ? sounding : null, resetRange);
     }
 
     private static Gtk.Label Label(string text, params string[] classes)

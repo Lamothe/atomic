@@ -1,8 +1,14 @@
 namespace Atomic.Piano;
 
-internal sealed record Exercise(string Name, IReadOnlyList<PianoNote> Notes)
+/// <summary>
+/// An exercise is a sequence of steps. Each step is one or more notes to be
+/// played together: a single note for ordinary melodies, or two or more
+/// notes for the harmony chords in songs such as Chopsticks.
+/// </summary>
+internal sealed record Exercise(string Name, IReadOnlyList<IReadOnlyList<PianoNote>> Steps)
 {
-    public const int MaxNotes = 256;
+    public const int MaxSteps = 256;
+    public const int MaxNotesPerStep = 4;
 
     public static IReadOnlyList<Exercise> Presets { get; } =
     [
@@ -10,34 +16,127 @@ internal sealed record Exercise(string Name, IReadOnlyList<PianoNote> Notes)
         Preset("C major scale", "C4 D4 E4 F4 G4 A4 B4 C5 B4 A4 G4 F4 E4 D4 C4"),
         Preset("Black keys", "C#4 D#4 F#4 G#4 A#4 G#4 F#4 D#4 C#4"),
         Preset("Left-hand notes", "C3 D3 E3 F3 G3 F3 E3 D3 C3"),
-        Preset("Twinkle, Twinkle", "C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4 G4 G4 F4 F4 E4 E4 D4 G4 G4 F4 F4 E4 E4 D4 C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4")
+        Preset("Twinkle, Twinkle", "C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4 G4 G4 F4 F4 E4 E4 D4 G4 G4 F4 F4 E4 E4 D4 C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4"),
+        // One-hand Chopsticks: the melody with a harmony note a third below
+        // each melody note, so every step is a two-note chord.
+        Preset("Chopsticks (one hand)", """
+            [A3+C4] [A3+C4] [E4+G4] [E4+G4] [F4+A4] [F4+A4] [E4+G4]
+            [D4+F4] [D4+F4] [C4+E4] [C4+E4] [B3+D4] [B3+D4] [A3+C4]
+            [E4+G4] [E4+G4] [D4+F4] [D4+F4] [C4+E4] [C4+E4] [B3+D4]
+            [E4+G4] [E4+G4] [D4+F4] [D4+F4] [C4+E4] [C4+E4] [B3+D4]
+            [A3+C4] [A3+C4] [E4+G4] [E4+G4] [F4+A4] [F4+A4] [E4+G4]
+            [D4+F4] [D4+F4] [C4+E4] [C4+E4] [B3+D4] [B3+D4] [A3+C4]
+            """),
     ];
 
     private static Exercise Preset(string name, string text) =>
         TryParse(text, out var exercise, out _) ? exercise! with { Name = name } : throw new InvalidOperationException(name);
 
+    public static string FormatStep(IReadOnlyList<PianoNote> step) => string.Join(" + ", step);
+
+    /// <summary>
+    /// Parses a sequence of steps. Steps are separated by spaces or commas.
+    /// Chords join their notes with <c>+</c>, optionally in brackets, for
+    /// example <c>C4 [E4+G4] [A3 C4]</c>.
+    /// </summary>
     public static bool TryParse(string text, out Exercise? exercise, out string? error)
     {
         exercise = null;
-        var tokens = text.Replace(',', ' ').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        error = tokens.Length switch
+        error = null;
+        var steps = new List<IReadOnlyList<PianoNote>>();
+        var i = 0;
+        while (true)
         {
-            0 => "Enter at least one note, such as C4.",
-            > MaxNotes => $"Enter no more than {MaxNotes} notes.",
-            _ => null
-        };
-        if (error is not null)
-            return false;
-        var notes = new PianoNote[tokens.Length];
-        for (var i = 0; i < tokens.Length; i++)
-        {
-            if (!PianoNote.TryParse(tokens[i], out notes[i]))
+            while (i < text.Length && (char.IsWhiteSpace(text[i]) || text[i] == ','))
+                i++;
+            if (i >= text.Length)
+                break;
+            string token;
+            if (text[i] == '[')
             {
-                error = $"Note {i + 1} is invalid. Use notes from A0 to C8, such as C4, F#4 or Bb4.";
+                var close = text.IndexOf(']', i);
+                if (close < 0)
+                {
+                    error = "A chord is missing its closing bracket. Use notes such as C4 or [C4+E4+G4].";
+                    return false;
+                }
+                token = text[(i + 1)..close];
+                i = close + 1;
+            }
+            else
+            {
+                var start = i;
+                while (i < text.Length && !char.IsWhiteSpace(text[i]) && text[i] != ',')
+                    i++;
+                token = text[start..i];
+            }
+
+            if (!TryParseStep(token, steps.Count + 1, out var step, out error))
+                return false;
+            steps.Add(step);
+            if (steps.Count > MaxSteps)
+            {
+                error = $"Enter no more than {MaxSteps} steps.";
                 return false;
             }
         }
-        exercise = new("Custom sequence", notes);
+
+        if (steps.Count == 0)
+        {
+            error = "Enter at least one note, such as C4.";
+            return false;
+        }
+        exercise = new("Custom sequence", steps);
+        return true;
+    }
+
+    private static bool TryParseStep(string token, int stepNumber, out IReadOnlyList<PianoNote> step, out string? error)
+    {
+        step = [];
+        error = null;
+        var parts = token.Split('+');
+        if (parts.Length > MaxNotesPerStep)
+        {
+            error = $"Step {stepNumber} has too many notes. Play up to {MaxNotesPerStep} notes together.";
+            return false;
+        }
+        var notes = new List<PianoNote>();
+        foreach (var part in parts)
+        {
+            if (string.IsNullOrWhiteSpace(part))
+            {
+                error = $"Step {stepNumber} is invalid. Use notes such as C4 or [C4+E4+G4].";
+                return false;
+            }
+            // Bracketed chords may also separate notes with spaces or commas.
+            foreach (var piece in part.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                         .SelectMany(p => p.Split(',')))
+            {
+                if (!PianoNote.TryParse(piece, out var note))
+                {
+                    error = $"Step {stepNumber} is invalid. Use notes from A0 to C8, such as C4, F#4 or Bb4, joined with + for chords.";
+                    return false;
+                }
+                if (notes.Contains(note))
+                {
+                    error = $"Step {stepNumber} repeats {note}. Each note in a chord should be different.";
+                    return false;
+                }
+                notes.Add(note);
+                if (notes.Count > MaxNotesPerStep)
+                {
+                    error = $"Step {stepNumber} has too many notes. Play up to {MaxNotesPerStep} notes together.";
+                    return false;
+                }
+            }
+        }
+        if (notes.Count == 0)
+        {
+            error = $"Step {stepNumber} is empty. Use notes such as C4 or [C4+E4+G4].";
+            return false;
+        }
+        notes.Sort((a, b) => a.Midi.CompareTo(b.Midi));
+        step = notes;
         return true;
     }
 }
@@ -46,19 +145,28 @@ internal sealed class Practice(Exercise exercise)
 {
     public Exercise Exercise { get; } = exercise;
     public int Completed { get; private set; }
-    public PianoNote? Expected => Completed < Exercise.Notes.Count ? Exercise.Notes[Completed] : null;
+    public IReadOnlyList<PianoNote>? ExpectedStep =>
+        Completed < Exercise.Steps.Count ? Exercise.Steps[Completed] : null;
 
-    public Attempt? Play(PianoNote note)
+    public Attempt? Play(IReadOnlyList<PianoNote> heard)
     {
-        if (Expected is not { } expected)
+        if (ExpectedStep is not { } expected)
             return null;
-        var correct = note == expected;
+        var heardSorted = heard.Distinct().OrderBy(note => note.Midi).ToArray();
+        var correct = heardSorted.SequenceEqual(expected);
         if (correct)
             Completed++;
-        return new(note, correct);
+        return new Attempt(heardSorted, expected, correct);
     }
 
     public void Restart() => Completed = 0;
 }
 
-internal readonly record struct Attempt(PianoNote Note, bool Correct);
+internal sealed record Attempt(IReadOnlyList<PianoNote> Heard, IReadOnlyList<PianoNote> Expected, bool Correct)
+{
+    public IReadOnlyList<PianoNote> Missing =>
+        Expected.Where(note => !Heard.Contains(note)).ToArray();
+
+    public IReadOnlyList<PianoNote> Extra =>
+        Heard.Where(note => !Expected.Contains(note)).ToArray();
+}

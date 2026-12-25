@@ -8,6 +8,21 @@ internal readonly record struct KeyboardRange(int First, int Last)
         ? new(PianoNote.Lowest, 48)
         : new(Math.Clamp(12 * note.Octave, 24, 84), Math.Clamp(12 * note.Octave, 24, 84) + 24);
 
+    public static KeyboardRange AroundStep(IReadOnlyList<PianoNote> step)
+    {
+        if (step.Count == 0)
+            return Around(new PianoNote(60));
+        var lowest = step.Min(note => note.Midi);
+        var highest = step.Max(note => note.Midi);
+        if (highest - lowest > 24)
+            return Full;
+        var range = Around(new PianoNote(lowest));
+        if (range.Contains(new PianoNote(highest)))
+            return range;
+        var first = Math.Clamp(highest - 24, PianoNote.Lowest, 84);
+        return new(first, first + 24);
+    }
+
     public bool Contains(PianoNote note) => note.Midi >= First && note.Midi <= Last;
 
     public IEnumerable<KeyBounds> Layout(double width)
@@ -32,7 +47,7 @@ internal sealed class PianoKeyboard
     private readonly Gtk.DrawingArea detail = Gtk.DrawingArea.New();
     private readonly Gtk.DrawingArea overview = Gtk.DrawingArea.New();
     private KeyboardRange range = KeyboardRange.Around(new PianoNote(60));
-    private PianoNote? expected;
+    private IReadOnlyList<PianoNote>? expected;
     private Attempt? sounding;
 
     public PianoKeyboard()
@@ -46,10 +61,10 @@ internal sealed class PianoKeyboard
     public Gtk.Widget Detail => detail;
     public Gtk.Widget Overview => overview;
 
-    public void Update(PianoNote? target, Attempt? active, bool resetRange)
+    public void Update(IReadOnlyList<PianoNote>? target, Attempt? active, bool resetRange)
     {
-        if (target is { } note && (resetRange || !range.Contains(note)))
-            range = KeyboardRange.Around(note);
+        if (target is { } step && step.Count > 0 && (resetRange || step.Any(note => !range.Contains(note))))
+            range = KeyboardRange.AroundStep(step);
         expected = target;
         sounding = active;
         detail.QueueDraw();
@@ -68,12 +83,15 @@ internal sealed class PianoKeyboard
             var black = key.Note.IsBlack;
             var keyHeight = height * (black ? 0.62 : 1);
             var gap = detailed ? 1.5 : 0.8;
+            var isWrong = sounding is { } wrong && wrong.Heard.Contains(key.Note) && !wrong.Expected.Contains(key.Note);
+            var isCorrect = sounding is { } right && right.Heard.Contains(key.Note) && right.Expected.Contains(key.Note);
+            var isExpected = expected is not null && expected.Contains(key.Note);
             var marked = true;
-            if (sounding is { Correct: false } wrong && key.Note == wrong.Note)
+            if (isWrong)
                 cr.SetSourceRgb(0.84, 0.22, 0.28);
-            else if (key.Note == expected)
+            else if (isExpected)
                 cr.SetSourceRgb(0.23, 0.58, 0.97);
-            else if (sounding is { Correct: true } correct && key.Note == correct.Note)
+            else if (isCorrect)
                 cr.SetSourceRgb(0.20, 0.69, 0.47);
             else
             {
@@ -91,7 +109,7 @@ internal sealed class PianoKeyboard
             if (detailed && (marked || (!black && key.Width >= 25)))
             {
                 cr.SetSourceRgb(0.05, 0.08, 0.13);
-                if (sounding is { Correct: false } miss && key.Note == miss.Note)
+                if (isWrong)
                     cr.SetSourceRgb(1, 1, 1);
                 cr.SetFontSize(Math.Max(8, Math.Min(13, (key.Width - 2) / (black ? 2.2 : 1.5))));
                 var text = key.Note.ToString();

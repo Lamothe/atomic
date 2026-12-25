@@ -55,9 +55,10 @@ internal static class PulseAudio
         try
         {
             var detector = new PitchDetector();
-            var tracker = new NoteTracker();
+            var polyphonic = new PolyphonicDetector();
+            var tracker = new PolyphonicNoteTracker();
             var bytes = new byte[PitchDetector.HopSize * sizeof(short)];
-            var window = new float[PitchDetector.WindowSize];
+            var window = new float[PolyphonicDetector.WindowSize];
             var count = 0;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             while (true)
@@ -81,7 +82,18 @@ internal static class PulseAudio
                 Array.Copy(window, PitchDetector.HopSize, window, 0, window.Length - PitchDetector.HopSize);
                 var level = ReadHop(bytes, window.AsSpan(^PitchDetector.HopSize));
                 count = Math.Min(count + PitchDetector.HopSize, window.Length);
-                var detected = count == window.Length && level >= gate() ? detector.Detect(window) : null;
+                PianoNote[] detected = [];
+                if (level >= gate())
+                {
+                    // The YIN detector is the more reliable judge of a single
+                    // note. When the spectral detector hears several notes at
+                    // once, its set wins; otherwise fall back to YIN.
+                    var mono = count >= PitchDetector.WindowSize
+                        ? detector.Detect(window.AsSpan(window.Length - PitchDetector.WindowSize))
+                        : null;
+                    var several = count == window.Length ? polyphonic.Detect(window) : [];
+                    detected = several.Length > 1 || mono is null ? several : [mono.Value];
+                }
                 frames.Report(tracker.Update(detected, level));
             }
         }

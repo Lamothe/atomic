@@ -30,21 +30,33 @@ public sealed class PitchTests
     [Fact]
     public void HeldNotesDoNotRepeatAndSilenceRearmsTheSameKey()
     {
-        var tracker = new NoteTracker();
+        var tracker = new PolyphonicNoteTracker();
         var a4 = new PianoNote(69);
-        Assert.Null(tracker.Update(a4, 0.2f).NewNote);
-        Assert.Equal(a4, tracker.Update(a4, 0.2f).NewNote);
-        for (var i = 0; i < 40; i++)
-        {
-            var frame = tracker.Update(a4, 0.2f - 0.004f * i);
-            Assert.Equal(a4, frame.Active);
-            Assert.Null(frame.NewNote);
-        }
-        Assert.Equal(a4, tracker.Update(null, 0).Active);
-        Assert.Equal(a4, tracker.Update(null, 0).Active);
-        Assert.Null(tracker.Update(null, 0).Active);
-        Assert.Null(tracker.Update(a4, 0.2f).NewNote);
-        Assert.Equal(a4, tracker.Update(a4, 0.2f).NewNote);
+        var onsets = Feed(tracker, a4, 0.2f, 10);
+        Assert.Equal([a4], onsets);
+        Assert.Empty(Feed(tracker, a4, 0.2f, 30));
+        Assert.Equal([a4], tracker.Update([a4], 0.2f).Active);
+        Assert.Equal([a4], tracker.Update([], 0).Active);
+        Assert.Equal([a4], tracker.Update([], 0).Active);
+        Assert.Empty(tracker.Update([], 0).Active);
+        Assert.Equal([a4], Feed(tracker, a4, 0.2f, 10));
+    }
+
+    [Fact]
+    public void NotesStruckTogetherAreReportedAsOneChordOnset()
+    {
+        var tracker = new PolyphonicNoteTracker();
+        var c4 = new PianoNote(60);
+        var e4 = new PianoNote(64);
+        Assert.Empty(tracker.Update([c4], 0.2f).NewNotes);
+        // E4 joins a hop after C4, as notes in a struck chord may be
+        // settled on by the detector in successive hops.
+        Assert.Empty(tracker.Update([c4, e4], 0.2f).NewNotes);
+        Assert.Empty(tracker.Update([c4, e4], 0.2f).NewNotes);
+        var onsets = Enumerable.Range(0, 10)
+            .SelectMany(_ => tracker.Update([c4, e4], 0.2f).NewNotes)
+            .ToArray();
+        Assert.Equal([c4, e4], onsets);
     }
 
     [Theory]
@@ -52,17 +64,35 @@ public sealed class PitchTests
     [InlineData(70)] // a new pitch instead of a restrike
     public void ReportsOneOnsetAfterANewAttack(int nextMidi)
     {
-        var tracker = new NoteTracker();
+        var tracker = new PolyphonicNoteTracker();
         var a4 = new PianoNote(69);
         var next = new PianoNote(nextMidi);
-        for (var i = 0; i < 20; i++)
-            tracker.Update(a4, 0.045f);
-        Assert.Null(tracker.Update(a4, 0.2f).NewNote);
+        Feed(tracker, a4, 0.045f, 20);
+        Assert.Empty(tracker.Update([a4], 0.2f).NewNotes);
         var onsets = Enumerable.Range(0, 20)
-            .Select(i => tracker.Update(i < 2 ? a4 : next, 0.2f - 0.003f * i).NewNote)
-            .OfType<PianoNote>();
+            .SelectMany(i => tracker.Update(i < 2 ? [a4] : [next], 0.2f - 0.003f * i).NewNotes);
         Assert.Equal([next], onsets);
     }
+
+    [Fact]
+    public void ReportsOneOnsetAfterAChordIsRestruck()
+    {
+        var tracker = new PolyphonicNoteTracker();
+        var chord = new[] { new PianoNote(57), new PianoNote(60) };
+        Feed(tracker, chord, 0.045f, 20);
+        Assert.Empty(tracker.Update(chord, 0.2f).NewNotes);
+        var onsets = Enumerable.Range(0, 20)
+            .SelectMany(_ => tracker.Update(chord, 0.2f).NewNotes);
+        Assert.Equal(chord, onsets);
+    }
+
+    private static PianoNote[] Feed(PolyphonicNoteTracker tracker, PianoNote note, float level, int hops) =>
+        Feed(tracker, [note], level, hops);
+
+    private static PianoNote[] Feed(PolyphonicNoteTracker tracker, IReadOnlyList<PianoNote> notes, float level, int hops) =>
+        Enumerable.Range(0, hops)
+            .SelectMany(_ => tracker.Update(notes, level).NewNotes)
+            .ToArray();
 
     private static float[] Tone(PianoNote note, double[] harmonics)
     {
