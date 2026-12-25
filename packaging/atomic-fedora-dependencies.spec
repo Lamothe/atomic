@@ -1,0 +1,99 @@
+# ATOMIC's Fedora system dependencies as a single metapackage.
+#
+# Installing this package marks the dependency graph as required, so
+# `dnf autoremove` keeps the packages ATOMIC needs even though no
+# installed ATOMIC package depends on them (for example vte291-gtk4).
+#
+# Bump Version (or Release) whenever Requires changes, so machines with
+# the repository enabled receive the new list via `dnf upgrade`.
+#
+# Keep this list in sync with fedora_packages in ../install.sh.
+# ffmpeg is deliberately excluded: it comes from RPM Fusion, which is
+# not enabled everywhere ATOMIC runs.
+Name:           atomic-fedora-dependencies
+Version:        1.0
+Release:        2%{?dist}
+Summary:        Fedora packages required by ATOMIC
+License:        Proprietary
+BuildArch:      noarch
+URL:            https://github.com/Lamothe/atomic
+Requires: dotnet-sdk-10.0
+Requires: nodejs24
+Requires: nodejs24-npm
+Requires: git-core
+Requires: curl
+Requires: ca-certificates
+Requires: cpio
+Requires: unzip
+Requires: greetd
+Requires: dbus-tools
+Requires: PackageKit
+Requires: gtk3
+Requires: gtk4
+Requires: libadwaita
+Requires: vte291-gtk4
+Requires: adwaita-mono-fonts
+Requires: gvfs
+Requires: gvfs-smb
+Requires: gvfs-fuse
+Requires: libnotify
+Requires: mesa-dri-drivers
+Requires: mesa-libEGL
+Requires: libglvnd-gles
+Requires: mesa-libgbm
+Requires: at-spi2-core
+Requires: atk
+Requires: cups-libs
+Requires: alsa-lib
+Requires: libXrandr
+Requires: libXcomposite
+Requires: libXdamage
+Requires: nss
+Requires: google-noto-sans-fonts
+Requires: google-noto-sans-mono-fonts
+Requires: adwaita-icon-theme
+Requires: xorg-x11-server-Xwayland
+Requires: xwayland-satellite
+Requires: pipewire
+Requires: pipewire-pulseaudio
+Requires: pipewire-utils
+Requires: wireplumber
+Requires: pulseaudio-utils
+Requires: xdg-desktop-portal-gtk
+Requires: gnome-keyring
+Requires: gnome-keyring-pam
+Requires: lxqt-policykit
+Requires: qt6-qtwayland
+Requires: zenity
+Requires: CuraEngine
+Requires: desktop-file-utils
+
+%description
+Metapackage declaring the Fedora packages ATOMIC requires. Install it
+from the ATOMIC package repository to protect those packages from
+`dnf autoremove` and to receive dependency-list updates with
+`dnf upgrade`.
+
+%install
+mkdir -p %{buildroot}%{_datadir}/atomic-fedora-dependencies
+cat > %{buildroot}%{_datadir}/atomic-fedora-dependencies/dependencies.txt <<'LIST'
+dotnet-sdk-10.0 nodejs24 nodejs24-npm git-core curl ca-certificates cpio unzip
+greetd dbus-tools PackageKit gtk3 gtk4 libadwaita vte291-gtk4 adwaita-mono-fonts
+gvfs gvfs-smb gvfs-fuse libnotify mesa-dri-drivers mesa-libEGL libglvnd-gles mesa-libgbm
+at-spi2-core atk cups-libs alsa-lib libXrandr libXcomposite libXdamage nss
+google-noto-sans-fonts google-noto-sans-mono-fonts adwaita-icon-theme
+xorg-x11-server-Xwayland xwayland-satellite
+pipewire pipewire-pulseaudio pipewire-utils wireplumber pulseaudio-utils
+xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam lxqt-policykit qt6-qtwayland zenity
+CuraEngine desktop-file-utils
+LIST
+
+%files
+%{_datadir}/atomic-fedora-dependencies/dependencies.txt
+
+%changelog
+* Sat Dec 26 2026 Michael Lamothe - 1.0-2
+- Declare every prerequisite with Requires so dnf autoremove retains them.
+
+* Sat Dec 26 2026 Michael Lamothe - 1.0-1
+- Initial release: ATOMIC Fedora prerequisites formerly installed by install.sh.
