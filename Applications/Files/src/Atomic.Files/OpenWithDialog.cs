@@ -6,7 +6,7 @@ internal static class OpenWithDialog
 {
     internal sealed record Choice(Gio.AppInfo App, bool SetAsDefault);
 
-    public static Task<Choice?> Choose(Gtk.Window parent, string fileName, Gio.AppInfo[] choices, Gio.AppInfo? defaultApp)
+    public static Task<Choice?> Choose(Gtk.Window parent, Gio.File target, string fileName, Gio.AppInfo[] choices, Gio.AppInfo? defaultApp)
     {
         var completion = new TaskCompletionSource<Choice?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var dialog = Adw.Window.New();
@@ -58,6 +58,18 @@ internal static class OpenWithDialog
         }
         content.Append(Widgets.Scroll(list));
 
+        var pickerError = Widgets.EllipsizedLabel("");
+        pickerError.AddCssClass("error");
+        pickerError.Wrap = true;
+        pickerError.Ellipsize = Pango.EllipsizeMode.None;
+        pickerError.Visible = false;
+        content.Append(pickerError);
+
+        var chooseAnother = Gtk.Button.NewWithLabel("Choose Another Application…");
+        chooseAnother.TooltipText = "Open this file with a program of your choice that is not listed above (a one-off launch; it does not become the default)";
+        chooseAnother.Halign = Gtk.Align.Start;
+        content.Append(chooseAnother);
+
         var actions = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
         var setDefault = Gtk.Button.NewWithLabel("Set as Default");
         setDefault.TooltipText = "Use the selected application by default for this file type";
@@ -89,6 +101,46 @@ internal static class OpenWithDialog
         open.OnClicked += (_, _) => Finish(list.GetSelectedRow(), makeDefault: false);
         setDefault.OnClicked += (_, _) => Finish(list.GetSelectedRow(), makeDefault: true);
         cancel.OnClicked += (_, _) => dialog.Close();
+        chooseAnother.OnClicked += async (_, _) =>
+        {
+            chooseAnother.Sensitive = false;
+            pickerError.Visible = false;
+            try
+            {
+                var picker = Gtk.FileDialog.New();
+                picker.Title = "Choose an Application";
+                picker.Modal = true;
+                picker.AcceptLabel = "Select";
+                var filter = Gtk.FileFilter.New();
+                filter.SetName("Applications and executables");
+                filter.AddMimeType("application/x-executable");
+                filter.AddMimeType("application/vnd.appimage");
+                filter.AddMimeType("application/x-desktop");
+                filter.AddMimeType("text/x-shellscript");
+                picker.SetDefaultFilter(filter);
+                if (Directory.Exists("/usr/share/applications"))
+                    picker.SetInitialFolder(Gio.FileHelper.NewForPath("/usr/share/applications"));
+                using var picked = await picker.OpenAsync(dialog) ??
+                    throw new IOException("No program was selected.");
+                var app = FileApps.CreateCustomLauncher(picked, target);
+                if (!completion.TrySetResult(new Choice(app, SetAsDefault: false)))
+                    app.Dispose();
+                dialog.Close();
+            }
+            catch (GLib.GException)
+            {
+                // The file chooser was cancelled; stay in this dialog.
+            }
+            catch (Exception error)
+            {
+                pickerError.SetText(error.Message);
+                pickerError.Visible = true;
+            }
+            finally
+            {
+                chooseAnother.Sensitive = true;
+            }
+        };
         dialog.OnCloseRequest += (_, _) =>
         {
             completion.TrySetResult(null);
@@ -106,6 +158,11 @@ internal static class OpenWithDialog
         };
         dialog.AddController(keys);
 
+        if (choices.Length == 0)
+        {
+            open.Sensitive = false;
+            setDefault.Sensitive = false;
+        }
         list.SelectRow(list.GetRowAtIndex(0));
         dialog.DefaultWidget = open;
         dialog.Present();

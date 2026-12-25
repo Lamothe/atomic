@@ -23,5 +23,6 @@ Run `Applications/Files/stage.sh /path/to/stage` to publish Files and stage its 
 - Drag files onto a highlighted folder in the sidebar, file view, or location bar. Drops within the same local filesystem move files. Hold **Ctrl** to copy. Drops across filesystems and drops from other apps copy files.
 - List and grid views load image thumbnails for local files as you browse.
 - **Open in Terminal** opens the current local folder in ATOMIC Terminal when it is installed, falling back to the system terminal.
+- Double-clicking a binary executable file (an ELF program or AppImage with its executable bit set) runs the file itself. **Open With…** instead asks which application to use, and its **Choose Another Application…** button lets you browse for any program — an executable binary or script, or a `.desktop` launcher — and open the file with it once. A chosen program does not become the default for the file's type.
 
 The available server protocols and remote file operations depend on the installed GVfs backends and server permissions. ATOMIC Files stores its bookmarks and display preferences under `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/files/`.

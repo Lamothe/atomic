@@ -2,6 +2,7 @@ using Xunit;
 
 namespace Atomic.Files.Tests;
 
+[Collection("Gio native library")]
 public sealed class FileSystemTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("atomic-files-").FullName;

@@ -1002,13 +1002,25 @@ internal sealed class FileWindow
         try
         {
             using var context = Window.GetDisplay().GetAppLaunchContext();
-            if (!alwaysAsk && await FileApps.LaunchDefault(location, context))
-                return;
+            using var info = await Task.Run(() => location.QueryInfo(
+                "standard::display-name,standard::content-type,standard::type,access::can-execute",
+                Gio.FileQueryInfoFlags.None, null));
             if (closed)
                 return;
 
-            using var info = await Task.Run(() => location.QueryInfo("standard::display-name,standard::content-type",
-                Gio.FileQueryInfoFlags.None, null));
+            // Double-clicking a binary executable runs the file itself. Such
+            // files (AppImages included) usually have no registered handler,
+            // so the default-application launch below would find nothing to
+            // run them with. "Open With..." (alwaysAsk) is unaffected: it
+            // still asks, and never runs the file directly.
+            if (!alwaysAsk && location.IsNative() && FileApps.IsExecutableBinary(info))
+            {
+                FileApps.LaunchExecutable(location, context);
+                return;
+            }
+
+            if (!alwaysAsk && await FileApps.LaunchDefault(location, context))
+                return;
             if (closed)
                 return;
 
@@ -1016,24 +1028,29 @@ internal sealed class FileWindow
             var (choices, defaultApp) = type is not null ? FileApps.ForType(type) : ([], null);
             try
             {
-                if (type is null || choices.Length == 0)
+                if (await OpenWithDialog.Choose(Window, location, info.GetDisplayName(), choices, defaultApp) is { } choice && !closed)
                 {
-                    var launcher = Gtk.FileLauncher.New(location);
-                    launcher.AlwaysAsk = true;
-                    await launcher.LaunchAsync(Window);
-                }
-                else if (await OpenWithDialog.Choose(Window, info.GetDisplayName(), choices, defaultApp) is { } choice && !closed)
-                {
-                    if (choice.SetAsDefault)
+                    // A program chosen by browsing (see OpenWithDialog) is not
+                    // among the registered choices and is owned by the caller.
+                    var isCustom = !choices.Any(app => ReferenceEquals(app, choice.App));
+                    try
                     {
-                        var appName = choice.App.GetDisplayName();
-                        if (!choice.App.SetAsDefaultForType(type))
-                            throw new IOException($"Could not set {appName} as the default application.");
-                        Notify($"{appName} is now the default for {Gio.Functions.ContentTypeGetDescription(type)} files.");
+                        if (choice.SetAsDefault)
+                        {
+                            var appName = choice.App.GetDisplayName();
+                            if (!choice.App.SetAsDefaultForType(type!))
+                                throw new IOException($"Could not set {appName} as the default application.");
+                            Notify($"{appName} is now the default for {Gio.Functions.ContentTypeGetDescription(type!)} files.");
+                        }
+                        else
+                        {
+                            FileApps.Launch(choice.App, location, context);
+                        }
                     }
-                    else
+                    finally
                     {
-                        FileApps.Launch(choice.App, location, context);
+                        if (isCustom)
+                            choice.App.Dispose();
                     }
                 }
             }
