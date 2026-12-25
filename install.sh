@@ -52,15 +52,21 @@ flock -n 8 || { printf 'ATOMIC is already building from this checkout.\n' >&2; e
 
 if [[ -z "$stage" ]]; then
     printf '\nInstalling Fedora prerequisites\n'
-    sudo dnf install -y --setopt=install_weak_deps=False \
-        dotnet-sdk-10.0 nodejs24 nodejs24-npm git-core curl ca-certificates cpio unzip \
-        greetd dbus-tools PackageKit gtk3 gtk4 libadwaita vte291-gtk4 adwaita-mono-fonts gvfs gvfs-smb gvfs-fuse libnotify mesa-dri-drivers mesa-libEGL libglvnd-gles mesa-libgbm \
-        at-spi2-core atk cups-libs alsa-lib libXrandr libXcomposite libXdamage nss \
-        google-noto-sans-fonts google-noto-sans-mono-fonts adwaita-icon-theme \
-        xorg-x11-server-Xwayland xwayland-satellite \
-        pipewire pipewire-pulseaudio pipewire-utils wireplumber pulseaudio-utils \
-        xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam lxqt-policykit qt6-qtwayland zenity \
+    fedora_packages=(
+        dotnet-sdk-10.0 nodejs24 nodejs24-npm git-core curl ca-certificates cpio unzip
+        greetd dbus-tools PackageKit gtk3 gtk4 libadwaita vte291-gtk4 adwaita-mono-fonts gvfs gvfs-smb gvfs-fuse libnotify mesa-dri-drivers mesa-libEGL libglvnd-gles mesa-libgbm
+        at-spi2-core atk cups-libs alsa-lib libXrandr libXcomposite libXdamage nss
+        google-noto-sans-fonts google-noto-sans-mono-fonts adwaita-icon-theme
+        xorg-x11-server-Xwayland xwayland-satellite
+        pipewire pipewire-pulseaudio pipewire-utils wireplumber pulseaudio-utils
+        xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam lxqt-policykit qt6-qtwayland zenity
         CuraEngine desktop-file-utils
+    )
+    sudo dnf install -y --setopt=install_weak_deps=False "${fedora_packages[@]}"
+    # dnf install does not promote already-installed dependencies to "User", so
+    # without this dnf autoremove can later remove packages ATOMIC needs but no
+    # installed package depends on (for example vte291-gtk4).
+    sudo dnf -y mark user --skip-unavailable "${fedora_packages[@]}"
     if ! ffmpeg -hide_banner -h encoder=libx264 2>/dev/null | grep -q '^Encoder libx264 '; then
         printf '\nInstalling FFmpeg with H.264 encoding from RPM Fusion Free for ATOMIC Videos\n'
         if ! rpm -q rpmfusion-free-release >/dev/null; then
@@ -71,6 +77,7 @@ if [[ -z "$stage" ]]; then
         else
             sudo dnf install -y --setopt=install_weak_deps=False ffmpeg --allowerasing
         fi
+        sudo dnf -y mark user ffmpeg
     fi
 fi
 
