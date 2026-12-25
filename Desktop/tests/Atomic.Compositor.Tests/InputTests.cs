@@ -163,6 +163,63 @@ public class InputTests
     }
 
     [Fact]
+    public void Clipboard_SurvivesTheSourceBeingDestroyed()
+    {
+        using var harness = new Harness();
+        harness.BindXdg();
+        harness.MapWindow(8, 11, 12);
+        harness.BindDragSource();
+        harness.ClickAt(100, 120);
+        var press = harness.Client.ReadUntil(22, "button").Arguments[0].AsUInt32();
+        var client = harness.Client;
+
+        // Copy: the focused client puts its data source on the selection.
+        client.SendRequest(25, "wl_data_device", "set_selection", WireArgument.Object(26), WireArgument.UInt32(press));
+        var offer = client.ReadUntil(25, "data_offer").Arguments[0].AsNewId();
+        client.RegisterObject(offer, "wl_data_offer");
+        Assert.Equal("text/uri-list", client.ReadUntil(offer, "offer").Arguments[0].AsString());
+        client.ReadUntil(25, "selection");
+
+        // The compositor has taken its own copy of the data while the source lives.
+        var send = client.ReadUntil(26, "send");
+        Assert.Equal("text/uri-list", send.Arguments[0].AsString());
+        using (var transferred = new SafeFileHandle(send.Arguments[1].AsFileDescriptor(), ownsHandle: true))
+        using (var stream = new FileStream(transferred, FileAccess.Write))
+        {
+            stream.Write("file:///tmp/example\r\n"u8);
+        }
+
+        CompositorSessionTests.WaitFor(
+            () => harness.Seat.Clipboard.CurrentContent,
+            content => content is { MaterialisedCount: 1 });
+
+        // The source client goes away, as an application closing after a copy would.
+        client.SendRequest(26, "wl_data_source", "destroy");
+
+        // The selection is re-advertised from the compositor's own copy...
+        var survivingOffer = client.ReadUntil(25, "data_offer").Arguments[0].AsNewId();
+        client.RegisterObject(survivingOffer, "wl_data_offer");
+        Assert.Equal("text/uri-list", client.ReadUntil(survivingOffer, "offer").Arguments[0].AsString());
+        client.ReadUntil(25, "selection");
+
+        // ...and pasting it needs nothing from the (now destroyed) source.
+        var destination = Path.GetTempFileName();
+        try
+        {
+            using var file = File.OpenHandle(destination, FileMode.Open, FileAccess.ReadWrite);
+            client.SendRequest(survivingOffer, "wl_data_offer", "receive", WireArgument.String("text/uri-list"),
+                WireArgument.FileDescriptor((int)file.DangerousGetHandle()));
+            CompositorSessionTests.WaitFor(
+                () => File.ReadAllText(destination),
+                text => text == "file:///tmp/example\r\n");
+        }
+        finally
+        {
+            File.Delete(destination);
+        }
+    }
+
+    [Fact]
     public void TouchscreenMotion_DragsAcrossTheClientWithTheLeftButtonHeld()
     {
         using var harness = new Harness();
