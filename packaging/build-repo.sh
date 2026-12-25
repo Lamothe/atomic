@@ -20,8 +20,15 @@ rpmbuild -bb \
 mkdir -p -- "$out_dir"
 cp -v "$work"/rpmbuild/RPMS/noarch/atomic-fedora-dependencies-*.noarch.rpm "$out_dir/"
 
+signing_args=()
 if [[ -n "${ATOMIC_REPO_GPG_KEY_ID:-}" ]]; then
     printf 'Signing packages with key %s\n' "$ATOMIC_REPO_GPG_KEY_ID"
+    if [[ -n "${ATOMIC_REPO_GPG_PASSPHRASE_FILE:-}" ]]; then
+        signing_args=(--pinentry-mode loopback --passphrase-file "$ATOMIC_REPO_GPG_PASSPHRASE_FILE")
+        # Let rpmsign (which drives gpg-agent) reuse the passphrase.
+        keygrip="$(gpg --batch --with-colons --with-keygrip --list-secret-keys "$ATOMIC_REPO_GPG_KEY_ID" | awk -F: '$1 == "grp" {print $10; exit}')"
+        /usr/libexec/gpg-preset-passphrase --preset --passphrase "$(<"$ATOMIC_REPO_GPG_PASSPHRASE_FILE")" "$keygrip"
+    fi
     rpmsign --addsign --key-id "$ATOMIC_REPO_GPG_KEY_ID" "$out_dir"/atomic-fedora-dependencies-*.noarch.rpm
 else
     printf 'WARNING: packages are unsigned. Set ATOMIC_REPO_GPG_KEY_ID to sign them.\n' >&2
@@ -29,6 +36,12 @@ fi
 
 printf 'Updating repository metadata in %s\n' "$out_dir"
 createrepo_c "$out_dir"
+
+if [[ -n "${ATOMIC_REPO_GPG_KEY_ID:-}" ]]; then
+    printf 'Signing repository metadata\n'
+    gpg --batch --yes --detach-sign --armor "${signing_args[@]}" \
+        --output "$out_dir/repodata/repomd.xml.asc" "$out_dir/repodata/repomd.xml"
+fi
 
 printf '\nRepository contents:\n'
 ls -lh "$out_dir"

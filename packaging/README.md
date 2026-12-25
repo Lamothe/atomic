@@ -12,7 +12,7 @@ from the `gh-pages` branch at <https://lamothe.github.io/atomic/>.
 
 ```bash
 ./packaging/build-repo.sh            # unsigned, into build/atomic-repo/
-ATOMIC_REPO_GPG_KEY_ID=<keyid> ./packaging/build-repo.sh
+ATOMIC_REPO_GPG_KEY_ID=<keyid> ATOMIC_REPO_GPG_PASSPHRASE_FILE=<passphrase-file> ./packaging/build-repo.sh
 ```
 
 ## Publish (maintainer)
