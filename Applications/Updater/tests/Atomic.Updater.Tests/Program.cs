@@ -61,8 +61,11 @@ app.OnActivate += async (_, _) =>
         completed.Expanded = false;
 
         var systemCheck = Find<Button>(window, b => b.TooltipText == "Check for System Updates");
-        var update = Find<Button>(window, b => b.Label == "Update");
-        var options = Find<Gtk.MenuButton>(window, b => b.IconName == "pan-up-symbolic");
+        var split = Find<Adw.SplitButton>(window, b => b.Label == "Update");
+        Assert(split.Direction == ArrowType.Up && split.HasCssClass("suggested-action"),
+            "Update is a native accent-coloured split button with an upwards menu.");
+        var update = Find<Button>(split, b => b.Label == "Update");
+        var options = Find<Gtk.MenuButton>(split, _ => true);
         Assert(!Walk(window).OfType<Button>().Any(b => b.Label == "Update & Reboot…"),
             "The old Update & Reboot button is gone.");
         system.LastUpdate = new(false, [], DateTimeOffset.UtcNow, "Simulated transaction failure: <package> & details");
@@ -77,7 +80,7 @@ app.OnActivate += async (_, _) =>
         await Click(systemCheck);
         Assert(!Find<Adw.ExpanderRow>(window, r => r.Title == "No recorded offline update").EnableExpansion,
             "A machine with no recorded result has an empty history state.");
-        Assert(update.GetParent()?.Visible == true && system.Restarts == 0, "Updates are ready for Update.");
+        Assert(split.Visible == true && system.Restarts == 0, "Updates are ready for Update.");
 
         // Plain Update downloads and schedules for the next restart without restarting now.
         await Click(update);
@@ -90,18 +93,18 @@ app.OnActivate += async (_, _) =>
         // The drop-up offers Update & Restart; the fake fails first, so it stays available for a retry.
         await ClickUpdateAndRestart(options, window);
         for (var tries = 0; system.Restarts == 0 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 1 && update.GetParent()?.Visible == true,
+        Assert(system.Restarts == 1 && split.Visible == true,
             "Update & Restart requests a restart; failure leaves the action available.");
 
         await ClickUpdateAndRestart(options, window);
         for (var tries = 0; system.Restarts == 1 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 2 && update.GetParent()?.Visible == true, "Choosing Update & Restart again retries the restart.");
+        Assert(system.Restarts == 2 && split.Visible == true, "Choosing Update & Restart again retries the restart.");
         Assert(system.Downloaded.Length == 1 && system.Schedules == 1, "Retry does not download or schedule again.");
 
         system.RestartFails = false;
         await ClickUpdateAndRestart(options, window);
         for (var tries = 0; system.Restarts == 2 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 3 && update.GetParent()?.Visible == false, "Successful restart request hides the action.");
+        Assert(system.Restarts == 3 && split.Visible == false, "Successful restart request hides the action.");
         Console.WriteLine("Passed: Package notes, offline results, system update, scheduling and restart.");
         exitCode = 0;
     }

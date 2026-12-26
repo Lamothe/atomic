@@ -19,9 +19,11 @@ internal sealed class SystemUpdatePage
     private readonly Label status = new() { Xalign = 0, Wrap = true, Hexpand = true, Selectable = true };
     private readonly Gtk.Spinner spinner = new() { Visible = false };
     private readonly Button check = new() { IconName = "view-refresh-symbolic", TooltipText = "Check for System Updates" };
-    private readonly Button update = new() { Label = "Update" };
-    private readonly Gtk.MenuButton updateOptions = Gtk.MenuButton.New();
-    private readonly Box updateActions = Box.New(Orientation.Horizontal, 0);
+    private readonly SplitButton updateActions = new()
+    {
+        Label = "Update", Direction = ArrowType.Up, DropdownTooltip = "More update options", Visible = false,
+    };
+    private readonly Gio.SimpleAction updateAction = Gio.SimpleAction.New("update", null);
     private SystemUpdateState? state;
     private bool loaded;
     private bool restartRequested;
@@ -45,30 +47,23 @@ internal sealed class SystemUpdatePage
         var footer = Box.New(Orientation.Horizontal, 12);
         footer.MarginTop = footer.MarginBottom = 14;
         footer.MarginStart = footer.MarginEnd = 20;
-        updateOptions.IconName = "pan-up-symbolic";
-        updateOptions.TooltipText = "More update options";
-        updateOptions.AddCssClass("suggested-action");
+        updateAction.OnActivate += (_, _) => Update();
         var restartAction = Gio.SimpleAction.New("update-restart", null);
         restartAction.OnActivate += (_, _) => UpdateAndRestart();
-        var restartActions = Gio.SimpleActionGroup.New();
-        restartActions.AddAction(restartAction);
+        var actions = Gio.SimpleActionGroup.New();
+        actions.AddAction(updateAction);
+        actions.AddAction(restartAction);
+        updateActions.InsertActionGroup("updater", actions);
+        updateActions.ActionName = "updater.update";
         var restartMenu = Gio.Menu.New();
         restartMenu.Append("Update & Restart…", "updater.update-restart");
-        var dropUp = Gtk.PopoverMenu.NewFromModel(restartMenu);
-        dropUp.InsertActionGroup("updater", restartActions);
-        dropUp.Position = PositionType.Top;
-        updateOptions.Popover = dropUp;
-        updateActions.AddCssClass("linked");
-        updateActions.Append(update);
-        updateActions.Append(updateOptions);
-        updateActions.Visible = false;
+        updateActions.MenuModel = restartMenu;
+        updateActions.AddCssClass("suggested-action");
         foreach (var widget in new Widget[] { spinner, status, updateActions }) footer.Append(widget);
         var root = Box.New(Orientation.Vertical, 0);
         foreach (var widget in new Widget[] { scroll, Separator.New(Orientation.Horizontal), footer }) root.Append(widget);
         Page = root;
-        update.AddCssClass("suggested-action");
         check.OnClicked += (_, _) => Check(refresh: true);
-        update.OnClicked += (_, _) => Update();
     }
 
     public Widget Page { get; }
@@ -87,8 +82,8 @@ internal sealed class SystemUpdatePage
         check.Sensitive = !Busy && !restartRequested;
         updateActions.Visible = !restartRequested && state is { OtherOfflineUpdate: false } &&
             (state.Prepared || state.Packages.Any(p => !p.Blocked));
-        update.Sensitive = !Busy && canChange() && state is not { Scheduled: true };
-        updateOptions.Sensitive = !Busy && canChange();
+        updateActions.Sensitive = !Busy && canChange();
+        updateAction.SetEnabled(state is not { Scheduled: true });
     }
 
     private void Check(bool refresh)
