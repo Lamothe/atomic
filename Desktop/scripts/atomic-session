@@ -14,8 +14,13 @@ export XDG_SESSION_DESKTOP=atomic
 export XDG_SESSION_TYPE=wayland
 
 user_build="$HOME/Projects/atomic/Desktop/build/atomic/Atomic.Compositor"
+sibling="$(dirname -- "$0")/Atomic.Compositor"
 if [ -n "${ATOMIC_COMPOSITOR_PATH:-}" ]; then
     binary="$ATOMIC_COMPOSITOR_PATH"
+elif [ -x "$sibling" ]; then
+    # Installed payload (RPM or updater release): the compositor beside
+    # this script wins over a stale dev build in the source tree.
+    binary="$sibling"
 elif [ -x "$user_build" ] && [ -f "$(dirname "$user_build")/libcoreclr.so" ]; then
     # Self-contained check (libcoreclr.so beside the binary): a bare
     # framework-dependent publish would die on start with no SDK installed.
