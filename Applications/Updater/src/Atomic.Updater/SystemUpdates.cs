@@ -45,7 +45,10 @@ internal sealed class SystemUpdates : ISystemUpdates
         if (await CheckOffline(bus) is { } offline)
             return offline;
         if (refresh)
-            await RunTransaction(bus, "RefreshCache", "b", static (ref w) => w.WriteBool(false), TimeSpan.FromMinutes(10));
+            // A manual check must force a refresh: with force=false PackageKit
+        // honours dnf's metadata expiry and can miss newly published repos
+        // (for example a fresh atomic-desktop release) for days.
+        await RunTransaction(bus, "RefreshCache", "b", static (ref w) => w.WriteBool(true), TimeSpan.FromMinutes(10));
         var packages = await RunTransaction(bus, "GetUpdates", "t", static (ref w) => w.WriteUInt64(FilterNone),
             TimeSpan.FromMinutes(10));
         return new(Sort(packages));
