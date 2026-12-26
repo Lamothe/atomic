@@ -74,7 +74,9 @@ internal sealed class SystemUpdatePage
 
     public void EnsureLoaded()
     {
-        if (!loaded) Check(refresh: false);
+        // Opening the Updater always forces a recheck: cached PackageKit
+        // metadata can miss newly published repositories for days.
+        if (!loaded) Check(refresh: true);
     }
 
     public void UpdateActions()

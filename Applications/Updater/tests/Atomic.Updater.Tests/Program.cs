@@ -33,9 +33,9 @@ app.OnActivate += async (_, _) =>
         var window = updater.Window;
         window.Present();
 
-        // Opening the window loads system packages without forcing a refresh.
+        // Opening the window forces a recheck so newly published packages show up.
         for (var tries = 0; system.Checks.Count == 0 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Checks.SequenceEqual([false]), "Opening loads packages without forcing a refresh.");
+        Assert(system.Checks.SequenceEqual([true]), "Opening forces a refresh check.");
         var package = Find<Adw.ExpanderRow>(window, r => r.Title == "example-app");
         Assert(package.Subtitle == "1.0-1.fc45 · x86_64", "Package name, version and architecture are visible.");
         Assert(system.NotesRequests.Count == 0, "Notes are requested only on expansion.");
@@ -70,7 +70,7 @@ app.OnActivate += async (_, _) =>
             "The old Update & Reboot button is gone.");
         system.LastUpdate = new(false, [], DateTimeOffset.UtcNow, "Simulated transaction failure: <package> & details");
         await Click(systemCheck);
-        Assert(system.Checks.SequenceEqual([false, true]), "Manual check refreshes repository metadata.");
+        Assert(system.Checks.SequenceEqual([true, true]), "Manual check refreshes repository metadata again.");
         var failed = Find<Adw.ExpanderRow>(window, r => r.Title == "Offline update failed");
         failed.Expanded = true;
         Assert(Find<Label>(failed, l => l.Label_?.StartsWith("Simulated transaction failure:", StringComparison.Ordinal) == true).UseMarkup == false,
