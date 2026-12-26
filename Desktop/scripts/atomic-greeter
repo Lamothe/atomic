@@ -6,4 +6,4 @@ if "${ATOMIC_COMPOSITOR_PATH:-/usr/local/lib/atomic/Atomic.Compositor}" --greete
     exit 0
 fi
 
-exec /usr/bin/agreety -c /usr/local/bin/atomic-session
+exec /usr/bin/agreety -c "$(dirname -- "$0")/atomic-session"
