@@ -21,7 +21,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y createrepo-c gnupg rpm
+          sudo apt-get install -y createrepo-c gnupg gnupg-agent rpm
 
       - name: Import signing key
         env:
