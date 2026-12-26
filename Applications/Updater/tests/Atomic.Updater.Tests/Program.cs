@@ -48,11 +48,11 @@ app.OnActivate += async (_, _) =>
         package.Expanded = false;
         var atomic = Find<Adw.ExpanderRow>(window, r => r.Title == "atomic-desktop");
         atomic.Expanded = true;
-        Find<Label>(atomic, l => l.Label_ == "What’s new");
+        Find<Label>(atomic, l => l.Label_ == "Update notes");
         Find<Label>(atomic, l => l.Label_ == "No update notes were provided for this package.");
         atomic.Expanded = false;
 
-        var completed = Find<Adw.ExpanderRow>(window, r => r.Title == "Offline update installed");
+        var completed = Find<Adw.ExpanderRow>(window, r => r.Title == "Last update installed");
         Assert(completed.Subtitle!.EndsWith(" · 1 package installed", StringComparison.Ordinal),
             "The past result shows the date and count, not the available update count.");
         completed.Expanded = true;
@@ -61,51 +61,38 @@ app.OnActivate += async (_, _) =>
         completed.Expanded = false;
 
         var systemCheck = Find<Button>(window, b => b.TooltipText == "Check for System Updates");
-        var split = Find<Adw.SplitButton>(window, b => b.Label == "Update");
-        Assert(split.Direction == ArrowType.Up && split.HasCssClass("suggested-action"),
-            "Update is a native accent-coloured split button with an upwards menu.");
-        var update = Find<Button>(split, b => b.Label == "Update");
-        var options = Find<Gtk.MenuButton>(split, _ => true);
-        Assert(!Walk(window).OfType<Button>().Any(b => b.Label == "Update & Reboot…"),
-            "The old Update & Reboot button is gone.");
+        var update = Find<Button>(window, b => b.Label == "Update & Reboot…");
+        Assert(!Walk(window).OfType<Adw.SplitButton>().Any(), "Update is a single button, not a split drop-up.");
         system.LastUpdate = new(false, [], DateTimeOffset.UtcNow, "Simulated transaction failure: <package> & details");
         await Click(systemCheck);
         Assert(system.Checks.SequenceEqual([true, true]), "Manual check refreshes repository metadata again.");
-        var failed = Find<Adw.ExpanderRow>(window, r => r.Title == "Offline update failed");
+        var failed = Find<Adw.ExpanderRow>(window, r => r.Title == "Last update failed");
         failed.Expanded = true;
         Assert(Find<Label>(failed, l => l.Label_?.StartsWith("Simulated transaction failure:", StringComparison.Ordinal) == true).UseMarkup == false,
             "The recorded failure is labelled as a failure and its reason is displayed as plain text.");
         failed.Expanded = false;
         system.LastUpdate = null;
         await Click(systemCheck);
-        Assert(!Find<Adw.ExpanderRow>(window, r => r.Title == "No recorded offline update").EnableExpansion,
+        Assert(!Find<Adw.ExpanderRow>(window, r => r.Title == "No recorded update").EnableExpansion,
             "A machine with no recorded result has an empty history state.");
-        Assert(split.Visible == true && system.Restarts == 0, "Updates are ready for Update.");
+        Assert(update.Visible && system.Restarts == 0, "Updates are ready for Update & Reboot.");
 
-        // Plain Update downloads and schedules for the next restart without restarting now.
+        // One button: download, then straight to the restart request (fake fails first).
         await Click(update);
         Assert(system.Downloaded.SequenceEqual(["example-app;1.0-1.fc45;x86_64;updates"]), "Blocked packages are not downloaded.");
-        for (var tries = 0; system.Schedules == 0 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Schedules == 1 && system.Restarts == 0, "Update schedules the downloaded updates without restarting.");
-        Assert(!update.IsSensitive() && options.IsSensitive(),
-            "Once scheduled, plain Update is done but the drop-up can still restart now.");
-
-        // The drop-up offers Update & Restart; the fake fails first, so it stays available for a retry.
-        await ClickUpdateAndRestart(options, window);
         for (var tries = 0; system.Restarts == 0 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 1 && split.Visible == true,
-            "Update & Restart requests a restart; failure leaves the action available.");
+        Assert(system.Restarts == 1 && update.Visible,
+            "Download goes straight to a restart request; failure leaves the button available.");
 
-        await ClickUpdateAndRestart(options, window);
+        await Click(update);
         for (var tries = 0; system.Restarts == 1 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 2 && split.Visible == true, "Choosing Update & Restart again retries the restart.");
-        Assert(system.Downloaded.Length == 1 && system.Schedules == 1, "Retry does not download or schedule again.");
+        Assert(system.Restarts == 2 && system.Downloaded.Length == 1, "Clicking again retries the restart without re-downloading.");
 
         system.RestartFails = false;
-        await ClickUpdateAndRestart(options, window);
+        await Click(update);
         for (var tries = 0; system.Restarts == 2 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 3 && split.Visible == false, "Successful restart request hides the action.");
-        Console.WriteLine("Passed: Package notes, offline results, system update, scheduling and restart.");
+        Assert(system.Restarts == 3 && !update.Visible, "Successful restart request hides the action.");
+        Console.WriteLine("Passed: Package notes, last update, single-button Update & Reboot.");
         exitCode = 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); }
@@ -137,26 +124,6 @@ static async Task Click(Button button)
     await Task.Delay(350); // GTK animates keyboard activation before emitting "clicked".
 }
 
-static async Task ClickUpdateAndRestart(Gtk.MenuButton options, Widget window)
-{
-    for (var tries = 0; !options.GetMapped() && tries < 30; tries++) await Task.Delay(20);
-    Assert(options.GetMapped() && options.IsSensitive(), "Drop-up is not ready.");
-    Assert(options.Activate(), "Could not open the drop-up.");
-    await Task.Delay(350);
-    Gtk.Label? itemLabel = null;
-    for (var tries = 0; tries < 30; tries++)
-    {
-        // PopoverMenu items carry their text in a child label rather than Button.Label,
-        // and activate through the menu cell widget holding that label.
-        itemLabel = Walk(window).OfType<Gtk.Label>()
-            .FirstOrDefault(l => l.GetLabel() == "Update & Restart…" && l.GetMapped());
-        if (itemLabel is not null) break;
-        await Task.Delay(20);
-    }
-    Assert(itemLabel?.GetParent() is { } cell && cell.Activate(), "Drop-up offers Update & Restart….");
-    await Task.Delay(350);
-}
-
 internal sealed class FakeSystemUpdates : ISystemUpdates
 {
     public static readonly SystemPackage Example = SystemPackage.Parse("example-app;1.0-1.fc45;x86_64;updates");
@@ -169,9 +136,10 @@ internal sealed class FakeSystemUpdates : ISystemUpdates
     public int Schedules { get; private set; }
     public bool RestartFails { get; set; } = true;
 
-    public Task<SystemUpdateState> Check(bool refresh)
+    public Task<SystemUpdateState> Check(bool refresh, Action<int>? progress = null)
     {
         Checks.Add(refresh);
+        progress?.Invoke(100);
         return Task.FromResult(new SystemUpdateState([
             Example, SystemPackage.Parse("atomic-desktop;1;noarch;atomic-desktop", blocked: true),
         ]));
@@ -186,9 +154,10 @@ internal sealed class FakeSystemUpdates : ISystemUpdates
 
     public Task<OfflineUpdateResult?> GetLastUpdate() => Task.FromResult(LastUpdate);
 
-    public Task<SystemUpdateState> Download(string[] packageIds)
+    public Task<SystemUpdateState> Download(string[] packageIds, Action<int>? progress = null)
     {
         Downloaded = packageIds;
+        progress?.Invoke(50);
         return Task.FromResult(new SystemUpdateState([Example], Prepared: true));
     }
 

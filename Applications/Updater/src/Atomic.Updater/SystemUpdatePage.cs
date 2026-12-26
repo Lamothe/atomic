@@ -17,13 +17,13 @@ internal sealed class SystemUpdatePage
     private readonly Dictionary<string, Task<string>> notes = new(StringComparer.Ordinal);
     private int historyRequest;
     private readonly Label status = new() { Xalign = 0, Wrap = true, Hexpand = true, Selectable = true };
-    private readonly Gtk.Spinner spinner = new() { Visible = false };
+    private readonly Label spinner = new() { Label_ = "", Visible = false };
+    private readonly ProgressBar progress = new() { Visible = false, WidthRequest = 160 };
+    private static readonly string[] BrailleFrames = ["\u280B", "\u2819", "\u2839", "\u2838", "\u283C", "\u2834", "\u2826", "\u2827"];
+    private int _spinnerFrame;
+    private int _progressPercent = -1;
     private readonly Button check = new() { IconName = "view-refresh-symbolic", TooltipText = "Check for System Updates" };
-    private readonly SplitButton updateActions = new()
-    {
-        Label = "Update", Direction = ArrowType.Up, DropdownTooltip = "More update options", Visible = false,
-    };
-    private readonly Gio.SimpleAction updateAction = Gio.SimpleAction.New("update", null);
+    private readonly Button updateButton = new() { Label = "Update & Reboot…", Visible = false };
     private SystemUpdateState? state;
     private bool loaded;
     private uint _activityTimer;
@@ -50,19 +50,9 @@ internal sealed class SystemUpdatePage
         var footer = Box.New(Orientation.Horizontal, 12);
         footer.MarginTop = footer.MarginBottom = 14;
         footer.MarginStart = footer.MarginEnd = 20;
-        updateAction.OnActivate += (_, _) => Update();
-        var restartAction = Gio.SimpleAction.New("update-restart", null);
-        restartAction.OnActivate += (_, _) => UpdateAndRestart();
-        var actions = Gio.SimpleActionGroup.New();
-        actions.AddAction(updateAction);
-        actions.AddAction(restartAction);
-        updateActions.InsertActionGroup("updater", actions);
-        updateActions.ActionName = "updater.update";
-        var restartMenu = Gio.Menu.New();
-        restartMenu.Append("Update & Restart…", "updater.update-restart");
-        updateActions.MenuModel = restartMenu;
-        updateActions.AddCssClass("suggested-action");
-        foreach (var widget in new Widget[] { spinner, status, updateActions }) footer.Append(widget);
+        updateButton.AddCssClass("suggested-action");
+        updateButton.OnClicked += (_, _) => UpdateAndReboot();
+        foreach (var widget in new Widget[] { spinner, status, progress, updateButton }) footer.Append(widget);
         var root = Box.New(Orientation.Vertical, 0);
         foreach (var widget in new Widget[] { scroll, Separator.New(Orientation.Horizontal), footer }) root.Append(widget);
         Page = root;
@@ -85,10 +75,9 @@ internal sealed class SystemUpdatePage
     public void UpdateActions()
     {
         check.Sensitive = !Busy && !restartRequested;
-        updateActions.Visible = !restartRequested && state is { OtherOfflineUpdate: false } &&
-            (state.Prepared || state.Packages.Any(p => !p.Blocked));
-        updateActions.Sensitive = !Busy && canChange();
-        updateAction.SetEnabled(state is not { Scheduled: true });
+        updateButton.Visible = !restartRequested && state is { OtherOfflineUpdate: false } &&
+            (state.Prepared || state.Scheduled || state.Packages.Any(p => !p.Blocked));
+        updateButton.Sensitive = !Busy && canChange();
     }
 
     private void Check(bool refresh)
@@ -99,53 +88,47 @@ internal sealed class SystemUpdatePage
         notes.Clear();
         Render();
         LoadLastUpdate();
-        Run("Checking for Fedora updates…", "Couldn’t check for updates", () => backend.Check(refresh));
+        Run("Checking for Fedora updates…", "Couldn’t check for updates", progress => backend.Check(refresh, progress));
     }
 
-    private void Update()
+    private void UpdateAndReboot()
     {
-        if (Busy || restartRequested || !canChange() || !updateActions.Visible) return;
-        if (state is { Scheduled: true }) return;
-        if (state is { Prepared: true })
-        {
-            Run("Scheduling updates for the next restart…", "Couldn’t schedule updates", () => backend.Schedule(), changing: true);
-            return;
-        }
+        if (Busy || restartRequested || !canChange() || !updateButton.Visible) return;
+        if (state is { Prepared: true } or { Scheduled: true }) { RequestRestart(); return; }
         var ids = state?.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
         if (ids is not { Length: > 0 }) return;
-        Run("Downloading updates…", "Couldn’t download updates", async () =>
-        {
-            var downloaded = await backend.Download(ids);
-            return downloaded.Prepared ? await backend.Schedule() : downloaded;
-        }, changing: true);
-    }
-
-    private void UpdateAndRestart()
-    {
-        if (Busy || restartRequested || !canChange() || !updateActions.Visible) return;
-        if (state is { Prepared: true }) { RequestRestart(); return; }
-        var ids = state?.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
-        if (ids is not { Length: > 0 }) return;
-        Run("Downloading updates…", "Couldn’t download updates", () => backend.Download(ids), changing: true,
+        Run("Downloading updates…", "Couldn’t download updates", progress => backend.Download(ids, progress), changing: true,
             completed: result =>
             {
                 if (result.Prepared) RequestRestart();
             });
     }
 
-    private async void Run(string working, string failed, Func<Task<SystemUpdateState>> operation, bool changing = false,
+    private async void Run(string working, string failed, Func<Action<int>?, Task<SystemUpdateState>> operation, bool changing = false,
         Action<SystemUpdateState>? completed = null)
     {
         if (Busy) return;
         SetBusy(true, changing);
         _workingText = working;
+        _progressPercent = -1;
+        progress.Fraction = 0;
+        Action<int> onProgress = percent =>
+        {
+            _progressPercent = percent;
+            GLib.Functions.IdleAdd(0, () =>
+            {
+                progress.Fraction = percent / 100.0;
+                status.Label_ = $"{_workingText.TrimEnd('.', '…')} {percent}%";
+                return false;
+            });
+        };
         overview.Title = working;
         overview.Description = "";
         status.Label_ = working;
         var succeeded = false;
         try
         {
-            state = await operation();
+            state = await operation(onProgress);
             status.Label_ = "";
             Render();
             succeeded = true;
@@ -172,26 +155,26 @@ internal sealed class SystemUpdatePage
             { OtherOfflineUpdate: true } => ("Another offline update is scheduled",
                 "Finish that update before preparing more Fedora updates."),
             { Scheduled: true } => ("Updates are scheduled",
-                "The downloaded updates will install the next time you restart. Choose Update &amp; Restart from the drop-up to restart now."),
+                "Downloaded updates will install at the next restart."),
             { Prepared: true } => ("Updates ready to install",
-                "The packages have been downloaded. Update will schedule them for the next restart, or choose Update &amp; Restart to restart now."),
+                "Downloaded updates are ready to install on restart."),
             { Packages.Length: 0 } => ("Fedora is up to date", "No RPM package updates are available."),
             _ => ($"{state.Packages.Length} package {(state.Packages.Length == 1 ? "update" : "updates")} available",
-                "Review the packages below. Update downloads them and schedules them for the next restart; Update &amp; Restart downloads them and restarts to install before sign-in — save your work first."),
+                "Review the packages below, then choose Update &amp; Reboot — save your work first."),
         };
         foreach (var package in state?.Packages ?? [])
         {
             var isAtomic = package.Name == "atomic-desktop";
             var row = new ExpanderRow
             {
-                Title = package.Name, Subtitle = PackageSubtitle(package), UseMarkup = false,
+                Title = package.Name, Subtitle = PackageSubtitle(package, state), UseMarkup = false,
             };
             var label = DetailLabel("Loading update notes…");
             var details = Box.New(Orientation.Vertical, 0);
             row.AddRow(details);
             if (isAtomic)
             {
-                var heading = DetailLabel("What’s new");
+                var heading = DetailLabel("Update notes");
                 heading.AddCssClass("heading");
                 heading.MarginBottom = 0;
                 details.Append(heading);
@@ -226,7 +209,7 @@ internal sealed class SystemUpdatePage
     private async void LoadLastUpdate()
     {
         var request = ++historyRequest;
-        lastUpdate.Title = "Checking the last offline update…";
+        lastUpdate.Title = "Checking the last update…";
         lastUpdate.Subtitle = "";
         lastUpdate.Expanded = lastUpdate.EnableExpansion = false;
         foreach (var child in lastUpdateDetails) lastUpdate.Remove(child);
@@ -237,10 +220,10 @@ internal sealed class SystemUpdatePage
             if (request != historyRequest) return;
             if (result is null)
             {
-                lastUpdate.Title = "No recorded offline update";
+                lastUpdate.Title = "No recorded update";
                 return;
             }
-            lastUpdate.Title = result.Succeeded ? "Offline update installed" : "Offline update failed";
+            lastUpdate.Title = result.Succeeded ? "Last update installed" : "Last update failed";
             var summary = result.Succeeded ? result.Packages.Length switch
             {
                 0 => "No installed packages were reported",
@@ -254,7 +237,7 @@ internal sealed class SystemUpdatePage
                 foreach (var package in result.Packages)
                     AddLastUpdateDetail(new ActionRow
                     {
-                        Title = package.Name, Subtitle = PackageSubtitle(package), UseMarkup = false,
+                        Title = package.Name, Subtitle = PackageSubtitle(package, state), UseMarkup = false,
                     });
                 lastUpdate.EnableExpansion = result.Packages.Length > 0;
             }
@@ -281,8 +264,14 @@ internal sealed class SystemUpdatePage
         lastUpdateDetails.Add(widget);
     }
 
-    private static string PackageSubtitle(SystemPackage package) =>
-        $"{package.Version} · {package.Architecture}" + (package.Blocked ? " · Blocked" : "");
+    private static string PackageSubtitle(SystemPackage package, SystemUpdateState? state)
+    {
+        var suffix = package.Blocked ? " · Blocked" : "";
+        if (package.Name == "atomic-desktop" && state?.InstalledAtomicVersion is { Length: > 0 } installed &&
+            installed != package.Version)
+            return $"Installed {installed} · Available {package.Version} · {package.Architecture}{suffix}";
+        return $"{package.Version} · {package.Architecture}{suffix}";
+    }
 
     private static Label DetailLabel(string text) => new()
     {
@@ -292,7 +281,7 @@ internal sealed class SystemUpdatePage
 
     internal void RefreshSpinner()
     {
-        if (Busy) spinner.Start();
+        if (Busy) spinner.Label_ = BrailleFrames[_spinnerFrame % BrailleFrames.Length];
     }
 
     private void SetBusy(bool busy, bool changing = false)
@@ -300,23 +289,34 @@ internal sealed class SystemUpdatePage
         Busy = busy;
         IsChanging = changing;
         spinner.Visible = busy;
+        progress.Visible = busy;
         if (busy)
         {
-            spinner.Start();
+            _spinnerFrame = 0;
+            spinner.Label_ = BrailleFrames[0];
             _activityDots = 0;
             if (_activityTimer == 0)
             {
-                _activityTimer = GLib.Functions.TimeoutAdd(0, 600, () =>
+                _activityTimer = GLib.Functions.TimeoutAdd(0, 120, () =>
                 {
-                    _activityDots = (_activityDots + 1) % 4;
-                    status.Label_ = _workingText.TrimEnd('.', '…') + new string('.', _activityDots);
+                    _spinnerFrame++;
+                    spinner.Label_ = BrailleFrames[_spinnerFrame % BrailleFrames.Length];
+                    if (_progressPercent < 0)
+                    {
+                        progress.Pulse();
+                        if (_spinnerFrame % 5 == 0)
+                        {
+                            _activityDots = (_activityDots + 1) % 4;
+                            status.Label_ = _workingText.TrimEnd('.', '…') + new string('.', _activityDots);
+                        }
+                    }
                     return true;
                 });
             }
         }
         else
         {
-            spinner.Stop();
+            spinner.Label_ = "";
             if (_activityTimer != 0)
             {
                 GLib.Source.Remove(_activityTimer);

@@ -14,7 +14,7 @@ internal sealed record SystemPackage(string Id, string Name, string Version, str
 }
 
 internal sealed record SystemUpdateState(SystemPackage[] Packages, bool Prepared = false, bool Scheduled = false,
-    bool OtherOfflineUpdate = false);
+    bool OtherOfflineUpdate = false, string? InstalledAtomicVersion = null);
 
 internal sealed record SystemUpdateNotes(string Description, string Changelog)
 {
@@ -26,10 +26,10 @@ internal sealed record OfflineUpdateResult(bool Succeeded, SystemPackage[] Packa
 
 internal interface ISystemUpdates
 {
-    Task<SystemUpdateState> Check(bool refresh);
+    Task<SystemUpdateState> Check(bool refresh, Action<int>? progress = null);
     Task<SystemUpdateNotes?> GetNotes(string packageId);
     Task<OfflineUpdateResult?> GetLastUpdate();
-    Task<SystemUpdateState> Download(string[] packageIds);
+    Task<SystemUpdateState> Download(string[] packageIds, Action<int>? progress = null);
     Task<SystemUpdateState> Schedule();
     Task RestartToInstall();
 }
@@ -50,7 +50,7 @@ internal sealed class SystemUpdates : ISystemUpdates
     private const ulong OnlyTrustedAndOnlyDownload = (1UL << 1) | (1UL << 3);
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(90);
 
-    public async Task<SystemUpdateState> Check(bool refresh)
+    public async Task<SystemUpdateState> Check(bool refresh, Action<int>? progress = null)
     {
         using var bus = SystemBus();
         if (await CheckOffline(bus) is { } offline)
@@ -59,10 +59,39 @@ internal sealed class SystemUpdates : ISystemUpdates
             // A manual check must force a refresh: with force=false PackageKit
         // honours dnf's metadata expiry and can miss newly published repos
         // (for example a fresh atomic-desktop release) for days.
-        await RunTransaction(bus, "RefreshCache", "b", static (ref w) => w.WriteBool(true), TimeSpan.FromMinutes(10));
+        await RunTransaction(bus, "RefreshCache", "b", static (ref w) => w.WriteBool(true), TimeSpan.FromMinutes(10), progress);
         var packages = await RunTransaction(bus, "GetUpdates", "t", static (ref w) => w.WriteUInt64(FilterNone),
-            TimeSpan.FromMinutes(10));
-        return new(Sort(packages));
+            TimeSpan.FromMinutes(10), progress);
+        return new(Sort(packages), InstalledAtomicVersion: GetInstalledAtomicVersion());
+    }
+
+    private static string? GetInstalledAtomicVersion()
+    {
+        try
+        {
+            var startInfo = new System.Diagnostics.ProcessStartInfo("/usr/bin/rpm")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            startInfo.ArgumentList.Add("-q");
+            startInfo.ArgumentList.Add("--queryformat");
+            startInfo.ArgumentList.Add("%{VERSION}-%{RELEASE}");
+            startInfo.ArgumentList.Add("atomic-desktop");
+            using var process = System.Diagnostics.Process.Start(startInfo);
+            if (process is null || !process.WaitForExit(5000))
+            {
+                process?.Kill(entireProcessTree: true);
+                return null;
+            }
+            var version = process.StandardOutput.ReadToEnd().Trim();
+            return process.ExitCode == 0 && version.Length > 0 ? version : null;
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
     }
 
     public async Task<SystemUpdateNotes?> GetNotes(string packageId)
@@ -70,7 +99,7 @@ internal sealed class SystemUpdates : ISystemUpdates
         using var bus = SystemBus();
         SystemUpdateNotes? notes = null;
         await RunTransaction(bus, "GetUpdateDetail", "as", (ref w) => w.WriteArray(new[] { packageId }), ReplyTimeout,
-            detail => { if (detail.Id == packageId) notes = detail.Notes; });
+            receiveDetail: detail => { if (detail.Id == packageId) notes = detail.Notes; });
         return notes;
     }
 
@@ -103,7 +132,7 @@ internal sealed class SystemUpdates : ISystemUpdates
         return new(success, success ? Sort(ids.Select(id => SystemPackage.Parse(id))) : [], completedAt, error);
     }
 
-    public async Task<SystemUpdateState> Download(string[] packageIds)
+    public async Task<SystemUpdateState> Download(string[] packageIds, Action<int>? progress = null)
     {
         using var bus = SystemBus();
         if (await CheckOffline(bus) is { } offline)
@@ -112,7 +141,7 @@ internal sealed class SystemUpdates : ISystemUpdates
         {
             w.WriteUInt64(OnlyTrustedAndOnlyDownload);
             w.WriteArray(packageIds);
-        }, TimeSpan.FromHours(2));
+        }, TimeSpan.FromHours(2), progress);
         return await CheckOffline(bus) ?? throw new IOException("PackageKit did not prepare an offline update. Check for updates again.");
     }
 
@@ -179,7 +208,7 @@ internal sealed class SystemUpdates : ISystemUpdates
         .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Architecture, StringComparer.Ordinal).ToArray();
 
     private static async Task<SystemPackage[]> RunTransaction(DBusConnection bus, string method, string signature,
-        WriteBody writeBody, TimeSpan timeout, Action<PackageUpdateDetail>? receiveDetail = null)
+        WriteBody writeBody, TimeSpan timeout, Action<int>? receiveProgress = null, Action<PackageUpdateDetail>? receiveDetail = null)
     {
         var path = await bus.CallMethodAsync(Message(bus, PackageKit, Manager, PackageKit, "CreateTransaction"),
             static (m, _) => m.GetBodyReader().ReadObjectPathAsString()).WaitAsync(ReplyTimeout);
@@ -201,6 +230,9 @@ internal sealed class SystemUpdates : ISystemUpdates
                         break;
                     case "UpdateDetail" when receiveDetail is not null && signal.Detail is not null:
                         receiveDetail(signal.Detail);
+                        break;
+                    case "Progress":
+                        receiveProgress?.Invoke(signal.Percent);
                         break;
                     case "ErrorCode": details = signal.Text; break;
                     case "Finished" when signal.Code == ExitSuccess: finished.TrySetResult(packages.ToArray()); break;
@@ -224,7 +256,7 @@ internal sealed class SystemUpdates : ISystemUpdates
 
     private sealed record PackageUpdateDetail(string Id, SystemUpdateNotes Notes);
     private readonly record struct TransactionSignal(string Name, uint Code = 0, string? Text = null,
-        PackageUpdateDetail? Detail = null);
+        PackageUpdateDetail? Detail = null, int Percent = 0);
 
     private static TransactionSignal ReadSignal(Message message)
     {
@@ -237,8 +269,19 @@ internal sealed class SystemUpdates : ISystemUpdates
             "Destroy" => new("Destroy"),
             // We don't opt into plural signals, so PackageKit sends one UpdateDetail per package.
             "UpdateDetail" => new("UpdateDetail", Detail: ReadUpdateDetail(ref reader)),
+            "ProgressChanged" => ReadProgress(ref reader),
             _ => new(""),
         };
+    }
+
+    private static TransactionSignal ReadProgress(ref Reader reader)
+    {
+        _ = reader.ReadString();
+        var percent = reader.ReadUInt32();
+        _ = reader.ReadUInt32();
+        _ = reader.ReadUInt32();
+        _ = reader.ReadUInt32();
+        return new("Progress", Percent: (int)Math.Min(percent, 100));
     }
 
     private static PackageUpdateDetail ReadUpdateDetail(ref Reader reader)
