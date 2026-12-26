@@ -18,6 +18,7 @@
     <ProjectReference Include="../Atomic.Drm/Atomic.Drm.csproj" />
     <ProjectReference Include="../Atomic.Input/Atomic.Input.csproj" />
     <ProjectReference Include="../Atomic.Control/Atomic.Control.csproj" />
+    <ProjectReference Include="../../../Applications/Browser/sdk/Atomic.Vault/Atomic.Vault.csproj" />
   </ItemGroup>
 
   <ItemGroup>

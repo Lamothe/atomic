@@ -45,7 +45,7 @@ file sealed record CloudEnvelope(int Version, string Salt, string Nonce, string 
 
 public static class CloudVault
 {
-    public const string BrowserAppId = "atomic.browser";
+    public const string BrowserAppId = "atomic-browser";
 
     private const int SaltSize = 16;
     private const int NonceSize = 12;
@@ -97,12 +97,23 @@ public static class CloudVault
         return records;
     }
 
+    /// <summary>Read and decrypt the vault without merging or saving.
+    /// Used by the Desktop vault broker to serve entries to applications.</summary>
+    public static VaultEntry[] ReadEntries(string directory, string passphrase)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            throw new InvalidOperationException("Choose an existing cloud-synced folder.");
+        if (passphrase is null || passphrase.Length < 12 || passphrase.Length > 256)
+            throw new InvalidOperationException("Use a vault passphrase of 12 to 256 characters.");
+        return Read(Path.Combine(directory, "atomic-vault.encrypted"), passphrase);
+    }
+
     private static VaultEntry Normalize(VaultEntry entry)
     {
         var kind = string.IsNullOrWhiteSpace(entry.Kind) ? VaultEntry.LoginKind : entry.Kind;
         var origin = kind == VaultEntry.LoginKind ? entry.Origin : "";
         var allowed = entry.AllowedApps is { Length: > 0 } apps
-            ? apps
+            ? apps.Select(app => app == "atomic.browser" ? BrowserAppId : app).ToArray()
             : kind == VaultEntry.LoginKind ? [BrowserAppId] : [];
         var username = entry.Username;
         return entry with
@@ -144,8 +155,9 @@ public static class CloudVault
     }
 
     private static bool IsAppId(string? appId) =>
-        appId is not null && appId.StartsWith("atomic.", StringComparison.Ordinal) &&
-        appId.Length > "atomic.".Length && !appId.EndsWith('.') &&
+        appId is not null &&
+        (appId.StartsWith("atomic.", StringComparison.Ordinal) || appId.StartsWith("atomic-", StringComparison.Ordinal)) &&
+        appId.Length > "atomic.".Length && !appId.EndsWith('.') && !appId.EndsWith('-') &&
         appId.All(ch => ch is >= 'a' and <= 'z' || char.IsDigit(ch) || ch is '.' or '-');
 
     private static VaultEntry[] Read(string path, string passphrase)

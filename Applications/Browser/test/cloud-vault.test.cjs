@@ -44,7 +44,7 @@ test('schema v2 vault stores secrets, defaults logins to Browser, and preserves 
   const login = { origin: 'https://example.org', username: 'fixture-alice', password: 'fixture-login-password', updated: 10 };
   const secret = {
     id: '', kind: 'secret', origin: '', username: 'fixture-signing-passphrase',
-    password: 'fixture-secret-value', updated: 20, allowedApps: ['atomic.terminal']
+    password: 'fixture-secret-value', updated: 20, allowedApps: ['atomic-terminal']
   };
 
   function call(command, body) {
@@ -64,12 +64,12 @@ test('schema v2 vault stores secrets, defaults logins to Browser, and preserves 
     const migrated = syncEntries([]).entries;
     assert.equal(migrated.length, 1);
     assert.equal(migrated[0].kind, 'login');
-    assert.deepEqual(migrated[0].allowedApps, ['atomic.browser']);
+    assert.deepEqual(migrated[0].allowedApps, ['atomic-browser']);
 
     const withSecret = syncEntries([secret]).entries;
     const storedSecret = withSecret.find(entry => entry.kind === 'secret');
     assert.equal(storedSecret.password, 'fixture-secret-value');
-    assert.deepEqual(storedSecret.allowedApps, ['atomic.terminal']);
+    assert.deepEqual(storedSecret.allowedApps, ['atomic-terminal']);
     assert.ok(storedSecret.id.length > 0);
 
     const encrypted = readFileSync(path.join(directory, 'atomic-vault.encrypted'), 'utf8');

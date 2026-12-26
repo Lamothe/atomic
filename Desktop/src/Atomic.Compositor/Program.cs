@@ -250,6 +250,7 @@ internal static class Program
             secondary?.Scene.SetSessionIdleInhibited(inhibited);
         }, () => primary.Power.IsBlanked);
         using var portalSession = PortalSession.Start(primary.Display);
+        using var vaultBroker = Vault.VaultBroker.StartFromEnvironment();
         var startupApps = StartupApps.ForMachine();
         primary.Shell.StartupApps = startupApps;
         if (secondary is not null)
