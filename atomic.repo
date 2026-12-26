@@ -5,3 +5,11 @@ enabled=1
 gpgcheck=1
 repo_gpgcheck=1
 gpgkey=https://lamothe.github.io/atomic/RPM-GPG-KEY-atomic
+
+[atomic-desktop]
+name=ATOMIC Desktop (Lamothe)
+baseurl=https://lamothe.github.io/atomic/atomic-desktop/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://lamothe.github.io/atomic/RPM-GPG-KEY-atomic
