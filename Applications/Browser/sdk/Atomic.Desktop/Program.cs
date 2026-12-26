@@ -3,6 +3,42 @@ using System.Text.Json;
 using System.Reflection;
 using Atomic.Vault;
 
+if (args is ["vault-rewrap-interactive"])
+{
+    try
+    {
+        var defaultDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Google Drive");
+        Console.Write($"Vault directory [{defaultDirectory}]: ");
+        var directory = (await Console.In.ReadLineAsync())?.Trim();
+        if (string.IsNullOrWhiteSpace(directory))
+            directory = defaultDirectory;
+        var current = ReadMasked("Current vault credential: ");
+        var next = ReadMasked("New credential (your login password): ");
+        var confirm = ReadMasked("Repeat new credential: ");
+        if (next != confirm)
+        {
+            Console.Error.WriteLine("New credentials do not match.");
+            return 1;
+        }
+        CloudVault.Rewrap(directory, current, next);
+        var masterKey = CloudVault.UnwrapMasterKey(directory, next);
+        if (masterKey is null)
+        {
+            Console.Error.WriteLine("Rewrap failed: no vault file was found.");
+            return 1;
+        }
+        System.Security.Cryptography.CryptographicOperations.ZeroMemory(masterKey);
+        Console.WriteLine("Vault rewrapped and verified with the new credential.");
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+    {
+        Console.Error.WriteLine($"Rewrap failed: {error.Message}");
+        return 1;
+    }
+    return 0;
+}
+
 if (args is ["vault-rewrap"])
 {
     try
@@ -98,6 +134,37 @@ static string? SharedElectron(string project)
     var suiteRoot = Directory.GetParent(project)?.Parent?.FullName;
     var candidate = suiteRoot is null ? null : Path.Combine(suiteRoot, "electron", "electron");
     return candidate is not null && File.Exists(candidate) ? candidate : null;
+}
+
+static string ReadMasked(string prompt)
+{
+    Console.Write(prompt);
+    if (Console.IsInputRedirected)
+        return Console.ReadLine() ?? "";
+    try
+    {
+        RunStty("-echo");
+        return Console.ReadLine() ?? "";
+    }
+    finally
+    {
+        try { RunStty("echo"); } catch (Exception) { }
+        Console.WriteLine();
+    }
+}
+
+static void RunStty(string argument)
+{
+    var startInfo = new ProcessStartInfo("/bin/stty") { UseShellExecute = false };
+    startInfo.ArgumentList.Add(argument);
+    using var process = Process.Start(startInfo) ?? throw new IOException("stty did not start");
+    if (!process.WaitForExit(5000))
+    {
+        process.Kill(entireProcessTree: true);
+        throw new IOException("stty timed out");
+    }
+    if (process.ExitCode != 0)
+        throw new IOException("stty failed");
 }
 
 static string? FindProject()
