@@ -168,6 +168,43 @@ public sealed class VaultBrokerTests : IDisposable
     }
 
     [Fact]
+    public void PutLoginPersistsViaMasterKey()
+    {
+        var vaultDir = Path.Combine(_root, "vault");
+        File.AppendAllText(Path.Combine(_root, "capabilities", "atomic-browser.capabilities"), "vault.logins.write\n");
+        var masterKey = CloudVault.UnwrapMasterKey(vaultDir, Phrase);
+        Assert.NotNull(masterKey);
+        using var broker = new VaultBroker(Path.Combine(_root, "vault2.sock"),
+            CloudVault.ReadEntries(vaultDir, masterKey!), VaultCapabilities.Load(Path.Combine(_root, "capabilities")),
+            _processes, _ => true, directory: vaultDir, masterKey: masterKey);
+        using var registered = Request(broker, 101, """{"op":"register","appId":"atomic-browser"}""");
+        Assert.True(registered.RootElement.GetProperty("ok").GetBoolean());
+
+        var putJson = JsonSerializer.Serialize(new
+        {
+            op = "put",
+            entry = new
+            {
+                id = "",
+                kind = "login",
+                origin = "https://example.org",
+                username = "alice",
+                password = "changed-password",
+                updated = 99,
+                allowedApps = new[] { "atomic-browser" }
+            }
+        });
+        using var put = Request(broker, 101, putJson);
+        Assert.True(put.RootElement.GetProperty("ok").GetBoolean(), put.RootElement.GetRawText());
+
+        using var get = Request(broker, 101,
+            JsonSerializer.Serialize(new { op = "get", entryId = _loginId }));
+        Assert.Equal("changed-password", get.RootElement.GetProperty("value").GetString());
+        var persisted = CloudVault.ReadEntries(vaultDir, masterKey!);
+        Assert.Contains(persisted, e => e.Id == _loginId && e.Password == "changed-password");
+    }
+
+    [Fact]
     public async Task SocketEndToEndWithRealPeerCredentials()
     {
         _processes.Map(Environment.ProcessId, _browserExe);

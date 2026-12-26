@@ -98,7 +98,7 @@ write_capabilities() {
     shift
     printf '%s\n' "$@" > "%{buildroot}/usr/share/atomic/capabilities/$app.capabilities"
 }
-write_capabilities atomic-browser vault.logins.read
+write_capabilities atomic-browser vault.logins.read vault.logins.write
 write_capabilities atomic-terminal vault.secrets.rpm-signing-passphrase.read
 for desktop in "%{buildroot}/usr/share/applications"/atomic-*.desktop; do
     [ -e "$desktop" ] || continue

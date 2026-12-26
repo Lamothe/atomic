@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const net = require('node:net');
 const path = require('node:path');
 const { privateWrite } = require('./profile.cjs');
 const { webUrl } = require('./urls.cjs');
@@ -61,11 +62,80 @@ function googleEntries(csv) {
   return { entries, skipped: rows.length - entries.length };
 }
 
+function vaultKey(entry) {
+  return JSON.stringify([entry.origin, entry.username]);
+}
+
 class Vault {
   constructor(directory, safeStorage) {
     this.filename = path.join(directory, 'vault.dat');
     this.safeStorage = safeStorage;
     this.syncing = false;
+    this.brokerActive = false;
+    this.brokerSnapshot = new Map();
+  }
+
+  brokerSocketPath() {
+    const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`;
+    return path.join(runtime, 'atomic-vault.sock');
+  }
+
+  brokerRequest(payload) {
+    return new Promise((resolve, reject) => {
+      const socketPath = this.brokerSocketPath();
+      if (!fs.existsSync(socketPath)) return reject(new Error('no vault broker'));
+      const socket = net.connect(socketPath);
+      let buffer = '';
+      socket.setTimeout(5000, () => socket.destroy(new Error('vault broker timeout')));
+      socket.on('connect', () => socket.write(JSON.stringify(payload) + '\n'));
+      socket.on('data', chunk => {
+        buffer += chunk;
+        const newline = buffer.indexOf('\n');
+        if (newline < 0) return;
+        socket.end();
+        try { resolve(JSON.parse(buffer.slice(0, newline))); } catch (error) { reject(error); }
+      });
+      socket.on('error', reject);
+    });
+  }
+
+  // Load logins through the Desktop vault broker (unlocked at login by the
+  // greeter handover). Falls back silently to the local store / passphrase
+  // sync when no broker is running. Returns true when broker entries were
+  // loaded into the local store.
+  async loadFromBroker() {
+    try {
+      const registered = await this.brokerRequest({ op: 'register', appId: 'atomic-browser' });
+      if (!registered.ok) return false;
+      const list = await this.brokerRequest({ op: 'list' });
+      if (!list.ok || !Array.isArray(list.entries)) return false;
+      const entries = [];
+      for (const meta of list.entries) {
+        const got = await this.brokerRequest({ op: 'get', entryId: meta.id });
+        if (!got.ok) continue;
+        entries.push({ origin: meta.origin, username: meta.username, password: got.value, updated: meta.updated || 0 });
+      }
+      this.saveLocal(entries);
+      this.brokerActive = true;
+      this.brokerSnapshot = new Map(entries.map(entry => [vaultKey(entry), entry]));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async pushToBroker(entries) {
+    for (const entry of entries) {
+      const key = vaultKey(entry);
+      const previous = this.brokerSnapshot.get(key);
+      if (previous && previous.password === entry.password && previous.updated === entry.updated) continue;
+      const response = await this.brokerRequest({ op: 'put', entry: {
+        id: '', kind: 'login', origin: entry.origin, username: entry.username,
+        password: entry.password, updated: entry.updated,
+        allowedApps: ['atomic-browser'],
+      } });
+      if (response.ok) this.brokerSnapshot.set(key, entry);
+    }
   }
 
   available() {
@@ -128,6 +198,11 @@ class Vault {
   }
 
   save(entries) {
+    this.saveLocal(entries);
+    if (this.brokerActive) this.pushToBroker(entries).catch(() => {});
+  }
+
+  saveLocal(entries) {
     privateWrite(this.filename, this.safeStorage.encryptString(JSON.stringify(entries)));
   }
 

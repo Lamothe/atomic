@@ -96,19 +96,7 @@ public static class CloudVault
         var (remote, masterKey, version, slots) = ReadInternal(filename, request.Passphrase);
         try
         {
-            var merged = new Dictionary<string, VaultEntry>();
-            foreach (var entry in remote.Concat(local))
-            {
-                if (!merged.TryGetValue(entry.Id, out var other) || entry.Updated > other.Updated ||
-                    (entry.Updated == other.Updated &&
-                        (entry.Password is null || other.Password is not null &&
-                            string.CompareOrdinal(entry.Password, other.Password) > 0)))
-                    merged[entry.Id] = entry;
-            }
-
-            var records = merged.Values.OrderBy(entry => entry.Kind, StringComparer.Ordinal)
-                .ThenBy(entry => entry.Origin, StringComparer.Ordinal)
-                .ThenBy(entry => entry.Username, StringComparer.Ordinal).ToArray();
+            var records = MergeEntries(remote, local);
             if (!records.SequenceEqual(remote) || version is 1 or 2)
             {
                 masterKey ??= RandomNumberGenerator.GetBytes(KeySize);
@@ -120,6 +108,71 @@ public static class CloudVault
         {
             if (masterKey is not null)
                 CryptographicOperations.ZeroMemory(masterKey);
+        }
+    }
+
+    /// <summary>Merge entries and save using an already-unwrapped master
+    /// key, preserving every existing key slot verbatim. Used by the
+    /// Desktop broker for application writes (for example Browser logins)
+    /// without the broker ever holding a credential.</summary>
+    public static VaultEntry[] SyncEntriesWithMasterKey(string directory, byte[] masterKey, VaultEntry[] entries)
+    {
+        ValidateDirectory(directory);
+        if (masterKey is null || masterKey.Length != KeySize)
+            throw new InvalidOperationException("The vault master key is invalid.");
+        if (entries is null)
+            throw new InvalidOperationException("The encrypted vault contains unsupported entries.");
+        var filename = Path.Combine(directory, "atomic-vault.encrypted");
+        var local = entries.Select(Normalize).ToArray();
+        Validate(local);
+        var loaded = LoadEnvelopeFull(filename, allowMissing: true)
+            ?? throw new InvalidOperationException("The cloud vault could not be opened. Check the passphrase and file.");
+        if (loaded.Envelope.Version != 3)
+            throw new InvalidOperationException("The encrypted cloud vault must be migrated before master-key access.");
+        var remote = DecryptEntries(loaded.Envelope, masterKey, FormatV3);
+        var records = MergeEntries(remote, local);
+        if (!records.SequenceEqual(remote))
+            SaveWithMaster(filename, masterKey, records, SlotsOf(loaded.Envelope));
+        return records;
+    }
+
+    private static VaultEntry[] MergeEntries(VaultEntry[] remote, VaultEntry[] local)
+    {
+        var merged = new Dictionary<string, VaultEntry>();
+        foreach (var entry in remote.Concat(local))
+        {
+            if (!merged.TryGetValue(entry.Id, out var other) || entry.Updated > other.Updated ||
+                (entry.Updated == other.Updated &&
+                    (entry.Password is null || other.Password is not null &&
+                        string.CompareOrdinal(entry.Password, other.Password) > 0)))
+                merged[entry.Id] = entry;
+        }
+        return merged.Values.OrderBy(entry => entry.Kind, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Origin, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Username, StringComparer.Ordinal).ToArray();
+    }
+
+    private static void SaveWithMaster(string path, byte[] masterKey, VaultEntry[] records, VaultKeySlot[] slots)
+    {
+        if (slots.Length == 0)
+            throw new InvalidOperationException("The encrypted cloud vault has no key slot to preserve.");
+        var payloadNonce = RandomNumberGenerator.GetBytes(NonceSize);
+        var payloadTag = new byte[TagSize];
+        var clear = JsonSerializer.SerializeToUtf8Bytes(new VaultFile(3, records), Json);
+        var encrypted = new byte[clear.Length];
+        try
+        {
+            using var cipher = new AesGcm(masterKey, TagSize);
+            cipher.Encrypt(payloadNonce, clear, encrypted, payloadTag, FormatV3);
+            var primary = slots[0];
+            var envelope = new CloudEnvelope(3, primary.Salt, Convert.ToBase64String(payloadNonce),
+                Convert.ToBase64String(encrypted), Convert.ToBase64String(payloadTag),
+                primary.Ciphertext, primary.Nonce, primary.Tag, slots);
+            WriteEnvelope(path, envelope);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(clear);
         }
     }
 

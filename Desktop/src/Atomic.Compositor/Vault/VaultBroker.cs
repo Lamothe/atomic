@@ -16,7 +16,10 @@ namespace Atomic.Desktop.Compositor.Vault;
 internal sealed class VaultBroker : IDisposable
 {
     private readonly string _socketPath;
-    private readonly IReadOnlyList<VaultEntry> _entries;
+    private VaultEntry[] _entries;
+    private readonly string? _directory;
+    private readonly byte[]? _masterKey;
+    private readonly object _gate = new();
     private readonly VaultCapabilities _capabilities;
     private readonly IProcessInfo _processInfo;
     private readonly SessionRegistry _registry;
@@ -25,10 +28,13 @@ internal sealed class VaultBroker : IDisposable
     private Task? _loop;
 
     internal VaultBroker(string socketPath, IReadOnlyList<VaultEntry> entries, VaultCapabilities capabilities,
-        IProcessInfo? processInfo = null, Func<string, bool>? trustedExe = null)
+        IProcessInfo? processInfo = null, Func<string, bool>? trustedExe = null,
+        string? directory = null, byte[]? masterKey = null)
     {
         _socketPath = socketPath;
-        _entries = entries;
+        _entries = entries.ToArray();
+        _directory = directory;
+        _masterKey = masterKey;
         _capabilities = capabilities;
         _processInfo = processInfo ?? new LinuxProcessInfo();
         _registry = new SessionRegistry(_processInfo, trustedExe);
@@ -55,28 +61,23 @@ internal sealed class VaultBroker : IDisposable
                 ? Path.Combine(home, "Google Drive")
                 : Path.Combine(home, ".local/share/atomic/vault"));
         VaultEntry[] entries;
+        byte[]? masterKey = null;
         try
         {
-            var masterKey = CloudVault.UnwrapMasterKey(directory, passphrase);
-            try
-            {
-                entries = masterKey is null ? [] : CloudVault.ReadEntries(directory, masterKey);
-            }
-            finally
-            {
-                if (masterKey is not null)
-                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(masterKey);
-            }
+            masterKey = CloudVault.UnwrapMasterKey(directory, passphrase);
+            entries = masterKey is null ? [] : CloudVault.ReadEntries(directory, masterKey);
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine($"atomic: vault broker disabled ({error.Message})");
+            if (masterKey is not null)
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(masterKey);
             return null;
         }
         var capabilitiesDir = Environment.GetEnvironmentVariable("ATOMIC_VAULT_CAPABILITIES")
             ?? "/usr/share/atomic/capabilities";
         var broker = new VaultBroker(Path.Combine(runtimeDir, "atomic-vault.sock"),
-            entries, VaultCapabilities.Load(capabilitiesDir));
+            entries, VaultCapabilities.Load(capabilitiesDir), directory: directory, masterKey: masterKey);
         broker.Start();
         Console.Error.WriteLine($"atomic: vault broker listening ({entries.Length} entries)");
         return broker;
@@ -135,6 +136,8 @@ internal sealed class VaultBroker : IDisposable
 
     internal string HandleRequest(int peerPid, string json)
     {
+        lock (_gate)
+        {
         try
         {
             using var document = JsonDocument.Parse(json);
@@ -145,6 +148,7 @@ internal sealed class VaultBroker : IDisposable
                 "register" => Register(peerPid, root.GetProperty("appId").GetString() ?? ""),
                 "list" => List(peerPid),
                 "get" => Get(peerPid, root.GetProperty("entryId").GetString() ?? ""),
+                "put" => Put(peerPid, root),
                 _ => Error("unknown operation"),
             };
         }
@@ -152,6 +156,31 @@ internal sealed class VaultBroker : IDisposable
         {
             return Error("malformed request");
         }
+        }
+    }
+
+    private string Put(int peerPid, JsonElement root)
+    {
+        if (_masterKey is null || _directory is null)
+            return Error("vault is read-only in this broker session");
+        if (!_registry.TryAuthorize(peerPid, out var registered, out var error))
+            return Error(error);
+        var entry = JsonSerializer.Deserialize<VaultEntry>(root.GetProperty("entry").GetRawText(),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        if (entry is null || entry.Kind != VaultEntry.LoginKind)
+            return Error("only logins can be written in this version");
+        if (!entry.IsAccessibleTo(registered!.AppId) ||
+            !_capabilities.Has(registered.AppId, "vault.logins.write"))
+            return Error("not authorized for this entry");
+        try
+        {
+            _entries = CloudVault.SyncEntriesWithMasterKey(_directory, _masterKey, [entry]);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return Error(ex.Message);
+        }
+        return JsonSerializer.Serialize(new Dictionary<string, object?> { ["ok"] = true });
     }
 
     private string Register(int peerPid, string appId)
@@ -179,6 +208,7 @@ internal sealed class VaultBroker : IDisposable
                 ["origin"] = entry.Origin,
                 ["username"] = entry.Username,
                 ["allowedApps"] = entry.AllowedApps,
+                ["updated"] = entry.Updated,
             });
         return JsonSerializer.Serialize(new Dictionary<string, object?> { ["ok"] = true, ["entries"] = visible });
     }
@@ -240,5 +270,7 @@ internal sealed class VaultBroker : IDisposable
         if (File.Exists(_socketPath))
             File.Delete(_socketPath);
         _shutdown.Dispose();
+        if (_masterKey is not null)
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(_masterKey);
     }
 }
