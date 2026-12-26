@@ -167,7 +167,13 @@ the second. Each keeps its own windows, pointer, and keyboard focus.
 Displays blank after five minutes of inactivity unless an application
 inhibits blanking. Supported BRAVIA displays can also use Simple IP Control
 for standby and wake with `gnome-bravia-screensaver.config` in
-`$XDG_CONFIG_HOME` (defaults to `~/.config`).
+`$XDG_CONFIG_HOME` (defaults to `~/.config`). On wake the display can come
+back on a different picture mode (Vivid, for example); when the config's
+`BraviaSettings` include `PreSharedKey`, ATOMIC checks the picture mode over
+the display's HTTP API and restores **Game** if needed. Set the same key as
+the display's IP-control pre-shared key (Settings, Network & Internet, Home
+network, IP control, Authentication = Pre-Shared Key). Without a
+`PreSharedKey`, wake leaves the picture mode as the display chose it.
 
 Tap Super or click the taskbar clock to open or close the Dashboard. Start
 typing to search installed apps by name or launcher ID. Use the arrow keys
