@@ -30,7 +30,7 @@ public sealed class SessionLauncherScriptTests : IDisposable
         var digest = Convert.ToHexString(SHA256.HashData(scriptBytes));
         // Fail closed if launcher code changes: the test must be re-reviewed
         // before any modified shell script can execute on a development host.
-        Assert.Equal("CD254D5A501D2F952C42B5D62DC0D5477690A444EC90CFCC58745A9D6D2D73CB", digest);
+        Assert.Equal("88104F9CE4B0F68E0F4962982CA5F487CFF58BE966838C17EE8D76B3C1938D70", digest);
         const string fallbackPath = "/usr/local/lib/atomic/Atomic.Compositor";
         Assert.Contains(fallbackPath, script);
         script = script.Replace(fallbackPath, _fallback, StringComparison.Ordinal);
@@ -113,6 +113,27 @@ public sealed class SessionLauncherScriptTests : IDisposable
     }
 
     [Fact]
+    public void StaleUpdaterLaunchersShadowingSystemOnes_AreRemoved()
+    {
+        var applications = Path.Combine(_home, ".local", "share", "applications");
+        Directory.CreateDirectory(applications);
+        var stale = Path.Combine(applications, "atomic-files.desktop");
+        File.WriteAllText(stale,
+            "[Desktop Entry]\nExec=" + Path.Combine(_home, ".local", "share", "atomic", "updater", "current", "files", "bin", "atomic-files") + " %U\n");
+        var personal = Path.Combine(applications, "atomic-personal.desktop");
+        File.WriteAllText(personal, "[Desktop Entry]\nExec=my-own-thing %U\n");
+        var other = Path.Combine(applications, "other-tool.desktop");
+        File.WriteAllText(other, "[Desktop Entry]\nExec=" + Path.Combine(_home, ".local", "share", "atomic", "updater", "current", "other") + "\n");
+
+        var output = Run(hasInputGroup: true);
+
+        Assert.Equal(0, output.ExitCode);
+        Assert.False(File.Exists(stale), "a per-user Updater launcher shadowed the system one and survived login");
+        Assert.True(File.Exists(personal), "an unrelated ATOMIC launcher was removed");
+        Assert.True(File.Exists(other), "a non-ATOMIC launcher was removed");
+    }
+
+    [Fact]
     public void InstalledCompositorOverride_TakesPriorityOverTheUserBuild()
     {
         var userBuild = Path.Combine(_home, "Projects", "atomic", "Desktop", "build", "atomic");
@@ -166,6 +187,7 @@ public sealed class SessionLauncherScriptTests : IDisposable
             start.ArgumentList.Add(argument);
         }
         start.Environment["HOME"] = _home;
+        start.Environment.Remove("XDG_DATA_HOME");
         start.Environment["CAPTURE"] = _capture;
         start.Environment["PATH"] = $"{_bin}:{Environment.GetEnvironmentVariable("PATH")}";
         if (compositorPath is null)

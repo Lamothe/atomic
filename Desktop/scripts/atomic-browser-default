@@ -7,9 +7,9 @@ browser=atomic-browser
 app="$browser.desktop"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
-user_browser="$data/atomic/updater/current/browser/bin/$browser"
-system_browser="/usr/local/lib/atomic-suite/current/bin/$browser"
-[[ -x "$user_browser" || -x "$system_browser" ]] || exit 0
+system_browser="/usr/lib/atomic-suite/current/bin/$browser"
+legacy_system_browser="/usr/local/lib/atomic-suite/current/bin/$browser"
+[[ -x "$system_browser" || -x "$legacy_system_browser" ]] || exit 0
 
 # Use a plain command in the desktop entry: xdg-open does not parse quotes.
 if [[ ! -x /usr/local/bin/atomic-web-browser ]]; then
@@ -20,7 +20,7 @@ fi
 
 # Migrate existing per-user entries without changing their release or icon.
 entry="$data/applications/$app"
-if [[ -f "$entry" ]] && grep -Fxq "TryExec=$user_browser" "$entry"; then
+if [[ -f "$entry" ]] && grep -Eq "^TryExec=$data/atomic/updater/current/browser/" "$entry"; then
     tmp=$(mktemp "$data/applications/.atomic-browser.XXXXXXXX")
     trap 'rm -f -- "$tmp"' EXIT
     sed -e 's|^Exec=.*|Exec=atomic-web-browser %U|' -e 's|^TryExec=.*|TryExec=atomic-web-browser|' "$entry" > "$tmp"

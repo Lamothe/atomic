@@ -13,6 +13,25 @@ export XDG_CURRENT_DESKTOP=ATOMIC:GNOME
 export XDG_SESSION_DESKTOP=atomic
 export XDG_SESSION_TYPE=wayland
 
+# Retired per-user Updater installs left launchers in the per-user
+# applications directory pointing into ~/.local/share/atomic/updater.
+# Those shadow the system (RPM) launchers of the same name, so an updated
+# system application would never actually launch (for example, Files
+# would keep running a pre-AppImage-handling build). Remove only those
+# shadowing entries; the system copy then applies. Never fail the login
+# over this cleanup.
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+removed_shadow=0
+for entry in "$data_home"/applications/atomic-*.desktop; do
+    [[ -f "$entry" ]] || continue
+    if grep -Fq "$data_home/atomic/updater/" "$entry"; then
+        rm -f -- "$entry" && removed_shadow=1
+    fi
+done
+if (( removed_shadow )); then
+    update-desktop-database "$data_home/applications" >/dev/null 2>&1 || true
+fi
+
 user_build="$HOME/Projects/atomic/Desktop/build/atomic/Atomic.Compositor"
 script_path="${BASH_SOURCE[0]:-$0}"
 sibling="$(dirname -- "$script_path")/Atomic.Compositor"
