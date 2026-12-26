@@ -31,3 +31,26 @@ sudo dnf install -y atomic-fedora-dependencies
 
 `install.sh` still installs the same packages directly and marks them
 `user` as a fallback for machines without the repository.
+
+## atomic-desktop RPM
+
+`atomic-desktop.spec` packages a staged suite tree from
+`scripts/build-suite.sh` as the single signed ATOMIC RPM, installed
+system-wide under `/usr/lib/atomic-suite/` (alongside Updater installs
+for now), with per-application vault capability files under
+`/usr/share/atomic/capabilities/` (see `vault-design.md`).
+
+```bash
+./scripts/build-suite.sh /path/to/stage            # full suite
+ATOMIC_REPO_GPG_KEY_ID=<keyid> ATOMIC_REPO_GPG_PASSPHRASE_FILE=<passphrase-file> \
+    ./packaging/build-rpm.sh /path/to/stage
+```
+
+The resulting RPM is added to the same repository directory as the
+dependencies metapackage.
+
+Note on publishing: the full suite payload is about 1.8 GB before
+compression, which exceeds GitHub Pages' 1 GB site limit. Publishing
+the suite RPM needs a different host for the payload (for example
+GitHub Releases) or for the whole repository; the dependencies
+repository stays on Pages. Decide before publishing a full suite RPM.

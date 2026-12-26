@@ -1,0 +1,36 @@
+# Shared signing helpers for ATOMIC packaging scripts. Source, don't exec.
+# Requires: ATOMIC_REPO_GPG_KEY_ID, optionally ATOMIC_REPO_GPG_PASSPHRASE_FILE.
+
+atomic_preset_passphrase() {
+    [[ -n "${ATOMIC_REPO_GPG_PASSPHRASE_FILE:-}" ]] || return 0
+    local keygrip preset candidate
+    keygrip="$(gpg --batch --with-colons --with-keygrip --list-secret-keys "$ATOMIC_REPO_GPG_KEY_ID" | awk -F: '$1 == "grp" {print $10; exit}')"
+    preset=""
+    for candidate in "$(command -v gpg-preset-passphrase || true)" \
+        /usr/bin/gpg-preset-passphrase \
+        /usr/libexec/gpg-preset-passphrase \
+        /usr/lib/gnupg/gpg-preset-passphrase; do
+        if [[ -x "$candidate" ]]; then
+            preset="$candidate"
+            break
+        fi
+    done
+    [[ -n "$preset" ]] || { printf 'gpg-preset-passphrase not found on this system\n' >&2; return 1; }
+    "$preset" --preset --passphrase "$(<"$ATOMIC_REPO_GPG_PASSPHRASE_FILE")" "$keygrip"
+}
+
+atomic_sign_rpms() {
+    [[ -n "${ATOMIC_REPO_GPG_KEY_ID:-}" ]] || { printf 'WARNING: packages are unsigned. Set ATOMIC_REPO_GPG_KEY_ID to sign them.\n' >&2; return 0; }
+    printf 'Signing packages with key %s\n' "$ATOMIC_REPO_GPG_KEY_ID"
+    atomic_preset_passphrase
+    rpmsign --addsign --key-id "$ATOMIC_REPO_GPG_KEY_ID" "$@"
+}
+
+atomic_sign_metadata() {
+    [[ -n "${ATOMIC_REPO_GPG_KEY_ID:-}" ]] || return 0
+    local signing_args=()
+    [[ -n "${ATOMIC_REPO_GPG_PASSPHRASE_FILE:-}" ]] && signing_args=(--pinentry-mode loopback --passphrase-file "$ATOMIC_REPO_GPG_PASSPHRASE_FILE")
+    printf 'Signing repository metadata\n'
+    gpg --batch --yes --detach-sign --armor "${signing_args[@]}" \
+        --output "$1" "$2"
+}

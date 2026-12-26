@@ -20,39 +20,15 @@ rpmbuild -bb \
 mkdir -p -- "$out_dir"
 cp -v "$work"/rpmbuild/RPMS/noarch/atomic-fedora-dependencies-*.noarch.rpm "$out_dir/"
 
-signing_args=()
-if [[ -n "${ATOMIC_REPO_GPG_KEY_ID:-}" ]]; then
-    printf 'Signing packages with key %s\n' "$ATOMIC_REPO_GPG_KEY_ID"
-    if [[ -n "${ATOMIC_REPO_GPG_PASSPHRASE_FILE:-}" ]]; then
-        signing_args=(--pinentry-mode loopback --passphrase-file "$ATOMIC_REPO_GPG_PASSPHRASE_FILE")
-        # Let rpmsign (which drives gpg-agent) reuse the passphrase.
-        keygrip="$(gpg --batch --with-colons --with-keygrip --list-secret-keys "$ATOMIC_REPO_GPG_KEY_ID" | awk -F: '$1 == "grp" {print $10; exit}')"
-        preset_passphrase=""
-        for candidate in "$(command -v gpg-preset-passphrase || true)" \
-            /usr/bin/gpg-preset-passphrase \
-            /usr/libexec/gpg-preset-passphrase \
-            /usr/lib/gnupg/gpg-preset-passphrase; do
-            if [[ -x "$candidate" ]]; then
-                preset_passphrase="$candidate"
-                break
-            fi
-        done
-        [[ -n "$preset_passphrase" ]] || { printf 'gpg-preset-passphrase not found on this system\n' >&2; exit 1; }
-        "$preset_passphrase" --preset --passphrase "$(<"$ATOMIC_REPO_GPG_PASSPHRASE_FILE")" "$keygrip"
-    fi
-    rpmsign --addsign --key-id "$ATOMIC_REPO_GPG_KEY_ID" "$out_dir"/atomic-fedora-dependencies-*.noarch.rpm
-else
-    printf 'WARNING: packages are unsigned. Set ATOMIC_REPO_GPG_KEY_ID to sign them.\n' >&2
-fi
+# shellcheck source=signing.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/signing.sh"
+
+atomic_sign_rpms "$out_dir"/atomic-fedora-dependencies-*.noarch.rpm
 
 printf 'Updating repository metadata in %s\n' "$out_dir"
 createrepo_c "$out_dir"
 
-if [[ -n "${ATOMIC_REPO_GPG_KEY_ID:-}" ]]; then
-    printf 'Signing repository metadata\n'
-    gpg --batch --yes --detach-sign --armor "${signing_args[@]}" \
-        --output "$out_dir/repodata/repomd.xml.asc" "$out_dir/repodata/repomd.xml"
-fi
+atomic_sign_metadata "$out_dir/repodata/repomd.xml.asc" "$out_dir/repodata/repomd.xml"
 
 printf '\nRepository contents:\n'
 ls -lh "$out_dir"

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 022
+
+repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+stage="${1:?Pass the staging tree path produced by scripts/build-suite.sh}"
+stage="$(cd -- "$stage" && pwd)"
+out_dir="${2:-$repo/build/atomic-repo}"
+
+test -d "$stage/release" || { printf 'No release payload under %s\n' "$stage" >&2; exit 1; }
+test -d "$stage/system" || { printf 'No system files under %s\n' "$stage" >&2; exit 1; }
+command -v rpmbuild >/dev/null || { printf 'rpmbuild is required (dnf install rpm-build)\n' >&2; exit 1; }
+command -v createrepo_c >/dev/null || { printf 'createrepo_c is required (dnf install createrepo_c)\n' >&2; exit 1; }
+
+# Version: date plus short source revision when the staged tree records one.
+version="$(date +%Y.%m.%d)"
+if [[ -f "$stage/release/.revision" ]]; then
+    revision="$(tr -d '[:space:]' < "$stage/release/.revision")"
+    version="$version.${revision:0:7}"
+fi
+
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+
+printf 'Building atomic-desktop %s from %s\n' "$version" "$stage"
+mkdir -p -- "$work/rpmbuild"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+rpmbuild -bb \
+    --define "_topdir $work/rpmbuild" \
+    --define "atomic_stage $stage" \
+    --define "atomic_version $version" \
+    "$repo/packaging/atomic-desktop.spec"
+
+mkdir -p -- "$out_dir"
+cp -v "$work"/rpmbuild/RPMS/x86_64/atomic-desktop-*.x86_64.rpm "$out_dir/"
+
+# shellcheck source=signing.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/signing.sh"
+atomic_sign_rpms "$out_dir"/atomic-desktop-*.x86_64.rpm
+
+printf 'Updating repository metadata in %s\n' "$out_dir"
+createrepo_c "$out_dir"
+atomic_sign_metadata "$out_dir/repodata/repomd.xml.asc" "$out_dir/repodata/repomd.xml"
+
+printf '\nRepository contents:\n'
+ls -lh "$out_dir"

@@ -1,0 +1,122 @@
+# ATOMIC Desktop suite as a single signed RPM.
+#
+# The payload is a staged suite tree produced by scripts/build-suite.sh:
+#   <stage>/release/   suite payload (bin/, Applications/, electron/, ...)
+#   <stage>/system/    generated .desktop files and session helpers
+# packaging/build-rpm.sh drives this spec; %{atomic_stage} and
+# %{atomic_version} are defines it supplies.
+#
+# First step scope: the RPM installs alongside the existing Updater
+# installs (system-wide under /usr/lib/atomic-suite) and does not yet
+# replace them. Per-application capability files are installed under
+# /usr/share/atomic/capabilities/ for the Desktop vault gatekeeper
+# (see vault-design.md).
+Name:           atomic-desktop
+Version:        %{atomic_version}
+Release:        1%{?dist}
+Summary:        ATOMIC Desktop and applications
+License:        Proprietary
+URL:            https://github.com/Lamothe/atomic
+BuildArch:      x86_64
+Requires:       atomic-fedora-dependencies
+
+%description
+ATOMIC Desktop environment and application suite, installed system-wide
+from the ATOMIC package repository.
+
+%install
+stage="%{atomic_stage}"
+payload="%{buildroot}/usr/lib/atomic-suite/releases/%{name}-%{version}-%{release}"
+
+mkdir -p "$payload" \
+    "%{buildroot}/usr/lib/atomic-suite" \
+    "%{buildroot}/usr/share/applications" \
+    "%{buildroot}/usr/share/wayland-sessions" \
+    "%{buildroot}/usr/share/atomic/capabilities" \
+    "%{buildroot}/usr/bin"
+
+cp -a "$stage/release/." "$payload/"
+ln -s "releases/%{name}-%{version}-%{release}" "%{buildroot}/usr/lib/atomic-suite/current"
+
+# System helpers staged by build_desktop (not under release/).
+mkdir -p "$payload/system"
+for helper in atomic-askpass atomic-login-pin atomic-web-browser; do
+    if [ -f "$stage/system/$helper" ]; then
+        install -m 755 "$stage/system/$helper" "$payload/system/$helper"
+    fi
+done
+
+# Application launchers: point the generated desktop files at the RPM
+# install root (/usr/lib/... instead of /usr/local/lib/...).
+for desktop in "$stage"/system/applications/*.desktop; do
+    [ -e "$desktop" ] || continue
+    sed 's|/usr/local/lib/atomic-suite/current|/usr/lib/atomic-suite/current|g' \
+        "$desktop" > "%{buildroot}/usr/share/applications/$(basename "$desktop")"
+done
+
+# Wayland session entry, generating a minimal one for staged trees
+# built without the desktop target.
+if [ -f "$stage/system/atomic.desktop" ]; then
+    sed -e 's|/usr/local/lib/atomic-suite/current|/usr/lib/atomic-suite/current|g' \
+        -e 's|/usr/local/bin/atomic-session|/usr/bin/atomic-session|g' \
+        "$stage/system/atomic.desktop" \
+        > "%{buildroot}/usr/share/wayland-sessions/atomic.desktop"
+else
+    cat > "%{buildroot}/usr/share/wayland-sessions/atomic.desktop" <<'SESSION'
+[Desktop Entry]
+Name=ATOMIC
+Comment=ATOMIC Desktop session
+Exec=/usr/bin/atomic-session
+TryExec=/usr/bin/atomic-session
+Type=Application
+SESSION
+fi
+
+# Session wrappers (system RPM session; the per-user Updater session
+# override in install-system.sh does not apply here).
+for launcher in atomic-session atomic-greeter; do
+    cat > "%{buildroot}/usr/bin/$launcher" <<WRAPPER
+#!/usr/bin/env bash
+set -euo pipefail
+export ATOMIC_COMPOSITOR_PATH="/usr/lib/atomic-suite/current/session/Atomic.Compositor"
+exec "/usr/lib/atomic-suite/current/session/$launcher" "\$@"
+WRAPPER
+    chmod 755 "%{buildroot}/usr/bin/$launcher"
+done
+
+# Per-application vault capabilities. Written only for applications
+# actually present in this build; empty means no vault access.
+write_capabilities() {
+    app="$1"
+    [ -f "%{buildroot}/usr/share/applications/$app.desktop" ] || return 0
+    shift
+    printf '%s\n' "$@" > "%{buildroot}/usr/share/atomic/capabilities/$app.capabilities"
+}
+write_capabilities atomic-browser vault.logins.read
+write_capabilities atomic-terminal vault.secrets.rpm-signing-passphrase.read
+for desktop in "%{buildroot}/usr/share/applications"/atomic-*.desktop; do
+    [ -e "$desktop" ] || continue
+    app="$(basename "$desktop" .desktop)"
+    [ -f "%{buildroot}/usr/share/atomic/capabilities/$app.capabilities" ] || \
+        write_capabilities "$app" "# no vault access"
+done
+
+%files
+/usr/lib/atomic-suite/
+/usr/share/applications/
+/usr/share/wayland-sessions/
+/usr/share/atomic/capabilities/
+/usr/bin/atomic-session
+/usr/bin/atomic-greeter
+
+%post
+update-desktop-database /usr/share/applications 2>/dev/null || :
+
+%postun
+update-desktop-database /usr/share/applications 2>/dev/null || :
+
+%changelog
+* Sat Dec 26 2026 Michael Lamothe - %{atomic_version}-1
+- Initial release: ATOMIC suite staged by build-suite.sh, installed
+  system-wide alongside Updater installs, with per-application vault
+  capability files.

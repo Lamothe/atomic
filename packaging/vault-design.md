@@ -81,7 +81,12 @@ implementation; nothing here is implemented yet.
    format v2 envelopes, v1 files migrate on read, the legacy login
    sync is preserved for Browser, and `vault-sync` exposes entries.
 3. Ship per-application capability files and move suite packaging to
-   the single signed RPM.
+   the single signed RPM. Started 26 December 2026: `atomic-desktop.spec`
+   and `build-rpm.sh` package a staged suite tree (tested end-to-end
+   signing on a Terminal-only stage), capability files ship inside the
+   RPM, and the RPM coexists with Updater installs under
+   `/usr/lib/atomic-suite/`. Remaining: build the full suite in CI and
+   choose a payload host (the suite exceeds GitHub Pages' size limit).
 4. Add the Desktop broker protocol and session registry (hash at
    launch, PID tracking).
 5. Integrate Browser logins, then move local secret use (for example
