@@ -30,13 +30,18 @@ jobs:
         run: |
           umask 077
           mkdir -p ~/.gnupg
+          chmod 700 ~/.gnupg
           printf 'allow-loopback-pinentry\nallow-preset-passphrase\n' > ~/.gnupg/gpg-agent.conf
           gpg-connect-agent reloadagent /bye || true
-          printf '%s' "$ATOMIC_REPO_GPG_SECRET_KEY" > "$RUNNER_TEMP/atomic-signing-secret-key.asc"
-          printf '%s' "$ATOMIC_REPO_GPG_PASSPHRASE" > "$RUNNER_TEMP/atomic-signing-passphrase.txt"
+          printf '%s\n' "$ATOMIC_REPO_GPG_SECRET_KEY" > "$RUNNER_TEMP/atomic-signing-secret-key.asc"
+          printf '%s' "$ATOMIC_REPO_GPG_PASSPHRASE" | tr -d '\r\n' > "$RUNNER_TEMP/atomic-signing-passphrase.txt"
+          echo "secret key file: $(wc -c < "$RUNNER_TEMP/atomic-signing-secret-key.asc") bytes, first line: $(head -1 "$RUNNER_TEMP/atomic-signing-secret-key.asc")"
+          echo "passphrase file: $(wc -c < "$RUNNER_TEMP/atomic-signing-passphrase.txt") bytes"
           gpg --batch --pinentry-mode loopback \
             --passphrase-file "$RUNNER_TEMP/atomic-signing-passphrase.txt" \
             --import "$RUNNER_TEMP/atomic-signing-secret-key.asc"
+          gpg --batch --list-secret-keys
+          gpg --batch --with-colons --list-secret-keys | grep -q ":3193BD3AEF0BFB8C:" || { echo "signing key was not imported"; exit 1; }
 
       - name: Build signed repository
         env:
