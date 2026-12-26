@@ -61,7 +61,7 @@ app.OnActivate += async (_, _) =>
         completed.Expanded = false;
 
         var systemCheck = Find<Button>(window, b => b.TooltipText == "Check for System Updates");
-        var update = Find<Button>(window, b => b.Label == "Update & Reboot…");
+        var update = Find<Button>(window, b => b.Label == "Update & Restart");
         Assert(!Walk(window).OfType<Adw.SplitButton>().Any(), "Update is a single button, not a split drop-up.");
         system.LastUpdate = new(false, [], DateTimeOffset.UtcNow, "Simulated transaction failure: <package> & details");
         await Click(systemCheck);
@@ -75,7 +75,7 @@ app.OnActivate += async (_, _) =>
         await Click(systemCheck);
         Assert(!Find<Adw.ExpanderRow>(window, r => r.Title == "No recorded update").EnableExpansion,
             "A machine with no recorded result has an empty history state.");
-        Assert(update.Visible && system.Restarts == 0, "Updates are ready for Update & Reboot.");
+        Assert(update.Visible && system.Restarts == 0, "Restart-required updates offer Update & Restart.");
 
         // One button: download, then straight to the restart request (fake fails first).
         await Click(update);
@@ -92,7 +92,7 @@ app.OnActivate += async (_, _) =>
         await Click(update);
         for (var tries = 0; system.Restarts == 2 && tries < 30; tries++) await Task.Delay(20);
         Assert(system.Restarts == 3 && !update.Visible, "Successful restart request hides the action.");
-        Console.WriteLine("Passed: Package notes, last update, single-button Update & Reboot.");
+        Console.WriteLine("Passed: Package notes, last update, single-button Update & Restart.");
         exitCode = 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); }
@@ -136,14 +136,26 @@ internal sealed class FakeSystemUpdates : ISystemUpdates
     public int Schedules { get; private set; }
     public bool RestartFails { get; set; } = true;
 
+    public bool RestartRequiredOnCheck { get; set; } = true;
+
     public Task<SystemUpdateState> Check(bool refresh, Action<int>? progress = null)
     {
         Checks.Add(refresh);
         progress?.Invoke(100);
         return Task.FromResult(new SystemUpdateState([
             Example, SystemPackage.Parse("atomic-desktop;1;noarch;atomic-desktop", blocked: true),
-        ]));
+        ], RestartRequired: RestartRequiredOnCheck, InstalledAtomicVersion: "0.9-1.fc45"));
     }
+
+    public Task<SystemUpdateState> InstallLive(string[] packageIds, Action<int>? progress = null)
+    {
+        Downloaded = packageIds;
+        LiveInstalled = true;
+        progress?.Invoke(100);
+        return Task.FromResult(new SystemUpdateState([]));
+    }
+
+    public bool LiveInstalled { get; private set; }
 
     public Task<SystemUpdateNotes?> GetNotes(string packageId)
     {

@@ -14,7 +14,7 @@ internal sealed record SystemPackage(string Id, string Name, string Version, str
 }
 
 internal sealed record SystemUpdateState(SystemPackage[] Packages, bool Prepared = false, bool Scheduled = false,
-    bool OtherOfflineUpdate = false, string? InstalledAtomicVersion = null);
+    bool OtherOfflineUpdate = false, string? InstalledAtomicVersion = null, bool RestartRequired = false);
 
 internal sealed record SystemUpdateNotes(string Description, string Changelog)
 {
@@ -30,6 +30,7 @@ internal interface ISystemUpdates
     Task<SystemUpdateNotes?> GetNotes(string packageId);
     Task<OfflineUpdateResult?> GetLastUpdate();
     Task<SystemUpdateState> Download(string[] packageIds, Action<int>? progress = null);
+    Task<SystemUpdateState> InstallLive(string[] packageIds, Action<int>? progress = null);
     Task<SystemUpdateState> Schedule();
     Task RestartToInstall();
 }
@@ -62,7 +63,21 @@ internal sealed class SystemUpdates : ISystemUpdates
         await RunTransaction(bus, "RefreshCache", "b", static (ref w) => w.WriteBool(true), TimeSpan.FromMinutes(10), progress);
         var packages = await RunTransaction(bus, "GetUpdates", "t", static (ref w) => w.WriteUInt64(FilterNone),
             TimeSpan.FromMinutes(10), progress);
-        return new(Sort(packages), InstalledAtomicVersion: GetInstalledAtomicVersion());
+        var restartRequired = false;
+        foreach (var package in packages.Where(p => !p.Blocked))
+        {
+            try
+            {
+                // PackageKit restart values: 0 none, 1 session, 2 system, 3 application.
+                if (await FetchDetail(bus, package.Id) is { Restart: 2 })
+                    restartRequired = true;
+            }
+            catch (Exception error) when (error is IOException or DBusExceptionBase or TimeoutException)
+            {
+                restartRequired = true;
+            }
+        }
+        return new(Sort(packages), InstalledAtomicVersion: GetInstalledAtomicVersion(), RestartRequired: restartRequired);
     }
 
     private static string? GetInstalledAtomicVersion()
@@ -97,10 +112,28 @@ internal sealed class SystemUpdates : ISystemUpdates
     public async Task<SystemUpdateNotes?> GetNotes(string packageId)
     {
         using var bus = SystemBus();
-        SystemUpdateNotes? notes = null;
+        return (await FetchDetail(bus, packageId))?.Notes;
+    }
+
+    private static async Task<PackageUpdateDetail?> FetchDetail(DBusConnection bus, string packageId)
+    {
+        PackageUpdateDetail? detail = null;
         await RunTransaction(bus, "GetUpdateDetail", "as", (ref w) => w.WriteArray(new[] { packageId }), ReplyTimeout,
-            receiveDetail: detail => { if (detail.Id == packageId) notes = detail.Notes; });
-        return notes;
+            receiveDetail: received => { if (received.Id == packageId) detail = received; });
+        return detail;
+    }
+
+    public async Task<SystemUpdateState> InstallLive(string[] packageIds, Action<int>? progress = null)
+    {
+        using var bus = SystemBus();
+        if (await CheckOffline(bus) is { } offline)
+            return offline;
+        await RunTransaction(bus, "UpdatePackages", "tas", (ref w) =>
+        {
+            w.WriteUInt64(0);
+            w.WriteArray(packageIds);
+        }, TimeSpan.FromHours(2), progress);
+        return await Check(false);
     }
 
     public async Task<OfflineUpdateResult?> GetLastUpdate()
@@ -254,7 +287,7 @@ internal sealed class SystemUpdates : ISystemUpdates
         return await finished.Task.WaitAsync(timeout);
     }
 
-    private sealed record PackageUpdateDetail(string Id, SystemUpdateNotes Notes);
+    private sealed record PackageUpdateDetail(string Id, SystemUpdateNotes Notes, uint Restart);
     private readonly record struct TransactionSignal(string Name, uint Code = 0, string? Text = null,
         PackageUpdateDetail? Detail = null, int Percent = 0);
 
@@ -288,8 +321,8 @@ internal sealed class SystemUpdates : ISystemUpdates
     {
         var id = reader.ReadString();
         for (var i = 0; i < 5; ++i) _ = reader.ReadArrayOfString(); // updates, obsoletes and three URL lists
-        _ = reader.ReadUInt32(); // restart requirement
-        return new(id, new(reader.ReadString(), reader.ReadString()));
+        var restart = reader.ReadUInt32();
+        return new(id, new(reader.ReadString(), reader.ReadString()), restart);
     }
 
     private delegate void WriteBody(ref MessageWriter writer);

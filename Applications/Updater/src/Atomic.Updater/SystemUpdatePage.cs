@@ -22,7 +22,7 @@ internal sealed class SystemUpdatePage
     private int _spinnerFrame;
     private int _progressPercent = -1;
     private readonly Button check = new() { IconName = "view-refresh-symbolic", TooltipText = "Check for System Updates" };
-    private readonly Button updateButton = new() { Label = "Update & Reboot…", Visible = false };
+    private readonly Button updateButton = new() { Label = "Update & Restart", Visible = false };
     private SystemUpdateState? state;
     private bool loaded;
     private uint _activityTimer;
@@ -74,6 +74,8 @@ internal sealed class SystemUpdatePage
     public void UpdateActions()
     {
         check.Sensitive = !Busy && !restartRequested;
+        updateButton.SetLabel(state is { RestartRequired: true } or { Prepared: true } or { Scheduled: true }
+            ? "Update & Restart" : "Update");
         updateButton.Visible = !restartRequested && state is { OtherOfflineUpdate: false } &&
             (state.Prepared || state.Scheduled || state.Packages.Any(p => !p.Blocked));
         updateButton.Sensitive = !Busy && canChange();
@@ -96,11 +98,18 @@ internal sealed class SystemUpdatePage
         if (state is { Prepared: true } or { Scheduled: true }) { RequestRestart(); return; }
         var ids = state?.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
         if (ids is not { Length: > 0 }) return;
-        Run("Downloading updates…", "Couldn’t download updates", progress => backend.Download(ids, progress), changing: true,
-            completed: result =>
-            {
-                if (result.Prepared) RequestRestart();
-            });
+        if (state.RestartRequired)
+        {
+            Run("Downloading updates…", "Couldn’t download updates", progress => backend.Download(ids, progress), changing: true,
+                completed: result =>
+                {
+                    if (result.Prepared) RequestRestart();
+                });
+        }
+        else
+        {
+            Run("Installing updates…", "Couldn’t install updates", progress => backend.InstallLive(ids, progress), changing: true);
+        }
     }
 
     private async void Run(string working, string failed, Func<Action<int>?, Task<SystemUpdateState>> operation, bool changing = false,
@@ -154,10 +163,10 @@ internal sealed class SystemUpdatePage
             { Scheduled: true } => ("Updates are scheduled",
                 "Downloaded updates will install at the next restart."),
             { Prepared: true } => ("Updates ready to install",
-                "Downloaded updates are ready to install on restart."),
+                "Downloaded updates are ready. Choose Update &amp; Restart to install them now."),
             { Packages.Length: 0 } => ("Fedora is up to date", "No RPM package updates are available."),
             _ => ($"{state.Packages.Length} package {(state.Packages.Length == 1 ? "update" : "updates")} available",
-                "Review the packages below, then choose Update &amp; Reboot — save your work first."),
+                "Review the packages below, then choose Update."),
         };
         foreach (var package in state?.Packages ?? [])
         {
