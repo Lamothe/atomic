@@ -26,6 +26,7 @@ internal sealed class UpdaterWindow
         Window.SetDefaultSize(640, 640);
         Window.SetSizeRequest(440, 420);
         system = new SystemUpdatePage(Window, systemUpdates, static () => true);
+        Window.OnMap += (_, _) => system.RefreshSpinner();
         Window.OnCloseRequest += (_, _) => system.Busy;
 
         var header = new HeaderBar();

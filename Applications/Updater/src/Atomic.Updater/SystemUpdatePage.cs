@@ -26,6 +26,9 @@ internal sealed class SystemUpdatePage
     private readonly Gio.SimpleAction updateAction = Gio.SimpleAction.New("update", null);
     private SystemUpdateState? state;
     private bool loaded;
+    private uint _activityTimer;
+    private string _workingText = "";
+    private int _activityDots;
     private bool restartRequested;
 
     public SystemUpdatePage(Adw.ApplicationWindow window, ISystemUpdates backend, Func<bool> canChange)
@@ -135,6 +138,7 @@ internal sealed class SystemUpdatePage
     {
         if (Busy) return;
         SetBusy(true, changing);
+        _workingText = working;
         overview.Title = working;
         overview.Description = "";
         status.Label_ = working;
@@ -286,12 +290,39 @@ internal sealed class SystemUpdatePage
         MarginStart = 14, MarginEnd = 14, MarginTop = 12, MarginBottom = 12,
     };
 
+    internal void RefreshSpinner()
+    {
+        if (Busy) spinner.Start();
+    }
+
     private void SetBusy(bool busy, bool changing = false)
     {
         Busy = busy;
         IsChanging = changing;
         spinner.Visible = busy;
-        if (busy) spinner.Start(); else spinner.Stop();
+        if (busy)
+        {
+            spinner.Start();
+            _activityDots = 0;
+            if (_activityTimer == 0)
+            {
+                _activityTimer = GLib.Functions.TimeoutAdd(0, 600, () =>
+                {
+                    _activityDots = (_activityDots + 1) % 4;
+                    status.Label_ = _workingText.TrimEnd('.', '…') + new string('.', _activityDots);
+                    return true;
+                });
+            }
+        }
+        else
+        {
+            spinner.Stop();
+            if (_activityTimer != 0)
+            {
+                GLib.Source.Remove(_activityTimer);
+                _activityTimer = 0;
+            }
+        }
         UpdateActions();
         BusyChanged?.Invoke();
     }
@@ -300,7 +331,8 @@ internal sealed class SystemUpdatePage
     {
         if (Busy || state is not { Prepared: true } || !canChange()) return;
         SetBusy(true, changing: true);
-        status.Label_ = "Requesting restart…";
+        _workingText = "Requesting restart…";
+        status.Label_ = _workingText;
         try
         {
             await backend.RestartToInstall();
