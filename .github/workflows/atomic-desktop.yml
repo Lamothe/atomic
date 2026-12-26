@@ -114,9 +114,11 @@ jobs:
           rpm_file=$(echo "$RUNNER_TEMP"/atomic-repo/atomic-desktop-*.x86_64.rpm)
           version_release=$(rpm -qp --queryformat '%{VERSION}-%{RELEASE}' "$rpm_file")
           current_tag="atomic-desktop-$version_release-${GITHUB_SHA::7}"
-          gh release list -R Lamothe/atomic --limit 100 --json tagName --jq '.[].tagName' | \
-            grep '^atomic-desktop-' | grep -v "^$current_tag$" | \
-            while read -r old_tag; do
+          old_tags=$(gh release list -R Lamothe/atomic --limit 100 --json tagName --jq '.[].tagName' | \
+            grep '^atomic-desktop-' | grep -v "^$current_tag$" || true)
+          if [ -n "$old_tags" ]; then
+            printf '%s\n' "$old_tags" | while read -r old_tag; do
               echo "deleting superseded release $old_tag"
               gh release delete "$old_tag" -R Lamothe/atomic --yes --cleanup-tag || true
             done
+          fi
