@@ -36,3 +36,55 @@ test('encrypted cloud vault merges changes across devices and preserves a deleti
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('schema v2 vault stores secrets, defaults logins to Browser, and preserves secrets on login sync', () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'atomic-vault-v2-'));
+  const core = path.resolve(__dirname, '../sdk/Atomic.Desktop/bin/Release/net10.0/Atomic.Desktop.dll');
+  const phrase = 'fixture-vault-passphrase-only';
+  const login = { origin: 'https://example.org', username: 'fixture-alice', password: 'fixture-login-password', updated: 10 };
+  const secret = {
+    id: '', kind: 'secret', origin: '', username: 'fixture-signing-passphrase',
+    password: 'fixture-secret-value', updated: 20, allowedApps: ['atomic.terminal']
+  };
+
+  function call(command, body) {
+    const result = spawnSync('dotnet', [core, command], {
+      input: JSON.stringify(body) + '\n',
+      encoding: 'utf8'
+    });
+    assert.equal(result.signal, null, result.stderr);
+    return { status: result.status, ...JSON.parse(result.stdout) };
+  }
+  const syncEntries = entries => call('vault-sync', { directory, passphrase: phrase, entries });
+  const syncLogins = local => call('cloud-vault', { directory, passphrase: phrase, local });
+
+  try {
+    // v1 file first (via the legacy login sync), then read it back as v2 entries.
+    assert.deepEqual(syncLogins([login]).local, [login]);
+    const migrated = syncEntries([]).entries;
+    assert.equal(migrated.length, 1);
+    assert.equal(migrated[0].kind, 'login');
+    assert.deepEqual(migrated[0].allowedApps, ['atomic.browser']);
+
+    const withSecret = syncEntries([secret]).entries;
+    const storedSecret = withSecret.find(entry => entry.kind === 'secret');
+    assert.equal(storedSecret.password, 'fixture-secret-value');
+    assert.deepEqual(storedSecret.allowedApps, ['atomic.terminal']);
+    assert.ok(storedSecret.id.length > 0);
+
+    const encrypted = readFileSync(path.join(directory, 'atomic-vault.encrypted'), 'utf8');
+    assert.ok(!encrypted.includes('fixture-secret-value') && !encrypted.includes('fixture-signing-passphrase'));
+
+    // A login-only sync must preserve the secret entry.
+    const afterLoginSync = syncEntries([]).entries;
+    assert.ok(afterLoginSync.some(entry => entry.kind === 'secret'));
+    assert.deepEqual(syncLogins([]).local, [login]);
+
+    // Secrets fail closed: no application may read an entry with no allowed apps.
+    const rejected = syncEntries([{ ...secret, updated: 30, allowedApps: [] }]);
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.error, /unsupported entries/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

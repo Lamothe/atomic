@@ -3,15 +3,25 @@ using System.Text.Json;
 using System.Reflection;
 using Atomic.Vault;
 
-if (args is ["cloud-vault"])
+if (args is ["cloud-vault" or "vault-sync"])
 {
     try
     {
         var input = await Console.In.ReadLineAsync();
-        var request = JsonSerializer.Deserialize<CloudRequest>(input ?? "null", CloudVault.Json)
-            ?? throw new InvalidOperationException("A vault request is required.");
-        var local = CloudVault.Sync(request);
-        Console.WriteLine(JsonSerializer.Serialize(new { local }, CloudVault.Json));
+        if (args[0] == "vault-sync")
+        {
+            var vaultRequest = JsonSerializer.Deserialize<VaultSyncRequest>(input ?? "null", CloudVault.Json)
+                ?? throw new InvalidOperationException("A vault request is required.");
+            var entries = CloudVault.SyncEntries(vaultRequest);
+            Console.WriteLine(JsonSerializer.Serialize(new { entries }, CloudVault.Json));
+        }
+        else
+        {
+            var request = JsonSerializer.Deserialize<CloudRequest>(input ?? "null", CloudVault.Json)
+                ?? throw new InvalidOperationException("A vault request is required.");
+            var local = CloudVault.Sync(request);
+            Console.WriteLine(JsonSerializer.Serialize(new { local }, CloudVault.Json));
+        }
     }
     catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
     {

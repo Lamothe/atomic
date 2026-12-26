@@ -77,7 +77,9 @@ implementation; nothing here is implemented yet.
 
 1. This design.
 2. Generalise `Atomic.Vault` to typed, capability-tagged entries
-   (schema v2) with migration and tests.
+   (schema v2) with migration and tests. Done 26 December 2026:
+   format v2 envelopes, v1 files migrate on read, the legacy login
+   sync is preserved for Browser, and `vault-sync` exposes entries.
 3. Ship per-application capability files and move suite packaging to
    the single signed RPM.
 4. Add the Desktop broker protocol and session registry (hash at
