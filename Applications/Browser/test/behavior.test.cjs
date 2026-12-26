@@ -9,6 +9,7 @@ const { addressTarget, aiOrigin, launchUrls, siteKey } = require('../src/urls.cj
 const { loadSiteStyles, findSiteStyle, siteStyleEnabled } = require('../src/site-styles.cjs');
 const { Preferences } = require('../src/profile.cjs');
 const { googleEntries } = require('../src/vault.cjs');
+const { clipboardWriteAllowed } = require('../src/permissions.cjs');
 
 test('the address bar searches without Google and preserves explicit web URLs', () => {
   assert.equal(addressTarget('atomic browser'), 'https://duckduckgo.com/?q=atomic+browser');
@@ -18,6 +19,23 @@ test('the address bar searches without Google and preserves explicit web URLs', 
   assert.equal(aiOrigin('https://127.0.0.1'), null);
   assert.equal(aiOrigin('https://alice@example.org'), null);
   assert.equal(aiOrigin('https://example.org/path'), 'https://example.org');
+});
+
+test('clipboard writes are allowed only for the active secure tab, never reads', () => {
+  const active = { ai: false, tabIsActive: true, panelOpen: false };
+  // Chromium asks for clipboard-sanitized-write for navigator.clipboard.writeText().
+  assert.equal(clipboardWriteAllowed('clipboard-sanitized-write', 'https://mail.google.com', active), true);
+  assert.equal(clipboardWriteAllowed('clipboard-write', 'https://mail.google.com', active), true);
+  assert.equal(clipboardWriteAllowed('clipboard-sanitized-write', 'http://localhost:8080/', active), true);
+  assert.equal(clipboardWriteAllowed('clipboard-sanitized-write', 'http://127.0.0.1:8080/', active), true);
+  assert.equal(clipboardWriteAllowed('clipboard-sanitized-write', 'http://[::1]:8080/', active), true);
+  // Reads stay denied, so Chromium still refuses writes without a user gesture.
+  assert.equal(clipboardWriteAllowed('clipboard-read', 'https://mail.google.com', active), false);
+  assert.equal(clipboardWriteAllowed('clipboard-sanitized-write', 'http://example.org/', active), false);
+  assert.equal(clipboardWriteAllowed('clipboard-sanitized-write', 'https://mail.google.com', { ...active, tabIsActive: false }), false);
+  assert.equal(clipboardWriteAllowed('clipboard-sanitized-write', 'https://mail.google.com', { ...active, ai: true }), false);
+  assert.equal(clipboardWriteAllowed('clipboard-sanitized-write', 'https://mail.google.com', { ...active, panelOpen: true }), false);
+  assert.equal(clipboardWriteAllowed('clipboard-sanitized-write', 'not a url', active), false);
 });
 
 test('desktop launch accepts only HTTP and HTTPS links, not flags or other protocols', () => {

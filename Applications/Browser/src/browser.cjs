@@ -6,6 +6,7 @@ const path = require('node:path');
 const { homedir } = require('node:os');
 const { accessSync, constants, existsSync } = require('node:fs');
 const { addressTarget, siteKey, webUrl } = require('./urls.cjs');
+const { clipboardWriteAllowed } = require('./permissions.cjs');
 const { Bookmarks } = require('./bookmarks.cjs');
 const { runPasswordFill } = require('./password-fill.cjs');
 const { findSiteStyle, globalSiteStyles, siteStyleEnabled, siteScripts } = require('./site-styles.cjs');
@@ -89,6 +90,8 @@ class Browser {
       const tab = this.byContents.get(contents?.id);
       if (ai || !tab) return false;
       if (permission === 'fullscreen') return tab === this.active && !this.panel;
+      if (clipboardWriteAllowed(permission, origin,
+        { ai, tabIsActive: tab === this.active, panelOpen: Boolean(this.panel) })) return true;
       return grants.has(JSON.stringify([origin, permission]));
     });
     profile.setPermissionRequestHandler((contents, permission, callback, details) => {
@@ -96,6 +99,8 @@ class Browser {
       const tab = this.byContents.get(contents?.id);
       if (ai || tab !== this.active || !url) return callback(false);
       if (permission === 'fullscreen') return callback(!this.panel);
+      if (clipboardWriteAllowed(permission, url,
+        { ai, tabIsActive: tab === this.active, panelOpen: Boolean(this.panel) })) return callback(true);
       if (!details.isMainFrame || !knownPermissions.has(permission) || url.protocol !== 'https:') return callback(false);
       const key = JSON.stringify([url.origin, permission]);
       if (grants.has(key)) return callback(true);
