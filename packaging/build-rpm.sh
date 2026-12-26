@@ -12,8 +12,9 @@ test -d "$stage/system" || { printf 'No system files under %s\n' "$stage" >&2; e
 command -v rpmbuild >/dev/null || { printf 'rpmbuild is required (dnf install rpm-build)\n' >&2; exit 1; }
 command -v createrepo_c >/dev/null || { printf 'createrepo_c is required (dnf install createrepo_c)\n' >&2; exit 1; }
 
-# Version: date plus short source revision when the staged tree records one.
-version="$(date +%Y.%m.%d)"
+# Version: build timestamp first (so later builds always sort newer under
+# RPM EVR rules, unlike a bare hex SHA suffix), plus short source revision.
+version="$(date +%Y%m%d%H%M)"
 if [[ -n "${ATOMIC_RPM_REVISION:-}" ]]; then
     version="$version.${ATOMIC_RPM_REVISION:0:7}"
 elif [[ -f "$stage/release/.revision" ]]; then
