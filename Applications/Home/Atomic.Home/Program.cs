@@ -74,8 +74,6 @@ internal static class Program
         {
             options.Listen(IPAddress.Loopback, 0);
         });
-        builder.Services.Configure<CastOptions>(builder.Configuration.GetSection("Cast"));
-        builder.Services.AddSingleton<ICastService, CastService>();
         builder.Services.AddHostedService<HomeHostedService>();
         builder.Services.AddSingleton<AutomationStore>();
         builder.Services.AddSingleton<AutomationEngine>();

@@ -24,12 +24,6 @@ export interface LightStatusDto {
   isReachable: boolean;
 }
 
-export interface VoiceDto {
-  id: string;
-  name: string;
-  accent: string;
-  gender: string;
-}
 
 export const getHubStatus = (): Promise<{ data: { isPaired: boolean }; success: boolean }> =>
   apiGet("atomic-home/hub-status");
@@ -94,11 +88,3 @@ export interface OutletStatusDto {
 export const toggleOutlet = (id: string): Promise<{ data: OutletStatusDto; success: boolean }> =>
   apiPost(`atomic-home/outlets/${id}/toggle`);
 
-export const getVoices = (): Promise<{ data: VoiceDto[]; success: boolean }> =>
-  apiGet("atomic-home/voices");
-
-export const announce = (
-  message: string,
-  voice?: string,
-): Promise<{ data: { id: string; message: string }; success: boolean }> =>
-  apiPost("atomic-home/announce", { message, voice });

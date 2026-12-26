@@ -50,23 +50,3 @@ public class ColorRequest
     public int G { get; set; }
     public int B { get; set; }
 }
-
-public class AnnouncementRequest
-{
-    public required string Message { get; set; }
-    public string? Voice { get; set; }
-}
-
-public class VoiceDto
-{
-    public required string Id { get; set; }
-    public required string Name { get; set; }
-    public required string Accent { get; set; }
-    public required string Gender { get; set; }
-}
-
-public class AnnouncementResponse
-{
-    public required string Id { get; set; }
-    public required string Message { get; set; }
-}

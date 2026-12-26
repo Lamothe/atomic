@@ -18,12 +18,3 @@ public class DirigeraTokenResponse
     public string AccessToken { get; set; } = "";
 }
 
-public class CastOptions
-{
-    public const string Cast = nameof(Cast);
-
-    public required string SpeakerName { get; set; }
-    public string SpeakerIp { get; set; } = "";
-    public string AnnouncementUrlBase { get; set; } = "";
-    public string VoiceName { get; set; } = "af_heart";
-}

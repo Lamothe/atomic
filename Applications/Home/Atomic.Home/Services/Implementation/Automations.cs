@@ -5,7 +5,7 @@ using Atomic.Home.Services;
 
 namespace Atomic.Home.Services.Implementation;
 
-public sealed record AutomationAction(string DeviceId, string Kind, int? Brightness, int? Kelvin = null, string? Color = null, string? Message = null);
+public sealed record AutomationAction(string DeviceId, string Kind, int? Brightness, int? Kelvin = null, string? Color = null);
 public sealed record AutomationRule(Guid Id, string Name, bool Enabled, string Trigger, string? Time, int[]? Days, string? Path, string? Interface, string? Member, AutomationAction[] Actions);
 
 public sealed class AutomationStore
@@ -18,7 +18,7 @@ public sealed class AutomationStore
     {
         foreach (var r in rules)
         {
-            if (r.Id == Guid.Empty || string.IsNullOrWhiteSpace(r.Name) || r.Actions is not { Length: > 0 } || r.Actions.Any(a => (a.Kind != "announce" && string.IsNullOrWhiteSpace(a.DeviceId)) || a.Kind is not ("on" or "off" or "dim" or "temperature" or "color" or "toggleOutlet" or "outletOn" or "outletOff" or "announce") || a.Brightness is < 1 or > 100 || (a.Kind == "dim" && a.Brightness is null) || (a.Kind == "off" && a.Brightness is not null) || (a.Kind == "temperature" && a.Kelvin is not (>= 2200 and <= 4000)) || (a.Kind == "color" && (a.Color is null || !Regex.IsMatch(a.Color, "^#[0-9a-fA-F]{6}$"))) || (a.Kind == "announce" && string.IsNullOrWhiteSpace(a.Message)))) throw new ArgumentException("Provide a name and valid actions; brightness must be 1–100.");
+            if (r.Id == Guid.Empty || string.IsNullOrWhiteSpace(r.Name) || r.Actions is not { Length: > 0 } || r.Actions.Any(a => string.IsNullOrWhiteSpace(a.DeviceId) || a.Kind is not ("on" or "off" or "dim" or "temperature" or "color" or "toggleOutlet" or "outletOn" or "outletOff") || a.Brightness is < 1 or > 100 || (a.Kind == "dim" && a.Brightness is null) || (a.Kind == "off" && a.Brightness is not null) || (a.Kind == "temperature" && a.Kelvin is not (>= 2200 and <= 4000)) || (a.Kind == "color" && (a.Color is null || !Regex.IsMatch(a.Color, "^#[0-9a-fA-F]{6}$"))))) throw new ArgumentException("Provide a name and valid actions; brightness must be 1–100.");
             if (r.Trigger == "time") { if (!TimeOnly.TryParseExact(r.Time, "HH:mm", out _) || r.Days is not { Length: > 0 } || r.Days.Any(d => d is < 0 or > 6)) throw new ArgumentException("Choose a time and at least one day."); }
             else if (r.Trigger == "dbus") { if (string.IsNullOrWhiteSpace(r.Path) || !r.Path.StartsWith('/') || string.IsNullOrWhiteSpace(r.Interface) || string.IsNullOrWhiteSpace(r.Member)) throw new ArgumentException("Provide a D-Bus path, interface and member."); }
             else throw new ArgumentException("Unknown trigger.");
@@ -28,7 +28,7 @@ public sealed class AutomationStore
     }
 }
 
-public sealed partial class AutomationEngine(AutomationStore store, IHomeService home, IPowerControl power, ICastService cast, ILogger<AutomationEngine> logger) : BackgroundService
+public sealed partial class AutomationEngine(AutomationStore store, IHomeService home, IPowerControl power, ILogger<AutomationEngine> logger) : BackgroundService
 {
     private readonly SemaphoreSlim execution = new(1, 1);
     private readonly Dictionary<Guid, string> lastRun = new();
@@ -93,7 +93,7 @@ public sealed partial class AutomationEngine(AutomationStore store, IHomeService
                 {
                     try
                     {
-                        switch (action.Kind) { case "on": await home.TurnOnAsync(action.DeviceId, action.Brightness, ct); break; case "off": await home.TurnOffAsync(action.DeviceId, ct); break; case "dim": await home.DimAsync(action.DeviceId, action.Brightness!.Value, ct); break; case "temperature": await home.SetColorTemperatureAsync(action.DeviceId, action.Kelvin!.Value, ct); break; case "color": var color = action.Color!; await home.SetColorAsync(action.DeviceId, Convert.ToInt32(color[1..3], 16), Convert.ToInt32(color[3..5], 16), Convert.ToInt32(color[5..7], 16), ct); break; case "toggleOutlet": await home.ToggleOutletAsync(action.DeviceId, ct); break; case "outletOn": await power.SetPowerAsync(action.DeviceId, true, ct); break; case "outletOff": await power.SetPowerAsync(action.DeviceId, false, ct); break; case "announce": await cast.AnnounceAsync(action.Message!, null, ct); break; }
+                        switch (action.Kind) { case "on": await home.TurnOnAsync(action.DeviceId, action.Brightness, ct); break; case "off": await home.TurnOffAsync(action.DeviceId, ct); break; case "dim": await home.DimAsync(action.DeviceId, action.Brightness!.Value, ct); break; case "temperature": await home.SetColorTemperatureAsync(action.DeviceId, action.Kelvin!.Value, ct); break; case "color": var color = action.Color!; await home.SetColorAsync(action.DeviceId, Convert.ToInt32(color[1..3], 16), Convert.ToInt32(color[3..5], 16), Convert.ToInt32(color[5..7], 16), ct); break; case "toggleOutlet": await home.ToggleOutletAsync(action.DeviceId, ct); break; case "outletOn": await power.SetPowerAsync(action.DeviceId, true, ct); break; case "outletOff": await power.SetPowerAsync(action.DeviceId, false, ct); break; }
                     }
                     catch (Exception e) when (e is not OperationCanceledException) { failures.Add($"{action.DeviceId}: {e.Message}"); }
                 }

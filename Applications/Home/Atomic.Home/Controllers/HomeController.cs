@@ -9,7 +9,6 @@ namespace Atomic.Home.Controllers;
 public class HomeController(
     IHomeService home,
     IDirigeraHub hub,
-    ICastService cast,
     ILogger<HomeController> logger) : ControllerBase
 {
     [HttpGet("hub-status")]
@@ -123,34 +122,6 @@ public class HomeController(
     {
         var status = await home.ToggleOutletAsync(id, ct);
         return Ok(new ApiResponse<OutletStatusDto> { Data = status, Success = true });
-    }
-
-    [HttpGet("voices")]
-    public IActionResult GetVoices()
-    {
-        var voices = cast.GetVoices();
-        return Ok(new ApiResponse<IReadOnlyList<VoiceDto>> { Data = voices, Success = true });
-    }
-
-    [HttpPost("announce")]
-    public async Task<IActionResult> Announce([FromBody] AnnouncementRequest req, CancellationToken ct)
-    {
-        logger.LogInformation("Announcement: {Message} (voice: {Voice})", req.Message, req.Voice ?? "default");
-        var id = await cast.AnnounceAsync(req.Message, req.Voice, ct);
-        return Ok(new ApiResponse<AnnouncementResponse>
-        {
-            Data = new AnnouncementResponse { Id = id, Message = req.Message },
-            Success = true,
-        });
-    }
-
-    [HttpGet("announcement/{id}")]
-    public IActionResult GetAnnouncement(string id)
-    {
-        var data = cast.GetAnnouncement(id);
-        if (data == null) return NotFound();
-
-        return File(data, "audio/wav");
     }
 
 }
