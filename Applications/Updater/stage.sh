@@ -15,7 +15,6 @@ else
     cp -a "$app/ui/." "$dst/ui/"
 fi
 test -x "$dst/ui/Atomic.Updater"
-install -m 644 "$app/"targets.tsv "$dst/"
 install -Dm644 "$app/desktop/atomic-updater.png" "$dst/desktop/atomic-updater.png"
 install -m 755 "$app/stage.sh" "$dst/stage.sh"
 cat > "$tree/release/bin/atomic-updater" <<'LAUNCH'
@@ -33,7 +32,7 @@ cat > "$tree/system/applications/atomic-updater.desktop" <<'ENTRY'
 [Desktop Entry]
 Type=Application
 Name=ATOMIC Updater
-Comment=Update Fedora packages and the ATOMIC suite
+Comment=Update Fedora and ATOMIC packages
 Exec=/usr/local/lib/atomic-suite/current/bin/atomic-updater %u
 TryExec=/usr/local/lib/atomic-suite/current/bin/atomic-updater
 Icon=/usr/local/lib/atomic-suite/current/Applications/Updater/desktop/atomic-updater.png

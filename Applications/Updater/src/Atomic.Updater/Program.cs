@@ -1,26 +1,52 @@
+using System.Text.Json;
 using Atomic.Updater;
 
-if (args.Length == 0)
+// Arguments: [assets-dir] [system|check [--json] [--refresh]]
+// The assets directory is accepted for compatibility with older launchers
+// (the staged bin/atomic-updater passes it first); it is no longer used.
+var rest = args.ToList();
+if (rest.Count > 0 && Directory.Exists(rest[0]))
+    rest.RemoveAt(0);
+
+if (rest.Count > 0 && rest[0] == "check")
 {
-    Console.Error.WriteLine("Pass the Updater assets directory, optionally followed by a command.");
-    return 2;
+    try
+    {
+        var state = await new SystemUpdates().Check(rest.Contains("--refresh"));
+        if (rest.Contains("--json"))
+            Console.WriteLine(JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        else
+        {
+            foreach (var package in state.Packages)
+                Console.WriteLine($"{package.Name} {package.Version} {package.Architecture}{(package.Blocked ? " (blocked)" : "")}");
+            Console.WriteLine(state.Packages.Length == 0
+                ? "Fedora is up to date."
+                : $"{state.Packages.Length} package update(s) available.");
+        }
+        return 0;
+    }
+    catch (Exception error) when (error is IOException or InvalidOperationException or TimeoutException or System.Net.Sockets.SocketException)
+    {
+        Console.Error.WriteLine($"Check failed: {error.Message}");
+        return 1;
+    }
 }
 
-if (args.Length > 1 && args is not [_, "system"])
-    return UpdateWorkflow.CommandLine(Path.GetFullPath(args[0]), args[1..]);
+if (rest.Count > 0 && rest[0] != "system")
+{
+    Console.Error.WriteLine("Usage: atomic-updater [system] | check [--json] [--refresh]");
+    return 2;
+}
 
 Adw.Module.Initialize();
 GLib.Functions.SetApplicationName("ATOMIC Updater");
 const string applicationId = "atomic.updater";
 var app = Adw.Application.New(applicationId, Gio.ApplicationFlags.HandlesCommandLine);
-var workflow = new UpdateWorkflow(Path.GetFullPath(args[0]));
 UpdaterWindow? updater = null;
-app.OnCommandLine += (sender, eventArgs) =>
+app.OnCommandLine += (_, _) =>
 {
-    updater ??= new UpdaterWindow(app, workflow);
-    if (eventArgs.CommandLine.GetArguments(out _).Skip(1).SequenceEqual(["system"]))
-        updater.ShowSystem();
+    updater ??= new UpdaterWindow(app);
     updater.Window.Present();
     return 0;
 };
-return app.RunWithSynchronizationContext([applicationId, .. args.Skip(1)]);
+return app.RunWithSynchronizationContext([applicationId, .. rest]);
