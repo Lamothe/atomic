@@ -1,0 +1,86 @@
+name: Build and publish ATOMIC Desktop RPM
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Applications/**"
+      - "Desktop/**"
+      - "scripts/**"
+      - "packaging/atomic-desktop.spec"
+      - "packaging/build-rpm.sh"
+      - "packaging/signing.sh"
+      - ".github/workflows/atomic-desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    container: fedora:45
+    concurrency:
+      group: atomic-gh-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            dotnet-sdk-10.0 nodejs24 nodejs24-npm git curl unzip cpio \
+            desktop-file-utils rpm-build createrepo_c rpm-sign gnupg2 CuraEngine
+
+      - name: Import signing key
+        env:
+          ATOMIC_REPO_GPG_SECRET_KEY: ${{ secrets.ATOMIC_REPO_GPG_SECRET_KEY }}
+          ATOMIC_REPO_GPG_PASSPHRASE: ${{ secrets.ATOMIC_REPO_GPG_PASSPHRASE }}
+        run: |
+          umask 077
+          mkdir -p ~/.gnupg
+          chmod 700 ~/.gnupg
+          printf 'allow-loopback-pinentry\nallow-preset-passphrase\n' > ~/.gnupg/gpg-agent.conf
+          gpg-connect-agent reloadagent /bye || true
+          printf '%s\n' "$ATOMIC_REPO_GPG_SECRET_KEY" > "$RUNNER_TEMP/atomic-signing-secret-key.asc"
+          printf '%s' "$ATOMIC_REPO_GPG_PASSPHRASE" | tr -d '\r\n' > "$RUNNER_TEMP/atomic-signing-passphrase.txt"
+          gpg --batch --pinentry-mode loopback \
+            --passphrase-file "$RUNNER_TEMP/atomic-signing-passphrase.txt" \
+            --import "$RUNNER_TEMP/atomic-signing-secret-key.asc"
+          gpg --batch --with-colons --list-secret-keys | grep -q ":3193BD3AEF0BFB8C:" || { echo "signing key was not imported"; exit 1; }
+
+      - name: Build suite
+        run: ./scripts/build-suite.sh "$RUNNER_TEMP/atomic-stage"
+
+      - name: Build signed RPM
+        env:
+          ATOMIC_REPO_GPG_KEY_ID: "3193BD3AEF0BFB8C"
+          ATOMIC_REPO_GPG_PASSPHRASE_FILE: ${{ runner.temp }}/atomic-signing-passphrase.txt
+        run: ./packaging/build-rpm.sh "$RUNNER_TEMP/atomic-stage" "$RUNNER_TEMP/atomic-repo"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+
+      - name: Publish to gh-pages
+        env:
+          ATOMIC_REPO_GPG_KEY_ID: "3193BD3AEF0BFB8C"
+          ATOMIC_REPO_GPG_PASSPHRASE_FILE: ${{ runner.temp }}/atomic-signing-passphrase.txt
+        run: |
+          rm -f pages/atomic-desktop-*.x86_64.rpm
+          cp "$RUNNER_TEMP"/atomic-repo/atomic-desktop-*.x86_64.rpm pages/
+          cp packaging/RPM-GPG-KEY-atomic packaging/atomic.repo pages/
+          createrepo_c pages
+          source packaging/signing.sh
+          atomic_sign_metadata pages/repodata/repomd.xml.asc pages/repodata/repomd.xml
+          cd pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No repository changes to publish."
+            exit 0
+          fi
+          git commit -m "Publish ATOMIC Desktop RPM from ${GITHUB_SHA}"
+          git push
