@@ -69,7 +69,7 @@ cp "$rpm_file" "$meta_dir/"
 createrepo_c --location-prefix="$asset_base/" "$meta_dir"
 rm -f "$meta_dir"/*.rpm
 git clone --quiet --branch gh-pages git@github.com:Lamothe/atomic.git "$pages_dir/pages"
-rm -rf "$pages_dir/pages/repodata" "$pages_dir/pages/atomic-desktop/repodata" \
+rm -rf "$pages_dir/pages/atomic-desktop/repodata" \
        "$pages_dir/pages"/atomic-desktop-*.x86_64.rpm
 mkdir -p "$pages_dir/pages/atomic-desktop"
 cp -a "$meta_dir/repodata" "$pages_dir/pages/atomic-desktop/"
