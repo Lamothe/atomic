@@ -30,7 +30,7 @@ jobs:
         run: |
           dnf install -y --setopt=install_weak_deps=False \
             dotnet-sdk-10.0 nodejs24 nodejs24-npm git curl unzip cpio \
-            desktop-file-utils rpm-build createrepo_c rpm-sign gnupg2 CuraEngine
+            desktop-file-utils rpm-build createrepo_c rpm-sign gnupg2 CuraEngine gh
 
       - name: Import signing key
         env:
@@ -63,17 +63,38 @@ jobs:
           ref: gh-pages
           path: pages
 
-      - name: Publish to gh-pages
+      - name: Upload RPM to a GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rpm_file=$(echo "$RUNNER_TEMP"/atomic-repo/atomic-desktop-*.x86_64.rpm)
+          version_release=$(rpm -qp --queryformat '%{VERSION}-%{RELEASE}' "$rpm_file")
+          tag="atomic-desktop-$version_release-${GITHUB_SHA::7}"
+          echo "release tag: $tag"
+          gh release create "$tag" "$rpm_file" \
+            --title "ATOMIC Desktop $version_release" \
+            --notes "ATOMIC Desktop suite RPM built from $GITHUB_SHA. Repository metadata: https://lamothe.github.io/atomic/atomic-desktop/"
+
+      - name: Publish metadata to gh-pages
         env:
           ATOMIC_REPO_GPG_KEY_ID: "3193BD3AEF0BFB8C"
           ATOMIC_REPO_GPG_PASSPHRASE_FILE: ${{ runner.temp }}/atomic-signing-passphrase.txt
         run: |
+          rpm_file=$(echo "$RUNNER_TEMP"/atomic-repo/atomic-desktop-*.x86_64.rpm)
+          version_release=$(rpm -qp --queryformat '%{VERSION}-%{RELEASE}' "$rpm_file")
+          tag="atomic-desktop-$version_release-${GITHUB_SHA::7}"
+          asset_base="https://github.com/Lamothe/atomic/releases/download/$tag"
           rm -f pages/atomic-desktop-*.x86_64.rpm
-          cp "$RUNNER_TEMP"/atomic-repo/atomic-desktop-*.x86_64.rpm pages/
+          mkdir -p pages/atomic-desktop
+          meta="$RUNNER_TEMP/meta"
+          mkdir -p "$meta"
+          cp "$rpm_file" "$meta/"
+          createrepo_c --location-prefix="$asset_base/" "$meta"
+          rm -rf pages/atomic-desktop/repodata
+          cp -a "$meta/repodata" pages/atomic-desktop/
           cp packaging/RPM-GPG-KEY-atomic packaging/atomic.repo pages/
-          createrepo_c pages
           source packaging/signing.sh
-          atomic_sign_metadata pages/repodata/repomd.xml.asc pages/repodata/repomd.xml
+          atomic_sign_metadata pages/atomic-desktop/repodata/repomd.xml.asc pages/atomic-desktop/repodata/repomd.xml
           cd pages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -82,5 +103,19 @@ jobs:
             echo "No repository changes to publish."
             exit 0
           fi
-          git commit -m "Publish ATOMIC Desktop RPM from ${GITHUB_SHA}"
+          git commit -m "Publish ATOMIC Desktop metadata from ${GITHUB_SHA}"
           git push
+
+      - name: Delete superseded ATOMIC Desktop releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rpm_file=$(echo "$RUNNER_TEMP"/atomic-repo/atomic-desktop-*.x86_64.rpm)
+          version_release=$(rpm -qp --queryformat '%{VERSION}-%{RELEASE}' "$rpm_file")
+          current_tag="atomic-desktop-$version_release-${GITHUB_SHA::7}"
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | \
+            grep '^atomic-desktop-' | grep -v "^$current_tag$" | \
+            while read -r old_tag; do
+              echo "deleting superseded release $old_tag"
+              gh release delete "$old_tag" --yes --cleanup-tag || true
+            done
