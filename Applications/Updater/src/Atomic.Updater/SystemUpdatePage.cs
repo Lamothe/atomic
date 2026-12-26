@@ -18,7 +18,6 @@ internal sealed class SystemUpdatePage
     private int historyRequest;
     private readonly Label status = new() { Xalign = 0, Wrap = true, Hexpand = true, Selectable = true };
     private readonly Label spinner = new() { Label_ = "", Visible = false };
-    private readonly ProgressBar progress = new() { Visible = false, WidthRequest = 160 };
     private static readonly string[] BrailleFrames = ["\u280B", "\u2819", "\u2839", "\u2838", "\u283C", "\u2834", "\u2826", "\u2827"];
     private int _spinnerFrame;
     private int _progressPercent = -1;
@@ -52,7 +51,7 @@ internal sealed class SystemUpdatePage
         footer.MarginStart = footer.MarginEnd = 20;
         updateButton.AddCssClass("suggested-action");
         updateButton.OnClicked += (_, _) => UpdateAndReboot();
-        foreach (var widget in new Widget[] { spinner, status, progress, updateButton }) footer.Append(widget);
+        foreach (var widget in new Widget[] { spinner, status, updateButton }) footer.Append(widget);
         var root = Box.New(Orientation.Vertical, 0);
         foreach (var widget in new Widget[] { scroll, Separator.New(Orientation.Horizontal), footer }) root.Append(widget);
         Page = root;
@@ -111,13 +110,11 @@ internal sealed class SystemUpdatePage
         SetBusy(true, changing);
         _workingText = working;
         _progressPercent = -1;
-        progress.Fraction = 0;
         Action<int> onProgress = percent =>
         {
             _progressPercent = percent;
             GLib.Functions.IdleAdd(0, () =>
             {
-                progress.Fraction = percent / 100.0;
                 status.Label_ = $"{_workingText.TrimEnd('.', '…')} {percent}%";
                 return false;
             });
@@ -289,7 +286,6 @@ internal sealed class SystemUpdatePage
         Busy = busy;
         IsChanging = changing;
         spinner.Visible = busy;
-        progress.Visible = busy;
         if (busy)
         {
             _spinnerFrame = 0;
@@ -303,7 +299,6 @@ internal sealed class SystemUpdatePage
                     spinner.Label_ = BrailleFrames[_spinnerFrame % BrailleFrames.Length];
                     if (_progressPercent < 0)
                     {
-                        progress.Pulse();
                         if (_spinnerFrame % 5 == 0)
                         {
                             _activityDots = (_activityDots + 1) % 4;
