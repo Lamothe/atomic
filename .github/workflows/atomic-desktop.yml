@@ -1,16 +1,9 @@
 name: Build and publish ATOMIC Desktop RPM
 
+# Manual only: the primary publish path is local (packaging/publish-rpm.sh
+# on Mercury, ~4 minutes with warm caches). This workflow is the
+# reproducible fallback, run on demand from the Actions tab.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "Applications/**"
-      - "Desktop/**"
-      - "scripts/**"
-      - "packaging/atomic-desktop.spec"
-      - "packaging/build-rpm.sh"
-      - "packaging/signing.sh"
-      - ".github/workflows/atomic-desktop.yml"
   workflow_dispatch:
 
 permissions:

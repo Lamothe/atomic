@@ -89,7 +89,8 @@ implementation; nothing here is implemented yet.
    container, signs the RPM (210 MB, 696 MB payload) and publishes it
    as a GitHub Release asset (GitHub's 100 MB git file limit rules out
    committing it to gh-pages), with signed metadata on Pages using a
-   createrepo location prefix pointing at the release asset. Remaining:
+   createrepo location prefix pointing at the release asset. Primary publishing is local via `publish-rpm.sh` on Mercury
+   (CI workflow retained as manual fallback). Remaining:
    install and prove the RPM on a machine (log out/in), then flip
    machines from Updater-built installs to the RPM.
 4. Add the Desktop broker protocol and session registry (hash at

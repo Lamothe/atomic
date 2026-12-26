@@ -54,3 +54,12 @@ is 696 MB installed and the resulting RPM is 210 MB, well within
 GitHub Pages' 1 GB site limit (the suite was 1.8 GB installed before
 the Electron sharing, ONNX removal and framework-dependent .NET
 pruning). Publishing can therefore use the same Pages repository.
+
+## Publishing the suite RPM from Mercury (primary path)
+
+```bash
+./packaging/publish-rpm.sh   # build, sign, GitHub Release, Pages metadata
+```
+
+The GitHub Actions workflow (`atomic-desktop.yml`) is a manual-dispatch
+fallback that produces the same outputs.
