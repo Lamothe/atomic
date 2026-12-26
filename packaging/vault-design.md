@@ -85,10 +85,13 @@ implementation; nothing here is implemented yet.
    and `build-rpm.sh` package a staged suite tree (tested end-to-end
    signing on a Terminal-only stage), capability files ship inside the
    RPM, and the RPM coexists with Updater installs under
-   `/usr/lib/atomic-suite/`. A locally built full-suite RPM measures
-   210 MB (696 MB payload), within GitHub Pages limits. Remaining:
-   build the full suite in CI and publish the RPM through the repo
-   workflow.
+   `/usr/lib/atomic-suite/`. CI builds the full suite in a Fedora
+   container, signs the RPM (210 MB, 696 MB payload) and publishes it
+   as a GitHub Release asset (GitHub's 100 MB git file limit rules out
+   committing it to gh-pages), with signed metadata on Pages using a
+   createrepo location prefix pointing at the release asset. Remaining:
+   install and prove the RPM on a machine (log out/in), then flip
+   machines from Updater-built installs to the RPM.
 4. Add the Desktop broker protocol and session registry (hash at
    launch, PID tracking).
 5. Integrate Browser logins, then move local secret use (for example
