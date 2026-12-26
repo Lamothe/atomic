@@ -24,6 +24,25 @@ elif revision="$(git -c safe.directory="$repo" -C "$repo" rev-parse --short HEAD
     version="$version.$revision"
 fi
 
+# Every staged desktop entry must launch by absolute path: the compositor
+# taskbar spawns pinned apps with its own minimal PATH (no ~/.local/bin),
+# so a bare command name fails silently at click time (atomic-browser did).
+for desktop in "$stage"/system/applications/*.desktop; do
+    [[ -e "$desktop" ]] || continue
+    exec_line="$(grep -m1 '^Exec=' "$desktop" | cut -d= -f2-)"
+    token="${exec_line%% *}"
+    case "$token" in
+        /*) ;;
+        *) printf 'Desktop file %s has a non-absolute Exec: %s\n' "$desktop" "$exec_line" >&2; exit 1 ;;
+    esac
+    for root in /usr/local/lib/atomic-suite/current /usr/lib/atomic-suite/current; do
+        if [[ "$token" == "$root"/* ]]; then
+            rel="${token#"$root"/}"
+            [[ -x "$stage/release/$rel" ]] || { printf 'Desktop file %s Exec target missing from payload: %s\n' "$desktop" "$token" >&2; exit 1; }
+        fi
+    done
+done
+
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 
