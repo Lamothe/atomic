@@ -14,7 +14,8 @@ export XDG_SESSION_DESKTOP=atomic
 export XDG_SESSION_TYPE=wayland
 
 user_build="$HOME/Projects/atomic/Desktop/build/atomic/Atomic.Compositor"
-sibling="$(dirname -- "$0")/Atomic.Compositor"
+script_path="${BASH_SOURCE[0]:-$0}"
+sibling="$(dirname -- "$script_path")/Atomic.Compositor"
 if [ -n "${ATOMIC_COMPOSITOR_PATH:-}" ]; then
     binary="$ATOMIC_COMPOSITOR_PATH"
 elif [ -x "$sibling" ]; then
@@ -28,6 +29,7 @@ elif [ -x "$user_build" ] && [ -f "$(dirname "$user_build")/libcoreclr.so" ]; th
 else
     binary="/usr/local/lib/atomic/Atomic.Compositor"
 fi
+printf '%s session: script=%s sibling=%s env=%s using=%s\n' "$(date -Is)" "$script_path" "$sibling" "${ATOMIC_COMPOSITOR_PATH:-}" "$binary" >> /tmp/atomic-session-debug.log 2>/dev/null || true
 
 # User services use Atomic's portal backends. Keep the GNOME compatibility
 # token in the compositor's environment for the toolkits it launches.
