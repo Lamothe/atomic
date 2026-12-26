@@ -63,3 +63,8 @@ pruning). Publishing can therefore use the same Pages repository.
 
 The GitHub Actions workflow (`atomic-desktop.yml`) is a manual-dispatch
 fallback that produces the same outputs.
+
+Both publishing paths include an `updateinfo` advisory in the signed ATOMIC
+Desktop repository metadata. ATOMIC Updater and DNF use it to show recent
+changes for the offered RPM. The advisory is generated from the source
+revision embedded in that RPM’s version, not from the checkout’s current tip.

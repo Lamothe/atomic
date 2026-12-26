@@ -10,8 +10,12 @@ internal sealed class SystemUpdatePage
     private readonly Adw.ApplicationWindow window;
     private readonly Func<bool> canChange;
     private readonly StatusPage overview = new() { IconName = "software-update-available-symbolic" };
-    private readonly PreferencesGroup packages = new() { Title = "Fedora packages", Visible = false };
-    private readonly List<ActionRow> rows = [];
+    private readonly PreferencesGroup packages = new() { Title = "Package updates", Visible = false };
+    private readonly ExpanderRow lastUpdate = new() { UseMarkup = false, EnableExpansion = false };
+    private readonly List<Widget> lastUpdateDetails = [];
+    private readonly List<ExpanderRow> rows = [];
+    private readonly Dictionary<string, Task<string>> notes = new(StringComparer.Ordinal);
+    private int historyRequest;
     private readonly Label status = new() { Xalign = 0, Wrap = true, Hexpand = true, Selectable = true };
     private readonly Gtk.Spinner spinner = new() { Visible = false };
     private readonly Button check = new() { IconName = "view-refresh-symbolic", TooltipText = "Check for System Updates" };
@@ -32,6 +36,9 @@ internal sealed class SystemUpdatePage
         content.MarginTop = content.MarginBottom = 20;
         content.MarginStart = content.MarginEnd = 26;
         content.Append(overview);
+        var history = new PreferencesGroup { Title = "Last update" };
+        history.Add(lastUpdate);
+        content.Append(history);
         content.Append(packages);
         var scroll = new ScrolledWindow { HscrollbarPolicy = PolicyType.Never, Vexpand = true,
             Child = new Clamp { MaximumSize = 640, TighteningThreshold = 520, Child = content } };
@@ -89,7 +96,9 @@ internal sealed class SystemUpdatePage
         if (Busy || restartRequested) return;
         loaded = true;
         state = null;
+        notes.Clear();
         Render();
+        LoadLastUpdate();
         Run("Checking for Fedora updates…", "Couldn’t check for updates", () => backend.Check(refresh));
     }
 
@@ -169,12 +178,114 @@ internal sealed class SystemUpdatePage
         };
         foreach (var package in state?.Packages ?? [])
         {
-            var subtitle = $"{package.Version} · {package.Architecture}" + (package.Blocked ? " · Blocked" : "");
-            var row = new ActionRow { Title = package.Name, Subtitle = subtitle, UseMarkup = false };
+            var isAtomic = package.Name == "atomic-desktop";
+            var row = new ExpanderRow
+            {
+                Title = package.Name, Subtitle = PackageSubtitle(package), UseMarkup = false,
+            };
+            var label = DetailLabel("Loading update notes…");
+            var details = Box.New(Orientation.Vertical, 0);
+            row.AddRow(details);
+            if (isAtomic)
+            {
+                var heading = DetailLabel("What’s new");
+                heading.AddCssClass("heading");
+                heading.MarginBottom = 0;
+                details.Append(heading);
+                label.MarginTop = 6;
+            }
+            details.Append(label);
+            row.OnNotify += async (_, args) =>
+            {
+                if (args.Pspec.GetName() != "expanded" || !row.Expanded) return;
+                if (!notes.TryGetValue(package.Id, out var task))
+                    notes[package.Id] = task = LoadNotes(package.Id);
+                label.Label_ = await task;
+            };
             packages.Add(row);
             rows.Add(row);
         }
     }
+
+    private async Task<string> LoadNotes(string packageId)
+    {
+        try
+        {
+            var detail = await backend.GetNotes(packageId);
+            return detail?.Text is { Length: > 0 } text ? text : "No update notes were provided for this package.";
+        }
+        catch (Exception error) when (IsUpdateError(error))
+        {
+            return $"Couldn’t load update notes. {error.Message}";
+        }
+    }
+
+    private async void LoadLastUpdate()
+    {
+        var request = ++historyRequest;
+        lastUpdate.Title = "Checking the last offline update…";
+        lastUpdate.Subtitle = "";
+        lastUpdate.Expanded = lastUpdate.EnableExpansion = false;
+        foreach (var child in lastUpdateDetails) lastUpdate.Remove(child);
+        lastUpdateDetails.Clear();
+        try
+        {
+            var result = await backend.GetLastUpdate();
+            if (request != historyRequest) return;
+            if (result is null)
+            {
+                lastUpdate.Title = "No recorded offline update";
+                return;
+            }
+            lastUpdate.Title = result.Succeeded ? "Offline update installed" : "Offline update failed";
+            var summary = result.Succeeded ? result.Packages.Length switch
+            {
+                0 => "No installed packages were reported",
+                1 => "1 package installed",
+                var count => $"{count} packages installed",
+            } : "See failure details";
+            lastUpdate.Subtitle = result.CompletedAt is { } completed
+                ? $"{completed.ToLocalTime():d MMM yyyy, HH:mm} · {summary}" : summary;
+            if (result.Succeeded)
+            {
+                foreach (var package in result.Packages)
+                    AddLastUpdateDetail(new ActionRow
+                    {
+                        Title = package.Name, Subtitle = PackageSubtitle(package), UseMarkup = false,
+                    });
+                lastUpdate.EnableExpansion = result.Packages.Length > 0;
+            }
+            else
+            {
+                AddLastUpdateDetail(DetailLabel(string.IsNullOrWhiteSpace(result.Error)
+                    ? "PackageKit did not provide a reason." : result.Error));
+                lastUpdate.EnableExpansion = true;
+            }
+        }
+        catch (Exception error) when (IsUpdateError(error))
+        {
+            if (request != historyRequest) return;
+            lastUpdate.Title = "Couldn’t read the last offline update";
+            AddLastUpdateDetail(DetailLabel(error.Message));
+            lastUpdate.EnableExpansion = true;
+        }
+    }
+
+    private void AddLastUpdateDetail(Widget widget)
+    {
+        widget = widget is ListBoxRow ? widget : new ListBoxRow { Child = widget, Activatable = false, Selectable = false };
+        lastUpdate.AddRow(widget);
+        lastUpdateDetails.Add(widget);
+    }
+
+    private static string PackageSubtitle(SystemPackage package) =>
+        $"{package.Version} · {package.Architecture}" + (package.Blocked ? " · Blocked" : "");
+
+    private static Label DetailLabel(string text) => new()
+    {
+        Label_ = text, Xalign = 0, Wrap = true, WrapMode = Pango.WrapMode.WordChar, Selectable = true,
+        MarginStart = 14, MarginEnd = 14, MarginTop = 12, MarginBottom = 12,
+    };
 
     private void SetBusy(bool busy, bool changing = false)
     {

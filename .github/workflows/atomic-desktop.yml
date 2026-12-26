@@ -18,6 +18,8 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Build the published advisory from source history.
 
       - name: Install build tools
         run: |
@@ -84,6 +86,7 @@ jobs:
           mkdir -p "$meta"
           cp "$rpm_file" "$meta/"
           createrepo_c --location-prefix="$asset_base/" "$meta"
+          packaging/add-desktop-updateinfo.sh "$rpm_file" "$meta/repodata"
           rm -rf pages/atomic-desktop/repodata
           cp -a "$meta/repodata" pages/atomic-desktop/
           cp packaging/RPM-GPG-KEY-atomic packaging/atomic.repo pages/

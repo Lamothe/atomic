@@ -67,6 +67,7 @@ gh release create "$tag" "$rpm_file" -R Lamothe/atomic \
 printf 'Publishing signed metadata to gh-pages\n'
 cp "$rpm_file" "$meta_dir/"
 createrepo_c --location-prefix="$asset_base/" "$meta_dir"
+"$repo/packaging/add-desktop-updateinfo.sh" "$rpm_file" "$meta_dir/repodata"
 rm -f "$meta_dir"/*.rpm
 git clone --quiet --branch gh-pages git@github.com:Lamothe/atomic.git "$pages_dir/pages"
 rm -rf "$pages_dir/pages/atomic-desktop/repodata" \

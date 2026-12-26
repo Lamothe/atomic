@@ -16,9 +16,19 @@ internal sealed record SystemPackage(string Id, string Name, string Version, str
 internal sealed record SystemUpdateState(SystemPackage[] Packages, bool Prepared = false, bool Scheduled = false,
     bool OtherOfflineUpdate = false);
 
+internal sealed record SystemUpdateNotes(string Description, string Changelog)
+{
+    public string Text => string.Join("\n\n", new[] { Description.Trim(), Changelog.Trim() }
+        .Where(text => text.Length > 0).Distinct(StringComparer.Ordinal));
+}
+
+internal sealed record OfflineUpdateResult(bool Succeeded, SystemPackage[] Packages, DateTimeOffset? CompletedAt, string Error);
+
 internal interface ISystemUpdates
 {
     Task<SystemUpdateState> Check(bool refresh);
+    Task<SystemUpdateNotes?> GetNotes(string packageId);
+    Task<OfflineUpdateResult?> GetLastUpdate();
     Task<SystemUpdateState> Download(string[] packageIds);
     Task<SystemUpdateState> Schedule();
     Task RestartToInstall();
@@ -53,6 +63,44 @@ internal sealed class SystemUpdates : ISystemUpdates
         var packages = await RunTransaction(bus, "GetUpdates", "t", static (ref w) => w.WriteUInt64(FilterNone),
             TimeSpan.FromMinutes(10));
         return new(Sort(packages));
+    }
+
+    public async Task<SystemUpdateNotes?> GetNotes(string packageId)
+    {
+        using var bus = SystemBus();
+        SystemUpdateNotes? notes = null;
+        await RunTransaction(bus, "GetUpdateDetail", "as", (ref w) => w.WriteArray(new[] { packageId }), ReplyTimeout,
+            detail => { if (detail.Id == packageId) notes = detail.Notes; });
+        return notes;
+    }
+
+    public async Task<OfflineUpdateResult?> GetLastUpdate()
+    {
+        using var bus = SystemBus();
+        try
+        {
+            return await bus.CallMethodAsync(Message(bus, PackageKit, Manager, Offline, "GetResults"),
+                static (m, _) => ReadOfflineResult(m.GetBodyReader())).WaitAsync(ReplyTimeout);
+        }
+        catch (DBusErrorReplyException error) when (error.ErrorName is PackageKit + ".InvalidState"
+            or "org.gtk.GDBus.UnmappedGError.Quark._pk_2dengine_2derror_2dquark.Code1")
+        {
+            // PackageKit has no readable saved result (for example on a fresh install).
+            return null;
+        }
+    }
+
+    private static OfflineUpdateResult ReadOfflineResult(Reader reader)
+    {
+        var success = reader.ReadBool();
+        var ids = reader.ReadArrayOfString();
+        _ = reader.ReadUInt32(); // PackageKit transaction role
+        var seconds = reader.ReadUInt64();
+        _ = reader.ReadUInt32(); // PackageKit error code
+        var error = reader.ReadString();
+        DateTimeOffset? completedAt = seconds is > 0 and <= 253402300799UL
+            ? DateTimeOffset.FromUnixTimeSeconds((long)seconds) : null;
+        return new(success, success ? Sort(ids.Select(id => SystemPackage.Parse(id))) : [], completedAt, error);
     }
 
     public async Task<SystemUpdateState> Download(string[] packageIds)
@@ -131,14 +179,14 @@ internal sealed class SystemUpdates : ISystemUpdates
         .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Architecture, StringComparer.Ordinal).ToArray();
 
     private static async Task<SystemPackage[]> RunTransaction(DBusConnection bus, string method, string signature,
-        WriteBody writeBody, TimeSpan timeout)
+        WriteBody writeBody, TimeSpan timeout, Action<PackageUpdateDetail>? receiveDetail = null)
     {
         var path = await bus.CallMethodAsync(Message(bus, PackageKit, Manager, PackageKit, "CreateTransaction"),
             static (m, _) => m.GetBodyReader().ReadObjectPathAsString()).WaitAsync(ReplyTimeout);
         var packages = new List<SystemPackage>();
         var finished = new TaskCompletionSource<SystemPackage[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         string? details = null;
-        void Receive(Notification<(string Name, uint Code, string? Text)> notification)
+        void Receive(Notification<TransactionSignal> notification)
         {
             if (notification.IsCompletion)
                 finished.TrySetException(notification.Exception);
@@ -150,6 +198,9 @@ internal sealed class SystemUpdates : ISystemUpdates
                     case "Package" when method == "GetUpdates":
                         try { packages.Add(SystemPackage.Parse(signal.Text!, signal.Code == InfoBlocked)); }
                         catch (IOException invalidPackage) { finished.TrySetException(invalidPackage); }
+                        break;
+                    case "UpdateDetail" when receiveDetail is not null && signal.Detail is not null:
+                        receiveDetail(signal.Detail);
                         break;
                     case "ErrorCode": details = signal.Text; break;
                     case "Finished" when signal.Code == ExitSuccess: finished.TrySetResult(packages.ToArray()); break;
@@ -164,24 +215,38 @@ internal sealed class SystemUpdates : ISystemUpdates
         using var watch = await bus.AddMatchAsync(new MatchRule
         {
             Type = MessageType.Signal, Sender = PackageKit, Interface = Transaction, Path = path,
-        }, static (m, _) => ReadSignal(m), (Action<Notification<(string Name, uint Code, string? Text)>>)Receive,
+        }, static (m, _) => ReadSignal(m), (Action<Notification<TransactionSignal>>)Receive,
             false, ObserverFlags.EmitOnConnectionClosed | ObserverFlags.EmitOnOwnerChanged | ObserverFlags.EmitOnReaderFailed, null);
         await Call(bus, PackageKit, path, Transaction, "SetHints", "as", static (ref w) => w.WriteArray(new[] { "interactive=true" }));
         await Call(bus, PackageKit, path, Transaction, method, signature, writeBody, interactive: true);
         return await finished.Task.WaitAsync(timeout);
     }
 
-    private static (string Name, uint Code, string? Text) ReadSignal(Message message)
+    private sealed record PackageUpdateDetail(string Id, SystemUpdateNotes Notes);
+    private readonly record struct TransactionSignal(string Name, uint Code = 0, string? Text = null,
+        PackageUpdateDetail? Detail = null);
+
+    private static TransactionSignal ReadSignal(Message message)
     {
         var reader = message.GetBodyReader();
         return message.MemberAsString switch
         {
-            "Package" => ("Package", reader.ReadUInt32(), reader.ReadString()),
-            "ErrorCode" => ("ErrorCode", reader.ReadUInt32(), reader.ReadString()),
-            "Finished" => ("Finished", reader.ReadUInt32(), null),
-            "Destroy" => ("Destroy", 0, null),
-            _ => ("", 0, null),
+            "Package" => new("Package", reader.ReadUInt32(), reader.ReadString()),
+            "ErrorCode" => new("ErrorCode", reader.ReadUInt32(), reader.ReadString()),
+            "Finished" => new("Finished", reader.ReadUInt32()),
+            "Destroy" => new("Destroy"),
+            // We don't opt into plural signals, so PackageKit sends one UpdateDetail per package.
+            "UpdateDetail" => new("UpdateDetail", Detail: ReadUpdateDetail(ref reader)),
+            _ => new(""),
         };
+    }
+
+    private static PackageUpdateDetail ReadUpdateDetail(ref Reader reader)
+    {
+        var id = reader.ReadString();
+        for (var i = 0; i < 5; ++i) _ = reader.ReadArrayOfString(); // updates, obsoletes and three URL lists
+        _ = reader.ReadUInt32(); // restart requirement
+        return new(id, new(reader.ReadString(), reader.ReadString()));
     }
 
     private delegate void WriteBody(ref MessageWriter writer);

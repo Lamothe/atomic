@@ -36,7 +36,9 @@ rpmbuild -bb \
     "$repo/packaging/atomic-desktop.spec"
 
 mkdir -p -- "$out_dir"
-cp -v "$work"/rpmbuild/RPMS/x86_64/atomic-desktop-*.x86_64.rpm "$out_dir/"
+built_rpm=("$work"/rpmbuild/RPMS/x86_64/atomic-desktop-*.x86_64.rpm)
+cp -v "${built_rpm[0]}" "$out_dir/"
+rpm_file="$out_dir/${built_rpm[0]##*/}"
 
 # shellcheck source=signing.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/signing.sh"
@@ -44,6 +46,7 @@ atomic_sign_rpms "$out_dir"/atomic-desktop-*.x86_64.rpm
 
 printf 'Updating repository metadata in %s\n' "$out_dir"
 createrepo_c "$out_dir"
+"$repo/packaging/add-desktop-updateinfo.sh" "$rpm_file" "$out_dir/repodata"
 atomic_sign_metadata "$out_dir/repodata/repomd.xml.asc" "$out_dir/repodata/repomd.xml"
 
 printf '\nRepository contents:\n'
