@@ -7,25 +7,23 @@ using HeaderBar = Adw.HeaderBar;
 namespace Atomic.Updater;
 
 /// <summary>
-/// ATOMIC Updater is now a system updater only: it reviews and installs
-/// Fedora/RPM updates (including the ATOMIC repositories) through
-/// PackageKit. Building and installing the ATOMIC suite itself moved to
-/// the signed atomic-desktop RPM (see packaging/vault-design.md).
+/// Reviews and installs Fedora/RPM updates through PackageKit and
+/// refreshes reloadable ATOMIC Desktop modules in the running session.
 /// </summary>
 internal sealed class UpdaterWindow
 {
     private readonly SystemUpdatePage system;
 
     public UpdaterWindow(Application app)
-        : this(app, new SystemUpdates()) { }
+        : this(app, new SystemUpdates(), new DesktopModules()) { }
 
-    internal UpdaterWindow(Application app, ISystemUpdates systemUpdates)
+    internal UpdaterWindow(Application app, ISystemUpdates systemUpdates, IDesktopModules desktopModules)
     {
         Window = ApplicationWindow.New(app);
         Window.Title = "ATOMIC Updater";
         Window.SetDefaultSize(640, 640);
         Window.SetSizeRequest(440, 420);
-        system = new SystemUpdatePage(Window, systemUpdates, static () => true);
+        system = new SystemUpdatePage(Window, systemUpdates, desktopModules, static () => true);
         Window.OnMap += (_, _) => system.RefreshSpinner();
         Window.OnCloseRequest += (_, _) => system.Busy;
 

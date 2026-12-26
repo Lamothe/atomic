@@ -132,10 +132,12 @@ messages are in `/tmp/atomic.log`.
 
 ### Reload desktop modules in an installed session
 
-In **ATOMIC Updater**, expand **Desktop Modules** in the **ATOMIC** tab.
-Choose **Reload** beside a module or **Reload All Available** when several are ready.
-Open applications and keyboard focus stay in place. The clock’s right-click
-menu also offers **Reload Taskbar**.
+In **ATOMIC Updater**, choose **Reload modules** when newer desktop modules
+are ready and no RPM update is actionable. After a live RPM update, Updater
+tries to reload any newer modules the current session can load. These reloads
+leave open applications and keyboard focus in place. When a full ATOMIC RPM
+replaces the release the session is running, sign out and back in to use it.
+The clock’s right-click menu also offers **Reload Taskbar**.
 
 From the repository root, run `dotnet run --project tools/Atomic.Driver -- modules`
 to compare the active and installed build IDs on the current desktop. Run
@@ -144,14 +146,14 @@ taskbar. Use `reload dashboard` for all dashboard widgets, or use a widget ID
 such as `reload dashboard-weather` to reload just that widget.
 
 Use `scripts/deploy.sh --window-chrome` to publish title-bar drawing, button
-placement, hit targets, and the tile icon. Choose **Window Chrome → Reload** in
-**Desktop Modules** in ATOMIC Updater, or run `dotnet run --project tools/Atomic.Driver -- reload window-chrome`.
+placement, hit targets, and the tile icon. Choose **Reload modules** in
+ATOMIC Updater, or run `dotnet run --project tools/Atomic.Driver -- reload window-chrome`.
 The current windows keep their geometry and focus. Wayland decoration
 negotiation and changes to the tiling layout still require a compositor update.
 
 Use `scripts/deploy.sh --taskbar` for taskbar changes and
-`scripts/deploy.sh --dashboard` for dashboard widget changes. Select the changed
-module and reload it after publishing. Changes to shared compositor code use a
+`scripts/deploy.sh --dashboard` for dashboard widget changes. Reload the changed
+modules after publishing. Changes to shared compositor code use a
 full publish and a new login.
 
 ### What you get

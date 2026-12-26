@@ -7,10 +7,14 @@ firmware or Fedora release upgrades.
 - Expand an available package to read its update notes, where provided by the
   repository. The `atomic-desktop` package's **What’s new** section shows
   recent source changes published with the offered build.
-- **Update** downloads the packages and schedules their installation for the
-  next restart. To restart immediately after downloading, choose
-  **Update & Restart…** from the drop-up. Save your work first; there is no
-  further confirmation. Fedora installs the updates before sign-in.
+- **Update** installs packages that do not require a system restart. When it
+  finishes, Updater reloads any newer desktop modules available to the running
+  ATOMIC session. If the session is still running a superseded ATOMIC release,
+  Updater asks you to sign out and back in instead.
+- **Reload modules** appears when reloadable desktop modules are pending and
+  no actionable RPM updates remain. It does not install packages or sign you out.
+- **Update & Restart** downloads restart-required packages, then requests a
+  restart to install them offline. Save your work before choosing this action.
 - **Last update** shows the latest offline installation result recorded by
   PackageKit. Expand it for the versions PackageKit reports installing, or for
   the error it reported. This is not a history of updates installed directly

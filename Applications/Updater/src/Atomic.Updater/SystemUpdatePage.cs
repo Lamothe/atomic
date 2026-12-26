@@ -7,6 +7,7 @@ namespace Atomic.Updater;
 internal sealed class SystemUpdatePage
 {
     private readonly ISystemUpdates backend;
+    private readonly IDesktopModules desktopModules;
     private readonly Adw.ApplicationWindow window;
     private readonly Func<bool> canChange;
     private readonly StatusPage overview = new() { IconName = "software-update-available-symbolic" };
@@ -23,23 +24,29 @@ internal sealed class SystemUpdatePage
     private int _progressPercent = -1;
     private readonly Button check = new() { IconName = "view-refresh-symbolic", TooltipText = "Check for System Updates" };
     private readonly Button updateButton = new() { Label = "Update & Restart", Visible = false };
+    private readonly Button reloadButton = new() { Label = "Reload modules", Visible = false };
+    private readonly Label moduleNotice = new() { Xalign = 0, Wrap = true, Visible = false };
     private SystemUpdateState? state;
+    private DesktopModuleState? moduleState;
+    private int operationId;
     private bool loaded;
     private uint _activityTimer;
     private string _workingText = "";
     private int _activityDots;
     private bool restartRequested;
 
-    public SystemUpdatePage(Adw.ApplicationWindow window, ISystemUpdates backend, Func<bool> canChange)
+    public SystemUpdatePage(Adw.ApplicationWindow window, ISystemUpdates backend, IDesktopModules desktopModules, Func<bool> canChange)
     {
         this.window = window;
         this.backend = backend;
+        this.desktopModules = desktopModules;
         this.canChange = canChange;
         overview.AddCssClass("compact");
         var content = Box.New(Orientation.Vertical, 18);
         content.MarginTop = content.MarginBottom = 20;
         content.MarginStart = content.MarginEnd = 26;
         content.Append(overview);
+        content.Append(moduleNotice);
         var history = new PreferencesGroup { Title = "Last update" };
         history.Add(lastUpdate);
         content.Append(history);
@@ -50,8 +57,10 @@ internal sealed class SystemUpdatePage
         footer.MarginTop = footer.MarginBottom = 14;
         footer.MarginStart = footer.MarginEnd = 20;
         updateButton.AddCssClass("suggested-action");
-        updateButton.OnClicked += (_, _) => UpdateAndReboot();
-        foreach (var widget in new Widget[] { spinner, status, updateButton }) footer.Append(widget);
+        updateButton.OnClicked += (_, _) => UpdatePackages();
+        reloadButton.AddCssClass("suggested-action");
+        reloadButton.OnClicked += (_, _) => ReloadModules();
+        foreach (var widget in new Widget[] { spinner, status, updateButton, reloadButton }) footer.Append(widget);
         var root = Box.New(Orientation.Vertical, 0);
         foreach (var widget in new Widget[] { scroll, Separator.New(Orientation.Horizontal), footer }) root.Append(widget);
         Page = root;
@@ -79,6 +88,8 @@ internal sealed class SystemUpdatePage
         updateButton.Visible = !restartRequested && state is { OtherOfflineUpdate: false } &&
             (state.Prepared || state.Scheduled || state.Packages.Any(p => !p.Blocked));
         updateButton.Sensitive = !Busy && canChange();
+        reloadButton.Visible = !restartRequested && !updateButton.Visible && moduleState?.Pending.Any() == true;
+        reloadButton.Sensitive = !Busy && canChange();
     }
 
     private void Check(bool refresh)
@@ -92,13 +103,14 @@ internal sealed class SystemUpdatePage
         Run("Checking for Fedora updates…", "Couldn’t check for updates", progress => backend.Check(refresh, progress));
     }
 
-    private void UpdateAndReboot()
+    private void UpdatePackages()
     {
         if (Busy || restartRequested || !canChange() || !updateButton.Visible) return;
         if (state is { Prepared: true } or { Scheduled: true }) { RequestRestart(); return; }
-        var ids = state?.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
-        if (ids is not { Length: > 0 }) return;
-        if (state.RestartRequired)
+        if (state is not { } available) return;
+        var ids = available.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
+        if (ids.Length == 0) return;
+        if (available.RestartRequired)
         {
             Run("Downloading updates…", "Couldn’t download updates", progress => backend.Download(ids, progress), changing: true,
                 completed: result =>
@@ -108,44 +120,110 @@ internal sealed class SystemUpdatePage
         }
         else
         {
-            Run("Installing updates…", "Couldn’t install updates", progress => backend.InstallLive(ids, progress), changing: true);
+            Run("Installing updates…", "Couldn’t install updates", progress => backend.InstallLive(ids, progress), changing: true,
+                reloadAfterInstall: true);
         }
     }
 
     private async void Run(string working, string failed, Func<Action<int>?, Task<SystemUpdateState>> operation, bool changing = false,
-        Action<SystemUpdateState>? completed = null)
+        Action<SystemUpdateState>? completed = null, bool reloadAfterInstall = false)
     {
         if (Busy) return;
         SetBusy(true, changing);
         _workingText = working;
         _progressPercent = -1;
+        var request = ++operationId;
         Action<int> onProgress = percent =>
         {
-            _progressPercent = percent;
             GLib.Functions.IdleAdd(0, () =>
             {
-                status.Label_ = $"{_workingText.TrimEnd('.', '…')} {percent}%";
+                if (!Busy || request != operationId) return false;
+                _progressPercent = percent;
+                status.Label_ = $"{working.TrimEnd('.', '…')} {percent}%";
                 return false;
             });
         };
         overview.Title = working;
         overview.Description = "";
         status.Label_ = working;
+        var inspection = reloadAfterInstall ? null : CheckModules();
         var succeeded = false;
+        var feedback = "";
         try
         {
             state = await operation(onProgress);
-            status.Label_ = "";
-            Render();
+            operationId++;
+            if (reloadAfterInstall && state is { Prepared: false, Scheduled: false, OtherOfflineUpdate: false })
+                feedback = await ReloadPendingModules(afterInstall: true);
             succeeded = true;
         }
         catch (Exception error) when (IsUpdateError(error))
         {
-            if (state is null) overview.Title = failed;
-            status.Label_ = $"{failed}. {error.Message}";
+            feedback = $"{failed}. {error.Message}";
         }
-        finally { SetBusy(false); }
+        finally
+        {
+            if (inspection is not null) moduleState = await inspection;
+            Render();
+            if (!succeeded && state is null) overview.Title = failed;
+            SetBusy(false);
+            status.Label_ = feedback;
+        }
         if (succeeded) completed?.Invoke(state!);
+    }
+
+    private async Task<DesktopModuleState?> CheckModules()
+    {
+        try { return await desktopModules.Check(); }
+        catch (Exception error) when (IsUpdateError(error))
+        {
+            // A non-ATOMIC session or an old compositor without the control command
+            // must not prevent Fedora updates from being checked or installed.
+            return null;
+        }
+    }
+
+    private async void ReloadModules()
+    {
+        if (Busy || restartRequested || !canChange() || !reloadButton.Visible) return;
+        SetBusy(true, changing: true);
+        try { status.Label_ = await ReloadPendingModules(afterInstall: false); }
+        finally
+        {
+            Render();
+            SetBusy(false);
+        }
+    }
+
+    private async Task<string> ReloadPendingModules(bool afterInstall)
+    {
+        _workingText = "Reloading desktop modules…";
+        _progressPercent = -1;
+        status.Label_ = _workingText;
+        moduleState = await CheckModules();
+        var pending = moduleState?.Pending.ToArray() ?? [];
+        var reloaded = 0;
+        var failures = new List<string>();
+        foreach (var module in pending)
+        {
+            try
+            {
+                await desktopModules.Reload(module.Id);
+                reloaded++;
+            }
+            catch (Exception error) when (IsUpdateError(error))
+            {
+                failures.Add($"{module.Name}: {error.Message}");
+            }
+        }
+        if (pending.Length > 0) moduleState = await CheckModules();
+        var result = reloaded switch
+        {
+            0 => afterInstall ? "Updates installed." : "No desktop modules were reloaded.",
+            1 => "Reloaded 1 desktop module.",
+            _ => $"Reloaded {reloaded} desktop modules.",
+        };
+        return failures.Count == 0 ? result : result + " Couldn’t reload " + string.Join("; ", failures);
     }
 
     private void Render()
@@ -168,6 +246,10 @@ internal sealed class SystemUpdatePage
             _ => ($"{state.Packages.Length} package {(state.Packages.Length == 1 ? "update" : "updates")} available",
                 "Review the packages below, then choose Update."),
         };
+        moduleNotice.Label_ = moduleState?.RequiresSignIn == true
+            ? "Sign out and back in to finish updating ATOMIC Desktop."
+            : moduleState?.Pending.Any() == true ? "New desktop modules are ready to reload without signing out." : "";
+        moduleNotice.Visible = moduleNotice.Label_.Length > 0;
         foreach (var package in state?.Packages ?? [])
         {
             var isAtomic = package.Name == "atomic-desktop";

@@ -21,6 +21,14 @@ if (args.Contains("--check-fedora"))
     return 0;
 }
 
+if (args.Contains("--check-modules"))
+{
+    var state = await new DesktopModules().Check();
+    Console.WriteLine($"ATOMIC reported {state.Modules.Length} modules; pending reload: {state.Pending.Count()}; needs sign-in: {state.RequiresSignIn}.");
+    return 0;
+}
+
+CheckModuleStatus();
 Adw.Module.Initialize();
 var app = Adw.Application.New("atomic.updater.test", Gio.ApplicationFlags.NonUnique);
 int exitCode = 1;
@@ -29,7 +37,7 @@ app.OnActivate += async (_, _) =>
     try
     {
         var system = new FakeSystemUpdates();
-        var updater = new UpdaterWindow(app, system);
+        var updater = new UpdaterWindow(app, system, new FakeDesktopModules());
         var window = updater.Window;
         window.Present();
 
@@ -92,7 +100,9 @@ app.OnActivate += async (_, _) =>
         await Click(update);
         for (var tries = 0; system.Restarts == 2 && tries < 30; tries++) await Task.Delay(20);
         Assert(system.Restarts == 3 && !update.Visible, "Successful restart request hides the action.");
-        Console.WriteLine("Passed: Package notes, last update, single-button Update & Restart.");
+        window.Close();
+        await CheckDesktopReload(app);
+        Console.WriteLine("Passed: Package notes, last update, live and offline updates, and desktop module reloads.");
         exitCode = 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); }
@@ -100,6 +110,88 @@ app.OnActivate += async (_, _) =>
 };
 app.RunWithSynchronizationContext(["Atomic.Updater.Tests"]);
 return exitCode;
+
+static void CheckModuleStatus()
+{
+    var build = new string('a', 64);
+    var oldBuild = new string('b', 64);
+    var root = Directory.CreateTempSubdirectory("atomic-updater-modules-");
+    try
+    {
+        var released = root.CreateSubdirectory("releases/new");
+        released.CreateSubdirectory("session");
+        Directory.CreateSymbolicLink(Path.Combine(root.FullName, "current"), "releases/new");
+        var reply = $"""
+            taskbar  Taskbar & Quick Settings
+              active: {oldBuild}
+              installed: {build}
+              module file: {released.FullName}/session/modules/v7/Atomic.Taskbar.dll
+            window-chrome  Window Chrome
+              active: {build}
+              installed: {build}
+            dashboard-apps  App grid
+              active: built-in
+              installed: {build}
+            dashboard-audio  Audio
+              active: {oldBuild}
+              installed: Could not find a part of the path '/example'.
+            unknown-module  Unknown
+              active: {oldBuild}
+              installed: {build}
+            """;
+        var modules = DesktopModules.Parse(reply);
+        Assert(modules.Length == 4, "Only supported module commands are accepted.");
+        Assert(modules.Where(module => module.Pending).Select(module => module.Id).SequenceEqual(["taskbar", "dashboard-apps"]),
+            "Installed and active builds are compared, including a built-in active build, but missing files aren’t reloadable.");
+        Assert(!DesktopModules.SessionRequiresSignIn(modules, root.FullName), "A session on the installed RPM can reload available files.");
+        var superseded = reply.Replace("/releases/new/", "/releases/old/", StringComparison.Ordinal);
+        Assert(DesktopModules.SessionRequiresSignIn(DesktopModules.Parse(superseded), root.FullName),
+            "A running session in a superseded RPM needs a fresh sign-in, not a reload of old files.");
+    }
+    finally { root.Delete(recursive: true); }
+}
+
+static async Task CheckDesktopReload(Adw.Application app)
+{
+    var system = new FakeSystemUpdates { UpdatesAvailable = false, RestartRequiredOnCheck = false };
+    var modules = new FakeDesktopModules();
+    var window = new UpdaterWindow(app, system, modules).Window;
+    window.Present();
+    var check = Find<Button>(window, b => b.TooltipText == "Check for System Updates");
+    var reload = Find<Button>(window, b => b.Label == "Reload modules");
+    Assert(!reload.Visible, "An up-to-date session does not offer module reload.");
+
+    modules.State = new([FakeDesktopModules.Taskbar, FakeDesktopModules.Audio, FakeDesktopModules.Current]);
+    modules.FailId = "taskbar";
+    await Click(check);
+    Assert(reload.Visible, "A module-only update is actionable without an RPM update.");
+    await Click(reload);
+    Assert(modules.Reloads.SequenceEqual(["taskbar", "dashboard-audio"]) && reload.Visible,
+        "Only newer modules are reloaded. One failure does not prevent other reloads or a retry.");
+    Find<Label>(window, l => l.Label_?.Contains("Taskbar: test failure", StringComparison.Ordinal) == true);
+    modules.FailId = null;
+    await Click(reload);
+    Assert(modules.Reloads.SequenceEqual(["taskbar", "dashboard-audio", "taskbar"]) && !reload.Visible,
+        "The retry reloads only the remaining module and hides the action once up to date.");
+    Assert(system.Downloaded.Length == 0 && system.Restarts == 0, "A standalone reload does not install packages or restart.");
+
+    system.UpdatesAvailable = true;
+    await Click(check);
+    var update = Find<Button>(window, b => b.Label == "Update");
+    Assert(update.Visible && !reload.Visible, "An available live RPM update gets the primary action.");
+    var reloadsBeforeInstall = modules.Reloads.Count;
+    system.OnLiveInstall = () => modules.State = new([FakeDesktopModules.Audio]);
+    await Click(update);
+    Assert(system.LiveInstalled && modules.Reloads.Count == reloadsBeforeInstall + 1 && modules.Reloads[^1] == "dashboard-audio",
+        "Live Update checks module builds again after installing packages and reloads the newly available build.");
+
+    system.UpdatesAvailable = false;
+    modules.State = new([FakeDesktopModules.Taskbar], RequiresSignIn: true);
+    await Click(check);
+    Assert(!reload.Visible, "A superseded desktop session must not be offered a live reload.");
+    Find<Label>(window, l => l.Visible && l.Label_ == "Sign out and back in to finish updating ATOMIC Desktop.");
+    window.Close();
+}
 
 static void Assert(bool condition, string message)
 {
@@ -137,20 +229,23 @@ internal sealed class FakeSystemUpdates : ISystemUpdates
     public bool RestartFails { get; set; } = true;
 
     public bool RestartRequiredOnCheck { get; set; } = true;
+    public bool UpdatesAvailable { get; set; } = true;
+    public Action? OnLiveInstall { get; set; }
 
     public Task<SystemUpdateState> Check(bool refresh, Action<int>? progress = null)
     {
         Checks.Add(refresh);
         progress?.Invoke(100);
-        return Task.FromResult(new SystemUpdateState([
+        return Task.FromResult(new SystemUpdateState(UpdatesAvailable ? [
             Example, SystemPackage.Parse("atomic-desktop;1;noarch;atomic-desktop", blocked: true),
-        ], RestartRequired: RestartRequiredOnCheck, InstalledAtomicVersion: "0.9-1.fc45"));
+        ] : [], RestartRequired: RestartRequiredOnCheck, InstalledAtomicVersion: "0.9-1.fc45"));
     }
 
     public Task<SystemUpdateState> InstallLive(string[] packageIds, Action<int>? progress = null)
     {
         Downloaded = packageIds;
         LiveInstalled = true;
+        OnLiveInstall?.Invoke();
         progress?.Invoke(100);
         return Task.FromResult(new SystemUpdateState([]));
     }
@@ -183,5 +278,30 @@ internal sealed class FakeSystemUpdates : ISystemUpdates
     {
         Restarts++;
         return RestartFails ? Task.FromException(new IOException("Simulated restart failure")) : Task.CompletedTask;
+    }
+}
+
+internal sealed class FakeDesktopModules : IDesktopModules
+{
+    private static readonly string Old = new('a', 64);
+    private static readonly string New = new('b', 64);
+    public static readonly DesktopModule Taskbar = new("taskbar", "Taskbar", Old, New);
+    public static readonly DesktopModule Audio = new("dashboard-audio", "Audio", Old, New);
+    public static readonly DesktopModule Current = new("window-chrome", "Window Chrome", Old, Old);
+    public DesktopModuleState State { get; set; } = new([Current]);
+    public List<string> Reloads { get; } = [];
+    public string? FailId { get; set; }
+
+    public Task<DesktopModuleState> Check() => Task.FromResult(State);
+
+    public Task Reload(string id)
+    {
+        Reloads.Add(id);
+        if (FailId == id) return Task.FromException(new IOException("test failure"));
+        State = State with
+        {
+            Modules = State.Modules.Select(module => module.Id == id ? module with { Active = module.Installed } : module).ToArray(),
+        };
+        return Task.CompletedTask;
     }
 }
