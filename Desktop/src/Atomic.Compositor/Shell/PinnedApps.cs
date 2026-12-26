@@ -161,7 +161,7 @@ internal static class PinnedApps
             var arguments = isChrome ? Table[0].Arguments
                 : Table.FirstOrDefault(candidate => candidate.DesktopIds.Contains(desktopId, StringComparer.Ordinal)).Arguments;
             var name = string.IsNullOrWhiteSpace(entry.Name) ? fallbackName : entry.Name.Trim();
-            var iconPath = IconResolver.Resolve(entry.Icon, dataRoots);
+            var iconPath = IconResolver.Resolve(IconResolver.AppIcon(entry), dataRoots);
             if (iconPath is null && !string.IsNullOrWhiteSpace(entry.Icon))
             {
                 Console.WriteLine($"pinned: {fallbackName}: icon {entry.Icon} not found; using text tile");

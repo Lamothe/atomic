@@ -45,7 +45,7 @@ internal sealed record DashboardApp(string Id, string Name, string Icon, string?
                         DesktopEntry.ParseExec(entry.Exec) is { Length: > 0 })
                     {
                         var name = string.IsNullOrWhiteSpace(entry.Name) ? id[..^8] : entry.Name.Trim();
-                        apps.Add(new(id, name, entry.Icon, path));
+                        apps.Add(new(id, name, IconResolver.AppIcon(entry) ?? "", path));
                     }
                 }
             }

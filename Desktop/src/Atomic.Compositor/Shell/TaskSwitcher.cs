@@ -373,7 +373,7 @@ internal sealed class TaskSwitcher
         var id = appId.EndsWith(".desktop", StringComparison.Ordinal) ? appId : appId + ".desktop";
         var desktop = DesktopLocator.FindDesktopFile([id], DesktopLocator.DefaultSearchDirs());
         var entry = desktop is null ? null : DesktopEntry.ParseFile(desktop);
-        var iconPath = IconResolver.Resolve(entry?.Icon ?? appId, DesktopLocator.DefaultDataRoots());
+        var iconPath = IconResolver.Resolve(IconResolver.AppIcon(entry, appId), DesktopLocator.DefaultDataRoots());
         return new AppVisual(string.IsNullOrWhiteSpace(entry?.Name) ? fallback.Name : entry.Name,
             iconPath is null ? null : IconLoader.Load(iconPath, size));
     }

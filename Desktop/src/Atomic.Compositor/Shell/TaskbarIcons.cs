@@ -73,11 +73,12 @@ internal sealed class TaskbarIcons(IReadOnlyList<string>? dataRoots = null, Acti
         var desktopId = name + ".desktop";
         var desktop = DesktopLocator.FindDesktopFile([desktopId, desktopId.ToLowerInvariant()], directories);
         var entry = desktop is null ? null : DesktopEntry.ParseFile(desktop);
-        var path = IconResolver.Resolve(entry?.Icon, roots) ?? IconResolver.Resolve(name, roots);
+        var path = IconResolver.Resolve(IconResolver.AppIcon(entry, name), roots)
+            ?? (entry is null ? null : IconResolver.Resolve(name, roots));
         if (path is null && desktop is null)
         {
             entry = FindByDesktopMetadata(name, desktopId, directories);
-            path = IconResolver.Resolve(entry?.Icon, roots);
+            path = IconResolver.Resolve(IconResolver.AppIcon(entry), roots);
         }
 
         return path is null ? null : IconLoader.Load(path, size);

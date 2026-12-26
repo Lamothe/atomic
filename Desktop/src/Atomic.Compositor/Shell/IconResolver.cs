@@ -11,6 +11,7 @@ namespace Atomic.Desktop.Compositor;
 internal static class IconResolver
 {
     private static readonly string[] Themes = ["Adwaita", "hicolor"];
+    private static readonly string FreeHandIcon = Path.Combine(AppContext.BaseDirectory, "icons", "freehand.png");
 
     /// <summary>
     /// Size directories in priority order: 256x256 first (the best raster
@@ -23,6 +24,26 @@ internal static class IconResolver
 
     private static readonly string[] Extensions = ["png", "svg", "svgz", "xpm"];
     private static readonly string[] PixmapsExtensions = ["png", "xpm", "svg"];
+
+    /// <summary>Chooses ATOMIC artwork by app identity, before falling back to the app's normal icon.</summary>
+    internal static string? AppIcon(DesktopEntry? entry, string? appId = null) =>
+        (IsFreeHand(appId) || IsFreeHand(entry?.Id) || IsFreeHand(entry?.StartupWMClass)) && File.Exists(FreeHandIcon)
+            ? FreeHandIcon : entry?.Icon ?? appId;
+
+    private static bool IsFreeHand(string? identifier)
+    {
+        var id = identifier.AsSpan().Trim();
+        if (id.EndsWith(".desktop", StringComparison.OrdinalIgnoreCase))
+        {
+            id = id[..^".desktop".Length];
+        }
+
+        // The packaged desktop entry, Electron window class, local launcher and upstream app ID.
+        return id.Equals("freehand-desktop", StringComparison.OrdinalIgnoreCase)
+            || id.Equals("freehand", StringComparison.OrdinalIgnoreCase)
+            || id.Equals("freehand-launcher", StringComparison.OrdinalIgnoreCase)
+            || id.Equals("com.microsoft.freehand", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Resolves an icon name to a file path, or null when nothing matches.</summary>
     internal static string? Resolve(string? iconName, IReadOnlyList<string> dataRoots, string pixmapsRoot = "/usr/share/pixmaps")
