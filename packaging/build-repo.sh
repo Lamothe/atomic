@@ -27,7 +27,7 @@ if [[ -n "${ATOMIC_REPO_GPG_KEY_ID:-}" ]]; then
         signing_args=(--pinentry-mode loopback --passphrase-file "$ATOMIC_REPO_GPG_PASSPHRASE_FILE")
         # Let rpmsign (which drives gpg-agent) reuse the passphrase.
         keygrip="$(gpg --batch --with-colons --with-keygrip --list-secret-keys "$ATOMIC_REPO_GPG_KEY_ID" | awk -F: '$1 == "grp" {print $10; exit}')"
-        /usr/libexec/gpg-preset-passphrase --preset --passphrase "$(<"$ATOMIC_REPO_GPG_PASSPHRASE_FILE")" "$keygrip"
+        "$(command -v gpg-preset-passphrase || echo /usr/libexec/gpg-preset-passphrase)" --preset --passphrase "$(<"$ATOMIC_REPO_GPG_PASSPHRASE_FILE")" "$keygrip"
     fi
     rpmsign --addsign --key-id "$ATOMIC_REPO_GPG_KEY_ID" "$out_dir"/atomic-fedora-dependencies-*.noarch.rpm
 else

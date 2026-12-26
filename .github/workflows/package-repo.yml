@@ -1,0 +1,67 @@
+name: Build and publish ATOMIC package repository
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packaging/**"
+      - "install.sh"
+      - ".github/workflows/package-repo.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y createrepo-c gnupg rpm
+
+      - name: Import signing key
+        env:
+          ATOMIC_REPO_GPG_SECRET_KEY: ${{ secrets.ATOMIC_REPO_GPG_SECRET_KEY }}
+          ATOMIC_REPO_GPG_PASSPHRASE: ${{ secrets.ATOMIC_REPO_GPG_PASSPHRASE }}
+        run: |
+          umask 077
+          mkdir -p ~/.gnupg
+          printf 'allow-loopback-pinentry\nallow-preset-passphrase\n' > ~/.gnupg/gpg-agent.conf
+          gpg-connect-agent reloadagent /bye || true
+          printf '%s' "$ATOMIC_REPO_GPG_SECRET_KEY" > "$RUNNER_TEMP/atomic-signing-secret-key.asc"
+          printf '%s' "$ATOMIC_REPO_GPG_PASSPHRASE" > "$RUNNER_TEMP/atomic-signing-passphrase.txt"
+          gpg --batch --pinentry-mode loopback \
+            --passphrase-file "$RUNNER_TEMP/atomic-signing-passphrase.txt" \
+            --import "$RUNNER_TEMP/atomic-signing-secret-key.asc"
+
+      - name: Build signed repository
+        env:
+          ATOMIC_REPO_GPG_KEY_ID: "3193BD3AEF0BFB8C"
+          ATOMIC_REPO_GPG_PASSPHRASE_FILE: ${{ runner.temp }}/atomic-signing-passphrase.txt
+        run: ./packaging/build-repo.sh
+
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+
+      - name: Publish to gh-pages
+        run: |
+          rm -rf pages/repodata pages/atomic-fedora-dependencies-*.noarch.rpm
+          cp build/atomic-repo/atomic-fedora-dependencies-*.noarch.rpm pages/
+          cp -a build/atomic-repo/repodata pages/
+          cp packaging/RPM-GPG-KEY-atomic packaging/atomic.repo pages/
+          cd pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No repository changes to publish."
+            exit 0
+          fi
+          git commit -m "Publish ATOMIC package repository from ${GITHUB_SHA}"
+          git push
