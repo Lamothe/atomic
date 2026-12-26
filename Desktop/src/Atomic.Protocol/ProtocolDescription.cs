@@ -22,7 +22,8 @@ public sealed class ProtocolDescription
             LoadResource("Atomic.Desktop.Protocol.Resources.idle-inhibit-unstable-v1.xml"),
             LoadResource("Atomic.Desktop.Protocol.Resources.viewporter.xml"),
             LoadResource("Atomic.Desktop.Protocol.Resources.relative-pointer-unstable-v1.xml"),
-            LoadResource("Atomic.Desktop.Protocol.Resources.pointer-constraints-unstable-v1.xml")),
+            LoadResource("Atomic.Desktop.Protocol.Resources.pointer-constraints-unstable-v1.xml"),
+            LoadResource("Atomic.Desktop.Protocol.Resources.primary-selection-unstable-v1.xml")),
         LazyThreadSafetyMode.ExecutionAndPublication);
 
     private readonly Dictionary<string, InterfaceDescription> _interfacesByName;

@@ -58,6 +58,8 @@ internal sealed class CompositorHandlerFactory : IGlobalHandlerFactory
             {
                 globals.Add(new(16, XdgOutputManager.Interface, 3));
             }
+
+            globals.Add(new(17, PrimarySelectionManager.Interface, 1));
             return globals;
         }
     }
@@ -71,6 +73,7 @@ internal sealed class CompositorHandlerFactory : IGlobalHandlerFactory
             "wl_shm" => new ShmHandler(),
             "wl_seat" => new SeatHandler(_seat),
             "wl_data_device_manager" => new ClipboardManager(_seat),
+            PrimarySelectionManager.Interface => new PrimarySelectionManager(_seat),
             "wl_output" => _output is null ? null : new OutputHandler(_output),
             "xdg_wm_base" => new XdgWmBaseHandler(),
             DmaBufHandler.Interface when _dmaBuf is not null => new DmaBufHandler(_dmaBuf),

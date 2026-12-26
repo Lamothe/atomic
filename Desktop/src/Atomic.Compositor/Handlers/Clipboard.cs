@@ -6,8 +6,20 @@ using Atomic.Desktop.Server.Handlers;
 
 namespace Atomic.Desktop.Compositor;
 
+/// <summary>A source that can own a selection, in either selection protocol.</summary>
+internal interface ISelectionSource
+{
+    bool Used { get; }
+
+    ClipboardContent TakeContent();
+
+    /// <summary>Asks this source to write one representation to <paramref name="fd"/>.</summary>
+    bool SendTransfer(string mime, int fd);
+}
+
 /// <summary>
-/// One seat's Wayland clipboard, including compositor-owned PNG captures.
+/// One seat's Wayland selection (the clipboard, or the primary selection),
+/// including compositor-owned PNG captures for the clipboard.
 /// Client-owned selections are materialised eagerly (see <see cref="Materialise"/>):
 /// the compositor asks the source for every offered representation while it is
 /// still alive and then serves pastes from its own copies, so a copied selection
@@ -21,6 +33,14 @@ internal sealed class Clipboard
     private ClientSession? _focused;
     private ClipboardContent? _content;
     private long _generation;
+    private readonly string _offerInterface;
+    private readonly bool _notifyPreviousOfNull;
+
+    internal Clipboard(string offerInterface = "wl_data_offer", bool notifyPreviousOfNull = false)
+    {
+        _offerInterface = offerInterface;
+        _notifyPreviousOfNull = notifyPreviousOfNull;
+    }
 
     /// <summary>The current selection content, or null when there is none.</summary>
     internal ClipboardContent? CurrentContent
@@ -43,8 +63,22 @@ internal sealed class Clipboard
                 return;
             }
 
+            var previous = _focused;
             _focused = session;
             _generation++;
+            if (_notifyPreviousOfNull && previous is not null)
+            {
+                // The primary selection protocol requires the previously
+                // focused client to be told its offer is no longer valid.
+                foreach (var (oldSession, device) in _devices)
+                {
+                    if (oldSession == previous)
+                    {
+                        oldSession.TrySendEvent(device, "selection", WireArgument.Object(0));
+                    }
+                }
+            }
+
             NotifyFocused();
         }
     }
@@ -77,7 +111,7 @@ internal sealed class Clipboard
         }
     }
 
-    internal void SetSelection(ClientSession session, ClipboardSource? source)
+    internal void SetSelection(ClientSession session, ISelectionSource? source)
     {
         lock (_gate)
         {
@@ -154,7 +188,7 @@ internal sealed class Clipboard
         }
 
         var handler = new ClipboardOffer(this, content, _generation);
-        var type = session.Protocol.FindInterface("wl_data_offer")!;
+        var type = session.Protocol.FindInterface(_offerInterface)!;
         if (session.CreateServerObject(type, device.Version, handler) is not { } offer)
         {
             return;
@@ -267,7 +301,7 @@ internal sealed class Clipboard
     /// are requested most-useful first so that hitting a size cap keeps the
     /// ones a paste is actually likely to pick.
     /// </summary>
-    private void Materialise(ClipboardSource source, ClipboardContent content)
+    private void Materialise(ISelectionSource source, ClipboardContent content)
     {
         try
         {
@@ -298,7 +332,7 @@ internal sealed class Clipboard
         }
     }
 
-    private void MaterialiseCore(ClipboardSource source, ClipboardContent content)
+    private void MaterialiseCore(ISelectionSource source, ClipboardContent content)
     {
         var failures = 0;
         long total = 0;
@@ -340,7 +374,7 @@ internal sealed class Clipboard
         }
     }
 
-    private byte[]? RequestTransfer(ClipboardSource source, string mime, ClipboardContent content, out bool oversized)
+    private byte[]? RequestTransfer(ISelectionSource source, string mime, ClipboardContent content, out bool oversized)
     {
         oversized = false;
         var descriptors = new int[2];
@@ -719,7 +753,7 @@ internal sealed class ClipboardDevice(SeatState seat) : IRequestHandler, IDispos
     }
 }
 
-internal sealed class ClipboardSource(SeatState seat) : IRequestHandler, IDisposable
+internal sealed class ClipboardSource(SeatState seat) : IRequestHandler, IDisposable, ISelectionSource
 {
     private ClientSession? _session;
     private ServerObject? _source;
@@ -727,7 +761,7 @@ internal sealed class ClipboardSource(SeatState seat) : IRequestHandler, IDispos
     private readonly HashSet<string> _types = new(StringComparer.Ordinal);
     private uint? _dragActions;
 
-    internal bool Used => _content is not null;
+    public bool Used => _content is not null;
     internal bool HasDragActions => _dragActions.HasValue;
     internal uint DragActions => _dragActions ?? DragAndDrop.Copy;
 
@@ -739,11 +773,10 @@ internal sealed class ClipboardSource(SeatState seat) : IRequestHandler, IDispos
             _session!.TrySendEvent(source, name, arguments);
     }
 
-    /// <summary>Asks this source to write one representation to <paramref name="fd"/>.</summary>
-    internal bool SendTransfer(string mime, int fd) =>
+    public bool SendTransfer(string mime, int fd) =>
         SendSourceEvent("send", 1, WireArgument.String(mime), WireArgument.FileDescriptor(fd));
 
-    internal ClipboardContent TakeContent()
+    public ClipboardContent TakeContent()
     {
         _content = new ClipboardContent([.. _types],
             (mime, fd) => SendSourceEvent("send", 1, WireArgument.String(mime), WireArgument.FileDescriptor(fd)),

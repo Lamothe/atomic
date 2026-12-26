@@ -99,6 +99,10 @@ internal sealed partial class SeatState
     }
 
     internal Clipboard Clipboard { get; } = new();
+
+    /// <summary>The X-style primary selection (middle-click paste), independent of <see cref="Clipboard"/>.</summary>
+    internal Clipboard PrimarySelection { get; } = new("zwp_primary_selection_offer_v1", notifyPreviousOfNull: true);
+
     internal DragAndDrop Drag { get; } = new();
 
     internal SurfaceHandler? KeyboardFocus
@@ -380,6 +384,7 @@ internal sealed partial class SeatState
             }
 
             Clipboard.Focus(focus?.Session);
+            PrimarySelection.Focus(focus?.Session);
             if (focus is not null)
             {
                 foreach (var (session, keyboard) in Of(_keyboards, focus))
@@ -850,6 +855,7 @@ internal sealed partial class SeatState
                 _keyboardFocus = null;
                 ClearActivation();
                 Clipboard.Focus(null);
+                PrimarySelection.Focus(null);
             }
 
             if (pointerHadFocus)
@@ -910,11 +916,15 @@ internal sealed partial class SeatState
     private void SendEnter(ClientSession session, ServerObject keyboard, SurfaceHandler focus)
     {
         var keys = _heldKeys.SelectMany(code => BitConverter.GetBytes((uint)code)).ToArray();
+        var serial = session.NextSerial();
+        // Enter serials are legitimate triggers for set_selection (external
+        // tools such as wl-copy have no fresher serial to offer).
+        RememberInputSerial(session, serial);
         TrySend(
             session,
             keyboard,
             "enter",
-            WireArgument.UInt32(session.NextSerial()),
+            WireArgument.UInt32(serial),
             WireArgument.Object(focus.Id),
             WireArgument.Array(keys));
     }
@@ -926,6 +936,7 @@ internal sealed partial class SeatState
     private void SendEnterOn(ClientSession session, ServerObject pointer, SurfaceHandler focus)
     {
         var serial = session.NextSerial();
+        RememberInputSerial(session, serial);
         _pointerEnterSerials[pointer] = serial;
         TrySend(
             session,

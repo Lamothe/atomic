@@ -20,6 +20,7 @@
     <EmbeddedResource Include="Resources/viewporter.xml" />
     <EmbeddedResource Include="Resources/relative-pointer-unstable-v1.xml" />
     <EmbeddedResource Include="Resources/pointer-constraints-unstable-v1.xml" />
+    <EmbeddedResource Include="Resources/primary-selection-unstable-v1.xml" />
   </ItemGroup>
 
 </Project>

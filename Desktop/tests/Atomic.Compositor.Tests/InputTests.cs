@@ -220,6 +220,76 @@ public class InputTests
     }
 
     [Fact]
+    public void PrimarySelection_PastesAfterTheSourceBeingDestroyed()
+    {
+        using var harness = new Harness();
+        harness.BindXdg();
+        harness.MapWindow(8, 11, 12);
+        harness.BindDragSource();
+        harness.ClickAt(100, 120);
+        var press = harness.Client.ReadUntil(22, "button").Arguments[0].AsUInt32();
+        var client = harness.Client;
+
+        client.SendRequest(2, "wl_registry", "bind", WireArgument.UInt32(17),
+            WireArgument.String("zwp_primary_selection_device_manager_v1"), WireArgument.UInt32(1), WireArgument.NewId(27));
+        client.RegisterObject(27, "zwp_primary_selection_device_manager_v1");
+        client.SendRequest(27, "zwp_primary_selection_device_manager_v1", "get_device", WireArgument.NewId(28), WireArgument.Object(20));
+        client.RegisterObject(28, "zwp_primary_selection_device_v1");
+        client.SendRequest(27, "zwp_primary_selection_device_manager_v1", "create_source", WireArgument.NewId(29));
+        client.RegisterObject(29, "zwp_primary_selection_source_v1");
+        client.SendRequest(29, "zwp_primary_selection_source_v1", "offer", WireArgument.String("text/plain;charset=utf-8"));
+
+        // Selecting text puts the primary selection on the focused client only,
+        // and leaves the ordinary clipboard alone.
+        client.SendRequest(28, "zwp_primary_selection_device_v1", "set_selection", WireArgument.Object(29), WireArgument.UInt32(press));
+        var offer = client.ReadUntil(28, "data_offer").Arguments[0].AsNewId();
+        client.RegisterObject(offer, "zwp_primary_selection_offer_v1");
+        Assert.Equal("text/plain;charset=utf-8", client.ReadUntil(offer, "offer").Arguments[0].AsString());
+        client.ReadUntil(28, "selection");
+        Assert.Null(harness.Seat.Clipboard.CurrentContent);
+
+        var send = client.ReadUntil(29, "send");
+        Assert.Equal("text/plain;charset=utf-8", send.Arguments[0].AsString());
+        using (var transferred = new SafeFileHandle(send.Arguments[1].AsFileDescriptor(), ownsHandle: true))
+        using (var stream = new FileStream(transferred, FileAccess.Write))
+        {
+            stream.Write("primary hello"u8);
+        }
+
+        CompositorSessionTests.WaitFor(
+            () => harness.Seat.PrimarySelection.CurrentContent,
+            content => content is { MaterialisedCount: 1 });
+
+        // The source goes away; the primary selection survives it, as the
+        // clipboard does, and pasting needs nothing from the source.
+        client.SendRequest(29, "zwp_primary_selection_source_v1", "destroy");
+        var survivingOffer = client.ReadUntil(28, "data_offer").Arguments[0].AsNewId();
+        client.RegisterObject(survivingOffer, "zwp_primary_selection_offer_v1");
+        Assert.Equal("text/plain;charset=utf-8", client.ReadUntil(survivingOffer, "offer").Arguments[0].AsString());
+        client.ReadUntil(28, "selection");
+
+        var destination = Path.GetTempFileName();
+        try
+        {
+            using var file = File.OpenHandle(destination, FileMode.Open, FileAccess.ReadWrite);
+            client.SendRequest(survivingOffer, "zwp_primary_selection_offer_v1", "receive",
+                WireArgument.String("text/plain;charset=utf-8"),
+                WireArgument.FileDescriptor((int)file.DangerousGetHandle()));
+            CompositorSessionTests.WaitFor(
+                () => File.ReadAllText(destination),
+                text => text == "primary hello");
+        }
+        finally
+        {
+            File.Delete(destination);
+        }
+
+        // Clearing the primary selection advertises an empty one.
+        client.SendRequest(28, "zwp_primary_selection_device_v1", "set_selection", WireArgument.Object(0), WireArgument.UInt32(press));
+        Assert.Equal(0u, client.ReadUntil(28, "selection").Arguments[0].AsObject());
+    }
+
+    [Fact]
     public void TouchscreenMotion_DragsAcrossTheClientWithTheLeftButtonHeld()
     {
         using var harness = new Harness();
