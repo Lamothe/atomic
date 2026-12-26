@@ -27,29 +27,38 @@ app.OnActivate += async (_, _) =>
             "Package name, version and architecture are visible.");
 
         var systemCheck = Find<Button>(window, b => b.TooltipText == "Check for System Updates");
-        var download = Find<Button>(window, b => b.Label == "Update & Reboot…");
+        var update = Find<Button>(window, b => b.Label == "Update");
+        var options = Find<Gtk.MenuButton>(window, b => b.IconName == "pan-up-symbolic");
+        Assert(!Walk(window).OfType<Button>().Any(b => b.Label == "Update & Reboot…"),
+            "The old Update & Reboot button is gone.");
         await Click(systemCheck);
         Assert(system.Checks.SequenceEqual([false, true]), "Manual check refreshes repository metadata.");
-        Assert(download.Visible && system.Restarts == 0, "Updates are ready for Update & Reboot.");
+        Assert(update.GetParent()?.Visible == true && system.Restarts == 0, "Updates are ready for Update.");
 
-        await Click(download);
+        // Plain Update downloads and schedules for the next restart without restarting now.
+        await Click(update);
         Assert(system.Downloaded.SequenceEqual(["example-app;1.0-1.fc45;x86_64;updates"]), "Blocked packages are not downloaded.");
-        // Download completion immediately requests the restart (no confirmation dialog);
-        // the fake fails first, so the action stays available for a retry.
-        for (var tries = 0; system.Restarts == 0 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 1 && download.Visible && download.Label == "Update & Reboot…",
-            "Download goes straight to a restart request; failure leaves the button available.");
+        for (var tries = 0; system.Schedules == 0 && tries < 30; tries++) await Task.Delay(20);
+        Assert(system.Schedules == 1 && system.Restarts == 0, "Update schedules the downloaded updates without restarting.");
+        Assert(!update.IsSensitive() && options.IsSensitive(),
+            "Once scheduled, plain Update is done but the drop-up can still restart now.");
 
-        await Click(download);
+        // The drop-up offers Update & Restart; the fake fails first, so it stays available for a retry.
+        await ClickUpdateAndRestart(options, window);
+        for (var tries = 0; system.Restarts == 0 && tries < 30; tries++) await Task.Delay(20);
+        Assert(system.Restarts == 1 && update.GetParent()?.Visible == true,
+            "Update & Restart requests a restart; failure leaves the action available.");
+
+        await ClickUpdateAndRestart(options, window);
         for (var tries = 0; system.Restarts == 1 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 2 && download.Visible, "Clicking again retries the restart without re-downloading.");
-        Assert(system.Downloaded.Length == 1, "Retry does not download again.");
+        Assert(system.Restarts == 2 && update.GetParent()?.Visible == true, "Choosing Update & Restart again retries the restart.");
+        Assert(system.Downloaded.Length == 1 && system.Schedules == 1, "Retry does not download or schedule again.");
 
         system.RestartFails = false;
-        await Click(download);
+        await ClickUpdateAndRestart(options, window);
         for (var tries = 0; system.Restarts == 2 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 3 && !download.Visible, "Successful restart request hides the action.");
-        Console.WriteLine("Passed: System package review, download and restart.");
+        Assert(system.Restarts == 3 && update.GetParent()?.Visible == false, "Successful restart request hides the action.");
+        Console.WriteLine("Passed: System package review, update, scheduling and restart.");
         exitCode = 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); }
@@ -81,12 +90,33 @@ static async Task Click(Button button)
     await Task.Delay(350); // GTK animates keyboard activation before emitting "clicked".
 }
 
+static async Task ClickUpdateAndRestart(Gtk.MenuButton options, Widget window)
+{
+    for (var tries = 0; !options.GetMapped() && tries < 30; tries++) await Task.Delay(20);
+    Assert(options.GetMapped() && options.IsSensitive(), "Drop-up is not ready.");
+    Assert(options.Activate(), "Could not open the drop-up.");
+    await Task.Delay(350);
+    Gtk.Label? itemLabel = null;
+    for (var tries = 0; tries < 30; tries++)
+    {
+        // PopoverMenu items carry their text in a child label rather than Button.Label,
+        // and activate through the menu cell widget holding that label.
+        itemLabel = Walk(window).OfType<Gtk.Label>()
+            .FirstOrDefault(l => l.GetLabel() == "Update & Restart…" && l.GetMapped());
+        if (itemLabel is not null) break;
+        await Task.Delay(20);
+    }
+    Assert(itemLabel?.GetParent() is { } cell && cell.Activate(), "Drop-up offers Update & Restart….");
+    await Task.Delay(350);
+}
+
 internal sealed class FakeSystemUpdates : ISystemUpdates
 {
     private static readonly SystemPackage Example = SystemPackage.Parse("example-app;1.0-1.fc45;x86_64;updates");
     public List<bool> Checks { get; } = [];
     public string[] Downloaded { get; private set; } = [];
     public int Restarts { get; private set; }
+    public int Schedules { get; private set; }
     public bool RestartFails { get; set; } = true;
 
     public Task<SystemUpdateState> Check(bool refresh)
@@ -99,6 +129,12 @@ internal sealed class FakeSystemUpdates : ISystemUpdates
     {
         Downloaded = packageIds;
         return Task.FromResult(new SystemUpdateState([Example], Prepared: true));
+    }
+
+    public Task<SystemUpdateState> Schedule()
+    {
+        Schedules++;
+        return Task.FromResult(new SystemUpdateState([Example], Prepared: true, Scheduled: true));
     }
 
     public Task RestartToInstall()

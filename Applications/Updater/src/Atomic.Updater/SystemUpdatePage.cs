@@ -15,10 +15,12 @@ internal sealed class SystemUpdatePage
     private readonly Label status = new() { Xalign = 0, Wrap = true, Hexpand = true, Selectable = true };
     private readonly Gtk.Spinner spinner = new() { Visible = false };
     private readonly Button check = new() { IconName = "view-refresh-symbolic", TooltipText = "Check for System Updates" };
-    private readonly Button download = new() { Label = "Update & Reboot…", Visible = false };
+    private readonly Button update = new() { Label = "Update" };
+    private readonly Gtk.MenuButton updateOptions = Gtk.MenuButton.New();
+    private readonly Box updateActions = Box.New(Orientation.Horizontal, 0);
     private SystemUpdateState? state;
     private bool loaded;
-    private bool rebootRequested;
+    private bool restartRequested;
 
     public SystemUpdatePage(Adw.ApplicationWindow window, ISystemUpdates backend, Func<bool> canChange)
     {
@@ -36,24 +38,30 @@ internal sealed class SystemUpdatePage
         var footer = Box.New(Orientation.Horizontal, 12);
         footer.MarginTop = footer.MarginBottom = 14;
         footer.MarginStart = footer.MarginEnd = 20;
-        foreach (var widget in new Widget[] { spinner, status, download }) footer.Append(widget);
+        updateOptions.IconName = "pan-up-symbolic";
+        updateOptions.TooltipText = "More update options";
+        updateOptions.AddCssClass("suggested-action");
+        var restartAction = Gio.SimpleAction.New("update-restart", null);
+        restartAction.OnActivate += (_, _) => UpdateAndRestart();
+        var restartActions = Gio.SimpleActionGroup.New();
+        restartActions.AddAction(restartAction);
+        var restartMenu = Gio.Menu.New();
+        restartMenu.Append("Update & Restart…", "updater.update-restart");
+        var dropUp = Gtk.PopoverMenu.NewFromModel(restartMenu);
+        dropUp.InsertActionGroup("updater", restartActions);
+        dropUp.Position = PositionType.Top;
+        updateOptions.Popover = dropUp;
+        updateActions.AddCssClass("linked");
+        updateActions.Append(update);
+        updateActions.Append(updateOptions);
+        updateActions.Visible = false;
+        foreach (var widget in new Widget[] { spinner, status, updateActions }) footer.Append(widget);
         var root = Box.New(Orientation.Vertical, 0);
         foreach (var widget in new Widget[] { scroll, Separator.New(Orientation.Horizontal), footer }) root.Append(widget);
         Page = root;
-        download.AddCssClass("suggested-action");
+        update.AddCssClass("suggested-action");
         check.OnClicked += (_, _) => Check(refresh: true);
-        download.OnClicked += (_, _) =>
-        {
-            if (!canChange() || !download.Visible) return;
-            if (state is { Prepared: true }) { RequestRestart(); return; }
-            var ids = state?.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
-            if (ids is not { Length: > 0 }) return;
-            Run("Downloading updates…", "Couldn’t download updates", () => backend.Download(ids), changing: true,
-                completed: result =>
-                {
-                    if (result.Prepared) RequestRestart();
-                });
-        };
+        update.OnClicked += (_, _) => Update();
     }
 
     public Widget Page { get; }
@@ -69,19 +77,51 @@ internal sealed class SystemUpdatePage
 
     public void UpdateActions()
     {
-        check.Sensitive = !Busy && !rebootRequested;
-        download.Visible = !rebootRequested && state is { OtherOfflineUpdate: false } &&
+        check.Sensitive = !Busy && !restartRequested;
+        updateActions.Visible = !restartRequested && state is { OtherOfflineUpdate: false } &&
             (state.Prepared || state.Packages.Any(p => !p.Blocked));
-        download.Sensitive = !Busy && canChange();
+        update.Sensitive = !Busy && canChange() && state is not { Scheduled: true };
+        updateOptions.Sensitive = !Busy && canChange();
     }
 
     private void Check(bool refresh)
     {
-        if (Busy || rebootRequested) return;
+        if (Busy || restartRequested) return;
         loaded = true;
         state = null;
         Render();
         Run("Checking for Fedora updates…", "Couldn’t check for updates", () => backend.Check(refresh));
+    }
+
+    private void Update()
+    {
+        if (Busy || restartRequested || !canChange() || !updateActions.Visible) return;
+        if (state is { Scheduled: true }) return;
+        if (state is { Prepared: true })
+        {
+            Run("Scheduling updates for the next restart…", "Couldn’t schedule updates", () => backend.Schedule(), changing: true);
+            return;
+        }
+        var ids = state?.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
+        if (ids is not { Length: > 0 }) return;
+        Run("Downloading updates…", "Couldn’t download updates", async () =>
+        {
+            var downloaded = await backend.Download(ids);
+            return downloaded.Prepared ? await backend.Schedule() : downloaded;
+        }, changing: true);
+    }
+
+    private void UpdateAndRestart()
+    {
+        if (Busy || restartRequested || !canChange() || !updateActions.Visible) return;
+        if (state is { Prepared: true }) { RequestRestart(); return; }
+        var ids = state?.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
+        if (ids is not { Length: > 0 }) return;
+        Run("Downloading updates…", "Couldn’t download updates", () => backend.Download(ids), changing: true,
+            completed: result =>
+            {
+                if (result.Prepared) RequestRestart();
+            });
     }
 
     private async void Run(string working, string failed, Func<Task<SystemUpdateState>> operation, bool changing = false,
@@ -120,12 +160,12 @@ internal sealed class SystemUpdatePage
             { OtherOfflineUpdate: true } => ("Another offline update is scheduled",
                 "Finish that update before preparing more Fedora updates."),
             { Scheduled: true } => ("Updates are scheduled",
-                "The downloaded updates will install the next time you restart."),
+                "The downloaded updates will install the next time you restart. Choose Update &amp; Restart from the drop-up to restart now."),
             { Prepared: true } => ("Updates ready to install",
-                "The packages have been downloaded. Update &amp; Reboot will restart to install them."),
+                "The packages have been downloaded. Update will schedule them for the next restart, or choose Update &amp; Restart to restart now."),
             { Packages.Length: 0 } => ("Fedora is up to date", "No RPM package updates are available."),
             _ => ($"{state.Packages.Length} package {(state.Packages.Length == 1 ? "update" : "updates")} available",
-                "Review the packages below. Update &amp; Reboot downloads them and restarts to install before sign-in — save your work first."),
+                "Review the packages below. Update downloads them and schedules them for the next restart; Update &amp; Restart downloads them and restarts to install before sign-in — save your work first."),
         };
         foreach (var package in state?.Packages ?? [])
         {
@@ -154,14 +194,14 @@ internal sealed class SystemUpdatePage
         try
         {
             await backend.RestartToInstall();
-            rebootRequested = true;
+            restartRequested = true;
             status.Label_ = "Restart requested.";
         }
         catch (Exception error) when (IsUpdateError(error))
         {
             status.Label_ = $"Couldn’t restart to install updates. {error.Message}";
         }
-        finally { SetBusy(false, changing: rebootRequested); }
+        finally { SetBusy(false, changing: restartRequested); }
     }
 
     private static bool IsUpdateError(Exception error) => error is DBusExceptionBase or IOException or TimeoutException

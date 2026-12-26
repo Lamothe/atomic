@@ -20,6 +20,7 @@ internal interface ISystemUpdates
 {
     Task<SystemUpdateState> Check(bool refresh);
     Task<SystemUpdateState> Download(string[] packageIds);
+    Task<SystemUpdateState> Schedule();
     Task RestartToInstall();
 }
 
@@ -67,6 +68,12 @@ internal sealed class SystemUpdates : ISystemUpdates
         return await CheckOffline(bus) ?? throw new IOException("PackageKit did not prepare an offline update. Check for updates again.");
     }
 
+    public async Task<SystemUpdateState> Schedule()
+    {
+        using var bus = SystemBus();
+        return await SchedulePrepared(bus);
+    }
+
     public async Task RestartToInstall()
     {
         using var bus = SystemBus();
@@ -74,11 +81,7 @@ internal sealed class SystemUpdates : ISystemUpdates
             static (m, _) => m.GetBodyReader().ReadString()).WaitAsync(ReplyTimeout);
         if (canReboot is not ("yes" or "challenge"))
             throw new IOException("This session is not allowed to restart the computer.");
-        var pending = await CheckOffline(bus);
-        if (pending is not { Prepared: true, OtherOfflineUpdate: false })
-            throw new IOException("The downloaded updates are no longer ready. Check for updates again.");
-        if (!pending.Scheduled)
-            await Call(bus, PackageKit, Manager, Offline, "Trigger", "s", static (ref w) => w.WriteString("reboot"), interactive: true);
+        await SchedulePrepared(bus);
         try
         {
             await Call(bus, Logind, LogindPath, LogindManager, "Reboot", "b", static (ref w) => w.WriteBool(true), interactive: true);
@@ -87,6 +90,16 @@ internal sealed class SystemUpdates : ISystemUpdates
         {
             throw new IOException($"Updates are scheduled for the next restart, but the restart could not be requested. {error.Message}", error);
         }
+    }
+
+    private static async Task<SystemUpdateState> SchedulePrepared(DBusConnection bus)
+    {
+        var pending = await CheckOffline(bus);
+        if (pending is not { Prepared: true, OtherOfflineUpdate: false })
+            throw new IOException("The downloaded updates are no longer ready. Check for updates again.");
+        if (!pending.Scheduled)
+            await Call(bus, PackageKit, Manager, Offline, "Trigger", "s", static (ref w) => w.WriteString("reboot"), interactive: true);
+        return await CheckOffline(bus) ?? pending with { Scheduled = true };
     }
 
     private static DBusConnection SystemBus() => new(new DBusConnectionOptions(DBusAddress.System!) { AutoConnect = true });
