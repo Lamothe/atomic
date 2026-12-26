@@ -3,7 +3,7 @@ namespace Atomic.Piano;
 /// <summary>
 /// An exercise is a sequence of steps. Each step is one or more notes to be
 /// played together: a single note for ordinary melodies, or two or more
-/// notes for the harmony chords in songs such as Chopsticks.
+/// notes for an exercise in harmony.
 /// </summary>
 internal sealed record Exercise(string Name, IReadOnlyList<IReadOnlyList<PianoNote>> Steps)
 {
@@ -17,9 +17,8 @@ internal sealed record Exercise(string Name, IReadOnlyList<IReadOnlyList<PianoNo
         Preset("Black keys", "C#4 D#4 F#4 G#4 A#4 G#4 F#4 D#4 C#4"),
         Preset("Left-hand notes", "C3 D3 E3 F3 G3 F3 E3 D3 C3"),
         Preset("Twinkle, Twinkle", "C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4 G4 G4 F4 F4 E4 E4 D4 G4 G4 F4 F4 E4 E4 D4 C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4"),
-        // One-hand Chopsticks: the melody with a harmony note a third below
-        // each melody note, so every step is a two-note chord.
-        Preset("Chopsticks (one hand)", """
+        // The same Twinkle, Twinkle melody harmonised in thirds.
+        Preset("Twinkle, Twinkle (two-note harmony)", """
             [A3+C4] [A3+C4] [E4+G4] [E4+G4] [F4+A4] [F4+A4] [E4+G4]
             [D4+F4] [D4+F4] [C4+E4] [C4+E4] [B3+D4] [B3+D4] [A3+C4]
             [E4+G4] [E4+G4] [D4+F4] [D4+F4] [C4+E4] [C4+E4] [B3+D4]

@@ -1,136 +1,196 @@
+using System.Diagnostics;
+
 namespace Atomic.Piano;
-
-internal readonly record struct KeyboardRange(int First, int Last)
-{
-    public static KeyboardRange Full => new(PianoNote.Lowest, PianoNote.Highest);
-
-    public static KeyboardRange Around(PianoNote note) => note.Midi < 24
-        ? new(PianoNote.Lowest, 48)
-        : new(Math.Clamp(12 * note.Octave, 24, 84), Math.Clamp(12 * note.Octave, 24, 84) + 24);
-
-    public static KeyboardRange AroundStep(IReadOnlyList<PianoNote> step)
-    {
-        if (step.Count == 0)
-            return Around(new PianoNote(60));
-        var lowest = step.Min(note => note.Midi);
-        var highest = step.Max(note => note.Midi);
-        if (highest - lowest > 24)
-            return Full;
-        var range = Around(new PianoNote(lowest));
-        if (range.Contains(new PianoNote(highest)))
-            return range;
-        var first = Math.Clamp(highest - 24, PianoNote.Lowest, 84);
-        return new(first, first + 24);
-    }
-
-    public bool Contains(PianoNote note) => note.Midi >= First && note.Midi <= Last;
-
-    public IEnumerable<KeyBounds> Layout(double width)
-    {
-        var notes = Enumerable.Range(First, Last - First + 1).Select(midi => new PianoNote(midi)).ToArray();
-        var whiteWidth = width / notes.Count(note => !note.IsBlack);
-        var blackWidth = 0.58 * whiteWidth;
-        var whites = 0;
-        foreach (var note in notes)
-        {
-            yield return note.IsBlack
-                ? new(note, whites * whiteWidth - blackWidth / 2, blackWidth)
-                : new(note, whites++ * whiteWidth, whiteWidth);
-        }
-    }
-}
 
 internal readonly record struct KeyBounds(PianoNote Note, double X, double Width);
 
+internal static class KeyboardLayout
+{
+    public static KeyBounds[] AtWidth(double width)
+    {
+        const int whiteKeys = 52;
+        var whiteWidth = width / whiteKeys;
+        var blackWidth = 0.58 * whiteWidth;
+        var whites = 0;
+        var keys = new KeyBounds[PianoNote.Highest - PianoNote.Lowest + 1];
+        for (var i = 0; i < keys.Length; i++)
+        {
+            var note = new PianoNote(PianoNote.Lowest + i);
+            keys[i] = note.IsBlack
+                ? new(note, whites * whiteWidth - blackWidth / 2, blackWidth)
+                : new(note, whites++ * whiteWidth, whiteWidth);
+        }
+        return keys;
+    }
+}
+
 internal sealed class PianoKeyboard
 {
-    private readonly Gtk.DrawingArea detail = Gtk.DrawingArea.New();
-    private readonly Gtk.DrawingArea overview = Gtk.DrawingArea.New();
-    private KeyboardRange range = KeyboardRange.Around(new PianoNote(60));
-    private IReadOnlyList<PianoNote>? expected;
-    private Attempt? sounding;
+    private readonly Gtk.DrawingArea canvas = Gtk.DrawingArea.New();
+    private IReadOnlyList<IReadOnlyList<PianoNote>> steps = [];
+    private IReadOnlyList<PianoNote> active = [];
+    private Attempt? attempt;
+    private int completed;
+    private int lastWidth;
+    private KeyBounds[] keys = [];
+    private double displayedStep;
+    private double scrollFrom;
+    private long scrollStart;
+    private bool scrolling;
 
     public PianoKeyboard()
     {
-        detail.ContentHeight = 155;
-        overview.ContentHeight = 46;
-        detail.SetDrawFunc((_, cr, width, height) => Draw(cr, width, height, range, true));
-        overview.SetDrawFunc((_, cr, width, height) => Draw(cr, width, height, KeyboardRange.Full, false));
+        canvas.ContentHeight = 260;
+        canvas.Vexpand = true;
+        canvas.Hexpand = true;
+        canvas.SetDrawFunc((_, cr, width, height) => Draw(cr, width, height));
     }
 
-    public Gtk.Widget Detail => detail;
-    public Gtk.Widget Overview => overview;
+    public Gtk.Widget Widget => canvas;
 
-    public void Update(IReadOnlyList<PianoNote>? target, Attempt? active, bool resetRange)
+    public void Update(Practice practice, IReadOnlyList<PianoNote> sounding, Attempt? feedback, bool reset)
     {
-        if (target is { } step && step.Count > 0 && (resetRange || step.Any(note => !range.Contains(note))))
-            range = KeyboardRange.AroundStep(step);
-        expected = target;
-        sounding = active;
-        detail.QueueDraw();
-        overview.QueueDraw();
+        active = sounding;
+        attempt = feedback;
+        steps = practice.Exercise.Steps;
+        if (reset)
+        {
+            completed = practice.Completed;
+            displayedStep = completed;
+        }
+        else if (completed != practice.Completed)
+        {
+            completed = practice.Completed;
+            scrollFrom = displayedStep;
+            scrollStart = Stopwatch.GetTimestamp();
+            if (!scrolling && canvas.GetMapped())
+            {
+                scrolling = true;
+                canvas.AddTickCallback((_, _) =>
+                {
+                    var t = Math.Min(1, Stopwatch.GetElapsedTime(scrollStart).TotalMilliseconds / 170);
+                    displayedStep = scrollFrom + (completed - scrollFrom) * (1 - Math.Pow(1 - t, 3));
+                    if (t >= 1)
+                        scrolling = false;
+                    canvas.QueueDraw();
+                    return scrolling;
+                });
+            }
+            else if (!scrolling)
+            {
+                displayedStep = completed;
+            }
+        }
+        canvas.QueueDraw();
     }
 
-    private void Draw(Cairo.Context cr, int width, int height, KeyboardRange view, bool detailed)
+    private void Draw(Cairo.Context cr, int width, int height)
     {
-        cr.SetSourceRgb(0.09, 0.11, 0.15);
-        cr.Rectangle(0, 0, width, height);
-        cr.Fill();
-        var keys = view.Layout(width).OrderBy(key => key.Note.IsBlack);
-        cr.SelectFontFace("Sans", Cairo.FontSlant.Normal, Cairo.FontWeight.Bold);
+        if (keys.Length == 0 || width != lastWidth)
+        {
+            keys = KeyboardLayout.AtWidth(width);
+            lastWidth = width;
+        }
+        var keyHeight = Math.Clamp(height * 0.22, 66, 132);
+        var strikeY = height - keyHeight;
+        var row = Math.Clamp(strikeY / 8, 24, 68);
+        cr.SetSourceRgb(0.069, 0.073, 0.108);
+        cr.Paint();
+
+        // Lanes and bars use the very same positions as the keyboard, including
+        // the narrower, overlapping black keys.
+        cr.Save();
+        cr.Rectangle(0, 0, width, strikeY);
+        cr.Clip();
         foreach (var key in keys)
         {
-            var black = key.Note.IsBlack;
-            var keyHeight = height * (black ? 0.62 : 1);
-            var gap = detailed ? 1.5 : 0.8;
-            var isWrong = sounding is { } wrong && wrong.Heard.Contains(key.Note) && !wrong.Expected.Contains(key.Note);
-            var isCorrect = sounding is { } right && right.Heard.Contains(key.Note) && right.Expected.Contains(key.Note);
-            var isExpected = expected is not null && expected.Contains(key.Note);
-            var marked = true;
-            if (isWrong)
-                cr.SetSourceRgb(0.84, 0.22, 0.28);
-            else if (isExpected)
-                cr.SetSourceRgb(0.23, 0.58, 0.97);
-            else if (isCorrect)
-                cr.SetSourceRgb(0.20, 0.69, 0.47);
-            else
+            if (key.Note.IsBlack)
             {
-                marked = false;
-                if (black)
-                    cr.SetSourceRgb(0.14, 0.18, 0.25);
+                cr.SetSourceRgb(0.091, 0.098, 0.146);
+                cr.Rectangle(key.X, 0, key.Width, strikeY);
+                cr.Fill();
+            }
+            else if (key.Note.Midi % 12 == 0)
+            {
+                cr.SetSourceRgb(0.19, 0.19, 0.28);
+                cr.Rectangle(key.X, 0, 1, strikeY);
+                cr.Fill();
+            }
+        }
+        cr.SelectFontFace("Sans", Cairo.FontSlant.Normal, Cairo.FontWeight.Bold);
+        for (var index = Math.Max(0, (int)displayedStep); index < steps.Count; index++)
+        {
+            var bottom = strikeY - (index - displayedStep) * row;
+            var top = bottom - row * 0.68;
+            if (bottom <= 0)
+                break;
+            foreach (var note in steps[index])
+            {
+                var key = keys[note.Midi - PianoNote.Lowest];
+                if (index == completed)
+                    cr.SetSourceRgb(0.72, 0.58, 1.0);
+                else if (index < completed)
+                    cr.SetSourceRgb(0.34, 0.80, 0.86);
                 else
-                    cr.SetSourceRgb(0.93, 0.95, 0.98);
+                    cr.SetSourceRgb(0.44, 0.32, 0.76);
+                var barWidth = Math.Max(1, key.Width * 0.79);
+                RoundedRectangle(cr, key.X + (key.Width - barWidth) / 2, top, barWidth, bottom - top, 3);
+                cr.Fill();
             }
-            var x = key.X + gap / 2;
-            var w = Math.Max(0, key.Width - gap);
-            RoundedKey(cr, x, 1, w, keyHeight - 2, detailed ? Math.Min(5, w / 2) : 0);
-            cr.Fill();
+        }
+        cr.Restore();
+        cr.SetSourceRgb(0.69, 0.55, 0.97);
+        cr.Rectangle(0, strikeY - 1, width, 1);
+        cr.Fill();
 
-            if (detailed && (marked || (!black && key.Width >= 25)))
-            {
-                cr.SetSourceRgb(0.05, 0.08, 0.13);
-                if (isWrong)
-                    cr.SetSourceRgb(1, 1, 1);
-                cr.SetFontSize(Math.Max(8, Math.Min(13, (key.Width - 2) / (black ? 2.2 : 1.5))));
-                var text = key.Note.ToString();
-                cr.TextExtents(text, out var extents);
-                cr.MoveTo(key.X + (key.Width - extents.Width) / 2 - extents.XBearing, keyHeight - 14);
-                cr.ShowText(text);
-            }
+        foreach (var key in keys)
+            if (!key.Note.IsBlack)
+                DrawKey(cr, key, strikeY, keyHeight);
+        foreach (var key in keys)
+            if (key.Note.IsBlack)
+                DrawKey(cr, key, strikeY, keyHeight * 0.63);
+    }
+
+    private void DrawKey(Cairo.Context cr, KeyBounds key, double top, double height)
+    {
+        var note = key.Note;
+        var target = completed < steps.Count && steps[completed].Contains(note);
+        var heard = active.Contains(note);
+        var judged = heard && attempt is { } last && last.Heard.Contains(note);
+        if (judged && !attempt!.Expected.Contains(note))
+            cr.SetSourceRgb(0.94, 0.39, 0.45);
+        else if (judged)
+            cr.SetSourceRgb(0.34, 0.80, 0.86);
+        else if (target)
+            cr.SetSourceRgb(0.72, 0.58, 1.0);
+        else if (heard)
+            cr.SetSourceRgb(0.55, 0.61, 0.79);
+        else if (note.IsBlack)
+            cr.SetSourceRgb(0.145, 0.158, 0.22);
+        else
+            cr.SetSourceRgb(0.93, 0.94, 0.98);
+        RoundedRectangle(cr, key.X + 0.5, top + 1, key.Width - 1, height - 2, note.IsBlack ? 2 : 3);
+        cr.Fill();
+
+        if (!note.IsBlack && note.Midi % 12 == 0 && key.Width >= 12)
+        {
+            cr.SetSourceRgb(0.12, 0.13, 0.20);
+            cr.SetFontSize(9);
+            var text = note.ToString();
+            cr.TextExtents(text, out var extents);
+            cr.MoveTo(key.X + (key.Width - extents.Width) / 2 - extents.XBearing, top + height - 9);
+            cr.ShowText(text);
         }
     }
 
-    private static void RoundedKey(Cairo.Context cr, double x, double y, double w, double h, double radius)
+    private static void RoundedRectangle(Cairo.Context cr, double x, double y, double w, double h, double radius)
     {
-        if (radius == 0)
-        {
-            cr.Rectangle(x, y, w, h);
-            return;
-        }
-        cr.MoveTo(x, y);
-        cr.LineTo(x + w, y);
+        radius = Math.Min(radius, Math.Min(w, h) / 2);
+        cr.NewSubPath();
+        cr.Arc(x + w - radius, y + radius, radius, -Math.PI / 2, 0);
         cr.Arc(x + w - radius, y + h - radius, radius, 0, Math.PI / 2);
         cr.Arc(x + radius, y + h - radius, radius, Math.PI / 2, Math.PI);
+        cr.Arc(x + radius, y + radius, radius, Math.PI, 3 * Math.PI / 2);
         cr.ClosePath();
     }
 }

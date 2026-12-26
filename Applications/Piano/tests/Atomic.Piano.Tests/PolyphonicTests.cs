@@ -15,10 +15,10 @@ public sealed class PolyphonicTests
     }
 
     [Fact]
-    public void FindsSingleNotesAcrossMostOfKeyboardWithoutPhantomExtras()
+    public void FindsSingleNotesAcrossKeyboardWithoutPhantomExtras()
     {
         var detector = new PolyphonicDetector();
-        for (var midi = 36; midi <= 96; midi++) // C2 .. C7
+        for (var midi = PianoNote.Lowest; midi <= PianoNote.Highest; midi++)
         {
             var note = new PianoNote(midi);
             Assert.Equal([note], detector.Detect(Tone([note])));
@@ -101,7 +101,7 @@ public sealed class PolyphonicTests
         var samples = new float[PolyphonicDetector.WindowSize];
         for (var i = 0; i < samples.Length; i++)
         {
-            double time = (double)i / PitchDetector.SampleRate;
+            double time = (double)i / PianoAudioAnalyser.SampleRate;
             samples[i] = (float)(0.6 * Math.Exp(-80 * time) * (random.NextDouble() * 2 - 1));
         }
         Assert.Empty(detector.Detect(samples));
@@ -202,7 +202,7 @@ public sealed class PolyphonicTests
         var samples = new float[PolyphonicDetector.WindowSize];
         for (var i = 0; i < samples.Length; i++)
         {
-            double time = (double)i / PitchDetector.SampleRate;
+            double time = (double)i / PianoAudioAnalyser.SampleRate;
             samples[i] = (float)(0.2 * Math.Sin(2 * Math.PI * 50 * time));
         }
         Assert.Empty(detector.Detect(samples));
@@ -255,7 +255,7 @@ public sealed class PolyphonicTests
         var random = new Random(88);
         for (var i = 0; i < samples.Length; i++)
         {
-            double time = (double)i / PitchDetector.SampleRate;
+            double time = (double)i / PianoAudioAnalyser.SampleRate;
             samples[i] += (float)(0.25 * Math.Exp(-70 * time) * (random.NextDouble() * 2 - 1));
         }
         Assert.Equal([c4], new PolyphonicDetector().Detect(samples));
@@ -289,88 +289,15 @@ public sealed class PolyphonicTests
     }
 
     [Fact]
-    public void FindsEveryChopsticksChord()
+    public void FindsEveryTwinkleHarmonyChord()
     {
-        var chopsticks = Exercise.Presets.Single(e => e.Name.StartsWith("Chopsticks", StringComparison.Ordinal));
+        var harmony = Exercise.Presets.Single(e => e.Name == "Twinkle, Twinkle (two-note harmony)");
         var detector = new PolyphonicDetector();
-        foreach (var step in chopsticks.Steps.DistinctBy(Exercise.FormatStep))
+        foreach (var step in harmony.Steps.DistinctBy(Exercise.FormatStep))
         {
             var samples = RealisticPianoTone(step, [0.40, 0.30, 0.20, 0.14, 0.09, 0.06, 0.04, 0.02], inharmonicity: 0.0002);
             Assert.Equal(step, detector.Detect(samples));
         }
-    }
-
-    [Fact]
-    public void CombinedDetectorPipelineRejectsNoiseAndTracksChopsticksOpening()
-    {
-        var monoDetector = new PitchDetector();
-        var polyDetector = new PolyphonicDetector();
-        var tracker = new PolyphonicNoteTracker();
-        var window = new float[PolyphonicDetector.WindowSize];
-        var hop = new float[PitchDetector.HopSize];
-        var count = 0;
-        var random = new Random(77);
-        var onsets = new List<IReadOnlyList<PianoNote>>();
-        const float gate = 0.0056f; // default sensitivity 7 (-45 dBFS)
-
-        void PushHop(double startSample, IReadOnlyList<PianoNote> notes, double noteGain, float noiseAmp)
-        {
-            double mean = 0, power = 0;
-            for (var i = 0; i < hop.Length; i++)
-            {
-                var sampleIndex = startSample + i;
-                var time = sampleIndex / PitchDetector.SampleRate;
-                double value = noiseAmp * (random.NextDouble() * 2 - 1);
-                foreach (var note in notes)
-                {
-                    var env = noteGain * Math.Exp(-3.5 * time);
-                    for (var h = 1; h <= 8; h++)
-                    {
-                        var freq = note.Frequency * h * Math.Sqrt(1 + 0.0002 * h * h);
-                        value += env * (0.40 / Math.Pow(h, 0.75)) * Math.Sin(2 * Math.PI * freq * time + h * 0.5);
-                    }
-                }
-                var s = (float)value;
-                hop[i] = s;
-                mean += s;
-                power += s * s;
-            }
-            mean /= hop.Length;
-            var level = (float)Math.Sqrt(Math.Max(0, power / hop.Length - mean * mean));
-            Array.Copy(window, PitchDetector.HopSize, window, 0, window.Length - PitchDetector.HopSize);
-            Array.Copy(hop, 0, window, window.Length - PitchDetector.HopSize, hop.Length);
-            count = Math.Min(count + PitchDetector.HopSize, window.Length);
-
-            PianoNote[] detected = [];
-            if (level >= gate)
-            {
-                var mono = count >= PitchDetector.WindowSize
-                    ? monoDetector.Detect(window.AsSpan(window.Length - PitchDetector.WindowSize))
-                    : null;
-                var several = count == window.Length ? polyDetector.Detect(window) : [];
-                detected = several.Length > 1 || mono is null ? several : [mono.Value];
-            }
-            var frame = tracker.Update(detected, level);
-            if (frame.NewNotes.Count > 0)
-                onsets.Add(frame.NewNotes);
-        }
-
-        // 1 second of room noise above the default gate: zero false notes.
-        for (var h = 0; h < 50; h++)
-            PushHop(h * PitchDetector.HopSize, [], 0, 0.02f);
-        Assert.Empty(onsets);
-
-        // Play [A3+C4], pause, [A3+C4], pause, [E4+G4] in the same room noise.
-        var a3c4 = new[] { new PianoNote(57), new PianoNote(60) };
-        var e4g4 = new[] { new PianoNote(64), new PianoNote(67) };
-        foreach (var step in new[] { a3c4, a3c4, e4g4 })
-        {
-            for (var h = 0; h < 25; h++)
-                PushHop(h * PitchDetector.HopSize, step, 0.5, 0.02f);
-            for (var h = 0; h < 15; h++)
-                PushHop(h * PitchDetector.HopSize, [], 0, 0.02f);
-        }
-        Assert.Equal([a3c4, a3c4, e4g4], onsets);
     }
 
     private static PianoNote[] Detect(params PianoNote[] notes) =>
@@ -393,7 +320,7 @@ public sealed class PolyphonicTests
     {
         for (var i = 0; i < samples.Length; i++)
         {
-            double time = (double)i / PitchDetector.SampleRate;
+            double time = (double)i / PianoAudioAnalyser.SampleRate;
             var envelope = gain * Math.Exp(-3 * time);
             double value = 0;
             for (var harmonic = 1; harmonic <= harmonics.Length; harmonic++)

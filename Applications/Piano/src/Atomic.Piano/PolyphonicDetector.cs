@@ -15,23 +15,23 @@ namespace Atomic.Piano;
 internal sealed class PolyphonicDetector
 {
     public const int WindowSize = 8192;
-    public const int MaxNotes = 4;
+    public const int MaxNotes = Exercise.MaxNotesPerStep;
 
     private const int FftSize = WindowSize * 2;
     private const int HalfFft = FftSize / 2;
-    private const double BinWidth = (double)PitchDetector.SampleRate / FftSize;
+    private const double BinWidth = (double)PianoAudioAnalyser.SampleRate / FftSize;
     private const double MinFrequency = 25.0;
-    private const double MaxFrequency = 6_500.0;
+    private const double MaxFrequency = 8_600.0;
     private const int MinBin = (int)(MinFrequency / BinWidth);
     private const int MaxBin = (int)(MaxFrequency / BinWidth);
     private const int FloorHalfWidth = 40;
     private const int FloorGuard = 6;
-    private const int MaxHarmonic = 8;
-    private const int MaxPeelHarmonic = 12;
+    private const int MaxHarmonic = 12;
+    private const int MaxPeelHarmonic = 18;
     private const double MinRms = 1e-4;
     private const double PeakToFloorRatio = 4.5;
-    private const double MinPeakRelativeToMax = 0.03;
-    private const double MinTonalEnergyRatio = 0.08;
+    private const double MinPeakRelativeToMax = 0.025;
+    private const double MinTonalEnergyRatio = 0.16;
 
     private readonly double[] hann = new double[WindowSize];
     private readonly double[] real = new double[FftSize];
@@ -44,11 +44,10 @@ internal sealed class PolyphonicDetector
     private readonly List<Peak> peaks = new(64);
     private readonly bool[] pickedMask = new bool[PianoNote.Highest + 1];
 
-    private struct Peak(double frequency, double magnitude, double power)
+    private struct Peak(double frequency, double magnitude, bool strong)
     {
         public readonly double Frequency = frequency;
-        public readonly double Magnitude = magnitude;
-        public readonly double Power = power;
+        public readonly bool Strong = strong;
         public double Residual = magnitude;
     }
 
@@ -129,144 +128,108 @@ internal sealed class PolyphonicDetector
 
         Array.Clear(pickedMask);
         var notes = new List<PianoNote>(MaxNotes);
-        double firstScore = 0, firstFundamental = 0;
-        var initialPeakPower = PeakResidualPower();
-
+        double firstScore = 0;
         for (var iteration = 0; iteration < MaxNotes; iteration++)
         {
-            if (iteration > 0 && PeakResidualPower() < 0.06 * initialPeakPower)
-                break;
-
-            var bestMidi = -1;
-            double bestScore = 0, bestFundamental = 0;
-            var bestIsHarmonicOfPicked = false;
-
+            var best = default(Candidate);
             for (var midi = PianoNote.Lowest; midi <= PianoNote.Highest; midi++)
             {
                 if (pickedMask[midi])
                     continue;
-                var note = new PianoNote(midi);
-                var f0 = note.Frequency;
-                var fundamentalIndex = FindBestPeak(f0, isFundamental: true, out var fundamentalWeight);
-                if (fundamentalIndex < 0)
-                    continue;
-
-                var fundamental = peaks[fundamentalIndex].Residual;
-                var minFundamentalRatio = midi < 48 ? 0.025 : 0.04;
-                if (fundamental < minFundamentalRatio * globalMax)
-                    continue;
-
-                var isHarmonicOfPicked = iteration > 0 && IsHarmonicOfPicked(f0, notes);
-
-                double score = 0, weights = 0, strongest = fundamental;
-                double oddUpper = 0, evenEnergy = 0;
-                var available = 0;
-                var matched = 0;
-                var matchedUpperOwn = 0;
-
-                for (var harmonic = 1; harmonic <= MaxHarmonic; harmonic++)
-                {
-                    var frequency = f0 * harmonic;
-                    if (frequency >= MaxFrequency)
-                        break;
-                    available++;
-                    var weight = 1.0 / Math.Sqrt(harmonic);
-                    weights += weight;
-
-                    var index = harmonic == 1 ? fundamentalIndex : FindBestPeak(frequency, isFundamental: false, out _);
-                    if (index < 0)
-                        continue;
-                    var mag = peaks[index].Residual;
-                    if (mag <= 0)
-                        continue;
-
-                    if (mag > strongest)
-                        strongest = mag;
-                    if (mag >= 0.05 * globalMax)
-                        matched++;
-                    if (harmonic >= 2 && mag >= 0.18 * fundamental)
-                        matchedUpperOwn++;
-                    if (harmonic >= 3 && (harmonic & 1) == 1)
-                        oddUpper += mag;
-                    else if ((harmonic & 1) == 0)
-                        evenEnergy += mag;
-
-                    score += weight * mag;
-                }
-
-                if (weights <= 0)
-                    continue;
-                score /= weights;
-
-                // Apply gentle tuning fit so a peak near the edge of the
-                // tolerance window does not beat a centred candidate.
-                score *= 0.8 + 0.2 * fundamentalWeight;
-
-                // A candidate whose fundamental is dwarfed by its harmonics is
-                // usually a sub-octave or sub-fifth ghost of a higher note.
-                var prominence = strongest > 0 ? fundamental / strongest : 0;
-                if (prominence < 0.18)
-                    continue;
-                if (prominence < 0.40)
-                    score *= prominence / 0.40;
-
-                // Sub-octave check: a lone C4 excites C3's even harmonics
-                // (2, 4, 6, 8) but leaves C3's fundamental and odd harmonics empty.
-                if (available >= 4 && evenEnergy > 0 && fundamental < 0.35 * evenEnergy && oddUpper < 0.22 * evenEnergy)
-                    continue;
-
-                // Require harmonic corroboration for notes that have several
-                // harmonics below the analysis ceiling, killing stray spikes.
-                if (available >= 3 && matched < 2)
-                    continue;
-                if (matched < 2 && fundamental < 0.35 * globalMax)
-                    continue;
-
-                // An upper octave/twelfth of an already-picked note must leave
-                // its own coherent harmonic footprint across multiple upper
-                // partials, rather than a lone leftover bump at 2f.
-                if (isHarmonicOfPicked)
-                {
-                    var requiredUpper = available >= 4 ? 2 : available >= 2 ? 1 : 0;
-                    if (matchedUpperOwn < requiredUpper)
-                        continue;
-                }
-
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    bestMidi = midi;
-                    bestFundamental = fundamental;
-                    bestIsHarmonicOfPicked = isHarmonicOfPicked;
-                }
+                var candidate = Score(new PianoNote(midi), globalMax, notes);
+                if (candidate.Score > best.Score)
+                    best = candidate;
             }
-
-            if (bestMidi < 0)
+            if (best.Score == 0 || (iteration != 0 && best.Score < 0.12 * firstScore))
                 break;
 
             if (iteration == 0)
-            {
-                if (bestScore < 0.15 * globalMax || bestFundamental < 0.12 * globalMax)
-                    break;
-                firstScore = bestScore;
-                firstFundamental = bestFundamental;
-            }
-            else
-            {
-                var minScoreRatio = bestIsHarmonicOfPicked ? 0.30 : 0.22;
-                var minFundamentalRatio = bestIsHarmonicOfPicked ? 0.18 : 0.12;
-                if (bestScore < minScoreRatio * firstScore || bestFundamental < minFundamentalRatio * firstFundamental)
-                    break;
-            }
-
-            var picked = new PianoNote(bestMidi);
-            pickedMask[bestMidi] = true;
-            notes.Add(picked);
-            SubtractHarmonics(picked, bestFundamental);
+                firstScore = best.Score;
+            pickedMask[best.Note.Midi] = true;
+            notes.Add(best.Note);
+            SubtractHarmonics(best.Note, best.Fundamental);
         }
 
         notes.Sort((a, b) => a.Midi.CompareTo(b.Midi));
         return [.. notes];
+    }
+
+    private readonly record struct Candidate(PianoNote Note, double Score, double Fundamental);
+
+    private Candidate Score(PianoNote note, double globalMax, List<PianoNote> picked)
+    {
+        var pitch = note.Frequency;
+        var fundamentalIndex = FindBestPeak(pitch, isFundamental: true, out var fit);
+        var fundamental = fundamentalIndex >= 0 ? peaks[fundamentalIndex].Residual : 0;
+        if (note.Midi >= 48 && fundamental < 0.045 * globalMax)
+            return default;
+
+        // A grand piano does not have a universal partial envelope: low keys can
+        // have a weaker fundamental than partials 2 and 3. Rank by how much of the
+        // spectrum a whole harmonic family explains, including its odd partials.
+        var score = fundamental;
+        var strongest = fundamental;
+        var corroborating = 0;
+        var odd = 0;
+        var low = 0;
+        var independentUpper = 0;
+        var available = 0;
+        var bassSignature = 0;
+        var veryLow = note.Midi < 40;
+        var sharedHarmonic = SharedHarmonic(pitch, picked);
+        for (var harmonic = 2; harmonic <= MaxHarmonic; harmonic++)
+        {
+            var frequency = pitch * harmonic;
+            if (frequency >= MaxFrequency)
+                break;
+            available++;
+            var index = FindBestPeak(frequency, isFundamental: false, out _, allowWeak: veryLow && harmonic <= 5);
+            if (index < 0)
+                continue;
+            var amplitude = peaks[index].Residual;
+            if (amplitude >= Math.Max(0.033 * globalMax, 0.07 * fundamental))
+            {
+                corroborating++;
+                if (harmonic is 2 or 3 or 5 or 7 && amplitude >= 0.08 * globalMax)
+                    bassSignature++;
+                if ((harmonic & 1) != 0)
+                    odd++;
+                if (harmonic <= 5)
+                    low++;
+                if (harmonic <= 5 && amplitude >= Math.Max(0.045 * globalMax, 0.12 * fundamental))
+                    independentUpper++;
+            }
+            score += amplitude / Math.Pow(harmonic, 0.25);
+            strongest = Math.Max(strongest, amplitude);
+        }
+
+        // Very low keys may have no usable fundamental at a microphone. Require
+        // several strong, mutually coprime partials before inferring it.
+        if (note.Midi < 48 && fundamental < 0.10 * globalMax)
+            return bassSignature == 4 && corroborating >= 5 && sharedHarmonic == 0
+                ? new(note, score, 0) : default;
+        // A quiet fundamental can sit in the skirts of adjacent chord notes.
+        // Use it only if several clear, odd partials confirm the pitch.
+        if (!peaks[fundamentalIndex].Strong &&
+            !(veryLow && low >= 3 && fundamental >= 0.20 * globalMax) &&
+            (note.Midi is < 55 or > 83 || odd < 2 || low < 3 || corroborating < 4))
+            return default;
+        if (note.Midi < 55 && (corroborating < 3 || odd == 0 || low < 2))
+            return default;
+        if (note.Midi >= 55 && available > 0 && low == 0 && (note.Midi < 84 || fundamental < 0.50 * globalMax))
+            return default;
+        if (available == 0 && fundamental < 0.55 * globalMax)
+            return default;
+        if (fundamental < 0.23 * strongest && (odd < 2 || corroborating < 4))
+            return default;
+        // A harmonic of a picked note needs extra evidence. A twelfth
+        // shares fewer partials than an octave, so one upper peak can suffice.
+        if (sharedHarmonic != 0 && (independentUpper < (sharedHarmonic == 3 ? 1 : 2) || fundamental < 0.28 * globalMax))
+            return default;
+
+        if (odd >= 2 && corroborating >= 4 && fundamental < 0.40 * strongest)
+            score += 0.16 * strongest; // Distinguish a weak fundamental from its louder octave.
+        return new(note, score * (0.86 + 0.14 * fit), fundamental);
     }
 
     private void ExtractTonalPeaks(double globalMax, int spectrumLimit, out double tonalPower)
@@ -285,7 +248,8 @@ internal sealed class PolyphonicDetector
                 continue;
 
             var floor = LocalMedianFloor(bin, spectrumLimit);
-            if (floor > 0 && centre < PeakToFloorRatio * floor)
+            var strong = centre >= PeakToFloorRatio * floor;
+            if (!strong && centre < 1.55 * floor)
                 continue;
 
             // Parabolic interpolation on log magnitude for sub-bin accuracy.
@@ -297,14 +261,17 @@ internal sealed class PolyphonicDetector
             var frequency = (bin + shift) * BinWidth;
 
             var peakPower = 0.0;
-            var start = Math.Max(MinBin, bin - 2);
-            var end = Math.Min(MaxBin, bin + 2);
-            for (var b = Math.Max(start, lastCountedBin + 1); b <= end; b++)
-                peakPower += magnitude[b] * magnitude[b];
-            lastCountedBin = Math.Max(lastCountedBin, end);
-            tonalPower += peakPower;
+            if (strong)
+            {
+                var start = Math.Max(MinBin, bin - 2);
+                var end = Math.Min(MaxBin, bin + 2);
+                for (var b = Math.Max(start, lastCountedBin + 1); b <= end; b++)
+                    peakPower += magnitude[b] * magnitude[b];
+                lastCountedBin = Math.Max(lastCountedBin, end);
+                tonalPower += peakPower;
+            }
 
-            peaks.Add(new Peak(frequency, centre, centre * centre));
+            peaks.Add(new Peak(frequency, centre, strong));
         }
     }
 
@@ -330,7 +297,7 @@ internal sealed class PolyphonicDetector
             : 0.5 * (floorScratch[mid - 1] + floorScratch[mid]);
     }
 
-    private int FindBestPeak(double targetFrequency, bool isFundamental, out double bestWeight)
+    private int FindBestPeak(double targetFrequency, bool isFundamental, out double bestWeight, bool allowWeak = false)
     {
         var tolerance = isFundamental
             ? Math.Max(0.025 * targetFrequency, 0.75 * BinWidth)
@@ -346,7 +313,7 @@ internal sealed class PolyphonicDetector
         for (var i = 0; i < peaks.Count; i++)
         {
             var residual = peaks[i].Residual;
-            if (residual <= 0)
+            if (residual <= 0 || (!isFundamental && !allowWeak && !peaks[i].Strong))
                 continue;
             var diff = Math.Abs(peaks[i].Frequency - targetFrequency);
             if (diff > tolerance)
@@ -356,7 +323,7 @@ internal sealed class PolyphonicDetector
                 continue;
             }
             var weight = Math.Exp(-0.5 * (diff / sigma) * (diff / sigma));
-            var score = residual * weight;
+            var score = residual * weight * (peaks[i].Strong ? 1 : 0.65);
             if (score > bestScore)
             {
                 bestScore = score;
@@ -367,18 +334,7 @@ internal sealed class PolyphonicDetector
         return bestIndex;
     }
 
-    private double PeakResidualPower()
-    {
-        double total = 0;
-        for (var i = 0; i < peaks.Count; i++)
-        {
-            var r = peaks[i].Residual;
-            total += r * r;
-        }
-        return total;
-    }
-
-    private static bool IsHarmonicOfPicked(double frequency, List<PianoNote> picked)
+    private static int SharedHarmonic(double frequency, List<PianoNote> picked)
     {
         foreach (var note in picked)
         {
@@ -386,10 +342,10 @@ internal sealed class PolyphonicDetector
             if (ratio < 1.9)
                 continue;
             var nearest = Math.Round(ratio);
-            if (nearest is >= 2 and <= 6 && Math.Abs(ratio - nearest) / nearest < 0.025)
-                return true;
+            if (nearest is >= 2 and <= MaxPeelHarmonic && Math.Abs(ratio - nearest) / nearest < 0.010)
+                return (int)nearest;
         }
-        return false;
+        return 0;
     }
 
     /// <summary>
@@ -411,14 +367,16 @@ internal sealed class PolyphonicDetector
             if (index < 0)
                 continue;
             var peak = peaks[index];
-            if (harmonic == 1)
+            if (harmonic == 1 || fundamental == 0)
             {
                 peak.Residual = 0;
             }
             else
             {
+                // Leave energy beyond what the lower note explains: octaves
+                // and twelfths may genuinely share several spectral peaks.
                 var predicted = fundamental * Math.Pow(harmonic, -decay);
-                peak.Residual = Math.Max(0, peak.Residual - predicted * 0.95);
+                peak.Residual = Math.Max(0, peak.Residual - 1.16 * predicted);
             }
             peaks[index] = peak;
         }

@@ -89,23 +89,18 @@ public sealed class PracticeTests
     }
 
     [Fact]
-    public void ChopsticksIsATwoNoteChordExercise()
+    public void TwoNoteHarmonyUsesTheTwinkleMelody()
     {
-        var exercise = Exercise.Presets.Single(e => e.Name.StartsWith("Chopsticks", StringComparison.Ordinal));
-        Assert.Equal(42, exercise.Steps.Count);
-        Assert.All(exercise.Steps, step => Assert.Equal(2, step.Count));
-        Assert.Equal([new PianoNote(57), new PianoNote(60)], exercise.Steps[0]);
-        // The upper note of each chord is the Chopsticks melody.
-        var melody = exercise.Steps.Select(step => step[^1]).ToArray();
-        Assert.Equal(
-            [60, 60, 67, 67, 69, 69, 67, 65, 65, 64, 64, 62, 62, 60],
-            melody.Take(14).Select(note => note.Midi).ToArray());
+        var tune = Exercise.Presets.Single(e => e.Name == "Twinkle, Twinkle");
+        var harmony = Exercise.Presets.Single(e => e.Name == "Twinkle, Twinkle (two-note harmony)");
+        Assert.All(harmony.Steps, step => Assert.Equal(2, step.Count));
+        Assert.Equal(tune.Steps.Select(step => step[0]), harmony.Steps.Select(step => step[^1]));
     }
 
     [Fact]
     public void KeyboardCoversAll88Keys()
     {
-        var keys = KeyboardRange.Full.Layout(520).ToArray();
+        var keys = KeyboardLayout.AtWidth(520);
         Assert.Equal(88, keys.Length);
         Assert.Equal(52, keys.Count(k => !k.Note.IsBlack));
         Assert.Equal(21, keys[0].Note.Midi);
@@ -113,26 +108,6 @@ public sealed class PracticeTests
         Assert.Equal(520, keys[^1].X + keys[^1].Width);
         Assert.True(keys[1].Note.IsBlack);
         Assert.Equal(10, keys[1].X + keys[1].Width / 2);
-        foreach (var key in keys)
-        {
-            var zoom = KeyboardRange.AroundStep([key.Note]);
-            Assert.True(zoom.Contains(key.Note));
-            Assert.All(zoom.Layout(300), bounds => Assert.InRange(bounds.X, 0, 300));
-        }
-    }
-
-    [Fact]
-    public void AudioInputsExcludePlaybackMonitors()
-    {
-        var inputs = PulseAudio.ParseInputs("""
-            [
-                {"name":"monitor1","monitor_source":"speakers"},
-                {"name":"monitor2","properties":{"device.class":"monitor"}},
-                {"name":"hdmi.monitor"},
-                {"name":"built_in", "description":"Built-in mic", "monitor_source":"n/a"},
-                {"name":"usb", "description":"USB audio interface"}
-            ]
-            """);
-        Assert.Equal([new("built_in", "Built-in mic"), new AudioInput("usb", "USB audio interface")], inputs);
+        Assert.All(keys, key => Assert.InRange(key.X + key.Width, 0, 520));
     }
 }

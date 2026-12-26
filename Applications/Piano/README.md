@@ -1,19 +1,22 @@
 # ATOMIC Piano
 
-ATOMIC Piano is a native .NET 10 and GTK 4 app for learning piano notes by ear and by position. It is part of the ATOMIC Suite.
+ATOMIC Piano is a native .NET 10 and GTK 4 app for practising piano notes by ear and by position. It is part of the ATOMIC Suite.
 
 ## Practise
 
-1. Choose an exercise. **First five notes** starts at middle C (C4). **Chopsticks (one hand)** plays the melody with a harmony note a third below, two notes at a time. For your own piece, choose **Custom sequence**, enter note names such as `C4 D4 F#4 Bb4`, and select **Use notes**. Join notes played together with `+`, optionally in brackets — for example `[C4+E4+G4]` — up to four notes at a time. Notes must be in the A0–C8 range; spaces and commas are accepted.
-2. Choose a microphone or audio interface and select **Start listening**. If you just plugged one in, refresh the microphone list. A digital piano also works through its speakers and a microphone, or through an audio interface.
-3. Play the blue note or chord — strike all of its notes together. The app marks recognised correct notes green and moves on. It marks wrong notes red without advancing, and names any missing notes. The full keyboard shows notes outside the zoomed view, including wrong octaves. There is no metronome, tempo requirement or timing score.
-4. Use **Stop listening** to pause without losing your place, or **Restart** to go back to the first note.
+1. Choose an exercise and select **Start listening**. Piano uses the current system audio input; change it in the system sound settings if needed. A digital piano can use its speakers and a nearby microphone, or connect through an audio interface.
+2. The first violet bar at the line shows which key to play. Bars at the same height are a chord: strike the keys together. Correct notes are shown in cyan and wrong notes in rose. On a correct attempt, the next bars slide down to the keyboard. The exercise waits for you; there is no metronome or timing score.
+3. **Stop listening** keeps your place. The restart button returns to the start of the exercise.
 
-Play one note or chord at a time and avoid the sustain pedal. For repeated notes or chords, release and strike the keys again. Use a quiet room, place the microphone near the piano, and adjust **Sensitivity** if quiet notes are missed or other sounds are being detected. Detection is tuned for one-hand chords of up to four notes; wide two-hand chords may be less reliable. MIDI input is not supported. Pitch detection assumes standard tuning (A4 = 440 Hz). Audio is processed locally in memory; the app does not record it to files or send it anywhere.
+**First five notes** starts at middle C (C4). **Twinkle, Twinkle (two-note harmony)** is the exercise previously mislabelled **Chopsticks (one hand)**. Its upper notes are the **Twinkle, Twinkle** melody, not *Chopsticks*. You can listen to a rendition of the actual *Chopsticks* waltz under **Synthesized/MIDI** on [IMSLP](https://imslp.org/wiki/The_Celebrated_Chop_Waltz_(Allen,_Euphemia)#Performances).
 
-## Build and run
+For your own exercise, choose **Custom sequence**, enter note names such as `C4 D4 F#4 Bb4`, and select **Use notes**. Join notes played together with `+`, optionally in brackets, e.g. `[C4+E4+G4]`. The keyboard spans A0 to C8; an exercise step can contain up to four notes.
 
-On Fedora, use the .NET 10 SDK, GTK 4, libadwaita, PipeWire with the PulseAudio compatibility service, and `pulseaudio-utils` (`pactl` and `parec`). The Suite installer already provisions these packages.
+Play one note or chord at a time. Release the keys before the next strike and avoid the sustain pedal. A very quiet note in a chord, octave pairs whose harmonics overlap, and notes struck while the last chord is still ringing are harder to distinguish. Detection assumes standard tuning (A4 = 440 Hz). Use a quiet room and place the microphone near the piano. MIDI input is not supported. Audio is processed locally in memory; the app does not record it to files or send it anywhere.
+
+## Build and test
+
+On Fedora, use the .NET 10 SDK, GTK 4, libadwaita, PipeWire with the PulseAudio compatibility service, and `pulseaudio-utils` (`parec`). The Suite installer already provisions these packages.
 
 From the repository root:
 
@@ -21,5 +24,13 @@ From the repository root:
 dotnet run --project Applications/Piano/src/Atomic.Piano
 dotnet test Applications/Piano/tests/Atomic.Piano.Tests
 ```
+
+To run just the recorded key-strike harness:
+
+```sh
+dotnet test Applications/Piano/tests/Atomic.Piano.Tests --filter FullyQualifiedName~RecordedAudioTests
+```
+
+The harness feeds actual grand piano [key samples](tests/Atomic.Piano.Tests/Fixtures/README.md) through the same PCM analyser as the microphone. It checks exact attempts for single keys at different strike strengths, noise and key releases, staggered two-note and four-note chords, and release/restrike behaviour. It also checks that wrong notes do not advance the exercise. The tests need no audio devices or additional software.
 
 To stage just Piano, run `scripts/build-suite.sh /path/to/stage piano`. The launcher is `release/bin/atomic-piano` in the staging tree. The full installer and ATOMIC Updater register **ATOMIC Piano** in the application menu.
