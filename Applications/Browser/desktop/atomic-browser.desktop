@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=ATOMIC Browser
-Exec=atomic-web-browser %U
-TryExec=atomic-web-browser
+Exec=/usr/local/lib/atomic-suite/current/bin/atomic-browser %U
+TryExec=/usr/local/lib/atomic-suite/current/bin/atomic-browser
 Icon=/usr/local/lib/atomic-suite/current/Applications/Browser/resources/atomic-launcher.png
 Terminal=false
 StartupWMClass=atomic-browser
