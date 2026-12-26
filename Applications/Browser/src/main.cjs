@@ -130,7 +130,7 @@ async function start() {
   const siteRuleSync = new SiteRuleSync(preferences, profile);
   browser = new Browser(preferences, new Blocker(preferences, profile, siteRuleSync.bundled),
     new Vault(profile, safeStorage), bookmarkIcons, siteRuleSync, widevine);
-  await browser.vault.loadFromBroker().catch(() => {});
+  browser.vault.loadFromBroker().catch(() => {});
   applyStagedChromeBookmarks(profile, browser.bookmarks);
   bookmarkIcons.retain(browser.bookmarks.origins());
   browser.profile = session.fromPartition('persist:atomic-web');
