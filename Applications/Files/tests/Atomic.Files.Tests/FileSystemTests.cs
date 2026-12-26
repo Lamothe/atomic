@@ -20,6 +20,42 @@ public sealed class FileSystemTests : IDisposable
     }
 
     [Fact]
+    public void FullPathIsTheLocalPathOrTheUriForRemoteLocations()
+    {
+        var local = Path.Combine(root, "a folder", "notes.txt");
+        Assert.Equal(local, FileSystem.FullPath(Local(local)));
+
+        var remote = Gio.FileHelper.NewForUri("smb://server/team/Project%20A/notes.txt");
+        Assert.Equal("smb://server/team/Project%20A/notes.txt", FileSystem.FullPath(remote));
+    }
+
+    [Fact]
+    public void FullPathsJoinsSelectedItemsOnePerLine()
+    {
+        var first = Path.Combine(root, "first.txt");
+        var second = Path.Combine(root, "second.txt");
+        var entries = new[]
+        {
+            FileSystem.MakeEntry(Local(first), "first.txt", "text-x-generic", Gio.FileType.Regular),
+            FileSystem.MakeEntry(Local(second), "second.txt", "text-x-generic", Gio.FileType.Regular),
+        };
+
+        Assert.Equal($"{first}\n{second}", FileSystem.FullPaths(entries));
+        Assert.Equal(first, FileSystem.FullPath(entries[0]));
+    }
+
+    [Fact]
+    public void FullPathOfATrashedItemIsItsOriginalPath()
+    {
+        var original = Path.Combine(root, "gone.txt");
+        var entry = FileSystem.MakeEntry(Gio.FileHelper.NewForUri("trash:///"), "gone.txt",
+            "text-x-generic", Gio.FileType.Regular);
+        entry.SetAttributeByteString("trash::orig-path", original);
+
+        Assert.Equal(original, FileSystem.FullPath(entry));
+    }
+
+    [Fact]
     public void TransferCopiesAndMovesFilesWithTheirContents()
     {
         var source = CreateFolder("source");

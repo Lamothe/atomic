@@ -20,6 +20,7 @@ Run `Applications/Files/stage.sh /path/to/stage` to publish Files and stage its 
 - Use **Custom Date Range…** to choose dates from a calendar. Use **More File Types…** to find a type by name, description, extension, or MIME type.
 - Find uses GNOME LocalSearch when available and streams matches from unindexed folders and network shares. **Content & Filename** searches indexed document contents and UTF-8 text files up to 1 MiB. Find follows **Show Hidden Files**.
 - Use **Ctrl+L** for a path or URI, **Ctrl+T** for a new tab, and **Ctrl+H** to show hidden files.
+- **Copy Full Path** on a selected file or folder (or in the sidebar) copies its full path — one per line when several items are selected — instead of copying the items themselves. The **view-more** menu at the right of the location bar offers the same for the current folder. Clicking the empty space after the location crumbs also switches the location bar to a text entry for the full path, as in GNOME Files.
 - Drag files onto a highlighted folder in the sidebar, file view, or location bar. Drops within the same local filesystem move files. Hold **Ctrl** to copy. Drops across filesystems and drops from other apps copy files.
 - List and grid views load image thumbnails for local files as you browse.
 - **Open in Terminal** opens the current local folder in ATOMIC Terminal when it is installed, falling back to the system terminal.

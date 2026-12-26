@@ -195,6 +195,7 @@ internal sealed class FileWindow
         Enable("open-with", count == 1 && !FileSystem.IsDirectory(entries[0]));
         Enable("open-tab", count == 1 && FileSystem.IsDirectory(entries[0]));
         Enable("copy", count > 0 && !inTrash);
+        Enable("copy-path", count > 0);
         Enable("cut", count > 0 && editable);
         Enable("paste", editable && !mutating);
         Enable("rename", count == 1 && editable);
@@ -241,9 +242,10 @@ internal sealed class FileWindow
                 [("Reload", "refresh"), ("Add to Bookmarks", "bookmark")])
             : Active!.Location.HasUriScheme("trash")
                 ? Widgets.Menu([("Restore from Trash", "restore"), ("Delete Permanently…", "delete")],
+                    [("Copy Full Path", "copy-path")],
                     [("Properties", "properties")])
                 : Widgets.Menu([("Open", "open"), ("Open in New Tab", "open-tab"), ("Open With…", "open-with")],
-                    [("Cut", "cut"), ("Copy", "copy"), ("Rename…", "rename")],
+                    [("Cut", "cut"), ("Copy", "copy"), ("Copy Full Path", "copy-path"), ("Rename…", "rename")],
                     [("Toggle Star", "star"), ("Move to Trash", "trash"), ("Delete Permanently…", "delete")],
                     [("Properties", "properties")]);
         ShowContext(relativeTo, x, y, model);
@@ -272,6 +274,7 @@ internal sealed class FileWindow
             if (canModify)
                 Add(editing, "Cut", "cut", () => Copy([file], cut: true));
             Add(editing, "Copy", "copy", () => Copy([file], cut: false));
+            Add(editing, "Copy Full Path", "copy-path", () => CopyFullPath(file));
             if (canModify)
                 Add(editing, "Rename…", "rename", () => _ = Rename(tab, file, name));
             model.AppendSection(null, editing);
@@ -377,6 +380,21 @@ internal sealed class FileWindow
         locationMenu.AddCssClass("flat");
         locationMenu.SetCreatePopupFunc(button => button.MenuModel = BuildLocationMenu());
         pathBar.Append(locationMenu);
+        // Clicking the empty space after the crumbs switches to the text entry, as in GNOME Files.
+        // Clicks on a crumb button keep their own behaviour (navigate, or edit for the current folder).
+        var pathClick = Gtk.GestureClick.New();
+        pathClick.Button = 1;
+        pathClick.OnPressed += (_, args) =>
+        {
+            for (var widget = breadcrumbs.Pick(args.X, args.Y, Gtk.PickFlags.Default);
+                 widget is not null && widget != breadcrumbs; widget = widget.GetParent())
+            {
+                if (widget is Gtk.Button)
+                    return;
+            }
+            ShowAddress();
+        };
+        breadcrumbs.AddController(pathClick);
         path.AddNamed(pathBar, "path");
         address.PlaceholderText = "Enter a path or address";
         address.OnActivate += (_, _) =>
@@ -573,6 +591,7 @@ internal sealed class FileWindow
                 OpenFile(tab.Location, alwaysAsk: true);
         });
         Action("open-console", OpenConsole);
+        Action("copy-path", CopyFullPaths);
         Action("copy-location", CopyLocation);
         Action("folder-properties", ShowFolderProperties);
         Action("star-folder", StarFolder);
@@ -675,7 +694,7 @@ internal sealed class FileWindow
         var starred = preferences.Starred.Any(bookmark => bookmark.Uri == uri);
         var menu = Widgets.Menu(
             [("Reload", "refresh"), (bookmarked ? "Remove from Bookmarks" : "Add to Bookmarks", "bookmark"),
-                (starred ? "Unstar Folder" : "Star Folder", "star-folder"), ("Copy Location", "copy-location")],
+                (starred ? "Unstar Folder" : "Star Folder", "star-folder"), ("Copy Full Path", "copy-location")],
             [("Paste", "paste"), ("Select All", "select-all")],
             [("Properties", "folder-properties")]);
         var creation = Gio.Menu.New();
@@ -1170,12 +1189,26 @@ internal sealed class FileWindow
         catch (Exception error) { Notify(error.Message); }
     }
 
+    private void CopyFullPaths()
+    {
+        var entries = Active?.Selected() ?? [];
+        if (entries.Length == 0)
+            return;
+        Window.GetClipboard().SetText(FileSystem.FullPaths(entries));
+        Notify(entries.Length == 1 ? "Full path copied" : $"{entries.Length:N0} full paths copied");
+    }
+
+    private void CopyFullPath(Gio.File file)
+    {
+        Window.GetClipboard().SetText(FileSystem.FullPath(file));
+        Notify("Full path copied");
+    }
+
     private void CopyLocation()
     {
         if (Active?.Location is not { } location)
             return;
-        Window.GetClipboard().SetText(location.GetPath() ?? location.GetUri());
-        Notify("Location copied");
+        CopyFullPath(location);
     }
 
     private void Rename()

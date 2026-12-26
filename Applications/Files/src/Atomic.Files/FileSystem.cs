@@ -370,6 +370,23 @@ internal static class FileSystem
                 break;
     }
 
+    public static string FullPath(Gio.File file) => file.GetPath() ?? file.GetUri();
+
+    public static string FullPath(Gio.FileInfo info)
+    {
+        // A trashed item's own location is only its Trash URI; its full path is where it came from.
+        if (info.HasAttribute("trash::orig-path") &&
+            info.GetAttributeByteString("trash::orig-path") is { Length: > 0 } original)
+            return original;
+        return FullPath(DestinationOf(info));
+    }
+
+    public static string FullPaths(IEnumerable<Gio.FileInfo> entries) =>
+        string.Join("\n", entries.Select(FullPath));
+
+    public static string FullPaths(IEnumerable<Gio.File> files) =>
+        string.Join("\n", files.Select(FullPath));
+
     public static string UriList(IEnumerable<Gio.File> locations) =>
         string.Join("\r\n", locations.Select(location => location.GetUri())) + "\r\n";
 
