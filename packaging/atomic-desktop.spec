@@ -36,6 +36,12 @@ mkdir -p "$payload" \
     "%{buildroot}/usr/bin"
 
 cp -a "$stage/release/." "$payload/"
+
+# Browser's bundled extract-zip ships prebuilt native modules for every
+# platform; rpm's ELF scanner turns the foreign ones (aarch64, armhf,
+# musl, ...) into unsatisfiable requirements. Keep only linux-x64-gnu.
+find "$payload/Applications/Browser/node_modules/@electron-internal/extract-zip" \
+    -maxdepth 1 -name 'index.*.node' ! -name 'index.linux-x64-gnu.node' -delete 2>/dev/null || true
 ln -s "releases/%{name}-%{version}-%{release}" "%{buildroot}/usr/lib/atomic-suite/current"
 
 # System helpers staged by build_desktop (not under release/).

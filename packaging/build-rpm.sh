@@ -17,6 +17,8 @@ version="$(date +%Y.%m.%d)"
 if [[ -f "$stage/release/.revision" ]]; then
     revision="$(tr -d '[:space:]' < "$stage/release/.revision")"
     version="$version.${revision:0:7}"
+elif revision="$(git -C "$repo" rev-parse --short HEAD 2>/dev/null)"; then
+    version="$version.$revision"
 fi
 
 work="$(mktemp -d)"
