@@ -27,30 +27,35 @@ app.OnActivate += async (_, _) =>
             "Package name, version and architecture are visible.");
 
         var systemCheck = Find<Button>(window, b => b.TooltipText == "Check for System Updates");
-        var download = Find<Button>(window, b => b.Label == "Download Updates");
-        var restart = Find<Button>(window, b => b.Label == "Restart to Install…");
+        var download = Find<Button>(window, b => b.Label == "Update & Reboot…");
         await Click(systemCheck);
         Assert(system.Checks.SequenceEqual([false, true]), "Manual check refreshes repository metadata.");
-        Assert(download.Visible && !restart.Visible && system.Restarts == 0, "Updates can be downloaded but not yet installed.");
+        Assert(download.Visible && system.Restarts == 0, "Updates are ready for Update & Reboot.");
 
         await Click(download);
         Assert(system.Downloaded.SequenceEqual(["example-app;1.0-1.fc45;x86_64;updates"]), "Blocked packages are not downloaded.");
-        Assert(!download.Visible && restart.Visible && system.Restarts == 0, "Downloading never restarts the computer.");
+        // Download completion immediately asks before restarting.
+        Adw.AlertDialog? restartDialog = null;
+        for (var tries = 0; restartDialog is null && tries < 30; tries++)
+        {
+            restartDialog = window.GetVisibleDialog() as Adw.AlertDialog;
+            if (restartDialog is null) await Task.Delay(20);
+        }
+        Assert(restartDialog is not null && restartDialog.DefaultResponse == "cancel", "Restart requires explicit confirmation.");
+        Assert(system.Restarts == 0, "Downloading never restarts the computer by itself.");
+        await Click(Find<Button>(restartDialog!, b => b.Label == "Cancel"));
+        Assert(download.Visible && download.Label == "Restart to Install…" && system.Restarts == 0,
+            "Cancelling restart keeps the prepared updates ready behind the same button.");
 
-        await Click(restart);
-        var restartDialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
-        Assert(restartDialog.DefaultResponse == "cancel", "Restart requires explicit confirmation.");
-        await Click(Find<Button>(restartDialog, b => b.Label == "Cancel"));
-        Assert(restart.Visible && system.Restarts == 0, "Cancelling restart keeps the prepared updates ready.");
-
-        await Click(restart);
+        await Click(download);
         await Click(Find<Button>(window.GetVisibleDialog()!, b => b.Label == "Restart and Install"));
-        Assert(restart.Visible && system.Restarts == 1, "An unsuccessful restart leaves the action available.");
+        Assert(download.Visible && download.Label == "Restart to Install…" && system.Restarts == 1,
+            "An unsuccessful restart leaves the action available.");
 
         system.RestartFails = false;
-        await Click(restart);
+        await Click(download);
         await Click(Find<Button>(window.GetVisibleDialog()!, b => b.Label == "Restart and Install"));
-        Assert(system.Restarts == 2 && !restart.Visible, "Confirmation requests one restart and hides the action after success.");
+        Assert(system.Restarts == 2 && !download.Visible, "Confirmation requests one restart and hides the action after success.");
         Console.WriteLine("Passed: System package review, download and restart.");
         exitCode = 0;
     }

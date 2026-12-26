@@ -15,8 +15,7 @@ internal sealed class SystemUpdatePage
     private readonly Label status = new() { Xalign = 0, Wrap = true, Hexpand = true, Selectable = true };
     private readonly Gtk.Spinner spinner = new() { Visible = false };
     private readonly Button check = new() { IconName = "view-refresh-symbolic", TooltipText = "Check for System Updates" };
-    private readonly Button download = new() { Label = "Download Updates", Visible = false };
-    private readonly Button restart = new() { Label = "Restart to Install…", Visible = false };
+    private readonly Button download = new() { Label = "Update & Reboot…", Visible = false };
     private SystemUpdateState? state;
     private bool loaded;
     private bool rebootRequested;
@@ -37,20 +36,24 @@ internal sealed class SystemUpdatePage
         var footer = Box.New(Orientation.Horizontal, 12);
         footer.MarginTop = footer.MarginBottom = 14;
         footer.MarginStart = footer.MarginEnd = 20;
-        foreach (var widget in new Widget[] { spinner, status, download, restart }) footer.Append(widget);
+        foreach (var widget in new Widget[] { spinner, status, download }) footer.Append(widget);
         var root = Box.New(Orientation.Vertical, 0);
         foreach (var widget in new Widget[] { scroll, Separator.New(Orientation.Horizontal), footer }) root.Append(widget);
         Page = root;
         download.AddCssClass("suggested-action");
-        restart.AddCssClass("suggested-action");
         check.OnClicked += (_, _) => Check(refresh: true);
         download.OnClicked += (_, _) =>
         {
+            if (!canChange() || !download.Visible) return;
+            if (state is { Prepared: true }) { ConfirmRestart(); return; }
             var ids = state?.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
-            if (!canChange() || !download.Visible || ids is not { Length: > 0 }) return;
-            Run("Downloading updates…", "Couldn’t download updates", () => backend.Download(ids), changing: true);
+            if (ids is not { Length: > 0 }) return;
+            Run("Downloading updates…", "Couldn’t download updates", () => backend.Download(ids), changing: true,
+                completed: result =>
+                {
+                    if (result.Prepared) ConfirmRestart();
+                });
         };
-        restart.OnClicked += (_, _) => ConfirmRestart();
     }
 
     public Widget Page { get; }
@@ -67,9 +70,10 @@ internal sealed class SystemUpdatePage
     public void UpdateActions()
     {
         check.Sensitive = !Busy && !rebootRequested;
-        download.Visible = state is { Prepared: false, OtherOfflineUpdate: false } && state.Packages.Any(p => !p.Blocked);
-        restart.Visible = state is { Prepared: true, OtherOfflineUpdate: false } && !rebootRequested;
-        download.Sensitive = restart.Sensitive = !Busy && canChange();
+        download.SetLabel(state?.Prepared == true ? "Restart to Install…" : "Update & Reboot…");
+        download.Visible = !rebootRequested && state is { OtherOfflineUpdate: false } &&
+            (state.Prepared || state.Packages.Any(p => !p.Blocked));
+        download.Sensitive = !Busy && canChange();
     }
 
     private void Check(bool refresh)
@@ -81,16 +85,19 @@ internal sealed class SystemUpdatePage
         Run("Checking for Fedora updates…", "Couldn’t check for updates", () => backend.Check(refresh));
     }
 
-    private async void Run(string working, string failed, Func<Task<SystemUpdateState>> operation, bool changing = false)
+    private async void Run(string working, string failed, Func<Task<SystemUpdateState>> operation, bool changing = false,
+        Action<SystemUpdateState>? completed = null)
     {
         if (Busy) return;
         SetBusy(true, changing);
         status.Label_ = working;
+        var succeeded = false;
         try
         {
             state = await operation();
             status.Label_ = "";
             Render();
+            succeeded = true;
         }
         catch (Exception error) when (IsUpdateError(error))
         {
@@ -98,6 +105,7 @@ internal sealed class SystemUpdatePage
             status.Label_ = $"{failed}. {error.Message}";
         }
         finally { SetBusy(false); }
+        if (succeeded) completed?.Invoke(state!);
     }
 
     private void Render()
@@ -118,7 +126,7 @@ internal sealed class SystemUpdatePage
                 "The packages have been downloaded. Choose Restart to Install when you’re ready."),
             { Packages.Length: 0 } => ("Fedora is up to date", "No RPM package updates are available."),
             _ => ($"{state.Packages.Length} package {(state.Packages.Length == 1 ? "update" : "updates")} available",
-                "Review the packages below. Downloading them won’t install them or restart your computer."),
+                "Review the packages below. Update &amp; Reboot downloads them and installs on restart, before sign-in."),
         };
         foreach (var package in state?.Packages ?? [])
         {
@@ -141,7 +149,7 @@ internal sealed class SystemUpdatePage
 
     private void ConfirmRestart()
     {
-        if (Busy || !restart.Visible || !canChange()) return;
+        if (Busy || state is not { Prepared: true } || !canChange()) return;
         var dialog = Adw.AlertDialog.New("Restart to Install Updates?",
             "Save your work before restarting. Fedora will install the downloaded updates before you sign in again.");
         dialog.AddResponse("cancel", "Cancel");
@@ -154,7 +162,7 @@ internal sealed class SystemUpdatePage
 
     private async void RequestRestart()
     {
-        if (Busy || !restart.Visible || !canChange()) return;
+        if (Busy || state is not { Prepared: true } || !canChange()) return;
         SetBusy(true, changing: true);
         status.Label_ = "Requesting restart…";
         try

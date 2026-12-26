@@ -16,7 +16,7 @@ Open **ATOMIC Updater** from the application menu. It is also included in new su
 
 ## System tab
 
-Review available Fedora RPM updates and choose **Download Updates** to prepare them without installing anything. Once the download is complete, save your work and confirm **Restart to Install…**. Fedora installs the packages outside the desktop session during restart. Updater never restarts automatically after a download. This tab requires Fedora’s PackageKit service (included in the suite prerequisites) and does not handle Flatpaks, firmware or Fedora release upgrades.
+Review available Fedora RPM updates and choose **Update & Reboot…**. Updater downloads the packages, asks you to confirm the restart, and Fedora installs them outside the desktop session during that restart — before sign-in, so greeter and compositor updates apply cleanly with no separate logout step. Updater never restarts without that confirmation. This tab requires Fedora’s PackageKit service (included in the suite prerequisites) and does not handle Flatpaks, firmware or Fedora release upgrades.
 
 ## ATOMIC tab
 
