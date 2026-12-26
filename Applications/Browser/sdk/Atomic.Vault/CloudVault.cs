@@ -42,8 +42,9 @@ public sealed record CloudRequest(string Directory, string Passphrase, LoginReco
 public sealed record VaultSyncRequest(string Directory, string Passphrase, VaultEntry[] Entries);
 public sealed record RewrapRequest(string Directory, string CurrentCredential, string NewCredential);
 file sealed record VaultFile(int Version, VaultEntry[] Entries);
+internal sealed record VaultKeySlot(string Label, string Salt, string Nonce, string Ciphertext, string Tag);
 internal sealed record CloudEnvelope(int Version, string Salt, string Nonce, string Ciphertext, string Tag,
-    string WrappedCiphertext = "", string WrappedNonce = "", string WrappedTag = "");
+    string WrappedCiphertext = "", string WrappedNonce = "", string WrappedTag = "", VaultKeySlot[]? Slots = null);
 internal sealed record LoadedEnvelope(CloudEnvelope Envelope, byte[] Salt, byte[] Nonce, byte[] Tag, byte[] Ciphertext,
     byte[] WrappedCiphertext, byte[] WrappedNonce, byte[] WrappedTag);
 
@@ -92,7 +93,7 @@ public static class CloudVault
         var filename = Path.Combine(request.Directory, "atomic-vault.encrypted");
         var local = request.Entries.Select(Normalize).ToArray();
         Validate(local);
-        var (remote, masterKey, version) = ReadInternal(filename, request.Passphrase);
+        var (remote, masterKey, version, slots) = ReadInternal(filename, request.Passphrase);
         try
         {
             var merged = new Dictionary<string, VaultEntry>();
@@ -111,7 +112,7 @@ public static class CloudVault
             if (!records.SequenceEqual(remote) || version is 1 or 2)
             {
                 masterKey ??= RandomNumberGenerator.GetBytes(KeySize);
-                Save(filename, request.Passphrase, masterKey, records);
+                Save(filename, request.Passphrase, masterKey, records, slots);
             }
             return records;
         }
@@ -129,7 +130,7 @@ public static class CloudVault
     public static VaultEntry[] ReadEntries(string directory, string credential)
     {
         ValidateDirectory(directory);
-        var (entries, masterKey, _) = ReadInternal(Path.Combine(directory, "atomic-vault.encrypted"), credential);
+        var (entries, masterKey, _, _) = ReadInternal(Path.Combine(directory, "atomic-vault.encrypted"), credential);
         if (masterKey is not null)
             CryptographicOperations.ZeroMemory(masterKey);
         return entries;
@@ -166,7 +167,7 @@ public static class CloudVault
         ValidateDirectory(directory);
         if (string.IsNullOrEmpty(credential) || credential.Length > 256)
             throw new InvalidOperationException("Use a vault credential of 1 to 256 characters.");
-        var (_, masterKey, _) = ReadInternal(Path.Combine(directory, "atomic-vault.encrypted"), credential);
+        var (_, masterKey, _, _) = ReadInternal(Path.Combine(directory, "atomic-vault.encrypted"), credential);
         return masterKey;
     }
 
@@ -179,16 +180,98 @@ public static class CloudVault
         if (string.IsNullOrEmpty(newCredential) || newCredential.Length > 256)
             throw new InvalidOperationException("Use a vault credential of 1 to 256 characters.");
         var filename = Path.Combine(directory, "atomic-vault.encrypted");
-        var (entries, masterKey, _) = ReadInternal(filename, currentCredential);
+        var (entries, masterKey, _, slots) = ReadInternal(filename, currentCredential);
         try
         {
             masterKey ??= RandomNumberGenerator.GetBytes(KeySize);
-            Save(filename, newCredential, masterKey, entries);
+            Save(filename, newCredential, masterKey, entries, slots);
         }
         finally
         {
             if (masterKey is not null)
                 CryptographicOperations.ZeroMemory(masterKey);
+        }
+    }
+
+    /// <summary>Add (or replace) a credential slot wrapping the same master
+    /// key, e.g. a greeter PIN slot alongside the account-password slot, so
+    /// either credential unlocks the vault (LUKS-style multi-slot).</summary>
+    public static void AddCredentialSlot(string directory, string currentCredential, string label, string slotCredential)
+    {
+        ValidateDirectory(directory);
+        if (string.IsNullOrWhiteSpace(label) || label.Length > 32 || label.Any(char.IsControl))
+            throw new InvalidOperationException("Use a vault slot label of 1 to 32 characters.");
+        if (string.IsNullOrEmpty(slotCredential) || slotCredential.Length > 256)
+            throw new InvalidOperationException("Use a vault credential of 1 to 256 characters.");
+        var filename = Path.Combine(directory, "atomic-vault.encrypted");
+        var (_, masterKey, version, slots) = ReadInternal(filename, currentCredential);
+        if (masterKey is null || version != 3)
+            throw new InvalidOperationException("The cloud vault could not be opened. Check the passphrase and file.");
+        try
+        {
+            var loaded = LoadEnvelopeFull(filename, allowMissing: false)!;
+            var slot = WrapMasterKey(label, slotCredential, masterKey);
+            var allSlots = slots.Where(existing => existing.Label != label).Append(slot).ToArray();
+            var envelope = loaded.Envelope with { Slots = allSlots };
+            WriteEnvelope(filename, envelope);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(masterKey);
+        }
+    }
+
+    private static VaultKeySlot WrapMasterKey(string label, string credential, byte[] masterKey)
+    {
+        var salt = RandomNumberGenerator.GetBytes(SaltSize);
+        var nonce = RandomNumberGenerator.GetBytes(NonceSize);
+        var tag = new byte[TagSize];
+        var wrapped = new byte[KeySize];
+        var wrappingKey = DeriveKey(credential, salt);
+        try
+        {
+            using var cipher = new AesGcm(wrappingKey, TagSize);
+            cipher.Encrypt(nonce, masterKey, wrapped, tag, FormatV3Wrap);
+            return new VaultKeySlot(label, Convert.ToBase64String(salt), Convert.ToBase64String(nonce),
+                Convert.ToBase64String(wrapped), Convert.ToBase64String(tag));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(wrappingKey);
+        }
+    }
+
+    private static VaultKeySlot[] SlotsOf(CloudEnvelope envelope)
+    {
+        var slots = new List<VaultKeySlot>();
+        if (!string.IsNullOrEmpty(envelope.WrappedCiphertext))
+            slots.Add(new VaultKeySlot("password", envelope.Salt, envelope.WrappedNonce, envelope.WrappedCiphertext, envelope.WrappedTag));
+        if (envelope.Slots is not null)
+        {
+            foreach (var slot in envelope.Slots)
+            {
+                if (!slots.Any(existing => existing.Salt == slot.Salt && existing.Nonce == slot.Nonce &&
+                        existing.Ciphertext == slot.Ciphertext))
+                    slots.Add(slot);
+            }
+        }
+        return slots.ToArray();
+    }
+
+    private static void WriteEnvelope(string path, CloudEnvelope envelope)
+    {
+        var data = JsonSerializer.SerializeToUtf8Bytes(envelope, Json);
+        if (data.Length > FileLimit)
+            throw new InvalidOperationException("The encrypted cloud vault exceeds the supported size.");
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temporary, data);
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
         }
     }
 
@@ -294,37 +377,53 @@ public static class CloudVault
         }
     }
 
-    private static (VaultEntry[] Entries, byte[]? MasterKey, int Version) ReadInternal(string path, string credential)
+    private static (VaultEntry[] Entries, byte[]? MasterKey, int Version, VaultKeySlot[] Slots) ReadInternal(string path, string credential)
     {
         var loaded = LoadEnvelopeFull(path, allowMissing: true);
         if (loaded is null)
-            return ([], null, 0);
+            return ([], null, 0, []);
         var envelope = loaded.Envelope;
+        var slots = envelope.Version == 3 ? SlotsOf(envelope) : [];
         try
         {
-            byte[] masterKey;
             if (envelope.Version == 3)
             {
-                var wrappingKey = DeriveKey(credential, loaded.Salt);
-                try
+                foreach (var slot in slots)
                 {
-                    masterKey = new byte[KeySize];
-                    using var wrapCipher = new AesGcm(wrappingKey, TagSize);
-                    wrapCipher.Decrypt(loaded.WrappedNonce, loaded.WrappedCiphertext, loaded.WrappedTag, masterKey, FormatV3Wrap);
+                    var wrappingKey = DeriveKey(credential, Convert.FromBase64String(slot.Salt));
+                    byte[] candidate;
+                    try
+                    {
+                        candidate = new byte[KeySize];
+                        using var wrapCipher = new AesGcm(wrappingKey, TagSize);
+                        wrapCipher.Decrypt(Convert.FromBase64String(slot.Nonce), Convert.FromBase64String(slot.Ciphertext),
+                            Convert.FromBase64String(slot.Tag), candidate, FormatV3Wrap);
+                    }
+                    catch (CryptographicException)
+                    {
+                        continue;
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(wrappingKey);
+                    }
+                    try
+                    {
+                        return (DecryptEntries(envelope, candidate, FormatV3), candidate, envelope.Version, slots);
+                    }
+                    catch (CryptographicException)
+                    {
+                        CryptographicOperations.ZeroMemory(candidate);
+                    }
                 }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(wrappingKey);
-                }
+                throw new CryptographicException("No vault key slot accepted the credential.");
             }
-            else
-            {
-                masterKey = DeriveKey(credential, loaded.Salt);
-            }
+
+            var masterKey = DeriveKey(credential, loaded.Salt);
             try
             {
-                var format = envelope.Version switch { 1 => FormatV1, 2 => FormatV2, _ => FormatV3 };
-                return (DecryptEntries(envelope, masterKey, format), masterKey, envelope.Version);
+                var format = envelope.Version == 1 ? FormatV1 : FormatV2;
+                return (DecryptEntries(envelope, masterKey, format), masterKey, envelope.Version, slots);
             }
             catch
             {
@@ -372,7 +471,8 @@ public static class CloudVault
         }
     }
 
-    private static void Save(string path, string credential, byte[] masterKey, VaultEntry[] records)
+    private static void Save(string path, string credential, byte[] masterKey, VaultEntry[] records,
+        VaultKeySlot[]? preservedSlots = null)
     {
         if (masterKey.Length != KeySize)
             throw new InvalidOperationException("The vault master key is invalid.");
@@ -391,22 +491,15 @@ public static class CloudVault
                 cipher.Encrypt(payloadNonce, clear, encrypted, payloadTag, FormatV3);
             using (var wrapCipher = new AesGcm(wrappingKey, TagSize))
                 wrapCipher.Encrypt(wrapNonce, masterKey, wrappedMaster, wrapTag, FormatV3Wrap);
+            var primarySlot = new VaultKeySlot("password", Convert.ToBase64String(wrapSalt),
+                Convert.ToBase64String(wrapNonce), Convert.ToBase64String(wrappedMaster), Convert.ToBase64String(wrapTag));
+            var extraSlots = preservedSlots?.Where(slot => slot.Label != "password").ToArray() ?? [];
+            var allSlots = new[] { primarySlot }.Concat(extraSlots).ToArray();
             var envelope = new CloudEnvelope(3, Convert.ToBase64String(wrapSalt), Convert.ToBase64String(payloadNonce),
                 Convert.ToBase64String(encrypted), Convert.ToBase64String(payloadTag),
-                Convert.ToBase64String(wrappedMaster), Convert.ToBase64String(wrapNonce), Convert.ToBase64String(wrapTag));
-            var data = JsonSerializer.SerializeToUtf8Bytes(envelope, Json);
-            if (data.Length > FileLimit)
-                throw new InvalidOperationException("The encrypted cloud vault exceeds the supported size.");
-            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                File.WriteAllBytes(temporary, data);
-                File.Move(temporary, path, overwrite: true);
-            }
-            finally
-            {
-                File.Delete(temporary);
-            }
+                Convert.ToBase64String(wrappedMaster), Convert.ToBase64String(wrapNonce), Convert.ToBase64String(wrapTag),
+                allSlots);
+            WriteEnvelope(path, envelope);
         }
         finally
         {

@@ -142,6 +142,32 @@ public sealed class VaultBrokerTests : IDisposable
     }
 
     [Fact]
+    public void PinSlotUnlocksAlongsidePasswordSlot()
+    {
+        var vaultDir = Path.Combine(_root, "vault");
+        CloudVault.AddCredentialSlot(vaultDir, Phrase, "pin", "1234");
+
+        var pinKey = CloudVault.UnwrapMasterKey(vaultDir, "1234");
+        Assert.NotNull(pinKey);
+        try
+        {
+            var entries = CloudVault.ReadEntries(vaultDir, pinKey!);
+            Assert.Contains(entries, e => e.Kind == VaultEntry.LoginKind);
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(pinKey!);
+        }
+
+        // Rewrapping the password slot preserves the PIN slot.
+        CloudVault.Rewrap(vaultDir, Phrase, "login-password-fixture");
+        Assert.Throws<InvalidOperationException>(() => CloudVault.UnwrapMasterKey(vaultDir, Phrase));
+        var pinKeyAfter = CloudVault.UnwrapMasterKey(vaultDir, "1234");
+        Assert.NotNull(pinKeyAfter);
+        System.Security.Cryptography.CryptographicOperations.ZeroMemory(pinKeyAfter!);
+    }
+
+    [Fact]
     public async Task SocketEndToEndWithRealPeerCredentials()
     {
         _processes.Map(Environment.ProcessId, _browserExe);

@@ -30,6 +30,27 @@ if (args is ["vault-rewrap-interactive"])
         }
         System.Security.Cryptography.CryptographicOperations.ZeroMemory(masterKey);
         Console.WriteLine("Vault rewrapped and verified with the new credential.");
+        Console.Write("Add a PIN slot so PIN sign-in also unlocks the vault? [y/N]: ");
+        var answer = (await Console.In.ReadLineAsync())?.Trim();
+        if (answer is "y" or "Y")
+        {
+            var pin = ReadMasked("PIN: ");
+            var pinConfirm = ReadMasked("Repeat PIN: ");
+            if (pin != pinConfirm)
+            {
+                Console.Error.WriteLine("PINs do not match; no slot was added.");
+                return 1;
+            }
+            CloudVault.AddCredentialSlot(directory, next, "pin", pin);
+            var pinKey = CloudVault.UnwrapMasterKey(directory, pin);
+            if (pinKey is null)
+            {
+                Console.Error.WriteLine("PIN slot verification failed.");
+                return 1;
+            }
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(pinKey);
+            Console.WriteLine("PIN slot added and verified.");
+        }
     }
     catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
     {
