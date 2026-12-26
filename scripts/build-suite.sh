@@ -252,6 +252,7 @@ for target in "${targets[@]}"; do
             ;;
         browser)
             printf '\nBuilding ATOMIC Browser\n'
+            stage_electron "$applications/Browser" "$(node -p 'require(process.argv[1]).packages["node_modules/electron"].version' "$applications/Browser/package-lock.json")"
             "$applications/Browser/stage.sh" "$release"
             install -m 644 "$applications/Browser/desktop/atomic-browser.desktop" "$system/applications/"
             desktop-file-validate "$system/applications/atomic-browser.desktop"

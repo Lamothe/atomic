@@ -38,9 +38,25 @@ if (project is null)
     return 1;
 }
 
-var start = new ProcessStartInfo("node") { UseShellExecute = false, WorkingDirectory = project };
-start.ArgumentList.Add(Path.Combine(project, "node_modules", "electron", "cli.js"));
-start.ArgumentList.Add(".");
+var start = new ProcessStartInfo
+{
+    UseShellExecute = false,
+    WorkingDirectory = project,
+};
+// Prefer the suite's shared Electron (staged builds strip Browser's private
+// copy); fall back to this project's own Electron for development runs.
+var sharedElectron = SharedElectron(project);
+if (sharedElectron is not null)
+{
+    start.FileName = sharedElectron;
+    start.ArgumentList.Add(project);
+}
+else
+{
+    start.FileName = "node";
+    start.ArgumentList.Add(Path.Combine(project, "node_modules", "electron", "cli.js"));
+    start.ArgumentList.Add(".");
+}
 foreach (var argument in args)
     start.ArgumentList.Add(argument);
 start.Environment["ATOMIC_DESKTOP_CORE"] = Assembly.GetExecutingAssembly().Location;
@@ -53,6 +69,18 @@ Console.CancelKeyPress += (_, eventArgs) =>
 };
 await electron.WaitForExitAsync();
 return electron.ExitCode;
+
+static string? SharedElectron(string project)
+{
+    var overridePath = Environment.GetEnvironmentVariable("ATOMIC_ELECTRON_BINARY");
+    if (!string.IsNullOrEmpty(overridePath) && File.Exists(overridePath))
+        return overridePath;
+    // project is <suite>/Applications/Browser; the shared runtime lives at
+    // <suite>/electron/electron in staged suite trees.
+    var suiteRoot = Directory.GetParent(project)?.Parent?.FullName;
+    var candidate = suiteRoot is null ? null : Path.Combine(suiteRoot, "electron", "electron");
+    return candidate is not null && File.Exists(candidate) ? candidate : null;
+}
 
 static string? FindProject()
 {
