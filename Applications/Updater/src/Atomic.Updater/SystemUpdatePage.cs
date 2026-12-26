@@ -45,13 +45,13 @@ internal sealed class SystemUpdatePage
         download.OnClicked += (_, _) =>
         {
             if (!canChange() || !download.Visible) return;
-            if (state is { Prepared: true }) { ConfirmRestart(); return; }
+            if (state is { Prepared: true }) { RequestRestart(); return; }
             var ids = state?.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
             if (ids is not { Length: > 0 }) return;
             Run("Downloading updates…", "Couldn’t download updates", () => backend.Download(ids), changing: true,
                 completed: result =>
                 {
-                    if (result.Prepared) ConfirmRestart();
+                    if (result.Prepared) RequestRestart();
                 });
         };
     }
@@ -70,7 +70,6 @@ internal sealed class SystemUpdatePage
     public void UpdateActions()
     {
         check.Sensitive = !Busy && !rebootRequested;
-        download.SetLabel(state?.Prepared == true ? "Restart to Install…" : "Update & Reboot…");
         download.Visible = !rebootRequested && state is { OtherOfflineUpdate: false } &&
             (state.Prepared || state.Packages.Any(p => !p.Blocked));
         download.Sensitive = !Busy && canChange();
@@ -123,10 +122,10 @@ internal sealed class SystemUpdatePage
             { Scheduled: true } => ("Updates are scheduled",
                 "The downloaded updates will install the next time you restart."),
             { Prepared: true } => ("Updates ready to install",
-                "The packages have been downloaded. Choose Restart to Install when you’re ready."),
+                "The packages have been downloaded. Update &amp; Reboot will restart to install them."),
             { Packages.Length: 0 } => ("Fedora is up to date", "No RPM package updates are available."),
             _ => ($"{state.Packages.Length} package {(state.Packages.Length == 1 ? "update" : "updates")} available",
-                "Review the packages below. Update &amp; Reboot downloads them and installs on restart, before sign-in."),
+                "Review the packages below. Update &amp; Reboot downloads them and restarts to install before sign-in — save your work first."),
         };
         foreach (var package in state?.Packages ?? [])
         {
@@ -145,19 +144,6 @@ internal sealed class SystemUpdatePage
         if (busy) spinner.Start(); else spinner.Stop();
         UpdateActions();
         BusyChanged?.Invoke();
-    }
-
-    private void ConfirmRestart()
-    {
-        if (Busy || state is not { Prepared: true } || !canChange()) return;
-        var dialog = Adw.AlertDialog.New("Restart to Install Updates?",
-            "Save your work before restarting. Fedora will install the downloaded updates before you sign in again.");
-        dialog.AddResponse("cancel", "Cancel");
-        dialog.AddResponse("restart", "Restart and Install");
-        dialog.CloseResponse = dialog.DefaultResponse = "cancel";
-        dialog.SetResponseAppearance("restart", ResponseAppearance.Destructive);
-        dialog.OnResponse += (_, args) => { if (args.Response == "restart") RequestRestart(); };
-        dialog.Present(window);
     }
 
     private async void RequestRestart()

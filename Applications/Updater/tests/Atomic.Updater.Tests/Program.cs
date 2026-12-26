@@ -34,28 +34,21 @@ app.OnActivate += async (_, _) =>
 
         await Click(download);
         Assert(system.Downloaded.SequenceEqual(["example-app;1.0-1.fc45;x86_64;updates"]), "Blocked packages are not downloaded.");
-        // Download completion immediately asks before restarting.
-        Adw.AlertDialog? restartDialog = null;
-        for (var tries = 0; restartDialog is null && tries < 30; tries++)
-        {
-            restartDialog = window.GetVisibleDialog() as Adw.AlertDialog;
-            if (restartDialog is null) await Task.Delay(20);
-        }
-        Assert(restartDialog is not null && restartDialog.DefaultResponse == "cancel", "Restart requires explicit confirmation.");
-        Assert(system.Restarts == 0, "Downloading never restarts the computer by itself.");
-        await Click(Find<Button>(restartDialog!, b => b.Label == "Cancel"));
-        Assert(download.Visible && download.Label == "Restart to Install…" && system.Restarts == 0,
-            "Cancelling restart keeps the prepared updates ready behind the same button.");
+        // Download completion immediately requests the restart (no confirmation dialog);
+        // the fake fails first, so the action stays available for a retry.
+        for (var tries = 0; system.Restarts == 0 && tries < 30; tries++) await Task.Delay(20);
+        Assert(system.Restarts == 1 && download.Visible && download.Label == "Update & Reboot…",
+            "Download goes straight to a restart request; failure leaves the button available.");
 
         await Click(download);
-        await Click(Find<Button>(window.GetVisibleDialog()!, b => b.Label == "Restart and Install"));
-        Assert(download.Visible && download.Label == "Restart to Install…" && system.Restarts == 1,
-            "An unsuccessful restart leaves the action available.");
+        for (var tries = 0; system.Restarts == 1 && tries < 30; tries++) await Task.Delay(20);
+        Assert(system.Restarts == 2 && download.Visible, "Clicking again retries the restart without re-downloading.");
+        Assert(system.Downloaded.Length == 1, "Retry does not download again.");
 
         system.RestartFails = false;
         await Click(download);
-        await Click(Find<Button>(window.GetVisibleDialog()!, b => b.Label == "Restart and Install"));
-        Assert(system.Restarts == 2 && !download.Visible, "Confirmation requests one restart and hides the action after success.");
+        for (var tries = 0; system.Restarts == 2 && tries < 30; tries++) await Task.Delay(20);
+        Assert(system.Restarts == 3 && !download.Visible, "Successful restart request hides the action.");
         Console.WriteLine("Passed: System package review, download and restart.");
         exitCode = 0;
     }
