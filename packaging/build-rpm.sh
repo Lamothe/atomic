@@ -14,7 +14,9 @@ command -v createrepo_c >/dev/null || { printf 'createrepo_c is required (dnf in
 
 # Version: date plus short source revision when the staged tree records one.
 version="$(date +%Y.%m.%d)"
-if [[ -f "$stage/release/.revision" ]]; then
+if [[ -n "${ATOMIC_RPM_REVISION:-}" ]]; then
+    version="$version.${ATOMIC_RPM_REVISION:0:7}"
+elif [[ -f "$stage/release/.revision" ]]; then
     revision="$(tr -d '[:space:]' < "$stage/release/.revision")"
     version="$version.${revision:0:7}"
 elif revision="$(git -c safe.directory="$repo" -C "$repo" rev-parse --short HEAD 2>/dev/null)"; then

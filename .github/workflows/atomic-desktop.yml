@@ -56,6 +56,7 @@ jobs:
         env:
           ATOMIC_REPO_GPG_KEY_ID: "3193BD3AEF0BFB8C"
           ATOMIC_REPO_GPG_PASSPHRASE_FILE: ${{ runner.temp }}/atomic-signing-passphrase.txt
+          ATOMIC_RPM_REVISION: ${{ github.sha }}
         run: ./packaging/build-rpm.sh "$RUNNER_TEMP/atomic-stage" "$RUNNER_TEMP/atomic-repo"
 
       - uses: actions/checkout@v4
