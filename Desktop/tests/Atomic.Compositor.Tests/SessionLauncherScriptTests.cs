@@ -30,7 +30,7 @@ public sealed class SessionLauncherScriptTests : IDisposable
         var digest = Convert.ToHexString(SHA256.HashData(scriptBytes));
         // Fail closed if launcher code changes: the test must be re-reviewed
         // before any modified shell script can execute on a development host.
-        Assert.Equal("4BBA1FDC812377F45BA782F428927A1CD4A208E01BE8D28E8AAD7C647C7931B2", digest);
+        Assert.Equal("CD254D5A501D2F952C42B5D62DC0D5477690A444EC90CFCC58745A9D6D2D73CB", digest);
         const string fallbackPath = "/usr/local/lib/atomic/Atomic.Compositor";
         Assert.Contains(fallbackPath, script);
         script = script.Replace(fallbackPath, _fallback, StringComparison.Ordinal);
@@ -92,6 +92,24 @@ public sealed class SessionLauncherScriptTests : IDisposable
 
         Assert.Equal(0, output.ExitCode);
         Assert.Equal(new[] { "fallback", _fallback, "ATOMIC:GNOME", "wayland" }, File.ReadAllLines(_capture));
+    }
+
+    [Fact]
+    public void InstalledSibling_IsSelectedOverTheUserBuild()
+    {
+        var userBuild = Path.Combine(_home, "Projects", "atomic", "Desktop", "build", "atomic");
+        Directory.CreateDirectory(userBuild);
+        File.WriteAllText(Path.Combine(userBuild, "libcoreclr.so"), string.Empty);
+        WriteExecutable(Path.Combine(userBuild, "Atomic.Compositor"), "#!/usr/bin/env bash\nexit 1");
+        WriteExecutable(Path.Combine(_root, "Atomic.Compositor"), """
+            #!/usr/bin/env bash
+            printf 'sibling\n%s\n' "$0" > "$CAPTURE"
+            """);
+
+        var output = Run(hasInputGroup: true);
+
+        Assert.Equal(0, output.ExitCode);
+        Assert.Equal(new[] { "sibling", Path.Combine(_root, "Atomic.Compositor") }, File.ReadAllLines(_capture));
     }
 
     [Fact]

@@ -16,7 +16,17 @@ namespace Atomic.Desktop.Compositor.Greeter;
 /// </summary>
 internal sealed class GreeterController : IDisposable
 {
-    internal const string SessionLauncher = "/usr/local/bin/atomic-session";
+    /// <summary>The session launcher beside this compositor binary (installed
+    /// payloads), falling back to the legacy system location for system
+    /// installs that keep the launcher in /usr/local/bin.</summary>
+    internal static string SessionLauncher
+    {
+        get
+        {
+            var sibling = Path.Combine(AppContext.BaseDirectory, "atomic-session");
+            return File.Exists(sibling) ? sibling : "/usr/local/bin/atomic-session";
+        }
+    }
 
     private const int ControlKeys = 3;
     private const int AltKeys = 12;

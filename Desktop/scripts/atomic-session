@@ -29,7 +29,6 @@ elif [ -x "$user_build" ] && [ -f "$(dirname "$user_build")/libcoreclr.so" ]; th
 else
     binary="/usr/local/lib/atomic/Atomic.Compositor"
 fi
-printf '%s session: script=%s sibling=%s env=%s using=%s\n' "$(date -Is)" "$script_path" "$sibling" "${ATOMIC_COMPOSITOR_PATH:-}" "$binary" >> /tmp/atomic-session-debug.log 2>/dev/null || true
 
 # User services use Atomic's portal backends. Keep the GNOME compatibility
 # token in the compositor's environment for the toolkits it launches.
