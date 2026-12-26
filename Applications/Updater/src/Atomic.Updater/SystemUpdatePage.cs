@@ -135,6 +135,8 @@ internal sealed class SystemUpdatePage
     {
         if (Busy) return;
         SetBusy(true, changing);
+        overview.Title = working;
+        overview.Description = "";
         status.Label_ = working;
         var succeeded = false;
         try
