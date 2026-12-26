@@ -10,7 +10,7 @@ install_root=/usr/local/lib/atomic-suite/current
 
 mkdir -p "$destination" "$release/bin" "$tree/system/applications"
 dotnet publish "$app/src/Atomic.Terminal/Atomic.Terminal.csproj" \
-    -c Release --self-contained -o "$destination" --nologo -m:1
+    -c Release -r linux-x64 -o "$destination" --nologo -m:1
 test -x "$destination/Atomic.Terminal"
 install -m 644 "$app/desktop/atomic-terminal.svg" "$destination/"
 

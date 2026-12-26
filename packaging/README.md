@@ -49,8 +49,8 @@ ATOMIC_REPO_GPG_KEY_ID=<keyid> ATOMIC_REPO_GPG_PASSPHRASE_FILE=<passphrase-file>
 The resulting RPM is added to the same repository directory as the
 dependencies metapackage.
 
-Note on publishing: the full suite payload is about 1.8 GB before
-compression, which exceeds GitHub Pages' 1 GB site limit. Publishing
-the suite RPM needs a different host for the payload (for example
-GitHub Releases) or for the whole repository; the dependencies
-repository stays on Pages. Decide before publishing a full suite RPM.
+Measured 26 December 2026 on Mercury: the full staged suite payload
+is 696 MB installed and the resulting RPM is 210 MB, well within
+GitHub Pages' 1 GB site limit (the suite was 1.8 GB installed before
+the Electron sharing, ONNX removal and framework-dependent .NET
+pruning). Publishing can therefore use the same Pages repository.

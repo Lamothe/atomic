@@ -8,7 +8,7 @@ dst="$tree/release/Applications/Updater"
 mkdir -p "$dst" "$tree/release/bin" "$tree/system/applications"
 project="$app/src/Atomic.Updater/Atomic.Updater.csproj"
 if [[ -f "$project" ]]; then
-    dotnet publish "$project" -c Release --self-contained -o "$dst/ui" --nologo -m:1
+    dotnet publish "$project" -c Release -r linux-x64 -o "$dst/ui" --nologo -m:1
 else
     # An installed copy can register its own bundled UI without the source tree.
     mkdir -p "$dst/ui"

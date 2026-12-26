@@ -30,7 +30,7 @@ build_desktop() {
     mkdir -p "$release/session"
     printf '\nBuilding ATOMIC Desktop and the greeter\n'
     dotnet publish "$repo/Desktop/src/Atomic.Compositor/Atomic.Compositor.csproj" \
-        -c Release --self-contained -o "$release/session" --nologo -m:1
+        -c Release -r linux-x64 -o "$release/session" --nologo -m:1
     for module in taskbar dashboard; do
         "$repo/Desktop/scripts/publish-$module.sh" "$release/session"
     done
@@ -38,12 +38,12 @@ build_desktop() {
         "$repo/Desktop/scripts/publish-window-chrome.sh" "$release/session"
     fi
     test -x "$release/session/Atomic.Compositor"
-    test -f "$release/session/libcoreclr.so"
+    test -f "$release/session/Atomic.Compositor.runtimeconfig.json"
     dotnet publish "$repo/Desktop/tools/Atomic.Driver/Atomic.Driver.csproj" \
-        -c Release --self-contained -o "$release/driver" --nologo -m:1
+        -c Release -r linux-x64 -o "$release/driver" --nologo -m:1
     test -x "$release/driver/atomic-driver"
     dotnet publish "$repo/Desktop/tools/Atomic.Pin/Atomic.Pin.csproj" \
-        -c Release --self-contained -o "$release/pin" --nologo -m:1
+        -c Release -r linux-x64 -o "$release/pin" --nologo -m:1
     test -x "$release/pin/atomic-pin"
     install -m 755 "$repo/Desktop/scripts/atomic-login-pin" "$system/atomic-login-pin"
     install -m 755 "$repo/Desktop/scripts/"{atomic-session,atomic-greeter} "$release/session/"
@@ -177,7 +177,7 @@ build_viewer() {
     printf '\nBuilding ATOMIC 3D Viewer\n'
     viewer="$release/Applications/Atomic3dViewer"
     dotnet publish "$applications/Atomic3dViewer/src/Atomic3dViewer/Atomic3dViewer.csproj" \
-        -c Release --self-contained -o "$viewer" --nologo -m:1
+        -c Release -r linux-x64 -o "$viewer" --nologo -m:1
     test -x "$viewer/atomic-3d-viewer"
     install -m 755 "$applications/Atomic3dViewer/linux/run-atomic-3d-viewer.sh" "$viewer/"
     install -m 644 "$applications/Atomic3dViewer/linux/atomic-3d-viewer.svg" "$viewer/"
@@ -195,7 +195,7 @@ build_piano() {
     printf '\nBuilding ATOMIC Piano\n'
     local dst="$release/Applications/Piano" id=atomic-piano
     dotnet publish "$applications/Piano/src/Atomic.Piano/Atomic.Piano.csproj" \
-        -c Release --self-contained -o "$dst" --nologo -m:1
+        -c Release -r linux-x64 -o "$dst" --nologo -m:1
     test -x "$dst/Atomic.Piano"
     install -m 644 "$applications/Piano/desktop/atomic-piano.svg" "$dst/"
     cat > "$release/bin/$id" <<'LAUNCH'
