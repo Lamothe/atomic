@@ -3,6 +3,24 @@ using System.Text.Json;
 using System.Reflection;
 using Atomic.Vault;
 
+if (args is ["vault-rewrap"])
+{
+    try
+    {
+        var input = await Console.In.ReadLineAsync();
+        var rewrap = JsonSerializer.Deserialize<RewrapRequest>(input ?? "null", CloudVault.Json)
+            ?? throw new InvalidOperationException("A vault request is required.");
+        CloudVault.Rewrap(rewrap.Directory, rewrap.CurrentCredential, rewrap.NewCredential);
+        Console.WriteLine(JsonSerializer.Serialize(new { ok = true }, CloudVault.Json));
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(new { error = error.Message }, CloudVault.Json));
+        return 1;
+    }
+    return 0;
+}
+
 if (args is ["cloud-vault" or "vault-sync"])
 {
     try

@@ -716,7 +716,7 @@ public class GreeterControllerTests
         Assert.Equal("start_session", StringField(requests[2], "type"));
         Assert.Equal(["/usr/local/bin/atomic-session"], StringArrayField(requests[2], "cmd"));
         Assert.Equal(
-            ["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=atomic", "XDG_CURRENT_DESKTOP=ATOMIC"],
+            ["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=atomic", "XDG_CURRENT_DESKTOP=ATOMIC", "ATOMIC_VAULT_PASSPHRASE=1234"],
             StringArrayField(requests[2], "env"));
     }
 

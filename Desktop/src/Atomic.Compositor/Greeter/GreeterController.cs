@@ -326,6 +326,7 @@ internal sealed class GreeterController : IDisposable
         // the first secret/visible question, and later questions wait for
         // their own Enter.
         string? pendingResponse = command.Secret;
+        string? credential = string.IsNullOrEmpty(command.Secret) ? null : command.Secret;
         while (!_disposed)
         {
             if (!TryRead(out var message))
@@ -361,6 +362,8 @@ internal sealed class GreeterController : IDisposable
                         }
                     }
 
+                    if (credential is null && step.Secret)
+                        credential = response;
                     _conversation.Submit();
                     _state.ResponseSent();
                     if (!Send(GreeterRequests.PostAuthMessageResponse(response)))
@@ -372,7 +375,7 @@ internal sealed class GreeterController : IDisposable
                 }
 
                 case GreeterStepKind.Ready:
-                    return StartSession();
+                    return StartSession(credential);
 
                 case GreeterStepKind.Retry:
                 case GreeterStepKind.Fatal:
@@ -464,12 +467,21 @@ internal sealed class GreeterController : IDisposable
         return true;
     }
 
-    private bool StartSession()
+    private bool StartSession(string? credential)
     {
         _state.Starting();
+        var environment = new List<string> { "XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=atomic", "XDG_CURRENT_DESKTOP=ATOMIC" };
+        if (!string.IsNullOrEmpty(credential))
+        {
+            // Login unlock handover: the session compositor unwraps the vault
+            // master key with this credential and starts the vault broker
+            // (see VaultBroker.StartFromEnvironment). The greeter process
+            // exits immediately after handover, so no copy is retained here.
+            environment.Add($"ATOMIC_VAULT_PASSPHRASE={credential}");
+        }
         if (!Send(GreeterRequests.StartSession(
             [SessionLauncher],
-            ["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=atomic", "XDG_CURRENT_DESKTOP=ATOMIC"])))
+            environment)))
         {
             return true;
         }

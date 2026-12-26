@@ -120,6 +120,28 @@ public sealed class VaultBrokerTests : IDisposable
     }
 
     [Fact]
+    public void MasterKeyReadAfterRewrapToLoginCredential()
+    {
+        var vaultDir = Path.Combine(_root, "vault");
+        CloudVault.Rewrap(vaultDir, Phrase, "login-password-fixture");
+        Assert.Throws<InvalidOperationException>(() => CloudVault.ReadEntries(vaultDir, Phrase));
+
+        var masterKey = CloudVault.UnwrapMasterKey(vaultDir, "login-password-fixture");
+        Assert.NotNull(masterKey);
+        try
+        {
+            var entries = CloudVault.ReadEntries(vaultDir, masterKey!);
+            Assert.Contains(entries, e => e.Kind == VaultEntry.LoginKind && e.Password == "login-password");
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(masterKey!);
+        }
+        // Wrong credential cannot unwrap.
+        Assert.Throws<InvalidOperationException>(() => CloudVault.UnwrapMasterKey(vaultDir, "wrong-login-credential"));
+    }
+
+    [Fact]
     public async Task SocketEndToEndWithRealPeerCredentials()
     {
         _processes.Map(Environment.ProcessId, _browserExe);

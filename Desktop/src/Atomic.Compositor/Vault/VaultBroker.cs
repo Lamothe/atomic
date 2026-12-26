@@ -57,7 +57,16 @@ internal sealed class VaultBroker : IDisposable
         VaultEntry[] entries;
         try
         {
-            entries = CloudVault.ReadEntries(directory, passphrase);
+            var masterKey = CloudVault.UnwrapMasterKey(directory, passphrase);
+            try
+            {
+                entries = masterKey is null ? [] : CloudVault.ReadEntries(directory, masterKey);
+            }
+            finally
+            {
+                if (masterKey is not null)
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(masterKey);
+            }
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
