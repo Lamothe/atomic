@@ -133,7 +133,6 @@ public sealed class MidiTests
         var song = MidiSong.Open(midi, "/tmp/test.mid");
         Assert.Equal("Étude in A", song.Exercise.Name);
         Assert.Equal("Frédéric Test", song.Metadata.Composer);
-        Assert.Equal("Practise hands separately.", song.Metadata.Notes);
         Assert.Equal("https://example.org/piano/test/", song.Metadata.Source?.AbsoluteUri);
         Assert.Equal("Example credit", song.Metadata.Copyright);
         Assert.Equal("catalogue-slug", midi.Tracks[0].Name);

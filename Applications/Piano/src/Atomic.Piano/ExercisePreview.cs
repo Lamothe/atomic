@@ -37,6 +37,7 @@ internal sealed class ExercisePreview
     }
 
     public IReadOnlyList<PianoNote> Sounding => held.Keys.ToArray();
+    public int CurrentStep => firstStep + stepIndex;
     public double StepPosition { get; private set; }
 
     public bool Advance(double seconds, Action<PianoNote, bool> playKey)
@@ -61,7 +62,7 @@ internal sealed class ExercisePreview
         while (stepIndex + 1 < steps.Length && steps[stepIndex + 1] <= seconds)
             stepIndex++;
         var next = stepIndex + 1 < steps.Length ? steps[stepIndex + 1] : Math.Max(steps[stepIndex] + PracticeBeat, events[^1].Seconds);
-        StepPosition = firstStep + stepIndex + Math.Clamp((seconds - steps[stepIndex]) / (next - steps[stepIndex]), 0, 1);
+        StepPosition = CurrentStep + Math.Clamp((seconds - steps[stepIndex]) / (next - steps[stepIndex]), 0, 1);
         return true;
     }
 

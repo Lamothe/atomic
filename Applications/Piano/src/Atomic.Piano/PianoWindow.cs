@@ -141,7 +141,7 @@ internal sealed class PianoWindow
             if (preview is null)
                 StartPreview();
             else
-                StopPreview();
+                StopPreview(keepPosition: true);
         };
         row.Append(play);
 
@@ -196,7 +196,7 @@ internal sealed class PianoWindow
         capture?.Cancel(); // Do not count the app's own sound as a practice attempt.
         listen.Sensitive = false;
         play.Label = "Stop";
-        play.TooltipText = "Stop playback and return to practice";
+        play.TooltipText = "Stop playback here";
         UpdatePractice();
         previewStarted = Stopwatch.GetTimestamp();
         if (PreviewTick())
@@ -215,7 +215,7 @@ internal sealed class PianoWindow
         return false;
     }
 
-    private void StopPreview()
+    private void StopPreview(bool keepPosition = false)
     {
         if (preview is not { } playing)
             return;
@@ -232,7 +232,10 @@ internal sealed class PianoWindow
             play.TooltipText = "Hear the song from the selected step";
             listen.Sensitive = capture?.IsCancellationRequested != true;
             keyboard.ShowPreview(null, []);
-            UpdatePractice();
+            if (keepPosition)
+                FinishRollSeek(playing.CurrentStep);
+            else
+                UpdatePractice();
         }
     }
 

@@ -8,7 +8,6 @@ internal static class SongDetails
         content.MarginTop = content.MarginBottom = content.MarginStart = content.MarginEnd = 12;
         Add("Title", song.Exercise.Name);
         Add("Composer", song.Metadata.Composer);
-        Add("Notes", song.Metadata.Notes);
         Add("Copyright", song.Metadata.Copyright);
         Add("File", song.FileName);
         if (song.Skipped > 0)
@@ -46,7 +45,6 @@ internal static class SongDetails
             text.Wrap = true;
             text.SetWrapMode(Pango.WrapMode.WordChar);
             text.MaxWidthChars = 36;
-            text.Selectable = true;
             row.Append(text);
             content.Append(row);
         }

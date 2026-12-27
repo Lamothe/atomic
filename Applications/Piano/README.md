@@ -6,13 +6,13 @@ ATOMIC Piano is a native .NET 10 and GTK 4 app for practising piano notes by ear
 
 1. Select **Open** and choose a `.mid` or `.midi` file. It opens directly, using the MIDI's playable piano parts if present, otherwise its melodic parts. The on-screen keyboard is playable even before you open a file.
 2. Play the brighter notes at the strike line. Green is right hand, blue is left hand and purple means the hand is unknown. Names such as `Main droite`, `Main gauche`, `Right Hand` and `Left Hand` determine the colours. Play a chord's notes together, using the system microphone (**Start listening**) or a multi-touch screen. The exercise waits for you.
-3. Drag the note roll up or down to find a passage; slow drags sound notes crossing the strike line. Tap a bar to hear one note. Select **Play** to hear the piece from the chosen step. Playback and auditioning pause the microphone so the app doesn't count its own notes. To revisit the start, drag the roll back or reopen the file.
+3. Drag the note roll up or down to find a passage; slow drags sound notes crossing the strike line. Tap a bar to hear one note. Select **Play** to hear the piece from the chosen step. **Stop** keeps the current step so you can practise or play from there. Playback and auditioning pause the microphone so the app doesn't count its own notes. To revisit the start, drag the roll back or reopen the file.
 
 ### Song details
 
-ATOMIC Piano shows the title and composer when available. The **Song details** button shows embedded notes, copyright and a source link. The app uses the sequence name or filename if there is no explicit title. It does not infer a composer or query a catalogue when opening a file.
+ATOMIC Piano shows the title and composer when available. The **Song details** button shows copyright and a source link when available. The app uses the sequence name or filename if there is no explicit title. It does not infer a composer or query a catalogue when opening a file.
 
-Standard MIDI formats 0 and 1 are supported. An `FF 03` event can name the sequence; MIDI has no standard composer field. ATOMIC Piano also reads generic `FF 01` text events such as `Title: Für Elise`, `Composer: Ludwig van Beethoven`, `Notes: …` and `Source: https://…`, and `FF 02` copyright events. It opens the source file read-only. Live MIDI keyboard input is separate and is not yet supported.
+Standard MIDI formats 0 and 1 are supported. An `FF 03` event can name the sequence; MIDI has no standard composer field. ATOMIC Piano also reads generic `FF 01` text events such as `Title: Für Elise`, `Composer: Ludwig van Beethoven` and `Source: https://…`, and `FF 02` copyright events. It opens the source file read-only. Live MIDI keyboard input is separate and is not yet supported.
 
 Play one note or chord at a time. Release the keys before the next strike and avoid the sustain pedal. A very quiet note in a chord, octave pairs whose harmonics overlap, and notes struck while the last chord is still ringing are harder to distinguish. Detection assumes standard tuning (A4 = 440 Hz). Use a quiet room and place the microphone near the piano. Audio is processed locally in memory; the app does not record it to files or send it anywhere.
 

@@ -2,13 +2,12 @@ using System.Text;
 
 namespace Atomic.Piano;
 
-internal sealed record MidiMetadata(string? Title = null, string? Composer = null, string? Notes = null, Uri? Source = null, string? Copyright = null);
+internal sealed record MidiMetadata(string? Title = null, string? Composer = null, Uri? Source = null, string? Copyright = null);
 
 /// <summary>Reads Standard MIDI File text events without assuming a proprietary composer field.</summary>
 internal sealed class MidiMetadataReader
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
-    private readonly List<string> notes = [];
     private string? title;
     private string? composer;
     private string? copyright;
@@ -21,7 +20,7 @@ internal sealed class MidiMetadataReader
             !sequenceName.StartsWith("Track ", StringComparison.OrdinalIgnoreCase) &&
             !new[] { "Piano", "Tempo", "Tempo Track", "Conductor", "Conductor Track", "Untitled" }.Contains(sequenceName, StringComparer.OrdinalIgnoreCase))
             title = sequenceName;
-        return new(title, composer, notes.Count > 0 ? string.Join('\n', notes) : null, source, copyright);
+        return new(title, composer, source, copyright);
     }
 
     public void Add(byte kind, ReadOnlySpan<byte> data)
@@ -45,16 +44,8 @@ internal sealed class MidiMetadataReader
                     if (Uri.TryCreate(value, UriKind.Absolute, out var link) && link.Scheme is "https" or "http")
                         source ??= link;
                     return;
-                case "notes" or "comment" or "comments" or "description": AddNote(value); return;
             }
         }
-        AddNote(text);
-    }
-
-    private void AddNote(string text)
-    {
-        if (notes.Count < 8 && !notes.Contains(text, StringComparer.Ordinal))
-            notes.Add(text);
     }
 
     public static string Decode(ReadOnlySpan<byte> data, int limit = 2048)

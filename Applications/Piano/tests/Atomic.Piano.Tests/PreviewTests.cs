@@ -71,4 +71,25 @@ public sealed class PreviewTests
         Assert.Equal(new PianoNote(64), Assert.Single(notes));
         Assert.Equal(2, preview.StepPosition);
     }
+
+    [Fact]
+    public void StopRetainsTheCurrentStepAfterSeekingAndPlayingThroughARest()
+    {
+        var part = new MidiPart("Fixture", [new(0, 100, 60, 0, 0), new(400, 500, 62, 0, 0),
+            new(1_100, 1_200, 64, 0, 0), new(2_000, 2_200, 65, 0, 0)]);
+        var exercise = MidiPractice.Build(part, new MidiClock(500, [])).ExerciseFor("Test", 1, 4);
+        var preview = new ExercisePreview(exercise, startStep: 1);
+        Assert.True(preview.Advance(0.83, (_, _) => { }));
+        Assert.Empty(preview.Sounding);
+        Assert.InRange(preview.StepPosition, 2.1, 2.2);
+        preview.Stop((_, _) => { });
+        var practice = new Practice(exercise);
+        practice.Seek(preview.CurrentStep);
+        Assert.Equal(2, practice.Completed);
+        Assert.Equal([new PianoNote(64)], practice.ExpectedStep);
+        var resumed = new ExercisePreview(exercise, preview.CurrentStep);
+        var notes = new List<PianoNote>();
+        Assert.True(resumed.Advance(0, (note, pressed) => { if (pressed) notes.Add(note); }));
+        Assert.Equal(new PianoNote(64), Assert.Single(notes));
+    }
 }
