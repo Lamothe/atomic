@@ -92,4 +92,31 @@ public sealed class PreviewTests
         Assert.True(resumed.Advance(0, (note, pressed) => { if (pressed) notes.Add(note); }));
         Assert.Equal(new PianoNote(64), Assert.Single(notes));
     }
+
+    [Theory]
+    [InlineData("Full", 0.42)]
+    [InlineData("Half", 0.84)]
+    [InlineData("Quarter", 1.68)]
+    public void SpeedControlsWhenTheNextNoteStarts(string value, double secondNoteAt)
+    {
+        var clock = new PlaybackClock(Enum.Parse<PlaybackSpeed>(value));
+        var preview = new ExercisePreview(Exercise.Presets[0]);
+        var keys = new List<PianoNote>();
+        void Play(PianoNote key, bool pressed) { if (pressed) keys.Add(key); }
+        Assert.True(preview.Advance(clock.At(secondNoteAt - 0.005), Play));
+        Assert.Equal(new PianoNote(60), Assert.Single(keys));
+        Assert.True(preview.Advance(clock.At(secondNoteAt), Play));
+        Assert.Equal([new PianoNote(60), new PianoNote(62)], keys);
+    }
+
+    [Fact]
+    public void ChangingSpeedKeepsTheCurrentSongPosition()
+    {
+        var clock = new PlaybackClock();
+        clock.ChangeSpeed(PlaybackSpeed.Half, 3);
+        Assert.Equal(3, clock.At(3));
+        clock.ChangeSpeed(PlaybackSpeed.Quarter, 7);
+        Assert.Equal(5, clock.At(7));
+        Assert.Equal(6, clock.At(11));
+    }
 }

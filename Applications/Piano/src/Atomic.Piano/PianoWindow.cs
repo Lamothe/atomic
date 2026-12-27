@@ -7,13 +7,14 @@ internal sealed class PianoWindow
 {
     public const string ApplicationId = "atomic.piano";
     private readonly Adw.Application app;
-    private readonly Gtk.Label songTitle = Label("No MIDI file open", "heading");
+    private readonly Gtk.Label songTitle = Label("No song open", "heading");
     private readonly Gtk.Label composer = Label("", "dim-label");
     private readonly Gtk.MenuButton details = Gtk.MenuButton.New();
     private readonly Gtk.Label feedback = Label("", "dim-label");
     private readonly Gtk.Label stepLabel = Label("", "numeric");
     private readonly PianoKeyboard keyboard = new();
     private readonly Gtk.Button play = Gtk.Button.NewWithLabel("Play");
+    private readonly Gtk.MenuButton speedMenu = Gtk.MenuButton.New();
     private readonly Gtk.Button listen = Gtk.Button.NewWithLabel("Start listening");
     private readonly Gtk.DrawingArea inputMeter = Gtk.DrawingArea.New();
     private readonly CancellationTokenSource lifetime = new();
@@ -29,6 +30,9 @@ internal sealed class PianoWindow
     private ExercisePreview? preview;
     private uint previewTimer;
     private long previewStarted;
+    private PlaybackSpeed playbackSpeed;
+    private PlaybackClock previewClock = new();
+    private SongLibraryDialog? library;
     private int previewFrom;
     private int? seekStep;
     private uint auditionTimer;
@@ -92,6 +96,7 @@ internal sealed class PianoWindow
         Window.OnCloseRequest += (_, _) =>
         {
             closed = true;
+            library?.Close();
             StopAudition();
             StopPreview();
             CancelScreenAttempt();
@@ -123,12 +128,11 @@ internal sealed class PianoWindow
         row.Append(details);
 
         var open = Gtk.Button.NewWithLabel("Open");
-        open.TooltipText = "Open a MIDI file";
+        open.TooltipText = "Open a song";
         open.OnClicked += async (_, _) =>
         {
-            StopPreview();
             open.Sensitive = false;
-            try { await OpenMidiAsync(); }
+            try { await OpenLibraryAsync(); }
             finally { if (!closed) open.Sensitive = true; }
         };
         row.Append(open);
@@ -143,7 +147,11 @@ internal sealed class PianoWindow
             else
                 StopPreview(keepPosition: true);
         };
-        row.Append(play);
+        var playbackControls = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+        playbackControls.AddCssClass("linked");
+        playbackControls.Append(play);
+        playbackControls.Append(BuildSpeedMenu());
+        row.Append(playbackControls);
 
         listen.AddCssClass("suggested-action");
         listen.TooltipText = "Listen to a piano through the system audio input";
@@ -178,6 +186,46 @@ internal sealed class PianoWindow
         return row;
     }
 
+    private Gtk.MenuButton BuildSpeedMenu()
+    {
+        speedMenu.Label = "1×";
+        speedMenu.AlwaysShowArrow = true;
+        speedMenu.TooltipText = "Playback speed: Full";
+        var popover = Gtk.Popover.New();
+        var choices = Gtk.Box.New(Gtk.Orientation.Vertical, 4);
+        choices.MarginTop = choices.MarginBottom = choices.MarginStart = choices.MarginEnd = 8;
+        Gtk.CheckButton? first = null;
+        foreach (var speed in Enum.GetValues<PlaybackSpeed>())
+        {
+            var label = speed.ToString();
+            var choice = Gtk.CheckButton.NewWithLabel(label);
+            if (first is null)
+            {
+                first = choice;
+                choice.Active = true;
+            }
+            else
+            {
+                choice.SetGroup(first);
+            }
+            choice.OnToggled += (_, _) =>
+            {
+                if (!choice.Active)
+                    return;
+                playbackSpeed = speed;
+                if (preview is not null)
+                    previewClock.ChangeSpeed(speed, Stopwatch.GetElapsedTime(previewStarted).TotalSeconds);
+                speedMenu.Label = speed switch { PlaybackSpeed.Half => "½×", PlaybackSpeed.Quarter => "¼×", _ => "1×" };
+                speedMenu.TooltipText = $"Playback speed: {label}";
+                popover.Popdown();
+            };
+            choices.Append(choice);
+        }
+        popover.Child = choices;
+        speedMenu.Popover = popover;
+        return speedMenu;
+    }
+
     private void StartPreview()
     {
         if (!HasSong)
@@ -198,6 +246,7 @@ internal sealed class PianoWindow
         play.Label = "Stop";
         play.TooltipText = "Stop playback here";
         UpdatePractice();
+        previewClock = new PlaybackClock(playbackSpeed);
         previewStarted = Stopwatch.GetTimestamp();
         if (PreviewTick())
             previewTimer = GLib.Functions.TimeoutAdd(0, 12, PreviewTick);
@@ -205,7 +254,7 @@ internal sealed class PianoWindow
 
     private bool PreviewTick()
     {
-        if (preview is { } playing && playing.Advance(Stopwatch.GetElapsedTime(previewStarted).TotalSeconds, playback.SetKey))
+        if (preview is { } playing && playing.Advance(previewClock.At(Stopwatch.GetElapsedTime(previewStarted).TotalSeconds), playback.SetKey))
         {
             keyboard.ShowPreview(playing.StepPosition, playing.Sounding);
             return true;
@@ -432,65 +481,17 @@ internal sealed class PianoWindow
         keyboard.ScreenKeys.TakeStruck();
     }
 
-    private async Task OpenMidiAsync()
+    private async Task OpenLibraryAsync()
     {
-        string? path;
-        try
-        {
-            var picker = Gtk.FileDialog.New();
-            picker.Title = "Open MIDI file";
-            picker.Modal = true;
-            var filter = Gtk.FileFilter.New();
-            filter.SetName("MIDI files (.mid, .midi)");
-            filter.AddSuffix("mid");
-            filter.AddSuffix("midi");
-            picker.SetDefaultFilter(filter);
-            using var file = await picker.OpenAsync(Window);
-            if (file is null || closed)
-                return;
-            path = file.GetPath();
-        }
-        catch (GLib.GException)
-        {
-            // The file chooser was dismissed.
-            return;
-        }
-        if (path is null)
-        {
-            ShowOpenError("Choose a MIDI file available through the local file system.");
-            return;
-        }
-
-        try
-        {
-            var token = lifetime.Token;
-            var song = await Task.Run(async () =>
-            {
-                var file = await MidiReader.OpenAsync(path, token).ConfigureAwait(false);
-                return MidiSong.Open(file, path);
-            }, token);
-            if (!closed)
-                LoadSong(song);
-        }
-        catch (OperationCanceledException) when (closed) { }
-        catch (InvalidDataException error)
-        {
-            if (!closed)
-                ShowOpenError(error.Message);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            if (!closed)
-                ShowOpenError("The file could not be read. Check that it is still available and try again.");
-        }
-    }
-
-    private void ShowOpenError(string body)
-    {
-        var dialog = Adw.AlertDialog.New("Could not open MIDI", body);
-        dialog.AddResponse("close", "Close");
-        dialog.DefaultResponse = dialog.CloseResponse = "close";
-        dialog.Present(Window);
+        StopPreview(keepPosition: true);
+        keyboard.ReleaseContacts();
+        CancelScreenAttempt();
+        PauseCaptureForRoll();
+        library = new SongLibraryDialog(playback.SetKey, () => playbackError);
+        var song = await library.ChooseAsync(Window);
+        library = null;
+        if (!closed && song is not null)
+            LoadSong(song);
     }
 
     private void LoadSong(MidiSong song)
@@ -531,7 +532,7 @@ internal sealed class PianoWindow
         else if (inputStatus is { } status)
             feedback.Label_ = status;
         else if (!HasSong)
-            feedback.Label_ = "Open a MIDI file, or play the keyboard below";
+            feedback.Label_ = "Open a song, or play the keyboard below";
         else if (expected is null)
             feedback.Label_ = "Song complete";
         else if (lastAttempt is { Correct: false } wrong)

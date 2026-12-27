@@ -35,16 +35,18 @@ internal sealed record MidiPart(string Label, IReadOnlyList<MidiStrike> Notes)
     public static bool InRange(MidiStrike note) => note.Key is >= PianoNote.Lowest and <= PianoNote.Highest;
 }
 
-internal sealed record MidiSong(Exercise Exercise, MidiMetadata Metadata, string FileName, int Skipped)
+internal sealed record MidiSong(Exercise Exercise, MidiMetadata Metadata, int Skipped)
 {
-    public static MidiSong Open(MidiDocument document, string path)
+    public const string Untitled = "Untitled song";
+
+    public static MidiSong Open(MidiDocument document)
     {
         var part = MidiPart.Choices(document).FirstOrDefault()
-            ?? throw new InvalidDataException("This file has no melodic notes on the A0–C8 keyboard.");
+            ?? throw new InvalidDataException("This song has no melodic notes on the A0–C8 keyboard.");
         var selection = MidiPractice.Build(part, document.Clock);
         var metadata = document.Metadata ?? new MidiMetadata();
-        var title = metadata.Title ?? Path.GetFileNameWithoutExtension(path);
-        return new(selection.ExerciseFor(title, 1, selection.Steps.Count), metadata, Path.GetFileName(path), selection.Skipped);
+        var title = metadata.Title ?? Untitled;
+        return new(selection.ExerciseFor(title, 1, selection.Steps.Count), metadata, selection.Skipped);
     }
 }
 

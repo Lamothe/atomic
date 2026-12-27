@@ -9,7 +9,6 @@ internal static class SongDetails
         Add("Title", song.Exercise.Name);
         Add("Composer", song.Metadata.Composer);
         Add("Copyright", song.Metadata.Copyright);
-        Add("File", song.FileName);
         if (song.Skipped > 0)
             Add("Outside the keyboard", $"{song.Skipped} notes outside A0–C8 were skipped.");
         if (song.Exercise.Steps.Any(step => step.Count > Exercise.MaxNotesPerStep))

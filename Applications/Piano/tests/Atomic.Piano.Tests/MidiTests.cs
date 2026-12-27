@@ -130,7 +130,7 @@ public sealed class MidiTests
                 .. Meta(0x02, "Example credit"), .. Meta(0x03, "catalogue-slug"), .. Track("00 FF 2F 00")],
             [.. Meta(0x03, "Main droite"), .. Track("00 90 3C 40 83 60 80 3C 00 00 FF 2F 00")],
             [.. Meta(0x03, "Main gauche"), .. Track("00 91 30 40 83 60 81 30 00 00 FF 2F 00")]));
-        var song = MidiSong.Open(midi, "/tmp/test.mid");
+        var song = MidiSong.Open(midi);
         Assert.Equal("Étude in A", song.Exercise.Name);
         Assert.Equal("Frédéric Test", song.Metadata.Composer);
         Assert.Equal("https://example.org/piano/test/", song.Metadata.Source?.AbsoluteUri);
@@ -140,16 +140,41 @@ public sealed class MidiTests
     }
 
     [Fact]
-    public void UsesSequenceNameOrFilenameWithoutGuessingComposer()
+    public void UsesSequenceNameOrUntitledWithoutGuessingComposer()
     {
         var note = Track("00 90 3C 40 83 60 80 3C 00 00 FF 2F 00");
         var named = MidiReader.Read(Smf(0, 480, [.. Meta(0x03, "An example"), .. note]));
-        Assert.Equal("An example", MidiSong.Open(named, "fallback.mid").Exercise.Name);
+        Assert.Equal("An example", MidiSong.Open(named).Exercise.Name);
         var unnamed = MidiReader.Read(Smf(0, 480, [.. Meta(0x03, "Main droite"), .. Meta(0x01, "Source: file:///tmp/test"), .. note]));
-        var fallback = MidiSong.Open(unnamed, "fallback.mid");
-        Assert.Equal("fallback", fallback.Exercise.Name);
+        var fallback = MidiSong.Open(unnamed);
+        Assert.Equal("Untitled song", fallback.Exercise.Name);
         Assert.Null(fallback.Metadata.Composer);
         Assert.Null(fallback.Metadata.Source);
+    }
+
+    [Fact]
+    public async Task LibraryReadsTitlesAndComposersWithoutExposingFilenames()
+    {
+        var folder = Directory.CreateTempSubdirectory("atomic-piano-library-");
+        try
+        {
+            var playable = Track("00 90 3C 40 83 60 80 3C 00 00 FF 2F 00");
+            await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "slug-with-no-credit.MID"), Smf(0, 480, playable), CancellationToken.None);
+            await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "song-124.midi"), Smf(0, 480,
+                [.. Meta(0x01, "Title: Étude"), .. Meta(0x01, "Composer: Frédéric Test"), .. playable]), CancellationToken.None);
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "invalid.mid"), "not a song", CancellationToken.None);
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "ignore.txt"), "not a song", CancellationToken.None);
+            var library = await SongLibrary.ScanAsync(folder.FullName, CancellationToken.None);
+            Assert.Equal(["Étude", "Untitled song"], library.Songs.Select(song => song.Title));
+            Assert.Equal(1, library.Skipped);
+            var entry = Assert.Single(library.Songs, song => song.Matches("etude frederic"));
+            Assert.Equal("Frédéric Test", entry.Credit);
+            Assert.DoesNotContain(library.Songs, song => song.Matches("slug-with-no-credit"));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     }
 
     private static byte[] Meta(byte type, string text)
