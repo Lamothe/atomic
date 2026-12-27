@@ -4,7 +4,8 @@ ATOMIC Piano is a native .NET 10 and GTK 4 app for practising piano notes by ear
 
 ## Practise
 
-1. Choose an exercise and select **Start listening**. Piano uses the current system audio input; change it in the system sound settings if needed. A digital piano can use its speakers and a nearby microphone, or connect through an audio interface.
+1. Choose an exercise. Click or tap the on-screen keys to play the sampled piano, or select **Start listening** to use a microphone. To play an on-screen chord, touch the keys together on a multi-touch screen. You can drag across the keys to play successive notes. No microphone is needed for on-screen play.
+   - Playing an on-screen key stops microphone listening so the app cannot count its own sound twice. Select **Start listening** again to return to your piano. The app uses the system audio input and output. A digital piano can use its speakers and a nearby microphone, or connect through an audio interface.
 2. The first violet bar at the line shows which key to play. Bars at the same height are a chord: strike the keys together. Correct notes are shown in cyan and wrong notes in rose. On a correct attempt, the next bars slide down to the keyboard. The exercise waits for you; there is no metronome or timing score.
 3. **Stop listening** keeps your place. The restart button returns to the start of the exercise.
 
@@ -16,7 +17,7 @@ Play one note or chord at a time. Release the keys before the next strike and av
 
 ## Build and test
 
-On Fedora, use the .NET 10 SDK, GTK 4, libadwaita, PipeWire with the PulseAudio compatibility service, and `pulseaudio-utils` (`parec`). The Suite installer already provisions these packages.
+On Fedora, use the .NET 10 SDK, GTK 4, libadwaita, PipeWire with the PulseAudio compatibility service, and `pulseaudio-utils` (`parec` and `pacat`). The Suite installer already provisions these packages.
 
 From the repository root:
 
@@ -32,5 +33,7 @@ dotnet test Applications/Piano/tests/Atomic.Piano.Tests --filter FullyQualifiedN
 ```
 
 The harness feeds actual grand piano [key samples](tests/Atomic.Piano.Tests/Fixtures/README.md) through the same PCM analyser as the microphone. It checks exact attempts for single keys at different strike strengths, noise and key releases, staggered two-note and four-note chords, and release/restrike behaviour. It also checks that wrong notes do not advance the exercise. The tests need no audio devices or additional software.
+
+The [on-screen piano samples](src/Atomic.Piano/Instrument/README.md) are from Alexander Holm’s Salamander Grand Piano v3 (CC BY 3.0).
 
 To stage just Piano, run `scripts/build-suite.sh /path/to/stage piano`. The launcher is `release/bin/atomic-piano` in the staging tree. The full installer and ATOMIC Updater register **ATOMIC Piano** in the application menu.

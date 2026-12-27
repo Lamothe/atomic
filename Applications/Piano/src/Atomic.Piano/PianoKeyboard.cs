@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace Atomic.Piano;
 
@@ -22,6 +23,27 @@ internal static class KeyboardLayout
         }
         return keys;
     }
+
+    public const double BlackHeight = 0.63;
+    public static double KeyHeight(int height) => Math.Clamp(height * 0.22, 66, 132);
+
+    public static PianoNote? Hit(IReadOnlyList<KeyBounds> keys, int width, int height, double x, double y)
+    {
+        var keyHeight = KeyHeight(height);
+        var top = height - keyHeight;
+        if (x < 0 || x >= width || y < top || y >= height)
+            return null;
+        if (y < top + keyHeight * BlackHeight)
+            foreach (var key in keys)
+                if (key.Note.IsBlack && x >= key.X && x < key.X + key.Width)
+                    return key.Note;
+        // The white keys tile the whole row beneath the shorter black keys.
+        foreach (var key in keys)
+            if (!key.Note.IsBlack && x >= key.X && x < key.X + key.Width)
+                return key.Note;
+        return null;
+    }
+
 }
 
 internal sealed class PianoKeyboard
@@ -38,12 +60,71 @@ internal sealed class PianoKeyboard
     private long scrollStart;
     private bool scrolling;
 
+    public ScreenKeys ScreenKeys { get; } = new();
+
     public PianoKeyboard()
     {
         canvas.ContentHeight = 260;
         canvas.Vexpand = true;
         canvas.Hexpand = true;
         canvas.SetDrawFunc((_, cr, width, height) => Draw(cr, width, height));
+        var pointer = Gtk.EventControllerLegacy.New();
+        // The GirCore 0.7 signal cannot unbox GdkEvent. The controller
+        // exposes the same event directly during dispatch.
+        pointer.OnEvent += (controller, _) => controller.GetCurrentEvent() is { } current && HandlePointer(current);
+        canvas.AddController(pointer);
+        canvas.OnUnmap += (_, _) => ScreenKeys.ReleaseAll();
+    }
+
+    private bool HandlePointer(Gdk.Event e)
+    {
+        const nint Mouse = 0;
+        switch (e.GetEventType())
+        {
+            case Gdk.EventType.TouchBegin:
+                return ScreenKeys.Begin(Contact(e), Hit(e));
+            case Gdk.EventType.TouchUpdate:
+                return ScreenKeys.Move(Contact(e), Hit(e));
+            case Gdk.EventType.TouchEnd:
+            case Gdk.EventType.TouchCancel:
+                return ScreenKeys.End(Contact(e));
+            case Gdk.EventType.ButtonPress when !e.GetPointerEmulated() && GetButton(e.Handle) == 1:
+                return ScreenKeys.Begin(Mouse, Hit(e));
+            case Gdk.EventType.ButtonRelease when !e.GetPointerEmulated() && GetButton(e.Handle) == 1:
+                return ScreenKeys.End(Mouse);
+            case Gdk.EventType.MotionNotify when !e.GetPointerEmulated():
+                return ScreenKeys.Move(Mouse, Hit(e));
+            case Gdk.EventType.LeaveNotify:
+                ScreenKeys.Move(Mouse, null);
+                return false;
+            case Gdk.EventType.GrabBroken:
+                ScreenKeys.ReleaseAll();
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    // GetCurrentEvent returns a base Gdk.Event wrapper even for button events.
+    [DllImport("libgtk-4.so.1", EntryPoint = "gdk_button_event_get_button")]
+    private static extern uint GetButton(nint buttonEvent);
+
+    private static nint Contact(Gdk.Event e) => e.GetEventSequence().Handle.DangerousGetHandle();
+
+    private PianoNote? Hit(Gdk.Event e)
+    {
+        if (canvas.GetNative() is not { } native || native is not Gtk.Widget widget || !e.GetPosition(out var x, out var y))
+            return null;
+        native.GetSurfaceTransform(out var dx, out var dy);
+        var surfacePoint = new Graphene.Point { X = (float)(x - dx), Y = (float)(y - dy) };
+        if (!widget.ComputePoint(canvas, surfacePoint, out var local))
+            return null;
+        var width = canvas.GetWidth();
+        var height = canvas.GetHeight();
+        if (width <= 0 || height <= 0)
+            return null;
+        UpdateLayout(width);
+        return KeyboardLayout.Hit(keys, width, height, local.X, local.Y);
     }
 
     public Gtk.Widget Widget => canvas;
@@ -84,14 +165,19 @@ internal sealed class PianoKeyboard
         canvas.QueueDraw();
     }
 
-    private void Draw(Cairo.Context cr, int width, int height)
+    private void UpdateLayout(int width)
     {
         if (keys.Length == 0 || width != lastWidth)
         {
             keys = KeyboardLayout.AtWidth(width);
             lastWidth = width;
         }
-        var keyHeight = Math.Clamp(height * 0.22, 66, 132);
+    }
+
+    private void Draw(Cairo.Context cr, int width, int height)
+    {
+        UpdateLayout(width);
+        var keyHeight = KeyboardLayout.KeyHeight(height);
         var strikeY = height - keyHeight;
         var row = Math.Clamp(strikeY / 8, 24, 68);
         cr.SetSourceRgb(0.069, 0.073, 0.108);
@@ -148,7 +234,7 @@ internal sealed class PianoKeyboard
                 DrawKey(cr, key, strikeY, keyHeight);
         foreach (var key in keys)
             if (key.Note.IsBlack)
-                DrawKey(cr, key, strikeY, keyHeight * 0.63);
+                DrawKey(cr, key, strikeY, keyHeight * KeyboardLayout.BlackHeight);
     }
 
     private void DrawKey(Cairo.Context cr, KeyBounds key, double top, double height)

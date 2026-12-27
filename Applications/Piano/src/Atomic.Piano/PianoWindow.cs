@@ -16,12 +16,16 @@ internal sealed class PianoWindow
     private readonly Gtk.Button listen = Gtk.Button.NewWithLabel("Start listening");
     private readonly Gtk.DrawingArea inputMeter = Gtk.DrawingArea.New();
     private readonly CancellationTokenSource lifetime = new();
+    private readonly PianoPlayback playback;
     private Practice practice = new(Exercise.Presets[0]);
     private Exercise? customExercise;
     private Attempt? lastAttempt;
     private IReadOnlyList<PianoNote> active = [];
     private CancellationTokenSource? capture;
     private string? inputStatus;
+    private string? playbackError;
+    private uint screenAttemptTimer;
+    private bool usingScreenKeys;
     private bool receivedAudio;
     private bool closed;
     private double inputLevel;
@@ -29,6 +33,15 @@ internal sealed class PianoWindow
     public PianoWindow(Adw.Application app)
     {
         this.app = app;
+        playback = new(new Progress<string>(error =>
+        {
+            if (!closed)
+            {
+                playbackError = error;
+                UpdatePractice();
+            }
+        }), lifetime.Token);
+        keyboard.ScreenKeys.KeyChanged += ScreenKeyChanged;
         Window = Adw.ApplicationWindow.New(app);
         Window.Title = "ATOMIC Piano";
         Window.SetDefaultSize(1040, 630);
@@ -57,6 +70,7 @@ internal sealed class PianoWindow
         Window.OnCloseRequest += (_, _) =>
         {
             closed = true;
+            CancelScreenAttempt();
             lifetime.Cancel();
             lifetime.Dispose();
             return false;
@@ -100,7 +114,7 @@ internal sealed class PianoWindow
         row.Append(restart);
 
         listen.AddCssClass("suggested-action");
-        listen.TooltipText = "Listen on the system audio input";
+        listen.TooltipText = "Listen to a piano through the system audio input";
         listen.OnClicked += async (_, _) =>
         {
             if (capture is { } current)
@@ -144,6 +158,10 @@ internal sealed class PianoWindow
 
     private async Task ListenAsync()
     {
+        keyboard.ScreenKeys.ReleaseAll();
+        CancelScreenAttempt();
+        usingScreenKeys = false;
+        active = [];
         using var token = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         capture = token;
         receivedAudio = false;
@@ -173,13 +191,16 @@ internal sealed class PianoWindow
             app.Release();
             if (!closed)
             {
-                active = [];
+                if (!usingScreenKeys)
+                {
+                    active = [];
+                    inputStatus = error ?? "Listening paused";
+                }
                 inputLevel = 0;
                 inputMeter.QueueDraw();
                 listen.Label = "Start listening";
                 listen.Sensitive = true;
                 listen.AddCssClass("suggested-action");
-                inputStatus = error ?? "Listening paused";
                 UpdatePractice();
             }
         }
@@ -197,6 +218,52 @@ internal sealed class PianoWindow
             lastAttempt = attempt;
         if (changed)
             UpdatePractice();
+    }
+
+    private void ScreenKeyChanged(PianoNote note, bool pressed)
+    {
+        if (closed)
+            return;
+        playback.SetKey(note, pressed);
+        if (pressed)
+        {
+            // Switch explicitly instead of letting the microphone hear the speakers
+            // and feeding the same note into the exercise a second time.
+            usingScreenKeys = true;
+            inputStatus = null;
+            if (capture is { IsCancellationRequested: false } recording)
+            {
+                listen.Sensitive = false;
+                recording.Cancel();
+            }
+            if (screenAttemptTimer == 0)
+                screenAttemptTimer = GLib.Functions.TimeoutAdd(0, 80, CommitScreenAttempt);
+        }
+        if (usingScreenKeys)
+        {
+            active = keyboard.ScreenKeys.Held;
+            UpdatePractice();
+        }
+    }
+
+    private bool CommitScreenAttempt()
+    {
+        screenAttemptTimer = 0;
+        var struck = keyboard.ScreenKeys.TakeStruck();
+        if (struck.Length != 0 && practice.Play(struck) is { } attempt)
+            lastAttempt = attempt;
+        UpdatePractice();
+        return false;
+    }
+
+    private void CancelScreenAttempt()
+    {
+        if (screenAttemptTimer != 0)
+        {
+            GLib.Source.Remove(screenAttemptTimer);
+            screenAttemptTimer = 0;
+        }
+        keyboard.ScreenKeys.TakeStruck();
     }
 
     private void ApplyCustom()
@@ -218,6 +285,7 @@ internal sealed class PianoWindow
 
     private void ClearFeedback()
     {
+        CancelScreenAttempt();
         lastAttempt = null;
         UpdatePractice(reset: true);
     }
@@ -228,7 +296,9 @@ internal sealed class PianoWindow
         var expected = practice.ExpectedStep;
         stepLabel.Label_ = $"{practice.Completed} / {total}";
         feedback.RemoveCssClass("piano-wrong");
-        if (inputStatus is { } status)
+        if (usingScreenKeys && playbackError is { } soundError)
+            feedback.Label_ = soundError;
+        else if (inputStatus is { } status)
             feedback.Label_ = status;
         else if (expected is null)
             feedback.Label_ = "Exercise complete";
@@ -239,8 +309,8 @@ internal sealed class PianoWindow
                 ? $"Heard {Exercise.FormatStep(wrong.Heard)} · Missing {Exercise.FormatStep(wrong.Missing)}"
                 : $"Extra: {Exercise.FormatStep(wrong.Extra)}";
         }
-        else if (capture is null)
-            feedback.Label_ = "Start listening to practise";
+        else if (capture is null && !usingScreenKeys)
+            feedback.Label_ = "Play the keys below, or start listening to use a microphone";
         else if (lastAttempt is { Correct: true } right && expected.SequenceEqual(right.Heard))
             feedback.Label_ = $"Release and play {Exercise.FormatStep(expected)} again";
         else
