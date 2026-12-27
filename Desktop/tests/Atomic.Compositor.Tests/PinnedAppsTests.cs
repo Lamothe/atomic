@@ -365,6 +365,6 @@ public class PinnedAppsTests
 
         public void RaiseAndFocus(SurfaceHandler surface, IReadOnlyList<int> heldKeys) => Focused.Add(surface);
 
-        public int? Launch(IReadOnlyList<string> argv, Action? exited = null) { Launched.Add([.. argv]); return null; }
+        public int? Launch(IReadOnlyList<string> argv, Action? exited = null, Action<string, string>? failed = null) { Launched.Add([.. argv]); return null; }
     }
 }

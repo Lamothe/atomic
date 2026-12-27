@@ -40,19 +40,23 @@ internal static class AppLaunch
 
     /// <summary>
     /// Spawns the argv and reports the new process's pid, or null when
-    /// nothing started (a missing app simply does not open).
+    /// nothing started. <paramref name="failed"/> (title, body) is invoked
+    /// when the process cannot start or exits nonzero almost immediately,
+    /// so callers can surface the failure instead of silently doing nothing.
     /// </summary>
-    internal static int? Spawn(IReadOnlyList<string> argv, string? socket = null, XWaylandSession? xWayland = null, Action? exited = null)
+    internal static int? Spawn(IReadOnlyList<string> argv, string? socket = null, XWaylandSession? xWayland = null, Action? exited = null,
+        Action<string, string>? failed = null)
     {
         try
         {
             var startInfo = CreateStartInfo(argv, socket, xWayland);
+            var startedAt = DateTimeOffset.UtcNow;
             var process = Process.Start(startInfo);
             Console.WriteLine($"spawn: {startInfo.FileName} {string.Join(' ', startInfo.ArgumentList)} pid {process?.Id.ToString() ?? "none"}");
             var pid = process?.Id;
-            if (process is not null && exited is not null)
+            if (process is not null && (exited is not null || failed is not null))
             {
-                _ = NotifyOnExit(process, exited);
+                _ = NotifyOnExit(process, startedAt, argv[0], exited, failed);
             }
             else
             {
@@ -63,16 +67,32 @@ internal static class AppLaunch
         catch (Exception exception)
         {
             Console.WriteLine($"spawn: {string.Join(' ', argv)} failed: {exception.Message}");
+            failed?.Invoke("could not be launched", exception.Message);
             return null;
         }
     }
 
-    private static async Task NotifyOnExit(Process process, Action exited)
+    private static async Task NotifyOnExit(Process process, DateTimeOffset startedAt, string argv0,
+        Action? exited, Action<string, string>? failed)
     {
-        using (process)
+        var exitCode = 0;
+        try
         {
-            await process.WaitForExitAsync();
+            using (process)
+            {
+                await process.WaitForExitAsync();
+                exitCode = process.ExitCode;
+            }
         }
-        exited();
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            exitCode = -1;
+        }
+        exited?.Invoke();
+        if (failed is not null && exitCode != 0 && DateTimeOffset.UtcNow - startedAt < TimeSpan.FromSeconds(15))
+        {
+            failed("closed unexpectedly",
+                $"{argv0} exited with code {exitCode} soon after launching. Run it from a terminal for details.");
+        }
     }
 }

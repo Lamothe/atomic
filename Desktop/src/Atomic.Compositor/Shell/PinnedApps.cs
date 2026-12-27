@@ -276,7 +276,8 @@ internal sealed record PinnedLauncher(string Name, string DesktopId, string[] Ma
     /// window appears.
     /// </summary>
     internal int? Click(IWindowRegistry windows, IReadOnlyList<int>? heldKeys = null,
-        Action<int?>? recovered = null, Action? recoveryFailed = null, bool atLogin = false)
+        Action<int?>? recovered = null, Action? recoveryFailed = null, bool atLogin = false,
+        Action<string, string>? launchFailed = null)
     {
         if (windows.MostRecentMatching(MatchKeys) is { } match)
         {
@@ -286,22 +287,23 @@ internal sealed record PinnedLauncher(string Name, string DesktopId, string[] Ma
 
         if (IsChatGpt && windows.TryRecoverChatGpt(MatchKeys, () =>
             {
-                var pid = Launch(windows, atLogin);
+                var pid = Launch(windows, atLogin, launchFailed);
                 recovered?.Invoke(pid);
             }, recoveryFailed))
         {
             return null;
         }
 
-        return Launch(windows, atLogin);
+        return Launch(windows, atLogin, launchFailed);
     }
 
-    private int? Launch(IWindowRegistry windows, bool atLogin)
+    private int? Launch(IWindowRegistry windows, bool atLogin, Action<string, string>? launchFailed = null)
     {
         var argv = PrepareLaunch is null ? Argv : PrepareLaunch(Argv);
         if (argv.Length > 0)
         {
-            return windows.Launch(atLogin ? ["/usr/bin/env", "ATOMIC_START_AT_LOGIN=1", .. argv] : argv);
+            return windows.Launch(atLogin ? ["/usr/bin/env", "ATOMIC_START_AT_LOGIN=1", .. argv] : argv,
+                failed: launchFailed);
         }
 
         return null;

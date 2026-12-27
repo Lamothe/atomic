@@ -202,6 +202,7 @@ internal sealed partial class InputRouter
             return;
         }
         CloseDashboard(shell);
-        shell.Spinner.Start(launcher, launcher.Click(windows, [.. _pressedKeys]));
+        shell.Spinner.Start(launcher, launcher.Click(windows, [.. _pressedKeys],
+            launchFailed: (title, body) => shell.Notifications.Show(default, "ATOMIC", $"{launcher.Name}: {title}", body, 8000)));
     }
 }

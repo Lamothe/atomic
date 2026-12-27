@@ -1238,7 +1238,7 @@ public class ShellTests
         {
         }
 
-        public int? Launch(IReadOnlyList<string> argv, Action? exited = null) { Launched.Add([.. argv]); return null; }
+        public int? Launch(IReadOnlyList<string> argv, Action? exited = null, Action<string, string>? failed = null) { Launched.Add([.. argv]); return null; }
     }
 
     private sealed class Harness : IDisposable

@@ -516,6 +516,6 @@ public class AltTabTests
             HeldKeys.AddRange(heldKeys);
         }
 
-        public int? Launch(IReadOnlyList<string> argv, Action? exited = null) => null;
+        public int? Launch(IReadOnlyList<string> argv, Action? exited = null, Action<string, string>? failed = null) => null;
     }
 }

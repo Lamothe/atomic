@@ -22,7 +22,7 @@ internal interface IWindowRegistry
     /// the new process's pid (null when nothing started), so the shell can
     /// spin the launcher until the window shows up.
     /// </summary>
-    int? Launch(IReadOnlyList<string> argv, Action? exited = null);
+    int? Launch(IReadOnlyList<string> argv, Action? exited = null, Action<string, string>? failed = null);
 }
 
 /// <summary>The real registry: the scene's mapped toplevels and the seat's keyboard.</summary>
@@ -173,5 +173,6 @@ internal sealed class SceneWindowRegistry : IWindowRegistry
         _scene.RaiseAndFocus(surface, _seat, heldKeys);
     }
 
-    public int? Launch(IReadOnlyList<string> argv, Action? exited = null) => AppLaunch.Spawn(argv, _socketName, XWayland?.Current, exited);
+    public int? Launch(IReadOnlyList<string> argv, Action? exited = null, Action<string, string>? failed = null) =>
+        AppLaunch.Spawn(argv, _socketName, XWayland?.Current, exited, failed);
 }

@@ -1818,7 +1818,8 @@ internal sealed partial class InputRouter
             shell.Spinner.Start(launcher, launcher.Click(windows, [.. _pressedKeys],
                 recovered: pid => shell.Spinner.Start(launcher, pid),
                 recoveryFailed: () => shell.Notifications.Show(default, "ATOMIC",
-                    "ChatGPT could not be reopened", "Its previous process is still running. Try again.", 6000)));
+                    "ChatGPT could not be reopened", "Its previous process is still running. Try again.", 6000),
+                launchFailed: (title, body) => shell.Notifications.Show(default, "ATOMIC", $"{launcher.Name}: {title}", body, 8000)));
         }
     }
 
