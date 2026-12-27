@@ -29,7 +29,7 @@ internal sealed class PianoWindow
     private string? playbackError;
     private uint screenAttemptTimer;
     private PreviewPlayback? preview;
-    private uint previewTimer;
+    private uint previewTick;
     private PlaybackSpeed playbackSpeed;
     private SongLibraryView? library;
     private int previewFrom;
@@ -245,7 +245,7 @@ internal sealed class PianoWindow
         play.TooltipText = "Stop playback here";
         UpdatePractice();
         if (PreviewTick())
-            previewTimer = GLib.Functions.TimeoutAdd(0, 33, PreviewTick);
+            previewTick = keyboard.Widget.AddTickCallback((_, _) => PreviewTick());
     }
 
     private bool PreviewTick()
@@ -255,7 +255,7 @@ internal sealed class PianoWindow
             keyboard.ShowPreview(frame.Position, frame.Sounding);
             return true;
         }
-        previewTimer = 0;
+        previewTick = 0;
         StopPreview();
         return false;
     }
@@ -265,10 +265,10 @@ internal sealed class PianoWindow
         if (preview is not { } playing)
             return;
         preview = null;
-        if (previewTimer != 0)
+        if (previewTick != 0)
         {
-            GLib.Source.Remove(previewTimer);
-            previewTimer = 0;
+            keyboard.Widget.RemoveTickCallback(previewTick);
+            previewTick = 0;
         }
         playback.StopPreview(playing);
         if (!closed)

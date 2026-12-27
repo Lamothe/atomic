@@ -48,7 +48,13 @@ internal static class KeyboardLayout
 
 internal sealed class PianoKeyboard
 {
-    private readonly Gtk.DrawingArea canvas = Gtk.DrawingArea.New();
+    private readonly Gtk.Overlay canvas = Gtk.Overlay.New();
+    private readonly Gtk.Picture picture = Gtk.Picture.New();
+    private int frameWidth;
+    private int frameHeight;
+    private Gsk.RenderNode? lanes;
+    private Gsk.RenderNode? keyFaces;
+    private bool keyFacesDirty = true;
     private IReadOnlyList<IReadOnlyList<PianoNote>> steps = [];
     private IReadOnlyList<PianoNote> active = [];
     private Attempt? attempt;
@@ -78,21 +84,37 @@ internal sealed class PianoKeyboard
 
     public PianoKeyboard()
     {
-        canvas.ContentHeight = 260;
+        var sizing = Gtk.DrawingArea.New();
+        sizing.ContentHeight = 260;
+        sizing.OnResize += (_, args) =>
+        {
+            if (args.Width == frameWidth && args.Height == frameHeight)
+                return;
+            frameWidth = args.Width;
+            frameHeight = args.Height;
+            ReleaseNodes();
+            DrawFrame();
+        };
         canvas.Vexpand = true;
         canvas.Hexpand = true;
-        canvas.SetDrawFunc((_, cr, width, height) =>
-        {
-            // GirCore gives the callback its own reference. Release it before GTK drops the frame.
-            using (cr)
-                Draw(cr, width, height);
-        });
+        canvas.Child = sizing;
+        picture.CanShrink = true;
+        picture.CanTarget = false;
+        picture.ContentFit = Gtk.ContentFit.Fill;
+        canvas.AddOverlay(picture);
+        canvas.SetMeasureOverlay(picture, false);
         var pointer = Gtk.EventControllerLegacy.New();
         // The GirCore 0.7 signal cannot unbox GdkEvent. The controller
         // exposes the same event directly during dispatch.
         pointer.OnEvent += (controller, _) => controller.GetCurrentEvent() is { } current && HandlePointer(current);
         canvas.AddController(pointer);
-        canvas.OnUnmap += (_, _) => ReleaseContacts();
+        canvas.OnMap += (_, _) => DrawFrame();
+        canvas.OnUnmap += (_, _) =>
+        {
+            ReleaseContacts();
+            ReleaseNodes();
+            picture.SetPaintable(null);
+        };
     }
 
     private bool HandlePointer(Gdk.Event e)
@@ -179,14 +201,17 @@ internal sealed class PianoKeyboard
         if (!movement.Moving)
             return true;
         if (!wasDragging)
+        {
+            keyFacesDirty = true;
             SeekStarted?.Invoke();
+        }
         if (!wasDragging || drag.Destination != previousStep)
             SeekPositionChanged?.Invoke(drag.Destination);
         if (!movement.Audible)
             Audition?.Invoke([]);
         else if (movement.CrossedStep is { } step)
             Audition?.Invoke(steps[step]);
-        canvas.QueueDraw();
+        DrawFrame();
         return true;
     }
 
@@ -200,6 +225,8 @@ internal sealed class PianoKeyboard
         Move(contact, e);
         scrub = null;
         if (drag.Dragging)
+            keyFacesDirty = true;
+        if (drag.Dragging)
         {
             Audition?.Invoke([]);
             SeekFinished?.Invoke(drag.Destination);
@@ -210,7 +237,7 @@ internal sealed class PianoKeyboard
             Audition?.Invoke([tapped.Note]);
         }
         tappedBar = null;
-        canvas.QueueDraw();
+        DrawFrame();
         return true;
     }
 
@@ -221,14 +248,19 @@ internal sealed class PianoKeyboard
         tappedBar = null;
         Audition?.Invoke([]);
         if (wasDragging)
+        {
+            keyFacesDirty = true;
             SeekPositionChanged?.Invoke(null);
-        canvas.QueueDraw();
+        }
+        DrawFrame();
     }
 
     public void ShowAudition(IReadOnlyList<PianoNote> notes)
     {
+        if (!auditionNotes.SequenceEqual(notes))
+            keyFacesDirty = true;
         auditionNotes = notes;
-        canvas.QueueDraw();
+        DrawFrame();
     }
 
     private bool LocalPoint(Gdk.Event e, out double x, out double y)
@@ -250,6 +282,8 @@ internal sealed class PianoKeyboard
 
     public void Update(Practice practice, IReadOnlyList<PianoNote> sounding, Attempt? feedback, bool reset)
     {
+        keyFacesDirty |= completed != practice.Completed || !ReferenceEquals(exercise, practice.Exercise) ||
+            !ReferenceEquals(attempt, feedback) || !active.SequenceEqual(sounding);
         active = sounding;
         attempt = feedback;
         if (!ReferenceEquals(exercise, practice.Exercise))
@@ -278,7 +312,7 @@ internal sealed class PianoKeyboard
                     displayedStep = scrollFrom + (completed - scrollFrom) * (1 - Math.Pow(1 - t, 3));
                     if (t >= 1)
                         scrolling = false;
-                    canvas.QueueDraw();
+                    DrawFrame();
                     return scrolling;
                 });
             }
@@ -287,14 +321,18 @@ internal sealed class PianoKeyboard
                 displayedStep = completed;
             }
         }
-        canvas.QueueDraw();
+        DrawFrame();
     }
 
     public void ShowPreview(double? position, IReadOnlyList<PianoNote> sounding)
     {
+        var notesChanged = !previewNotes.SequenceEqual(sounding);
+        if (previewPosition == position && !notesChanged)
+            return;
+        keyFacesDirty |= (previewPosition is null) != (position is null) || notesChanged;
         previewPosition = position;
         previewNotes = sounding;
-        canvas.QueueDraw();
+        DrawFrame();
     }
 
     private void UpdateLayout(int width)
@@ -306,129 +344,145 @@ internal sealed class PianoKeyboard
         }
     }
 
-    private void Draw(Cairo.Context cr, int width, int height)
+    private void ReleaseNodes()
     {
-        UpdateLayout(width);
-        var keyHeight = KeyboardLayout.KeyHeight(height);
-        var strikeY = height - keyHeight;
-        cr.SetSourceRgb(0.069, 0.073, 0.108);
-        cr.Paint();
+        lanes?.Unref();
+        lanes = null;
+        keyFaces?.Unref();
+        keyFaces = null;
+        keyFacesDirty = true;
+    }
 
-        // Lanes and bars use the very same positions as the keyboard, including
-        // the narrower, overlapping black keys.
-        cr.Save();
-        cr.Rectangle(0, 0, width, strikeY);
-        cr.Clip();
-        foreach (var key in keys)
+    private void DrawFrame()
+    {
+        if (!canvas.GetMapped() || frameWidth <= 0 || frameHeight <= 0)
+            return;
+        UpdateLayout(frameWidth);
+        var keyHeight = KeyboardLayout.KeyHeight(frameHeight);
+        var strikeY = frameHeight - keyHeight;
+        using var bounds = new Graphene.Rect();
+        lanes ??= BuildLanes(bounds, strikeY);
+        if (keyFacesDirty)
         {
-            if (key.Note.IsBlack)
-            {
-                cr.SetSourceRgb(0.091, 0.098, 0.146);
-                cr.Rectangle(key.X, 0, key.Width, strikeY);
-                cr.Fill();
-            }
-            else if (key.Note.Midi % 12 == 0)
-            {
-                cr.SetSourceRgb(0.19, 0.19, 0.28);
-                cr.Rectangle(key.X, 0, 1, strikeY);
-                cr.Fill();
-            }
+            keyFaces?.Unref();
+            keyFaces = BuildKeys(bounds, strikeY, keyHeight);
+            keyFacesDirty = false;
         }
-        cr.SelectFontFace("Sans", Cairo.FontSlant.Normal, Cairo.FontWeight.Bold);
+
+        // GTK can render these solid-colour nodes directly, without rasterising and
+        // uploading a full-size Cairo surface for each movement of the note roll.
+        using var snapshot = Gtk.Snapshot.New();
+        if (lanes is not null)
+            snapshot.AppendNode(lanes);
+        bounds.Init(0, 0, frameWidth, (float)(strikeY - 1));
+        snapshot.PushClip(bounds);
         var dragging = scrub is { Dragging: true };
         var position = dragging ? scrub!.Position : previewPosition ?? displayedStep;
         var markedStep = dragging ? scrub!.Destination : previewPosition is null ? completed : (int)position;
         RollLayout.Arrange(bars, steps, keys, roll, position, strikeY);
         foreach (var bar in bars)
-        {
-            SetHandColour(cr, bar.Hand, bar.Step == markedStep);
-            RoundedRectangle(cr, bar.X, bar.Top, bar.Width, bar.Bottom - bar.Top, 3);
-            cr.Fill();
-        }
-        cr.Restore();
-        cr.SetSourceRgb(0.69, 0.55, 0.97);
-        cr.Rectangle(0, strikeY - 1, width, 1);
-        cr.Fill();
-
-        foreach (var key in keys)
-            if (!key.Note.IsBlack)
-                DrawKey(cr, key, strikeY, keyHeight);
-        foreach (var key in keys)
-            if (key.Note.IsBlack)
-                DrawKey(cr, key, strikeY, keyHeight * KeyboardLayout.BlackHeight);
+            AddRectangle(snapshot, bounds, HandColour(bar.Hand, bar.Step == markedStep), bar.X, bar.Top, bar.Width, bar.Bottom - bar.Top);
+        snapshot.Pop();
+        if (keyFaces is not null)
+            snapshot.AppendNode(keyFaces);
+        using var size = new Graphene.Size { Width = frameWidth, Height = frameHeight };
+        using var frame = snapshot.ToPaintable(size);
+        picture.SetPaintable(frame);
     }
 
-    private void DrawKey(Cairo.Context cr, KeyBounds key, double top, double height)
+    private Gsk.RenderNode? BuildLanes(Graphene.Rect bounds, double strikeY)
     {
-        var note = key.Note;
-        var targetIndex = -1;
+        using var snapshot = Gtk.Snapshot.New();
+        AddRectangle(snapshot, bounds, Palette.Background, 0, 0, frameWidth, frameHeight);
+        foreach (var key in keys)
+            if (key.Note.IsBlack)
+                AddRectangle(snapshot, bounds, Palette.Lane, key.X, 0, key.Width, strikeY);
+            else if (key.Note.Midi % 12 == 0)
+                AddRectangle(snapshot, bounds, Palette.Octave, key.X, 0, 1, strikeY);
+        AddRectangle(snapshot, bounds, Palette.StrikeLine, 0, strikeY - 1, frameWidth, 1);
+        return snapshot.ToNode();
+    }
+
+    private Gsk.RenderNode? BuildKeys(Graphene.Rect bounds, double top, double height)
+    {
+        using var snapshot = Gtk.Snapshot.New();
+        using var offset = new Graphene.Point();
+        using var font = Pango.FontDescription.FromString("Sans Bold 7");
+        foreach (var key in keys)
+        {
+            if (key.Note.IsBlack)
+                continue;
+            AddRectangle(snapshot, bounds, KeyColour(key.Note), key.X + 0.5, top + 1, key.Width - 1, height - 2);
+            if (key.Note.Midi % 12 != 0 || key.Width < 12)
+                continue;
+            using var text = canvas.CreatePangoLayout(key.Note.ToString());
+            text.SetFontDescription(font);
+            text.GetPixelSize(out var width, out var textHeight);
+            offset.X = (float)(key.X + (key.Width - width) / 2);
+            offset.Y = (float)(top + height - textHeight - 6);
+            snapshot.Save();
+            snapshot.Translate(offset);
+            snapshot.AppendLayout(text, Palette.Label);
+            snapshot.Restore();
+        }
+        foreach (var key in keys)
+            if (key.Note.IsBlack)
+                AddRectangle(snapshot, bounds, KeyColour(key.Note), key.X + 0.5, top + 1, key.Width - 1, height * KeyboardLayout.BlackHeight - 2);
+        return snapshot.ToNode();
+    }
+
+    private Gdk.RGBA KeyColour(PianoNote note)
+    {
+        var normal = note.IsBlack ? Palette.BlackKey : Palette.WhiteKey;
+        if (auditionNotes.Contains(note) || (previewPosition is not null && previewNotes.Contains(note)))
+            return Palette.Sounding;
+        if (previewPosition is not null || scrub is { Dragging: true })
+            return normal;
+        var heard = active.Contains(note);
+        if (heard && attempt is { } last && last.Heard.Contains(note))
+            return last.Expected.Contains(note) ? Palette.Sounding : Palette.Wrong;
         if (completed < steps.Count)
             for (var i = 0; i < steps[completed].Count; i++)
                 if (steps[completed][i] == note)
-                {
-                    targetIndex = i;
-                    break;
-                }
-        var heard = active.Contains(note);
-        var judged = heard && attempt is { } last && last.Heard.Contains(note);
-        if (auditionNotes.Contains(note) || (previewPosition is not null && previewNotes.Contains(note)))
-            cr.SetSourceRgb(0.34, 0.80, 0.86);
-        else if (previewPosition is not null || scrub is { Dragging: true })
-            SetKeyColour(cr, note);
-        else if (judged && !attempt!.Expected.Contains(note))
-            cr.SetSourceRgb(0.94, 0.39, 0.45);
-        else if (judged)
-            cr.SetSourceRgb(0.34, 0.80, 0.86);
-        else if (targetIndex >= 0)
-            SetHandColour(cr, roll?.Hands[completed][targetIndex] ?? PianoHand.Unknown, bright: true);
-        else if (heard)
-            cr.SetSourceRgb(0.55, 0.61, 0.79);
-        else
-            SetKeyColour(cr, note);
-        RoundedRectangle(cr, key.X + 0.5, top + 1, key.Width - 1, height - 2, note.IsBlack ? 2 : 3);
-        cr.Fill();
-
-        if (!note.IsBlack && note.Midi % 12 == 0 && key.Width >= 12)
-        {
-            cr.SetSourceRgb(0.12, 0.13, 0.20);
-            cr.SetFontSize(9);
-            var text = note.ToString();
-            cr.TextExtents(text, out var extents);
-            cr.MoveTo(key.X + (key.Width - extents.Width) / 2 - extents.XBearing, top + height - 9);
-            cr.ShowText(text);
-        }
+                    return HandColour(roll?.Hands[completed][i] ?? PianoHand.Unknown, bright: true);
+        return heard ? Palette.Heard : normal;
     }
 
-    private static void SetHandColour(Cairo.Context cr, PianoHand hand, bool bright)
+    private static void AddRectangle(Gtk.Snapshot snapshot, Graphene.Rect bounds, Gdk.RGBA colour, double x, double y, double w, double h)
     {
-        var (r, g, b) = (hand, bright) switch
-        {
-            (PianoHand.Right, true) => (0.47, 0.90, 0.64),
-            (PianoHand.Right, false) => (0.18, 0.66, 0.40),
-            (PianoHand.Left, true) => (0.49, 0.72, 1.0),
-            (PianoHand.Left, false) => (0.24, 0.50, 0.87),
-            (_, true) => (0.72, 0.58, 1.0),
-            _ => (0.44, 0.32, 0.76),
-        };
-        cr.SetSourceRgb(r, g, b);
+        bounds.Init((float)x, (float)y, (float)w, (float)h);
+        snapshot.AppendColor(colour, bounds);
     }
 
-    private static void SetKeyColour(Cairo.Context cr, PianoNote note)
+    private static Gdk.RGBA HandColour(PianoHand hand, bool bright) => (hand, bright) switch
     {
-        if (note.IsBlack)
-            cr.SetSourceRgb(0.145, 0.158, 0.22);
-        else
-            cr.SetSourceRgb(0.93, 0.94, 0.98);
-    }
+        (PianoHand.Right, true) => Palette.RightBright,
+        (PianoHand.Right, false) => Palette.Right,
+        (PianoHand.Left, true) => Palette.LeftBright,
+        (PianoHand.Left, false) => Palette.Left,
+        (_, true) => Palette.UnknownBright,
+        _ => Palette.Unknown,
+    };
 
-    private static void RoundedRectangle(Cairo.Context cr, double x, double y, double w, double h, double radius)
+    private static class Palette
     {
-        radius = Math.Min(radius, Math.Min(w, h) / 2);
-        cr.NewSubPath();
-        cr.Arc(x + w - radius, y + radius, radius, -Math.PI / 2, 0);
-        cr.Arc(x + w - radius, y + h - radius, radius, 0, Math.PI / 2);
-        cr.Arc(x + radius, y + h - radius, radius, Math.PI / 2, Math.PI);
-        cr.Arc(x + radius, y + radius, radius, Math.PI, 3 * Math.PI / 2);
-        cr.ClosePath();
+        public static readonly Gdk.RGBA Background = Colour(0.069f, 0.073f, 0.108f);
+        public static readonly Gdk.RGBA Lane = Colour(0.091f, 0.098f, 0.146f);
+        public static readonly Gdk.RGBA Octave = Colour(0.19f, 0.19f, 0.28f);
+        public static readonly Gdk.RGBA StrikeLine = Colour(0.69f, 0.55f, 0.97f);
+        public static readonly Gdk.RGBA WhiteKey = Colour(0.93f, 0.94f, 0.98f);
+        public static readonly Gdk.RGBA BlackKey = Colour(0.145f, 0.158f, 0.22f);
+        public static readonly Gdk.RGBA Label = Colour(0.12f, 0.13f, 0.20f);
+        public static readonly Gdk.RGBA Sounding = Colour(0.34f, 0.80f, 0.86f);
+        public static readonly Gdk.RGBA Wrong = Colour(0.94f, 0.39f, 0.45f);
+        public static readonly Gdk.RGBA Heard = Colour(0.55f, 0.61f, 0.79f);
+        public static readonly Gdk.RGBA RightBright = Colour(0.47f, 0.90f, 0.64f);
+        public static readonly Gdk.RGBA Right = Colour(0.18f, 0.66f, 0.40f);
+        public static readonly Gdk.RGBA LeftBright = Colour(0.49f, 0.72f, 1f);
+        public static readonly Gdk.RGBA Left = Colour(0.24f, 0.50f, 0.87f);
+        public static readonly Gdk.RGBA UnknownBright = Colour(0.72f, 0.58f, 1f);
+        public static readonly Gdk.RGBA Unknown = Colour(0.44f, 0.32f, 0.76f);
+
+        private static Gdk.RGBA Colour(float r, float g, float b) => new() { Red = r, Green = g, Blue = b, Alpha = 1 };
     }
 }
