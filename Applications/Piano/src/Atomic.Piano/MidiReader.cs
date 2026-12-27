@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Atomic.Piano;
 
-internal readonly record struct MidiStrike(long Start, long End, byte Key, byte Channel, byte Program);
+internal readonly record struct MidiStrike(long Start, long End, byte Key, byte Channel, byte Program, PianoHand Hand = PianoHand.Unknown);
 internal sealed record MidiTrack(string Name, IReadOnlyList<MidiStrike> Notes);
 internal readonly record struct MidiTempo(long Tick, int MicrosecondsPerQuarter);
 internal sealed record MidiDocument(IReadOnlyList<MidiTrack> Tracks, MidiClock Clock);

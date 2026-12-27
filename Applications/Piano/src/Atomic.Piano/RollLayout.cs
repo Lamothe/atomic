@@ -1,6 +1,6 @@
 namespace Atomic.Piano;
 
-internal readonly record struct RollBar(int Step, PianoNote Note, double X, double Top, double Width, double Bottom);
+internal readonly record struct RollBar(int Step, PianoNote Note, PianoHand Hand, double X, double Top, double Width, double Bottom);
 
 internal static class RollLayout
 {
@@ -20,7 +20,7 @@ internal static class RollLayout
                 var note = steps[step][i];
                 var key = keys[note.Midi - PianoNote.Lowest];
                 var width = Math.Max(1, key.Width * 0.79);
-                bars.Add(new(step, note, key.X + (key.Width - width) / 2,
+                bars.Add(new(step, note, roll?.Hands[step][i] ?? PianoHand.Unknown, key.X + (key.Width - width) / 2,
                     bottom - row * (roll?.Lengths[step][i] ?? 0.68), width, bottom));
             }
         }

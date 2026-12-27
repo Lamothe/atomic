@@ -10,9 +10,10 @@ internal sealed record MidiPart(string Label, IReadOnlyList<MidiStrike> Notes)
         for (var i = 0; i < document.Tracks.Count; i++)
         {
             var track = document.Tracks[i];
+            var hand = PianoHandLabel.FromTrackName(track.Name);
             foreach (var channel in track.Notes.Where(n => n.Channel != 9).GroupBy(n => n.Channel).OrderBy(g => g.Key))
             {
-                var notes = channel.ToArray();
+                var notes = channel.Select(note => note with { Hand = hand }).ToArray();
                 melodic.AddRange(notes);
                 pianos.AddRange(notes.Where(n => n.Program < 8));
                 if (notes.Any(InRange))
@@ -34,7 +35,7 @@ internal sealed record MidiPart(string Label, IReadOnlyList<MidiStrike> Notes)
     public static bool InRange(MidiStrike note) => note.Key is >= PianoNote.Lowest and <= PianoNote.Highest;
 }
 
-internal sealed record MidiPracticeStep(double Seconds, PianoNote[] Keys, double[] Lengths, double[] Offsets);
+internal sealed record MidiPracticeStep(double Seconds, PianoNote[] Keys, double[] Lengths, double[] Offsets, PianoHand[] Hands);
 
 internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int Skipped)
 {
@@ -44,7 +45,7 @@ internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int S
     {
         var notes = part.Notes.Where(MidiPart.InRange).OrderBy(n => n.Start).ToArray();
         var steps = new List<MidiPracticeStep>();
-        var chord = new SortedDictionary<byte, (long Tick, double Length, double Offset)>();
+        var chord = new SortedDictionary<byte, (long Tick, double Length, double Offset, PianoHand Hand)>();
         var i = 0;
         while (i < notes.Length)
         {
@@ -57,11 +58,13 @@ internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int S
                 if (attack - start > ChordWindow || repeated)
                     break; // A repeat of the same key is a new step, not a chord member.
                 var length = clock.Seconds(note.End) - attack;
-                chord[note.Key] = (note.Start, Math.Max(length, existing.Length), attack - start);
+                // A unison is still one target; two explicit hands are ambiguous and draw purple.
+                chord[note.Key] = (note.Start, Math.Max(length, existing.Length), attack - start, existing.Hand | note.Hand);
                 i++;
             }
             steps.Add(new(start, chord.Keys.Select(n => new PianoNote(n)).ToArray(),
-                chord.Values.Select(v => v.Length).ToArray(), chord.Values.Select(v => v.Offset).ToArray()));
+                chord.Values.Select(v => v.Length).ToArray(), chord.Values.Select(v => v.Offset).ToArray(),
+                chord.Values.Select(v => v.Hand).ToArray()));
             chord.Clear();
         }
         return new(steps, part.Notes.Count - notes.Length);
@@ -77,7 +80,7 @@ internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int S
 }
 
 /// <summary>Spacing in roll rows, derived from MIDI time but kept readable at practice speed.</summary>
-internal sealed record MidiRoll(double[] Positions, double[][] Lengths)
+internal sealed record MidiRoll(double[] Positions, double[][] Lengths, PianoHand[][] Hands)
 {
     public static MidiRoll Build(IReadOnlyList<MidiPracticeStep> steps)
     {
@@ -102,7 +105,7 @@ internal sealed record MidiRoll(double[] Positions, double[][] Lengths)
                 next[key] = positions[i];
             }
         }
-        return new(positions, lengths);
+        return new(positions, lengths, steps.Select(step => step.Hands).ToArray());
     }
 
     public double Position(double step)

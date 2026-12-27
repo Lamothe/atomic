@@ -264,14 +264,18 @@ internal sealed class PianoKeyboard
         RollLayout.Arrange(bars, steps, keys, roll, position, strikeY);
         foreach (var bar in bars)
         {
-            if (BarKeys.IsHeld(bar.Note, bar.Step) || bar.Step < markedStep)
-                cr.SetSourceRgb(0.34, 0.80, 0.86);
-            else if (bar.Step == markedStep)
-                cr.SetSourceRgb(0.72, 0.58, 1.0);
-            else
-                cr.SetSourceRgb(0.44, 0.32, 0.76);
+            var auditioning = BarKeys.IsHeld(bar.Note, bar.Step);
+            SetHandColour(cr, bar.Hand, bar.Step == markedStep || auditioning);
             RoundedRectangle(cr, bar.X, bar.Top, bar.Width, bar.Bottom - bar.Top, 3);
-            cr.Fill();
+            if (auditioning)
+            {
+                cr.FillPreserve();
+                cr.SetSourceRgb(0.93, 0.96, 1);
+                cr.LineWidth = 1.4;
+                cr.Stroke();
+            }
+            else
+                cr.Fill();
         }
         cr.Restore();
         cr.SetSourceRgb(0.69, 0.55, 0.97);
@@ -289,7 +293,14 @@ internal sealed class PianoKeyboard
     private void DrawKey(Cairo.Context cr, KeyBounds key, double top, double height)
     {
         var note = key.Note;
-        var target = completed < steps.Count && steps[completed].Contains(note);
+        var targetIndex = -1;
+        if (completed < steps.Count)
+            for (var i = 0; i < steps[completed].Count; i++)
+                if (steps[completed][i] == note)
+                {
+                    targetIndex = i;
+                    break;
+                }
         var heard = active.Contains(note);
         var judged = heard && attempt is { } last && last.Heard.Contains(note);
         if (BarKeys.IsHeld(note) || (previewPosition is not null && previewNotes.Contains(note)))
@@ -300,8 +311,8 @@ internal sealed class PianoKeyboard
             cr.SetSourceRgb(0.94, 0.39, 0.45);
         else if (judged)
             cr.SetSourceRgb(0.34, 0.80, 0.86);
-        else if (target)
-            cr.SetSourceRgb(0.72, 0.58, 1.0);
+        else if (targetIndex >= 0)
+            SetHandColour(cr, roll?.Hands[completed][targetIndex] ?? PianoHand.Unknown, bright: true);
         else if (heard)
             cr.SetSourceRgb(0.55, 0.61, 0.79);
         else
@@ -318,6 +329,20 @@ internal sealed class PianoKeyboard
             cr.MoveTo(key.X + (key.Width - extents.Width) / 2 - extents.XBearing, top + height - 9);
             cr.ShowText(text);
         }
+    }
+
+    private static void SetHandColour(Cairo.Context cr, PianoHand hand, bool bright)
+    {
+        var (r, g, b) = (hand, bright) switch
+        {
+            (PianoHand.Right, true) => (0.47, 0.90, 0.64),
+            (PianoHand.Right, false) => (0.18, 0.66, 0.40),
+            (PianoHand.Left, true) => (0.49, 0.72, 1.0),
+            (PianoHand.Left, false) => (0.24, 0.50, 0.87),
+            (_, true) => (0.72, 0.58, 1.0),
+            _ => (0.44, 0.32, 0.76),
+        };
+        cr.SetSourceRgb(r, g, b);
     }
 
     private static void SetKeyColour(Cairo.Context cr, PianoNote note)
