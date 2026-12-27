@@ -48,7 +48,8 @@ internal sealed class SystemUpdates : ISystemUpdates
     private const uint ExitSuccess = 1;
     private const uint InfoBlocked = 9;
     private const ulong FilterNone = 1UL << 1;
-    private const ulong OnlyTrustedAndOnlyDownload = (1UL << 1) | (1UL << 3);
+    private const ulong OnlyTrusted = 1UL << 1;
+    private const ulong OnlyTrustedAndOnlyDownload = OnlyTrusted | (1UL << 3);
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(90);
 
     public async Task<SystemUpdateState> Check(bool refresh, Action<int>? progress = null)
@@ -130,7 +131,9 @@ internal sealed class SystemUpdates : ISystemUpdates
             return offline;
         await RunTransaction(bus, "UpdatePackages", "tas", (ref w) =>
         {
-            w.WriteUInt64(0);
+            // Trusted-only, like the offline download path: flags=0 makes
+            // PackageKit treat every repo as untrusted and warn accordingly.
+            w.WriteUInt64(OnlyTrusted);
             w.WriteArray(packageIds);
         }, TimeSpan.FromHours(2), progress);
         return await Check(false);
