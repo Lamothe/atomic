@@ -7,6 +7,8 @@ internal sealed class PianoWindow
 {
     public const string ApplicationId = "atomic.piano";
     private readonly Adw.Application app;
+    private readonly Gtk.Stack pages = Gtk.Stack.New();
+    private readonly Gtk.Button open = Gtk.Button.NewWithLabel("Open");
     private readonly Gtk.Label songTitle = Label("No song open", "heading");
     private readonly Gtk.Label composer = Label("", "dim-label");
     private readonly Gtk.MenuButton details = Gtk.MenuButton.New();
@@ -32,7 +34,7 @@ internal sealed class PianoWindow
     private long previewStarted;
     private PlaybackSpeed playbackSpeed;
     private PlaybackClock previewClock = new();
-    private SongLibraryDialog? library;
+    private SongLibraryView? library;
     private int previewFrom;
     private int? seekStep;
     private uint auditionTimer;
@@ -91,7 +93,9 @@ internal sealed class PianoWindow
         footer.Append(feedbackLine);
         footer.Append(stepLabel);
         content.Append(footer);
-        toolbar.Content = content;
+        pages.AddNamed(content, "piano");
+        pages.VisibleChildName = "piano";
+        toolbar.Content = pages;
         Window.Content = toolbar;
         Window.OnCloseRequest += (_, _) =>
         {
@@ -127,14 +131,8 @@ internal sealed class PianoWindow
         details.Visible = false;
         row.Append(details);
 
-        var open = Gtk.Button.NewWithLabel("Open");
         open.TooltipText = "Open a song";
-        open.OnClicked += async (_, _) =>
-        {
-            open.Sensitive = false;
-            try { await OpenLibraryAsync(); }
-            finally { if (!closed) open.Sensitive = true; }
-        };
+        open.OnClicked += async (_, _) => await OpenLibraryAsync();
         row.Append(open);
 
         play.WidthRequest = 64;
@@ -483,15 +481,34 @@ internal sealed class PianoWindow
 
     private async Task OpenLibraryAsync()
     {
+        if (library is not null)
+            return;
         StopPreview(keepPosition: true);
         keyboard.ReleaseContacts();
         CancelScreenAttempt();
         PauseCaptureForRoll();
-        library = new SongLibraryDialog(playback.SetKey, () => playbackError);
-        var song = await library.ChooseAsync(Window);
-        library = null;
-        if (!closed && song is not null)
+        var view = new SongLibraryView(playback.SetKey, () => playbackError);
+        library = view;
+        view.Back += CloseLibrary;
+        view.SongOpened += song =>
+        {
+            CloseLibrary();
             LoadSong(song);
+        };
+        pages.AddNamed(view.Widget, "songs");
+        pages.VisibleChildName = "songs";
+        await view.LoadAsync();
+    }
+
+    private void CloseLibrary()
+    {
+        if (library is not { } view)
+            return;
+        library = null;
+        view.Close();
+        pages.VisibleChildName = "piano";
+        pages.Remove(view.Widget);
+        open.GrabFocus();
     }
 
     private void LoadSong(MidiSong song)

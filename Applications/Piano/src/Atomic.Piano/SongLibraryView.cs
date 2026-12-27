@@ -2,16 +2,14 @@ using System.Diagnostics;
 
 namespace Atomic.Piano;
 
-internal sealed class SongLibraryDialog
+internal sealed class SongLibraryView
 {
-    private readonly Adw.Dialog dialog = Adw.Dialog.New();
     private readonly Gtk.SearchEntry search = Gtk.SearchEntry.New();
     private readonly Gtk.ListBox list = Gtk.ListBox.New();
     private readonly Gtk.Stack stack = Gtk.Stack.New();
     private readonly Adw.StatusPage status = Adw.StatusPage.New();
     private readonly Gtk.Label message = Gtk.Label.New("");
     private readonly CancellationTokenSource lifetime = new();
-    private readonly TaskCompletionSource<MidiSong?> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Action<PianoNote, bool> playKey;
     private readonly Func<string?> playbackError;
     private readonly List<(LibrarySong Song, Adw.ActionRow Row)> rows = [];
@@ -26,47 +24,71 @@ internal sealed class SongLibraryDialog
     private bool opening;
     private bool closed;
 
-    public SongLibraryDialog(Action<PianoNote, bool> playKey, Func<string?> playbackError)
+    public event Action? Back;
+    public event Action<MidiSong>? SongOpened;
+    public Gtk.Widget Widget { get; }
+
+    public SongLibraryView(Action<PianoNote, bool> playKey, Func<string?> playbackError)
     {
         this.playKey = playKey;
         this.playbackError = playbackError;
-        dialog.Title = "Songs";
-        dialog.ContentWidth = 540;
-        dialog.ContentHeight = 560;
-        var toolbar = Adw.ToolbarView.New();
-        toolbar.AddTopBar(Adw.HeaderBar.New());
+        var page = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
+        Widget = page;
+
+        var controls = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
+        var back = Gtk.Button.NewWithLabel("Back to piano");
+        back.OnClicked += (_, _) => Back?.Invoke();
+        controls.Append(back);
+        search.Hexpand = true;
         search.PlaceholderText = "Search songs and composers";
-        search.MarginTop = search.MarginBottom = 6;
-        search.MarginStart = search.MarginEnd = 16;
-        toolbar.AddTopBar(search);
         search.OnSearchChanged += (_, _) => Filter();
         search.Sensitive = false;
+        controls.Append(search);
+        page.Append(Centre(controls));
+
+        var keys = Gtk.EventControllerKey.New();
+        keys.PropagationPhase = Gtk.PropagationPhase.Capture;
+        keys.OnKeyPressed += (_, args) =>
+        {
+            if (args.Keyval != Gdk.Constants.KEY_Escape)
+                return false;
+            if (search.GetText().Length > 0)
+                search.SetText("");
+            else
+                Back?.Invoke();
+            return true;
+        };
+        page.AddController(keys);
 
         list.SelectionMode = Gtk.SelectionMode.None;
         list.AddCssClass("boxed-list");
-        var content = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
-        content.MarginTop = content.MarginBottom = content.MarginStart = content.MarginEnd = 16;
-        content.Append(list);
+        list.Valign = Gtk.Align.Start;
         var scroll = Gtk.ScrolledWindow.New();
         scroll.HscrollbarPolicy = Gtk.PolicyType.Never;
-        scroll.Child = content;
+        scroll.Child = Centre(list);
+        stack.Vexpand = true;
         stack.AddNamed(scroll, "list");
         stack.AddNamed(status, "status");
         ShowStatus("Loading songs…", "Reading your Piano folder");
-        toolbar.Content = stack;
+        page.Append(stack);
         message.Wrap = true;
-        message.MarginTop = message.MarginBottom = 7;
-        message.MarginStart = message.MarginEnd = 16;
+        message.MarginBottom = 2;
         message.AddCssClass("dim-label");
         message.Visible = false;
-        toolbar.AddBottomBar(message);
-        dialog.Child = toolbar;
-        dialog.OnClosed += (_, _) => Finish();
+        page.Append(message);
     }
 
-    public async Task<MidiSong?> ChooseAsync(Gtk.Widget parent)
+    private static Adw.Clamp Centre(Gtk.Widget child)
     {
-        dialog.Present(parent);
+        var clamp = Adw.Clamp.New();
+        clamp.MaximumSize = 720;
+        clamp.TighteningThreshold = 510;
+        clamp.Child = child;
+        return clamp;
+    }
+
+    public async Task LoadAsync()
+    {
         try
         {
             var token = lifetime.Token;
@@ -87,19 +109,9 @@ internal sealed class SongLibraryDialog
             if (!closed)
                 ShowStatus("Could not read the Piano folder", "Check that ~/Documents/Piano is available and try again.");
         }
-        return await result.Task;
     }
 
     public void Close()
-    {
-        if (!closed)
-        {
-            Finish();
-            dialog.Close();
-        }
-    }
-
-    private void Finish(MidiSong? song = null)
     {
         if (closed)
             return;
@@ -107,7 +119,6 @@ internal sealed class SongLibraryDialog
         StopPreview();
         lifetime.Cancel();
         lifetime.Dispose();
-        result.TrySetResult(song);
     }
 
     private void AddRow(LibrarySong song)
@@ -190,12 +201,9 @@ internal sealed class SongLibraryDialog
         StopPreview();
         ResetMessage();
         var song = await ReadAsync(entry, ++request);
-        if (!closed && song is not null)
-        {
-            Finish(song);
-            dialog.Close();
-        }
         opening = false;
+        if (!closed && song is not null)
+            SongOpened?.Invoke(song);
     }
 
     private async Task TogglePreviewAsync(LibrarySong entry, Gtk.Button button)
