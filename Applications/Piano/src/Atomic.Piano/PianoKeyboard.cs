@@ -251,7 +251,7 @@ internal sealed class PianoKeyboard
         if (!ReferenceEquals(exercise, practice.Exercise))
         {
             exercise = practice.Exercise;
-            timeline = new RollTimeline(exercise);
+            timeline = exercise.Steps.Count > 0 ? new RollTimeline(exercise) : null;
             steps = exercise.Steps;
             roll = exercise.Roll;
         }

@@ -7,12 +7,9 @@ internal sealed class PianoWindow
 {
     public const string ApplicationId = "atomic.piano";
     private readonly Adw.Application app;
-    private readonly Gtk.StringList exerciseNames = Gtk.StringList.New([.. Exercise.Presets.Select(e => e.Name), "Custom sequence"]);
-    private readonly Gtk.DropDown exercises;
-    private readonly Adw.WindowTitle title = Adw.WindowTitle.New("ATOMIC Piano", "");
-    private readonly Gtk.Entry custom = Gtk.Entry.New();
-    private readonly Gtk.Box customRow = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
-    private readonly Gtk.Label customError = Label("", "piano-wrong");
+    private readonly Gtk.Label songTitle = Label("No MIDI file open", "heading");
+    private readonly Gtk.Label composer = Label("", "dim-label");
+    private readonly Gtk.MenuButton details = Gtk.MenuButton.New();
     private readonly Gtk.Label feedback = Label("", "dim-label");
     private readonly Gtk.Label stepLabel = Label("", "numeric");
     private readonly PianoKeyboard keyboard = new();
@@ -21,9 +18,8 @@ internal sealed class PianoWindow
     private readonly Gtk.DrawingArea inputMeter = Gtk.DrawingArea.New();
     private readonly CancellationTokenSource lifetime = new();
     private readonly PianoPlayback playback;
-    private Practice practice = new(Exercise.Presets[0]);
-    private Exercise? customExercise;
-    private Exercise? midiExercise;
+    private Practice practice = new(new Exercise("", []));
+    private bool HasSong => practice.Exercise.Steps.Count > 0;
     private Attempt? lastAttempt;
     private IReadOnlyList<PianoNote> active = [];
     private CancellationTokenSource? capture;
@@ -45,7 +41,6 @@ internal sealed class PianoWindow
     public PianoWindow(Adw.Application app)
     {
         this.app = app;
-        exercises = Gtk.DropDown.New(exerciseNames, null);
         playback = new(new Progress<string>(error =>
         {
             if (!closed)
@@ -69,16 +64,7 @@ internal sealed class PianoWindow
         Window.SetDefaultSize(1040, 630);
         Window.SetSizeRequest(450, 370);
         var header = Adw.HeaderBar.New();
-        header.TitleWidget = title;
-        var import = Gtk.Button.NewWithLabel("Import MIDI…");
-        import.OnClicked += async (_, _) =>
-        {
-            StopPreview();
-            import.Sensitive = false;
-            try { await ImportMidiAsync(); }
-            finally { if (!closed) import.Sensitive = true; }
-        };
-        header.PackStart(import);
+        header.TitleWidget = Adw.WindowTitle.New("ATOMIC Piano", "");
         if (GtkWindowChrome.DecorationLayout is { } layout)
             header.DecorationLayout = layout;
         var toolbar = Adw.ToolbarView.New();
@@ -86,8 +72,6 @@ internal sealed class PianoWindow
         var content = Gtk.Box.New(Gtk.Orientation.Vertical, 8);
         content.MarginTop = content.MarginBottom = content.MarginStart = content.MarginEnd = 10;
         content.Append(BuildControls());
-        content.Append(customRow);
-        content.Append(customError);
         content.Append(keyboard.Widget);
 
         var footer = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
@@ -123,44 +107,35 @@ internal sealed class PianoWindow
     private Gtk.Box BuildControls()
     {
         var row = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
-        exercises.Hexpand = true;
-        exercises.TooltipText = "Choose a practice exercise";
-        exercises.OnNotify += (_, args) =>
+        var song = Gtk.Box.New(Gtk.Orientation.Vertical, 1);
+        song.Hexpand = true;
+        song.Valign = Gtk.Align.Center;
+        songTitle.SetEllipsize(Pango.EllipsizeMode.End);
+        composer.SetEllipsize(Pango.EllipsizeMode.End);
+        composer.Visible = false;
+        song.Append(songTitle);
+        song.Append(composer);
+        row.Append(song);
+
+        details.IconName = "dialog-information-symbolic";
+        details.TooltipText = "Song details";
+        details.Visible = false;
+        row.Append(details);
+
+        var open = Gtk.Button.NewWithLabel("Open");
+        open.TooltipText = "Open a MIDI file";
+        open.OnClicked += async (_, _) =>
         {
-            if (args.Pspec.GetName() != "selected")
-                return;
             StopPreview();
-            var selected = (int)exercises.Selected;
-            customRow.Visible = selected == Exercise.Presets.Count;
-            customError.Visible = false;
-            if (customRow.Visible)
-            {
-                if (customExercise is not null)
-                    ChangeExercise(customExercise);
-                custom.GrabFocus();
-            }
-            else if (selected >= 0 && selected < Exercise.Presets.Count)
-            {
-                ChangeExercise(Exercise.Presets[selected]);
-            }
-            else if (selected == Exercise.Presets.Count + 1 && midiExercise is not null)
-            {
-                ChangeExercise(midiExercise);
-            }
+            open.Sensitive = false;
+            try { await OpenMidiAsync(); }
+            finally { if (!closed) open.Sensitive = true; }
         };
-        row.Append(exercises);
-        var restart = Gtk.Button.NewFromIconName("view-refresh-symbolic");
-        restart.TooltipText = "Restart exercise";
-        restart.OnClicked += (_, _) =>
-        {
-            practice.Restart();
-            ClearFeedback();
-        };
-        row.Append(restart);
+        row.Append(open);
 
         play.WidthRequest = 64;
         play.AddCssClass("piano-play");
-        play.TooltipText = "Hear the selected exercise or MIDI section";
+        play.TooltipText = "Hear the song from the selected step";
         play.OnClicked += (_, _) =>
         {
             if (preview is null)
@@ -199,22 +174,14 @@ internal sealed class PianoWindow
         });
         row.Append(inputMeter);
 
-        custom.PlaceholderText = "Enter notes, e.g. C4 D4 [E4+G4]";
-        custom.Hexpand = true;
-        custom.MaxLength = 1_536;
-        custom.OnActivate += (_, _) => ApplyCustom();
-        var apply = Gtk.Button.NewWithLabel("Use notes");
-        apply.OnClicked += (_, _) => ApplyCustom();
-        customRow.Append(custom);
-        customRow.Append(apply);
-        customRow.Visible = false;
-        customError.Visible = false;
-        customError.Wrap = true;
+        play.Sensitive = listen.Sensitive = HasSong;
         return row;
     }
 
     private void StartPreview()
     {
+        if (!HasSong)
+            return;
         if (playbackError is { } error)
         {
             inputStatus = error;
@@ -262,7 +229,7 @@ internal sealed class PianoWindow
         if (!closed)
         {
             play.Label = "Play";
-            play.TooltipText = "Hear the selected exercise or MIDI section";
+            play.TooltipText = "Hear the song from the selected step";
             listen.Sensitive = capture?.IsCancellationRequested != true;
             keyboard.ShowPreview(null, []);
             UpdatePractice();
@@ -312,7 +279,7 @@ internal sealed class PianoWindow
                 inputLevel = 0;
                 inputMeter.QueueDraw();
                 listen.Label = "Start listening";
-                listen.Sensitive = preview is null;
+                listen.Sensitive = HasSong && preview is null;
                 listen.AddCssClass("suggested-action");
                 UpdatePractice();
             }
@@ -355,7 +322,7 @@ internal sealed class PianoWindow
                 listen.Sensitive = false;
                 recording.Cancel();
             }
-            if (screenAttemptTimer == 0)
+            if (HasSong && screenAttemptTimer == 0)
                 screenAttemptTimer = GLib.Functions.TimeoutAdd(0, 80, CommitScreenAttempt);
         }
         if (usingScreenKeys)
@@ -462,7 +429,7 @@ internal sealed class PianoWindow
         keyboard.ScreenKeys.TakeStruck();
     }
 
-    private async Task ImportMidiAsync()
+    private async Task OpenMidiAsync()
     {
         string? path;
         try
@@ -487,84 +454,62 @@ internal sealed class PianoWindow
         }
         if (path is null)
         {
-            ShowImportError("Choose a MIDI file available through the local file system.");
+            ShowOpenError("Choose a MIDI file available through the local file system.");
             return;
         }
 
         try
         {
             var token = lifetime.Token;
-            var (midi, parts) = await Task.Run(async () =>
+            var song = await Task.Run(async () =>
             {
                 var file = await MidiReader.OpenAsync(path, token).ConfigureAwait(false);
-                return (file, MidiPart.Choices(file));
+                return MidiSong.Open(file, path);
             }, token);
-            if (closed)
-                return;
-            if (parts.Count == 0)
-            {
-                ShowImportError("This file has no melodic notes on the A0–C8 keyboard.");
-                return;
-            }
-            var name = Path.GetFileNameWithoutExtension(path);
-            var lesson = await MidiImportDialog.ChooseAsync(Window, name, midi, parts, token);
-            if (lesson is null || closed)
-                return;
-            if (midiExercise is null)
-                exerciseNames.Append("Imported MIDI");
-            midiExercise = lesson;
-            var selected = (uint)Exercise.Presets.Count + 1;
-            if (exercises.Selected == selected)
-                ChangeExercise(lesson);
-            else
-                exercises.Selected = selected;
+            if (!closed)
+                LoadSong(song);
         }
         catch (OperationCanceledException) when (closed) { }
         catch (InvalidDataException error)
         {
             if (!closed)
-                ShowImportError(error.Message);
+                ShowOpenError(error.Message);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             if (!closed)
-                ShowImportError("The file could not be read. Check that it is still available and try again.");
+                ShowOpenError("The file could not be read. Check that it is still available and try again.");
         }
     }
 
-    private void ShowImportError(string body)
+    private void ShowOpenError(string body)
     {
-        var dialog = Adw.AlertDialog.New("Could not import MIDI", body);
+        var dialog = Adw.AlertDialog.New("Could not open MIDI", body);
         dialog.AddResponse("close", "Close");
         dialog.DefaultResponse = dialog.CloseResponse = "close";
         dialog.Present(Window);
     }
 
-    private void ApplyCustom()
-    {
-        customError.Visible = !Exercise.TryParse(custom.GetText(), out var exercise, out var error);
-        customError.Label_ = error ?? "";
-        if (exercise is not null)
-        {
-            customExercise = exercise;
-            ChangeExercise(exercise);
-        }
-    }
-
-    private void ChangeExercise(Exercise exercise)
-    {
-        practice = new(exercise);
-        title.Subtitle = exercise.Roll is not null ? exercise.Name : "";
-        ClearFeedback();
-    }
-
-    private void ClearFeedback()
+    private void LoadSong(MidiSong song)
     {
         StopPreview();
-        keyboard.CancelScrub();
-        previewFrom = 0;
+        keyboard.ReleaseContacts();
+        PauseCaptureForRoll();
         CancelScreenAttempt();
+        practice = new(song.Exercise);
+        previewFrom = 0;
         lastAttempt = null;
+        active = [];
+        inputStatus = null;
+        songTitle.Label_ = song.Exercise.Name;
+        songTitle.TooltipText = song.Exercise.Name;
+        composer.Label_ = song.Metadata.Composer ?? "";
+        composer.TooltipText = song.Metadata.Composer;
+        composer.Visible = song.Metadata.Composer is not null;
+        details.Popover = SongDetails.Create(song);
+        details.Visible = true;
+        play.Sensitive = true;
+        listen.Sensitive = capture?.IsCancellationRequested != true;
         UpdatePractice(reset: true);
     }
 
@@ -572,7 +517,7 @@ internal sealed class PianoWindow
     {
         var total = practice.Exercise.Steps.Count;
         var expected = practice.ExpectedStep;
-        stepLabel.Label_ = seekStep is { } selected ? $"{selected + 1} / {total}" : $"{practice.Completed} / {total}";
+        stepLabel.Label_ = !HasSong ? "" : seekStep is { } selected ? $"{selected + 1} / {total}" : $"{practice.Completed} / {total}";
         feedback.RemoveCssClass("piano-wrong");
         if (seekStep is { } destination)
             feedback.Label_ = $"Seeking · Step {destination + 1} · {Exercise.FormatStep(practice.Exercise.Steps[destination])}";
@@ -582,8 +527,10 @@ internal sealed class PianoWindow
             feedback.Label_ = soundError;
         else if (inputStatus is { } status)
             feedback.Label_ = status;
+        else if (!HasSong)
+            feedback.Label_ = "Open a MIDI file, or play the keyboard below";
         else if (expected is null)
-            feedback.Label_ = "Exercise complete";
+            feedback.Label_ = "Song complete";
         else if (lastAttempt is { Correct: false } wrong)
         {
             feedback.AddCssClass("piano-wrong");

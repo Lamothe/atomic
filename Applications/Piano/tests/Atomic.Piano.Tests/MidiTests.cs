@@ -121,6 +121,45 @@ public sealed class MidiTests
         Assert.Empty(MidiPart.Choices(file));
     }
 
+    [Fact]
+    public void ReadsUtf8MidiTextAndKeepsTrackNamesIndependentOfSongTitle()
+    {
+        var midi = MidiReader.Read(Smf(1, 480,
+            [.. Meta(0x01, "Title: Étude in A"), .. Meta(0x01, "Composer: Frédéric Test"),
+                .. Meta(0x01, "Notes: Practise hands separately."), .. Meta(0x01, "Source: https://example.org/piano/test/"),
+                .. Meta(0x02, "Example credit"), .. Meta(0x03, "catalogue-slug"), .. Track("00 FF 2F 00")],
+            [.. Meta(0x03, "Main droite"), .. Track("00 90 3C 40 83 60 80 3C 00 00 FF 2F 00")],
+            [.. Meta(0x03, "Main gauche"), .. Track("00 91 30 40 83 60 81 30 00 00 FF 2F 00")]));
+        var song = MidiSong.Open(midi, "/tmp/test.mid");
+        Assert.Equal("Étude in A", song.Exercise.Name);
+        Assert.Equal("Frédéric Test", song.Metadata.Composer);
+        Assert.Equal("Practise hands separately.", song.Metadata.Notes);
+        Assert.Equal("https://example.org/piano/test/", song.Metadata.Source?.AbsoluteUri);
+        Assert.Equal("Example credit", song.Metadata.Copyright);
+        Assert.Equal("catalogue-slug", midi.Tracks[0].Name);
+        Assert.Equal([PianoHand.Left, PianoHand.Right], Assert.Single(song.Exercise.MidiSteps!).Hands);
+    }
+
+    [Fact]
+    public void UsesSequenceNameOrFilenameWithoutGuessingComposer()
+    {
+        var note = Track("00 90 3C 40 83 60 80 3C 00 00 FF 2F 00");
+        var named = MidiReader.Read(Smf(0, 480, [.. Meta(0x03, "An example"), .. note]));
+        Assert.Equal("An example", MidiSong.Open(named, "fallback.mid").Exercise.Name);
+        var unnamed = MidiReader.Read(Smf(0, 480, [.. Meta(0x03, "Main droite"), .. Meta(0x01, "Source: file:///tmp/test"), .. note]));
+        var fallback = MidiSong.Open(unnamed, "fallback.mid");
+        Assert.Equal("fallback", fallback.Exercise.Name);
+        Assert.Null(fallback.Metadata.Composer);
+        Assert.Null(fallback.Metadata.Source);
+    }
+
+    private static byte[] Meta(byte type, string text)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+        Assert.True(bytes.Length < 128);
+        return [0, 0xff, type, (byte)bytes.Length, .. bytes];
+    }
+
     private static byte[] Track(string hex) => Convert.FromHexString(hex.Replace(" ", "", StringComparison.Ordinal));
 
     private static byte[] Smf(ushort format, ushort division, params byte[][] tracks)

@@ -1,12 +1,11 @@
 using System.Buffers.Binary;
-using System.Text;
 
 namespace Atomic.Piano;
 
 internal readonly record struct MidiStrike(long Start, long End, byte Key, byte Channel, byte Program, PianoHand Hand = PianoHand.Unknown);
 internal sealed record MidiTrack(string Name, IReadOnlyList<MidiStrike> Notes);
 internal readonly record struct MidiTempo(long Tick, int MicrosecondsPerQuarter);
-internal sealed record MidiDocument(IReadOnlyList<MidiTrack> Tracks, MidiClock Clock);
+internal sealed record MidiDocument(IReadOnlyList<MidiTrack> Tracks, MidiClock Clock, MidiMetadata? Metadata = null);
 
 /// <summary>Reads Standard MIDI Files, independently of GTK and the current lesson.</summary>
 internal static class MidiReader
@@ -41,6 +40,7 @@ internal static class MidiReader
         var division = header.UInt16();
         var tracks = new List<MidiTrack>(trackCount);
         var tempos = new List<MidiTempo>();
+        var metadata = new MidiMetadataReader();
         var budget = MaxEvents;
         while (tracks.Count < trackCount)
         {
@@ -48,12 +48,12 @@ internal static class MidiReader
             var kind = file.Take(4);
             var track = file.Chunk();
             if (kind.SequenceEqual("MTrk"u8))
-                tracks.Add(ReadTrack(track, tempos, ref budget, token));
+                tracks.Add(ReadTrack(track, tempos, metadata, ref budget, token));
         }
-        return new(tracks, new MidiClock(division, tempos));
+        return new(tracks, new MidiClock(division, tempos), metadata.Build(tracks[0].Name));
     }
 
-    private static MidiTrack ReadTrack(ReadOnlySpan<byte> data, List<MidiTempo> tempos, ref int budget, CancellationToken token)
+    private static MidiTrack ReadTrack(ReadOnlySpan<byte> data, List<MidiTempo> tempos, MidiMetadataReader metadata, ref int budget, CancellationToken token)
     {
         var track = new Reader(data);
         var notes = new List<MidiStrike>();
@@ -78,7 +78,9 @@ internal static class MidiReader
                 if (type == 0x2f) // End of track; ignore any padding in the chunk.
                     break;
                 if (type == 0x03 && name.Length == 0)
-                    name = TrackName(payload);
+                    name = MidiMetadataReader.SingleLine(MidiMetadataReader.Decode(payload, 240));
+                if (type is 0x01 or 0x02)
+                    metadata.Add(type, payload);
                 if (type == 0x51 && payload.Length == 3)
                 {
                     var tempo = (payload[0] << 16) | (payload[1] << 8) | payload[2];
@@ -141,9 +143,6 @@ internal static class MidiReader
         }
         return new(name, notes);
     }
-
-    private static string TrackName(ReadOnlySpan<byte> data) => new string(Encoding.UTF8.GetString(data[..Math.Min(120, data.Length)])
-        .Where(c => !char.IsControl(c)).ToArray()).Trim();
 
     private ref struct Reader(ReadOnlySpan<byte> remaining)
     {
