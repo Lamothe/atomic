@@ -88,7 +88,6 @@ internal sealed class PianoKeyboard
         pointer.OnEvent += (controller, _) => controller.GetCurrentEvent() is { } current && HandlePointer(current);
         canvas.AddController(pointer);
         canvas.OnUnmap += (_, _) => ReleaseContacts();
-        canvas.TooltipText = "Drag the note roll up or down to find a step. Drag slowly to hear the notes, or tap a bar to hear one note.";
     }
 
     private bool HandlePointer(Gdk.Event e)
