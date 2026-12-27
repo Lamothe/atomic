@@ -4,11 +4,13 @@ internal readonly record struct RollBar(int Step, PianoNote Note, PianoHand Hand
 
 internal static class RollLayout
 {
+    public static double RowHeight(double strikeY) => Math.Clamp(strikeY / 8, 24, 68);
+
     public static void Arrange(List<RollBar> bars, IReadOnlyList<IReadOnlyList<PianoNote>> steps,
         IReadOnlyList<KeyBounds> keys, MidiRoll? roll, double position, double strikeY)
     {
         bars.Clear();
-        var row = Math.Clamp(strikeY / 8, 24, 68);
+        var row = RowHeight(strikeY);
         var cursor = roll?.Position(position) ?? position;
         for (var step = Math.Max(0, (int)position); step < steps.Count; step++)
         {

@@ -59,13 +59,22 @@ internal sealed class PianoKeyboard
     private int lastWidth;
     private KeyBounds[] keys = [];
     private readonly List<RollBar> bars = [];
+    private Exercise? exercise;
+    private RollTimeline? timeline;
+    private RollScrub? scrub;
+    private nint rollContact;
+    private RollBar? tappedBar;
+    private IReadOnlyList<PianoNote> auditionNotes = [];
     private double displayedStep;
     private double scrollFrom;
     private long scrollStart;
     private bool scrolling;
 
     public ScreenKeys ScreenKeys { get; } = new();
-    public ScreenKeys BarKeys { get; } = new();
+    public event Action? SeekStarted;
+    public event Action<int>? SeekFinished;
+    public event Action<int?>? SeekPositionChanged;
+    public event Action<IReadOnlyList<PianoNote>>? Audition;
 
     public PianoKeyboard()
     {
@@ -79,7 +88,7 @@ internal sealed class PianoKeyboard
         pointer.OnEvent += (controller, _) => controller.GetCurrentEvent() is { } current && HandlePointer(current);
         canvas.AddController(pointer);
         canvas.OnUnmap += (_, _) => ReleaseContacts();
-        BarKeys.KeyChanged += (_, _) => canvas.QueueDraw();
+        canvas.TooltipText = "Drag the note roll up or down to find a step. Drag slowly to hear the notes, or tap a bar to hear one note.";
     }
 
     private bool HandlePointer(Gdk.Event e)
@@ -92,17 +101,22 @@ internal sealed class PianoKeyboard
             case Gdk.EventType.TouchUpdate:
                 return Move(Contact(e), e);
             case Gdk.EventType.TouchEnd:
+                return End(Contact(e), e);
             case Gdk.EventType.TouchCancel:
-                return End(Contact(e));
+                if (scrub is not null && rollContact == Contact(e))
+                {
+                    CancelScrub();
+                    return true;
+                }
+                return ScreenKeys.End(Contact(e));
             case Gdk.EventType.ButtonPress when !e.GetPointerEmulated() && GetButton(e.Handle) == 1:
                 return Begin(Mouse, e);
             case Gdk.EventType.ButtonRelease when !e.GetPointerEmulated() && GetButton(e.Handle) == 1:
-                return End(Mouse);
+                return End(Mouse, e);
             case Gdk.EventType.MotionNotify when !e.GetPointerEmulated():
                 return Move(Mouse, e);
             case Gdk.EventType.LeaveNotify:
                 ScreenKeys.Move(Mouse, null);
-                BarKeys.Move(Mouse, null);
                 return false;
             case Gdk.EventType.GrabBroken:
                 ReleaseContacts();
@@ -121,7 +135,7 @@ internal sealed class PianoKeyboard
     public void ReleaseContacts()
     {
         ScreenKeys.ReleaseAll();
-        BarKeys.ReleaseAll();
+        CancelScrub();
     }
 
     private bool Begin(nint contact, Gdk.Event e)
@@ -133,8 +147,12 @@ internal sealed class PianoKeyboard
         var strikeY = height - KeyboardLayout.KeyHeight(height);
         if (x >= 0 && x < width && y >= 0 && y < strikeY)
         {
-            var bar = RollLayout.Hit(bars, x, y, strikeY);
-            return BarKeys.Begin(contact, bar?.Note, bar?.Step ?? 0, allowEmpty: true);
+            if (timeline is null || scrub is not null)
+                return false;
+            rollContact = contact;
+            tappedBar = RollLayout.Hit(bars, x, y, strikeY);
+            scrub = new RollScrub(timeline, previewPosition ?? displayedStep, y, e.GetTime(), RollLayout.RowHeight(strikeY));
+            return true;
         }
         UpdateLayout(width);
         return ScreenKeys.Begin(contact, KeyboardLayout.Hit(keys, width, height, x, y));
@@ -146,19 +164,68 @@ internal sealed class PianoKeyboard
         {
             var width = canvas.GetWidth();
             UpdateLayout(width);
-            return ScreenKeys.Move(contact, LocalPoint(e, out var x, out var y)
-                ? KeyboardLayout.Hit(keys, width, canvas.GetHeight(), x, y) : null);
+            return ScreenKeys.Move(contact, LocalPoint(e, out var x, out var keyY)
+                ? KeyboardLayout.Hit(keys, width, canvas.GetHeight(), x, keyY) : null);
         }
-        if (BarKeys.HasContact(contact))
-        {
-            var strikeY = canvas.GetHeight() - KeyboardLayout.KeyHeight(canvas.GetHeight());
-            var bar = LocalPoint(e, out var x, out var y) ? RollLayout.Hit(bars, x, y, strikeY) : null;
-            return BarKeys.Move(contact, bar?.Note, bar?.Step ?? 0);
-        }
-        return false;
+        if (scrub is not { } drag || rollContact != contact || !LocalPoint(e, out _, out var y))
+            return false;
+        var wasDragging = drag.Dragging;
+        var previousStep = drag.Destination;
+        var movement = drag.Move(y, e.GetTime());
+        if (!movement.Moving)
+            return true;
+        if (!wasDragging)
+            SeekStarted?.Invoke();
+        if (!wasDragging || drag.Destination != previousStep)
+            SeekPositionChanged?.Invoke(drag.Destination);
+        if (!movement.Audible)
+            Audition?.Invoke([]);
+        else if (movement.CrossedStep is { } step)
+            Audition?.Invoke(steps[step]);
+        canvas.QueueDraw();
+        return true;
     }
 
-    private bool End(nint contact) => ScreenKeys.End(contact) || BarKeys.End(contact);
+    private bool End(nint contact, Gdk.Event e)
+    {
+        if (ScreenKeys.End(contact))
+            return true;
+        if (scrub is not { } drag || rollContact != contact)
+            return false;
+        // In case the display server coalesced the last motion into the release event.
+        Move(contact, e);
+        scrub = null;
+        if (drag.Dragging)
+        {
+            Audition?.Invoke([]);
+            SeekFinished?.Invoke(drag.Destination);
+        }
+        else if (tappedBar is { } tapped && LocalPoint(e, out var x, out var y) &&
+            RollLayout.Hit(bars, x, y, canvas.GetHeight() - KeyboardLayout.KeyHeight(canvas.GetHeight())) == tapped)
+        {
+            Audition?.Invoke([tapped.Note]);
+        }
+        tappedBar = null;
+        canvas.QueueDraw();
+        return true;
+    }
+
+    public void CancelScrub()
+    {
+        var wasDragging = scrub is { Dragging: true };
+        scrub = null;
+        tappedBar = null;
+        Audition?.Invoke([]);
+        if (wasDragging)
+            SeekPositionChanged?.Invoke(null);
+        canvas.QueueDraw();
+    }
+
+    public void ShowAudition(IReadOnlyList<PianoNote> notes)
+    {
+        auditionNotes = notes;
+        canvas.QueueDraw();
+    }
 
     private bool LocalPoint(Gdk.Event e, out double x, out double y)
     {
@@ -181,8 +248,13 @@ internal sealed class PianoKeyboard
     {
         active = sounding;
         attempt = feedback;
-        steps = practice.Exercise.Steps;
-        roll = practice.Exercise.Roll;
+        if (!ReferenceEquals(exercise, practice.Exercise))
+        {
+            exercise = practice.Exercise;
+            timeline = new RollTimeline(exercise);
+            steps = exercise.Steps;
+            roll = exercise.Roll;
+        }
         if (reset)
         {
             completed = practice.Completed;
@@ -259,23 +331,15 @@ internal sealed class PianoKeyboard
             }
         }
         cr.SelectFontFace("Sans", Cairo.FontSlant.Normal, Cairo.FontWeight.Bold);
-        var position = previewPosition ?? displayedStep;
-        var markedStep = previewPosition is null ? completed : (int)position;
+        var dragging = scrub is { Dragging: true };
+        var position = dragging ? scrub!.Position : previewPosition ?? displayedStep;
+        var markedStep = dragging ? scrub!.Destination : previewPosition is null ? completed : (int)position;
         RollLayout.Arrange(bars, steps, keys, roll, position, strikeY);
         foreach (var bar in bars)
         {
-            var auditioning = BarKeys.IsHeld(bar.Note, bar.Step);
-            SetHandColour(cr, bar.Hand, bar.Step == markedStep || auditioning);
+            SetHandColour(cr, bar.Hand, bar.Step == markedStep);
             RoundedRectangle(cr, bar.X, bar.Top, bar.Width, bar.Bottom - bar.Top, 3);
-            if (auditioning)
-            {
-                cr.FillPreserve();
-                cr.SetSourceRgb(0.93, 0.96, 1);
-                cr.LineWidth = 1.4;
-                cr.Stroke();
-            }
-            else
-                cr.Fill();
+            cr.Fill();
         }
         cr.Restore();
         cr.SetSourceRgb(0.69, 0.55, 0.97);
@@ -303,9 +367,9 @@ internal sealed class PianoKeyboard
                 }
         var heard = active.Contains(note);
         var judged = heard && attempt is { } last && last.Heard.Contains(note);
-        if (BarKeys.IsHeld(note) || (previewPosition is not null && previewNotes.Contains(note)))
+        if (auditionNotes.Contains(note) || (previewPosition is not null && previewNotes.Contains(note)))
             cr.SetSourceRgb(0.34, 0.80, 0.86);
-        else if (previewPosition is not null)
+        else if (previewPosition is not null || scrub is { Dragging: true })
             SetKeyColour(cr, note);
         else if (judged && !attempt!.Expected.Contains(note))
             cr.SetSourceRgb(0.94, 0.39, 0.45);

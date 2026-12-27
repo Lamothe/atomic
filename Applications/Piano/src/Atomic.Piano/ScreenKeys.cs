@@ -3,37 +3,34 @@ namespace Atomic.Piano;
 /// <summary>Keeps independent mouse and touch contacts, sharing a voice when they hold the same key.</summary>
 internal sealed class ScreenKeys
 {
-    private readonly record struct Target(PianoNote Note, int Articulation);
-    private readonly Dictionary<nint, Target?> contacts = [];
+    private readonly Dictionary<nint, PianoNote?> contacts = [];
     private readonly HashSet<PianoNote> struck = [];
 
     public event Action<PianoNote, bool>? KeyChanged;
-    public PianoNote[] Held => contacts.Values.Where(t => t.HasValue).Select(t => t!.Value.Note).Distinct().OrderBy(n => n.Midi).ToArray();
+    public PianoNote[] Held => contacts.Values.OfType<PianoNote>().Distinct().OrderBy(n => n.Midi).ToArray();
     public bool HasContact(nint contact) => contacts.ContainsKey(contact);
-    public bool IsHeld(PianoNote note) => contacts.Values.Any(t => t?.Note == note);
-    public bool IsHeld(PianoNote note, int articulation) => contacts.ContainsValue(new Target(note, articulation));
+    public bool IsHeld(PianoNote note) => contacts.ContainsValue(note);
 
-    public bool Begin(nint contact, PianoNote? note, int articulation = 0, bool allowEmpty = false)
+    public bool Begin(nint contact, PianoNote? note)
     {
-        if ((note is null && !allowEmpty) || !contacts.TryAdd(contact, null))
+        if (note is null || !contacts.TryAdd(contact, null))
             return false;
-        Move(contact, note, articulation);
+        Move(contact, note);
         return true;
     }
 
-    public bool Move(nint contact, PianoNote? note, int articulation = 0)
+    public bool Move(nint contact, PianoNote? note)
     {
         if (!contacts.TryGetValue(contact, out var previous))
             return false;
-        Target? next = note is { } key ? new(key, articulation) : null;
-        if (previous == next)
+        if (previous == note)
             return true;
 
-        var newStrike = note is not null && !contacts.Any(pair => pair.Key != contact && pair.Value?.Note == note);
-        contacts[contact] = next;
-        if (previous is { } released && released.Note != note && !IsHeld(released.Note))
-            KeyChanged?.Invoke(released.Note, false);
-        if (newStrike && note is { } pressed)
+        var firstHolder = note is not null && !contacts.ContainsValue(note);
+        contacts[contact] = note;
+        if (previous is { } released && !contacts.ContainsValue(released))
+            KeyChanged?.Invoke(released, false);
+        if (firstHolder && note is { } pressed)
         {
             struck.Add(pressed);
             KeyChanged?.Invoke(pressed, true);

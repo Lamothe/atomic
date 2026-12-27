@@ -32,24 +32,4 @@ public sealed class RollLayoutTests
         foreach (var bar in bars)
             Assert.Equal(bar, RollLayout.Hit(bars, bar.X + bar.Width / 2, Math.Min(299, bar.Bottom - 1), 300));
     }
-
-    [Fact]
-    public void ScrubbingEmptyGapsAndRepeatedPitchBarsRetriggersOnlyRealHits()
-    {
-        var contacts = new ScreenKeys();
-        var key = new PianoNote(60);
-        var played = new List<(PianoNote, bool)>();
-        contacts.KeyChanged += (note, pressed) => played.Add((note, pressed));
-        Assert.True(contacts.Begin(0, null, allowEmpty: true));
-        Assert.Empty(played);
-        contacts.Move(0, key, articulation: 4);
-        contacts.Move(0, key, articulation: 4);
-        contacts.Move(0, key, articulation: 6);
-        Assert.False(contacts.IsHeld(key, 4));
-        Assert.True(contacts.IsHeld(key, 6));
-        contacts.Move(0, null);
-        contacts.End(0);
-        Assert.Equal([(key, true), (key, true), (key, false)], played);
-        Assert.Empty(contacts.Held);
-    }
 }

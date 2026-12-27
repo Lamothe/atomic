@@ -61,4 +61,14 @@ public sealed class PreviewTests
         Assert.False(preview.Advance(5, Play));
         Assert.Equal([(60, true), (60, true), (67, true), (60, false), (67, false)], events);
     }
+
+    [Fact]
+    public void PlaybackAfterSeekingStartsAtTheChosenStep()
+    {
+        var preview = new ExercisePreview(Exercise.Presets[0], startStep: 2);
+        var notes = new List<PianoNote>();
+        Assert.True(preview.Advance(0, (note, pressed) => { if (pressed) notes.Add(note); }));
+        Assert.Equal(new PianoNote(64), Assert.Single(notes));
+        Assert.Equal(2, preview.StepPosition);
+    }
 }

@@ -33,6 +33,10 @@ internal sealed class PianoWindow
     private ExercisePreview? preview;
     private uint previewTimer;
     private long previewStarted;
+    private int previewFrom;
+    private int? seekStep;
+    private uint auditionTimer;
+    private IReadOnlyList<PianoNote> auditionNotes = [];
     private bool usingScreenKeys;
     private bool receivedAudio;
     private bool closed;
@@ -56,7 +60,10 @@ internal sealed class PianoWindow
             }
         }), lifetime.Token);
         keyboard.ScreenKeys.KeyChanged += ScreenKeyChanged;
-        keyboard.BarKeys.KeyChanged += BarKeyChanged;
+        keyboard.SeekStarted += BeginRollSeek;
+        keyboard.SeekPositionChanged += ShowSeekPosition;
+        keyboard.SeekFinished += FinishRollSeek;
+        keyboard.Audition += AuditionRoll;
         Window = Adw.ApplicationWindow.New(app);
         Window.Title = "ATOMIC Piano";
         Window.SetDefaultSize(1040, 630);
@@ -101,6 +108,7 @@ internal sealed class PianoWindow
         Window.OnCloseRequest += (_, _) =>
         {
             closed = true;
+            StopAudition();
             StopPreview();
             CancelScreenAttempt();
             lifetime.Cancel();
@@ -216,7 +224,7 @@ internal sealed class PianoWindow
         keyboard.ReleaseContacts();
         CancelScreenAttempt();
         active = [];
-        preview = new ExercisePreview(practice.Exercise);
+        preview = new ExercisePreview(practice.Exercise, previewFrom);
         inputStatus = null;
         capture?.Cancel(); // Do not count the app's own sound as a practice attempt.
         listen.Sensitive = false;
@@ -330,8 +338,11 @@ internal sealed class PianoWindow
         if (closed)
             return;
         if (pressed)
+        {
             StopPreview();
-        if (pressed || !keyboard.BarKeys.IsHeld(note))
+            keyboard.CancelScrub();
+        }
+        if (pressed || !auditionNotes.Contains(note))
             playback.SetKey(note, pressed);
         if (pressed)
         {
@@ -354,26 +365,81 @@ internal sealed class PianoWindow
         }
     }
 
-    private void BarKeyChanged(PianoNote note, bool pressed)
+    private void BeginRollSeek()
     {
-        if (closed)
-            return;
-        if (pressed)
+        StopPreview();
+        CancelScreenAttempt();
+        keyboard.ScreenKeys.ReleaseAll();
+        active = [];
+        PauseCaptureForRoll();
+    }
+
+    private void ShowSeekPosition(int? step)
+    {
+        seekStep = step;
+        if (!closed)
+            UpdatePractice();
+    }
+
+    private void FinishRollSeek(int step)
+    {
+        seekStep = null;
+        practice.Seek(step);
+        previewFrom = step;
+        lastAttempt = null;
+        inputStatus = null;
+        UpdatePractice(reset: true);
+    }
+
+    private void PauseCaptureForRoll()
+    {
+        if (capture is { IsCancellationRequested: false } recording)
         {
-            StopPreview();
-            if (capture is { IsCancellationRequested: false } recording)
-            {
-                listen.Sensitive = false;
-                recording.Cancel();
-            }
-            if (playbackError is { } error)
-            {
-                inputStatus = error;
-                UpdatePractice();
-            }
+            listen.Sensitive = false;
+            recording.Cancel();
         }
-        if (pressed || !keyboard.ScreenKeys.IsHeld(note))
-            playback.SetKey(note, pressed);
+    }
+
+    private void AuditionRoll(IReadOnlyList<PianoNote> notes)
+    {
+        StopAudition();
+        if (closed || notes.Count == 0)
+            return;
+        StopPreview();
+        PauseCaptureForRoll();
+        if (playbackError is { } error)
+        {
+            inputStatus = error;
+            UpdatePractice();
+            return;
+        }
+        auditionNotes = notes;
+        foreach (var note in notes)
+            playback.SetKey(note, true);
+        keyboard.ShowAudition(notes);
+        auditionTimer = GLib.Functions.TimeoutAdd(0, 175, () =>
+        {
+            auditionTimer = 0;
+            StopAudition();
+            return false;
+        });
+    }
+
+    private void StopAudition()
+    {
+        if (auditionTimer != 0)
+        {
+            GLib.Source.Remove(auditionTimer);
+            auditionTimer = 0;
+        }
+        if (auditionNotes.Count == 0)
+            return;
+        foreach (var note in auditionNotes)
+            if (!keyboard.ScreenKeys.IsHeld(note))
+                playback.SetKey(note, false);
+        auditionNotes = [];
+        if (!closed)
+            keyboard.ShowAudition([]);
     }
 
     private bool CommitScreenAttempt()
@@ -495,7 +561,8 @@ internal sealed class PianoWindow
     private void ClearFeedback()
     {
         StopPreview();
-        keyboard.BarKeys.ReleaseAll();
+        keyboard.CancelScrub();
+        previewFrom = 0;
         CancelScreenAttempt();
         lastAttempt = null;
         UpdatePractice(reset: true);
@@ -505,9 +572,11 @@ internal sealed class PianoWindow
     {
         var total = practice.Exercise.Steps.Count;
         var expected = practice.ExpectedStep;
-        stepLabel.Label_ = $"{practice.Completed} / {total}";
+        stepLabel.Label_ = seekStep is { } selected ? $"{selected + 1} / {total}" : $"{practice.Completed} / {total}";
         feedback.RemoveCssClass("piano-wrong");
-        if (preview is not null)
+        if (seekStep is { } destination)
+            feedback.Label_ = $"Seeking · Step {destination + 1} · {Exercise.FormatStep(practice.Exercise.Steps[destination])}";
+        else if (preview is not null)
             feedback.Label_ = "Playing preview · Your practice progress is unchanged";
         else if (usingScreenKeys && playbackError is { } soundError)
             feedback.Label_ = soundError;

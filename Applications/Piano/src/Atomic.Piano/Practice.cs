@@ -160,6 +160,8 @@ internal sealed class Practice(Exercise exercise)
     }
 
     public void Restart() => Completed = 0;
+
+    public void Seek(int step) => Completed = Math.Clamp(step, 0, Exercise.Steps.Count - 1);
 }
 
 internal sealed record Attempt(IReadOnlyList<PianoNote> Heard, IReadOnlyList<PianoNote> Expected, bool Correct)

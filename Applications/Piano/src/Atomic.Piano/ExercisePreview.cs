@@ -3,28 +3,31 @@ namespace Atomic.Piano;
 /// <summary>Plays only the notes in the selected exercise, independently of its practice position.</summary>
 internal sealed class ExercisePreview
 {
-    private const double PracticeBeat = 0.42;
+    private const double PracticeBeat = RollTimeline.PracticeBeat;
     private readonly record struct KeyEvent(double Seconds, PianoNote Note, int Strike, bool Pressed);
     private readonly KeyEvent[] events;
     private readonly double[] steps;
     private readonly Dictionary<PianoNote, int> held = [];
+    private readonly int firstStep;
     private int eventIndex;
     private int stepIndex;
 
-    public ExercisePreview(Exercise exercise)
+    public ExercisePreview(Exercise exercise, int startStep = 0)
     {
-        steps = new double[exercise.Steps.Count];
+        firstStep = Math.Clamp(startStep, 0, exercise.Steps.Count - 1);
+        steps = new double[exercise.Steps.Count - firstStep];
         var sequence = new List<KeyEvent>();
         var midi = exercise.MidiSteps;
-        var origin = midi?[0].Seconds ?? 0;
+        var origin = midi?[firstStep].Seconds ?? 0;
         for (var i = 0; i < steps.Length; i++)
         {
-            steps[i] = midi is not null ? midi[i].Seconds - origin : i * PracticeBeat;
-            for (var key = 0; key < exercise.Steps[i].Count; key++)
+            var step = i + firstStep;
+            steps[i] = midi is not null ? midi[step].Seconds - origin : i * PracticeBeat;
+            for (var key = 0; key < exercise.Steps[step].Count; key++)
             {
-                var note = exercise.Steps[i][key];
-                var start = steps[i] + (midi?[i].Offsets[key] ?? 0);
-                var length = Math.Max(0.001, midi?[i].Lengths[key] ?? PracticeBeat * 0.8);
+                var note = exercise.Steps[step][key];
+                var start = steps[i] + (midi?[step].Offsets[key] ?? 0);
+                var length = Math.Max(0.001, midi?[step].Lengths[key] ?? PracticeBeat * 0.8);
                 var strike = sequence.Count;
                 sequence.Add(new(start, note, strike, true));
                 sequence.Add(new(start + length, note, strike, false));
@@ -58,7 +61,7 @@ internal sealed class ExercisePreview
         while (stepIndex + 1 < steps.Length && steps[stepIndex + 1] <= seconds)
             stepIndex++;
         var next = stepIndex + 1 < steps.Length ? steps[stepIndex + 1] : Math.Max(steps[stepIndex] + PracticeBeat, events[^1].Seconds);
-        StepPosition = stepIndex + Math.Clamp((seconds - steps[stepIndex]) / (next - steps[stepIndex]), 0, 1);
+        StepPosition = firstStep + stepIndex + Math.Clamp((seconds - steps[stepIndex]) / (next - steps[stepIndex]), 0, 1);
         return true;
     }
 
