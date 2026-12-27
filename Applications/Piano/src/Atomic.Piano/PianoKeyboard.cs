@@ -58,12 +58,14 @@ internal sealed class PianoKeyboard
     private int completed;
     private int lastWidth;
     private KeyBounds[] keys = [];
+    private readonly List<RollBar> bars = [];
     private double displayedStep;
     private double scrollFrom;
     private long scrollStart;
     private bool scrolling;
 
     public ScreenKeys ScreenKeys { get; } = new();
+    public ScreenKeys BarKeys { get; } = new();
 
     public PianoKeyboard()
     {
@@ -76,7 +78,8 @@ internal sealed class PianoKeyboard
         // exposes the same event directly during dispatch.
         pointer.OnEvent += (controller, _) => controller.GetCurrentEvent() is { } current && HandlePointer(current);
         canvas.AddController(pointer);
-        canvas.OnUnmap += (_, _) => ScreenKeys.ReleaseAll();
+        canvas.OnUnmap += (_, _) => ReleaseContacts();
+        BarKeys.KeyChanged += (_, _) => canvas.QueueDraw();
     }
 
     private bool HandlePointer(Gdk.Event e)
@@ -85,23 +88,24 @@ internal sealed class PianoKeyboard
         switch (e.GetEventType())
         {
             case Gdk.EventType.TouchBegin:
-                return ScreenKeys.Begin(Contact(e), Hit(e));
+                return Begin(Contact(e), e);
             case Gdk.EventType.TouchUpdate:
-                return ScreenKeys.Move(Contact(e), Hit(e));
+                return Move(Contact(e), e);
             case Gdk.EventType.TouchEnd:
             case Gdk.EventType.TouchCancel:
-                return ScreenKeys.End(Contact(e));
+                return End(Contact(e));
             case Gdk.EventType.ButtonPress when !e.GetPointerEmulated() && GetButton(e.Handle) == 1:
-                return ScreenKeys.Begin(Mouse, Hit(e));
+                return Begin(Mouse, e);
             case Gdk.EventType.ButtonRelease when !e.GetPointerEmulated() && GetButton(e.Handle) == 1:
-                return ScreenKeys.End(Mouse);
+                return End(Mouse);
             case Gdk.EventType.MotionNotify when !e.GetPointerEmulated():
-                return ScreenKeys.Move(Mouse, Hit(e));
+                return Move(Mouse, e);
             case Gdk.EventType.LeaveNotify:
                 ScreenKeys.Move(Mouse, null);
+                BarKeys.Move(Mouse, null);
                 return false;
             case Gdk.EventType.GrabBroken:
-                ScreenKeys.ReleaseAll();
+                ReleaseContacts();
                 return false;
             default:
                 return false;
@@ -114,20 +118,61 @@ internal sealed class PianoKeyboard
 
     private static nint Contact(Gdk.Event e) => e.GetEventSequence().Handle.DangerousGetHandle();
 
-    private PianoNote? Hit(Gdk.Event e)
+    public void ReleaseContacts()
     {
-        if (canvas.GetNative() is not { } native || native is not Gtk.Widget widget || !e.GetPosition(out var x, out var y))
-            return null;
-        native.GetSurfaceTransform(out var dx, out var dy);
-        var surfacePoint = new Graphene.Point { X = (float)(x - dx), Y = (float)(y - dy) };
-        if (!widget.ComputePoint(canvas, surfacePoint, out var local))
-            return null;
+        ScreenKeys.ReleaseAll();
+        BarKeys.ReleaseAll();
+    }
+
+    private bool Begin(nint contact, Gdk.Event e)
+    {
+        if (!LocalPoint(e, out var x, out var y))
+            return false;
         var width = canvas.GetWidth();
         var height = canvas.GetHeight();
-        if (width <= 0 || height <= 0)
-            return null;
+        var strikeY = height - KeyboardLayout.KeyHeight(height);
+        if (x >= 0 && x < width && y >= 0 && y < strikeY)
+        {
+            var bar = RollLayout.Hit(bars, x, y, strikeY);
+            return BarKeys.Begin(contact, bar?.Note, bar?.Step ?? 0, allowEmpty: true);
+        }
         UpdateLayout(width);
-        return KeyboardLayout.Hit(keys, width, height, local.X, local.Y);
+        return ScreenKeys.Begin(contact, KeyboardLayout.Hit(keys, width, height, x, y));
+    }
+
+    private bool Move(nint contact, Gdk.Event e)
+    {
+        if (ScreenKeys.HasContact(contact))
+        {
+            var width = canvas.GetWidth();
+            UpdateLayout(width);
+            return ScreenKeys.Move(contact, LocalPoint(e, out var x, out var y)
+                ? KeyboardLayout.Hit(keys, width, canvas.GetHeight(), x, y) : null);
+        }
+        if (BarKeys.HasContact(contact))
+        {
+            var strikeY = canvas.GetHeight() - KeyboardLayout.KeyHeight(canvas.GetHeight());
+            var bar = LocalPoint(e, out var x, out var y) ? RollLayout.Hit(bars, x, y, strikeY) : null;
+            return BarKeys.Move(contact, bar?.Note, bar?.Step ?? 0);
+        }
+        return false;
+    }
+
+    private bool End(nint contact) => ScreenKeys.End(contact) || BarKeys.End(contact);
+
+    private bool LocalPoint(Gdk.Event e, out double x, out double y)
+    {
+        x = y = 0;
+        if (canvas.GetNative() is not { } native || native is not Gtk.Widget widget ||
+            !e.GetPosition(out var surfaceX, out var surfaceY) || canvas.GetWidth() <= 0 || canvas.GetHeight() <= 0)
+            return false;
+        native.GetSurfaceTransform(out var dx, out var dy);
+        var surfacePoint = new Graphene.Point { X = (float)(surfaceX - dx), Y = (float)(surfaceY - dy) };
+        if (!widget.ComputePoint(canvas, surfacePoint, out var local))
+            return false;
+        x = local.X;
+        y = local.Y;
+        return true;
     }
 
     public Gtk.Widget Widget => canvas;
@@ -190,7 +235,6 @@ internal sealed class PianoKeyboard
         UpdateLayout(width);
         var keyHeight = KeyboardLayout.KeyHeight(height);
         var strikeY = height - keyHeight;
-        var row = Math.Clamp(strikeY / 8, 24, 68);
         cr.SetSourceRgb(0.069, 0.073, 0.108);
         cr.Paint();
 
@@ -217,26 +261,17 @@ internal sealed class PianoKeyboard
         cr.SelectFontFace("Sans", Cairo.FontSlant.Normal, Cairo.FontWeight.Bold);
         var position = previewPosition ?? displayedStep;
         var markedStep = previewPosition is null ? completed : (int)position;
-        var cursor = roll?.Position(position) ?? position;
-        for (var index = Math.Max(0, (int)position); index < steps.Count; index++)
+        RollLayout.Arrange(bars, steps, keys, roll, position, strikeY);
+        foreach (var bar in bars)
         {
-            var bottom = strikeY - ((roll?.Positions[index] ?? index) - cursor) * row;
-            if (bottom <= 0)
-                break;
-            for (var k = 0; k < steps[index].Count; k++)
-            {
-                var top = bottom - row * (roll?.Lengths[index][k] ?? 0.68);
-                var key = keys[steps[index][k].Midi - PianoNote.Lowest];
-                if (index == markedStep)
-                    cr.SetSourceRgb(0.72, 0.58, 1.0);
-                else if (index < markedStep)
-                    cr.SetSourceRgb(0.34, 0.80, 0.86);
-                else
-                    cr.SetSourceRgb(0.44, 0.32, 0.76);
-                var barWidth = Math.Max(1, key.Width * 0.79);
-                RoundedRectangle(cr, key.X + (key.Width - barWidth) / 2, top, barWidth, bottom - top, 3);
-                cr.Fill();
-            }
+            if (BarKeys.IsHeld(bar.Note, bar.Step) || bar.Step < markedStep)
+                cr.SetSourceRgb(0.34, 0.80, 0.86);
+            else if (bar.Step == markedStep)
+                cr.SetSourceRgb(0.72, 0.58, 1.0);
+            else
+                cr.SetSourceRgb(0.44, 0.32, 0.76);
+            RoundedRectangle(cr, bar.X, bar.Top, bar.Width, bar.Bottom - bar.Top, 3);
+            cr.Fill();
         }
         cr.Restore();
         cr.SetSourceRgb(0.69, 0.55, 0.97);
@@ -257,7 +292,7 @@ internal sealed class PianoKeyboard
         var target = completed < steps.Count && steps[completed].Contains(note);
         var heard = active.Contains(note);
         var judged = heard && attempt is { } last && last.Heard.Contains(note);
-        if (previewPosition is not null && previewNotes.Contains(note))
+        if (BarKeys.IsHeld(note) || (previewPosition is not null && previewNotes.Contains(note)))
             cr.SetSourceRgb(0.34, 0.80, 0.86);
         else if (previewPosition is not null)
             SetKeyColour(cr, note);

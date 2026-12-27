@@ -56,6 +56,7 @@ internal sealed class PianoWindow
             }
         }), lifetime.Token);
         keyboard.ScreenKeys.KeyChanged += ScreenKeyChanged;
+        keyboard.BarKeys.KeyChanged += BarKeyChanged;
         Window = Adw.ApplicationWindow.New(app);
         Window.Title = "ATOMIC Piano";
         Window.SetDefaultSize(1040, 630);
@@ -212,7 +213,7 @@ internal sealed class PianoWindow
             UpdatePractice();
             return;
         }
-        keyboard.ScreenKeys.ReleaseAll();
+        keyboard.ReleaseContacts();
         CancelScreenAttempt();
         active = [];
         preview = new ExercisePreview(practice.Exercise);
@@ -262,7 +263,7 @@ internal sealed class PianoWindow
 
     private async Task ListenAsync()
     {
-        keyboard.ScreenKeys.ReleaseAll();
+        keyboard.ReleaseContacts();
         CancelScreenAttempt();
         usingScreenKeys = false;
         active = [];
@@ -330,7 +331,8 @@ internal sealed class PianoWindow
             return;
         if (pressed)
             StopPreview();
-        playback.SetKey(note, pressed);
+        if (pressed || !keyboard.BarKeys.IsHeld(note))
+            playback.SetKey(note, pressed);
         if (pressed)
         {
             // Switch explicitly instead of letting the microphone hear the speakers
@@ -350,6 +352,28 @@ internal sealed class PianoWindow
             active = keyboard.ScreenKeys.Held;
             UpdatePractice();
         }
+    }
+
+    private void BarKeyChanged(PianoNote note, bool pressed)
+    {
+        if (closed)
+            return;
+        if (pressed)
+        {
+            StopPreview();
+            if (capture is { IsCancellationRequested: false } recording)
+            {
+                listen.Sensitive = false;
+                recording.Cancel();
+            }
+            if (playbackError is { } error)
+            {
+                inputStatus = error;
+                UpdatePractice();
+            }
+        }
+        if (pressed || !keyboard.ScreenKeys.IsHeld(note))
+            playback.SetKey(note, pressed);
     }
 
     private bool CommitScreenAttempt()
@@ -471,6 +495,7 @@ internal sealed class PianoWindow
     private void ClearFeedback()
     {
         StopPreview();
+        keyboard.BarKeys.ReleaseAll();
         CancelScreenAttempt();
         lastAttempt = null;
         UpdatePractice(reset: true);

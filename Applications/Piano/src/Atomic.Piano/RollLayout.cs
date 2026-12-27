@@ -1,0 +1,41 @@
+namespace Atomic.Piano;
+
+internal readonly record struct RollBar(int Step, PianoNote Note, double X, double Top, double Width, double Bottom);
+
+internal static class RollLayout
+{
+    public static void Arrange(List<RollBar> bars, IReadOnlyList<IReadOnlyList<PianoNote>> steps,
+        IReadOnlyList<KeyBounds> keys, MidiRoll? roll, double position, double strikeY)
+    {
+        bars.Clear();
+        var row = Math.Clamp(strikeY / 8, 24, 68);
+        var cursor = roll?.Position(position) ?? position;
+        for (var step = Math.Max(0, (int)position); step < steps.Count; step++)
+        {
+            var bottom = strikeY - ((roll?.Positions[step] ?? step) - cursor) * row;
+            if (bottom <= 0)
+                break;
+            for (var i = 0; i < steps[step].Count; i++)
+            {
+                var note = steps[step][i];
+                var key = keys[note.Midi - PianoNote.Lowest];
+                var width = Math.Max(1, key.Width * 0.79);
+                bars.Add(new(step, note, key.X + (key.Width - width) / 2,
+                    bottom - row * (roll?.Lengths[step][i] ?? 0.68), width, bottom));
+            }
+        }
+    }
+
+    public static RollBar? Hit(IReadOnlyList<RollBar> bars, double x, double y, double strikeY)
+    {
+        if (y < 0 || y >= strikeY)
+            return null;
+        for (var i = bars.Count - 1; i >= 0; i--) // Match the drawing order where lanes overlap.
+        {
+            var bar = bars[i];
+            if (x >= bar.X && x < bar.X + bar.Width && y >= bar.Top && y < bar.Bottom)
+                return bar;
+        }
+        return null;
+    }
+}
