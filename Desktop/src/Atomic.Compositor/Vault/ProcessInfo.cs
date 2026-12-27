@@ -15,7 +15,13 @@ internal sealed class LinuxProcessInfo : IProcessInfo
     {
         try
         {
-            return File.ResolveLinkTarget($"/proc/{pid}/exe", returnFinalTarget: true)?.FullName;
+            var target = File.ResolveLinkTarget($"/proc/{pid}/exe", returnFinalTarget: true)?.FullName;
+            // A process launched before a live RPM upgrade keeps running from
+            // the deleted previous release; /proc reports the path with a
+            // " (deleted)" suffix, which must not fail identity checks.
+            return target?.EndsWith(" (deleted)", StringComparison.Ordinal) == true
+                ? target[..^" (deleted)".Length]
+                : target;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
