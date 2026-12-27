@@ -85,6 +85,16 @@ app.OnActivate += async (_, _) =>
             "A machine with no recorded result has an empty history state.");
         Assert(update.Visible && system.Restarts == 0, "Restart-required updates offer Update & Restart.");
 
+        // A listed version superseded before install fails its download and
+        // automatically refreshes, explaining instead of dead-ending.
+        system.DownloadFails = true;
+        await Click(update);
+        for (var tries = 0; system.Checks.Count < 4 && tries < 30; tries++) await Task.Delay(20);
+        Assert(system.Checks.Count == 4, "Download failure triggers an automatic recheck.");
+        Assert(Find<Label>(window, l => l.Label_?.Contains("no longer available") == true).Label_ is not null,
+            "The refresh explains that the listed update is no longer available.");
+        system.DownloadFails = false;
+
         // One button: download, then straight to the restart request (fake fails first).
         await Click(update);
         Assert(system.Downloaded.SequenceEqual(["example-app;1.0-1.fc45;x86_64;updates"]), "Blocked packages are not downloaded.");
@@ -227,6 +237,7 @@ internal sealed class FakeSystemUpdates : ISystemUpdates
     public int Restarts { get; private set; }
     public int Schedules { get; private set; }
     public bool RestartFails { get; set; } = true;
+    public bool DownloadFails { get; set; }
 
     public bool RestartRequiredOnCheck { get; set; } = true;
     public bool UpdatesAvailable { get; set; } = true;
@@ -244,6 +255,7 @@ internal sealed class FakeSystemUpdates : ISystemUpdates
     public Task<SystemUpdateState> InstallLive(string[] packageIds, Action<int>? progress = null)
     {
         Downloaded = packageIds;
+        if (DownloadFails) throw new IOException("Failed to download packages");
         LiveInstalled = true;
         OnLiveInstall?.Invoke();
         progress?.Invoke(100);
@@ -264,6 +276,7 @@ internal sealed class FakeSystemUpdates : ISystemUpdates
     public Task<SystemUpdateState> Download(string[] packageIds, Action<int>? progress = null)
     {
         Downloaded = packageIds;
+        if (DownloadFails) throw new IOException("Failed to download packages");
         progress?.Invoke(50);
         return Task.FromResult(new SystemUpdateState([Example], Prepared: true));
     }

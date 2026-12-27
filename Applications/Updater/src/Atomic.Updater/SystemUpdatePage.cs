@@ -92,14 +92,15 @@ internal sealed class SystemUpdatePage
         reloadButton.Sensitive = !Busy && canChange();
     }
 
-    private void Check(bool refresh)
+    private void Check(bool refresh, Action<SystemUpdateState>? completed = null)
     {
         if (Busy || restartRequested) return;
         loaded = true;
         state = null;
         notes.Clear();
         Render();
-        Run("Checking for Fedora updates…", "Couldn’t check for updates", progress => backend.Check(refresh, progress));
+        Run("Checking for Fedora updates…", "Couldn’t check for updates", progress => backend.Check(refresh, progress),
+            completed: completed);
     }
 
     private void UpdatePackages()
@@ -115,17 +116,17 @@ internal sealed class SystemUpdatePage
                 completed: result =>
                 {
                     if (result.Prepared) RequestRestart();
-                });
+                }, downloadOperation: true);
         }
         else
         {
             Run("Installing updates…", "Couldn’t install updates", progress => backend.InstallLive(ids, progress), changing: true,
-                reloadAfterInstall: true);
+                reloadAfterInstall: true, downloadOperation: true);
         }
     }
 
     private async void Run(string working, string failed, Func<Action<int>?, Task<SystemUpdateState>> operation, bool changing = false,
-        Action<SystemUpdateState>? completed = null, bool reloadAfterInstall = false)
+        Action<SystemUpdateState>? completed = null, bool reloadAfterInstall = false, bool downloadOperation = false)
     {
         if (Busy) return;
         SetBusy(true, changing);
@@ -147,6 +148,7 @@ internal sealed class SystemUpdatePage
         status.Label_ = working;
         var inspection = reloadAfterInstall ? null : CheckModules();
         var succeeded = false;
+        var superseded = false;
         var feedback = "";
         try
         {
@@ -159,6 +161,10 @@ internal sealed class SystemUpdatePage
         catch (Exception error) when (IsUpdateError(error))
         {
             feedback = $"{failed}. {error.Message}";
+            // A listed version can vanish (superseded release) between check
+            // and install; refresh instead of leaving a dead-end failure.
+            superseded = downloadOperation &&
+                error.Message.Contains("download", StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
@@ -169,6 +175,12 @@ internal sealed class SystemUpdatePage
             status.Label_ = feedback;
         }
         if (succeeded) completed?.Invoke(state!);
+        if (superseded)
+        {
+            Check(refresh: true, completed: _ =>
+                status.Label_ = "That update is no longer available — refreshed to the latest version.");
+            return;
+        }
         // Refresh the last-update row only once the main operation has
         // settled, so it never presents a final-looking answer mid-check.
         LoadLastUpdate();

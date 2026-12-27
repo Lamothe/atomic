@@ -92,7 +92,7 @@ fi
 
 printf 'Deleting superseded releases\n'
 old_tags="$(gh release list -R Lamothe/atomic --limit 100 --json tagName --jq '.[].tagName' | \
-    grep '^atomic-desktop-' | grep -v "^$tag$" || true)"
+    grep '^atomic-desktop-' | tail -n +3 | grep -v "^$tag$" || true)"
 if [[ -n "$old_tags" ]]; then
     printf '%s\n' "$old_tags" | while read -r old_tag; do
         gh release delete "$old_tag" -R Lamothe/atomic --yes --cleanup-tag || true
