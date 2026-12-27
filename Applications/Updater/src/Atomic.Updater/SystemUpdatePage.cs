@@ -12,7 +12,7 @@ internal sealed class SystemUpdatePage
     private readonly Func<bool> canChange;
     private readonly StatusPage overview = new() { IconName = "software-update-available-symbolic" };
     private readonly PreferencesGroup packages = new() { Title = "Package updates", Visible = false };
-    private readonly ExpanderRow lastUpdate = new() { UseMarkup = false, EnableExpansion = false };
+    private readonly ExpanderRow lastUpdate = new() { Title = "Checking the last update…", UseMarkup = false, EnableExpansion = false };
     private readonly List<Widget> lastUpdateDetails = [];
     private readonly List<ExpanderRow> rows = [];
     private readonly Dictionary<string, Task<string>> notes = new(StringComparer.Ordinal);
@@ -99,7 +99,6 @@ internal sealed class SystemUpdatePage
         state = null;
         notes.Clear();
         Render();
-        LoadLastUpdate();
         Run("Checking for Fedora updates…", "Couldn’t check for updates", progress => backend.Check(refresh, progress));
     }
 
@@ -170,6 +169,9 @@ internal sealed class SystemUpdatePage
             status.Label_ = feedback;
         }
         if (succeeded) completed?.Invoke(state!);
+        // Refresh the last-update row only once the main operation has
+        // settled, so it never presents a final-looking answer mid-check.
+        LoadLastUpdate();
     }
 
     private async Task<DesktopModuleState?> CheckModules()
