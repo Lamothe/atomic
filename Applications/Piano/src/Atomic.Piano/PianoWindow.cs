@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Atomic.Shared.WindowChrome;
 
 namespace Atomic.Piano;
@@ -29,11 +28,9 @@ internal sealed class PianoWindow
     private string? inputStatus;
     private string? playbackError;
     private uint screenAttemptTimer;
-    private ExercisePreview? preview;
+    private PreviewPlayback? preview;
     private uint previewTimer;
-    private long previewStarted;
     private PlaybackSpeed playbackSpeed;
-    private PlaybackClock previewClock = new();
     private SongLibraryView? library;
     private int previewFrom;
     private int? seekStep;
@@ -172,11 +169,14 @@ internal sealed class PianoWindow
         inputMeter.TooltipText = "System audio input level";
         inputMeter.SetDrawFunc((_, cr, width, height) =>
         {
-            cr.SetSourceRgb(0.24, 0.25, 0.30);
-            cr.Paint();
-            cr.SetSourceRgb(0.72, 0.58, 1.0);
-            cr.Rectangle(0, (1 - inputLevel) * height, width, inputLevel * height);
-            cr.Fill();
+            using (cr)
+            {
+                cr.SetSourceRgb(0.24, 0.25, 0.30);
+                cr.Paint();
+                cr.SetSourceRgb(0.72, 0.58, 1.0);
+                cr.Rectangle(0, (1 - inputLevel) * height, width, inputLevel * height);
+                cr.Fill();
+            }
         });
         row.Append(inputMeter);
 
@@ -211,8 +211,8 @@ internal sealed class PianoWindow
                 if (!choice.Active)
                     return;
                 playbackSpeed = speed;
-                if (preview is not null)
-                    previewClock.ChangeSpeed(speed, Stopwatch.GetElapsedTime(previewStarted).TotalSeconds);
+                if (preview is { } playing)
+                    playback.ChangeSpeed(playing, speed);
                 speedMenu.Label = speed switch { PlaybackSpeed.Half => "½×", PlaybackSpeed.Quarter => "¼×", _ => "1×" };
                 speedMenu.TooltipText = $"Playback speed: {label}";
                 popover.Popdown();
@@ -237,24 +237,22 @@ internal sealed class PianoWindow
         keyboard.ReleaseContacts();
         CancelScreenAttempt();
         active = [];
-        preview = new ExercisePreview(practice.Exercise, previewFrom);
+        preview = playback.PlayPreview(practice.Exercise, previewFrom, playbackSpeed);
         inputStatus = null;
         capture?.Cancel(); // Do not count the app's own sound as a practice attempt.
         listen.Sensitive = false;
         play.Label = "Stop";
         play.TooltipText = "Stop playback here";
         UpdatePractice();
-        previewClock = new PlaybackClock(playbackSpeed);
-        previewStarted = Stopwatch.GetTimestamp();
         if (PreviewTick())
-            previewTimer = GLib.Functions.TimeoutAdd(0, 12, PreviewTick);
+            previewTimer = GLib.Functions.TimeoutAdd(0, 33, PreviewTick);
     }
 
     private bool PreviewTick()
     {
-        if (preview is { } playing && playing.Advance(previewClock.At(Stopwatch.GetElapsedTime(previewStarted).TotalSeconds), playback.SetKey))
+        if (preview?.Frame is { Playing: true } frame)
         {
-            keyboard.ShowPreview(playing.StepPosition, playing.Sounding);
+            keyboard.ShowPreview(frame.Position, frame.Sounding);
             return true;
         }
         previewTimer = 0;
@@ -272,7 +270,7 @@ internal sealed class PianoWindow
             GLib.Source.Remove(previewTimer);
             previewTimer = 0;
         }
-        playing.Stop(playback.SetKey);
+        playback.StopPreview(playing);
         if (!closed)
         {
             play.Label = "Play";
@@ -280,7 +278,7 @@ internal sealed class PianoWindow
             listen.Sensitive = capture?.IsCancellationRequested != true;
             keyboard.ShowPreview(null, []);
             if (keepPosition)
-                FinishRollSeek(playing.CurrentStep);
+                FinishRollSeek(playing.Frame.Step);
             else
                 UpdatePractice();
         }
@@ -487,7 +485,7 @@ internal sealed class PianoWindow
         keyboard.ReleaseContacts();
         CancelScreenAttempt();
         PauseCaptureForRoll();
-        var view = new SongLibraryView(playback.SetKey, () => playbackError);
+        var view = new SongLibraryView(playback, () => playbackError);
         library = view;
         view.Back += CloseLibrary;
         view.SongOpened += song =>

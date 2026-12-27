@@ -18,7 +18,7 @@ Play one note or chord at a time. Release the keys before the next strike and av
 
 ## Build and test
 
-On Fedora, use the .NET 10 SDK, GTK 4, libadwaita, PipeWire with the PulseAudio compatibility service, and `pulseaudio-utils` (`parec` and `pacat`). The Suite installer already provisions these packages.
+On Fedora, use the .NET 10 SDK, GTK 4, libadwaita, PipeWire with the PulseAudio compatibility service, and `pulseaudio-utils` (`parec`) and the PulseAudio client library (`libpulse-simple`). The Suite installer already provisions these packages.
 
 From the repository root:
 

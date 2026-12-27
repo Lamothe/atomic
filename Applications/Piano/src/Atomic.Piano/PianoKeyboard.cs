@@ -81,7 +81,12 @@ internal sealed class PianoKeyboard
         canvas.ContentHeight = 260;
         canvas.Vexpand = true;
         canvas.Hexpand = true;
-        canvas.SetDrawFunc((_, cr, width, height) => Draw(cr, width, height));
+        canvas.SetDrawFunc((_, cr, width, height) =>
+        {
+            // GirCore gives the callback its own reference. Release it before GTK drops the frame.
+            using (cr)
+                Draw(cr, width, height);
+        });
         var pointer = Gtk.EventControllerLegacy.New();
         // The GirCore 0.7 signal cannot unbox GdkEvent. The controller
         // exposes the same event directly during dispatch.

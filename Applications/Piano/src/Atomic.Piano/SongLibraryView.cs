@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace Atomic.Piano;
 
 internal sealed class SongLibraryView
@@ -10,12 +8,12 @@ internal sealed class SongLibraryView
     private readonly Adw.StatusPage status = Adw.StatusPage.New();
     private readonly Gtk.Label message = Gtk.Label.New("");
     private readonly CancellationTokenSource lifetime = new();
-    private readonly Action<PianoNote, bool> playKey;
+    private readonly PianoPlayback playback;
     private readonly Func<string?> playbackError;
     private readonly List<(LibrarySong Song, Adw.ActionRow Row)> rows = [];
     private Gtk.Button? playingButton;
     private LibrarySong? playingEntry;
-    private ExercisePreview? preview;
+    private PreviewPlayback? preview;
     private LibrarySong? cachedEntry;
     private MidiSong? cachedSong;
     private uint timer;
@@ -28,9 +26,9 @@ internal sealed class SongLibraryView
     public event Action<MidiSong>? SongOpened;
     public Gtk.Widget Widget { get; }
 
-    public SongLibraryView(Action<PianoNote, bool> playKey, Func<string?> playbackError)
+    public SongLibraryView(PianoPlayback playback, Func<string?> playbackError)
     {
-        this.playKey = playKey;
+        this.playback = playback;
         this.playbackError = playbackError;
         var page = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
         Widget = page;
@@ -233,15 +231,13 @@ internal sealed class SongLibraryView
             StopPreview();
             return;
         }
-        var playing = new ExercisePreview(song.Exercise);
+        var playing = playback.PlayPreview(song.Exercise);
         preview = playing;
-        var started = Stopwatch.GetTimestamp();
-        playing.Advance(0, playKey);
-        timer = GLib.Functions.TimeoutAdd(0, 12, () =>
+        timer = GLib.Functions.TimeoutAdd(0, 60, () =>
         {
             if (playbackError() is { } problem)
                 SetMessage(problem);
-            else if (playing.Advance(Stopwatch.GetElapsedTime(started).TotalSeconds, playKey))
+            else if (playing.Frame.Playing)
                 return true;
             timer = 0;
             StopPreview();
@@ -256,8 +252,11 @@ internal sealed class SongLibraryView
             GLib.Source.Remove(timer);
             timer = 0;
         }
-        preview?.Stop(playKey);
-        preview = null;
+        if (preview is { } playing)
+        {
+            playback.StopPreview(playing);
+            preview = null;
+        }
         playingEntry = null;
         if (playingButton is { } button)
         {
