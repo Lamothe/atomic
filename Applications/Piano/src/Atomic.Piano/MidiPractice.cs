@@ -34,7 +34,7 @@ internal sealed record MidiPart(string Label, IReadOnlyList<MidiStrike> Notes)
     public static bool InRange(MidiStrike note) => note.Key is >= PianoNote.Lowest and <= PianoNote.Highest;
 }
 
-internal sealed record MidiPracticeStep(double Seconds, PianoNote[] Keys, double[] Lengths);
+internal sealed record MidiPracticeStep(double Seconds, PianoNote[] Keys, double[] Lengths, double[] Offsets);
 
 internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int Skipped)
 {
@@ -44,7 +44,7 @@ internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int S
     {
         var notes = part.Notes.Where(MidiPart.InRange).OrderBy(n => n.Start).ToArray();
         var steps = new List<MidiPracticeStep>();
-        var chord = new SortedDictionary<byte, (long Tick, double Length)>();
+        var chord = new SortedDictionary<byte, (long Tick, double Length, double Offset)>();
         var i = 0;
         while (i < notes.Length)
         {
@@ -53,14 +53,15 @@ internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int S
             {
                 var note = notes[i];
                 var attack = clock.Seconds(note.Start);
-                if (attack - start > ChordWindow ||
-                    (chord.TryGetValue(note.Key, out var existing) && existing.Tick != note.Start))
+                var repeated = chord.TryGetValue(note.Key, out var existing) && existing.Tick != note.Start;
+                if (attack - start > ChordWindow || repeated)
                     break; // A repeat of the same key is a new step, not a chord member.
                 var length = clock.Seconds(note.End) - attack;
-                chord[note.Key] = (note.Start, Math.Max(length, chord.GetValueOrDefault(note.Key).Length));
+                chord[note.Key] = (note.Start, Math.Max(length, existing.Length), attack - start);
                 i++;
             }
-            steps.Add(new(start, chord.Keys.Select(n => new PianoNote(n)).ToArray(), chord.Values.Select(v => v.Length).ToArray()));
+            steps.Add(new(start, chord.Keys.Select(n => new PianoNote(n)).ToArray(),
+                chord.Values.Select(v => v.Length).ToArray(), chord.Values.Select(v => v.Offset).ToArray()));
             chord.Clear();
         }
         return new(steps, part.Notes.Count - notes.Length);
@@ -71,7 +72,7 @@ internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int S
         if (first < 1 || last < first || last > Steps.Count)
             throw new ArgumentOutOfRangeException(nameof(first));
         var section = Steps.Skip(first - 1).Take(last - first + 1).ToArray();
-        return new(name, section.Select(step => (IReadOnlyList<PianoNote>)step.Keys).ToArray(), MidiRoll.Build(section));
+        return new(name, section.Select(step => (IReadOnlyList<PianoNote>)step.Keys).ToArray(), MidiRoll.Build(section), section);
     }
 }
 

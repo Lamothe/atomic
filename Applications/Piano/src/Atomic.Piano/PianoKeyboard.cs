@@ -53,6 +53,8 @@ internal sealed class PianoKeyboard
     private IReadOnlyList<PianoNote> active = [];
     private Attempt? attempt;
     private MidiRoll? roll;
+    private double? previewPosition;
+    private IReadOnlyList<PianoNote> previewNotes = [];
     private int completed;
     private int lastWidth;
     private KeyBounds[] keys = [];
@@ -167,6 +169,13 @@ internal sealed class PianoKeyboard
         canvas.QueueDraw();
     }
 
+    public void ShowPreview(double? position, IReadOnlyList<PianoNote> sounding)
+    {
+        previewPosition = position;
+        previewNotes = sounding;
+        canvas.QueueDraw();
+    }
+
     private void UpdateLayout(int width)
     {
         if (keys.Length == 0 || width != lastWidth)
@@ -206,8 +215,10 @@ internal sealed class PianoKeyboard
             }
         }
         cr.SelectFontFace("Sans", Cairo.FontSlant.Normal, Cairo.FontWeight.Bold);
-        var cursor = roll?.Position(displayedStep) ?? displayedStep;
-        for (var index = Math.Max(0, (int)displayedStep); index < steps.Count; index++)
+        var position = previewPosition ?? displayedStep;
+        var markedStep = previewPosition is null ? completed : (int)position;
+        var cursor = roll?.Position(position) ?? position;
+        for (var index = Math.Max(0, (int)position); index < steps.Count; index++)
         {
             var bottom = strikeY - ((roll?.Positions[index] ?? index) - cursor) * row;
             if (bottom <= 0)
@@ -216,9 +227,9 @@ internal sealed class PianoKeyboard
             {
                 var top = bottom - row * (roll?.Lengths[index][k] ?? 0.68);
                 var key = keys[steps[index][k].Midi - PianoNote.Lowest];
-                if (index == completed)
+                if (index == markedStep)
                     cr.SetSourceRgb(0.72, 0.58, 1.0);
-                else if (index < completed)
+                else if (index < markedStep)
                     cr.SetSourceRgb(0.34, 0.80, 0.86);
                 else
                     cr.SetSourceRgb(0.44, 0.32, 0.76);
@@ -246,7 +257,11 @@ internal sealed class PianoKeyboard
         var target = completed < steps.Count && steps[completed].Contains(note);
         var heard = active.Contains(note);
         var judged = heard && attempt is { } last && last.Heard.Contains(note);
-        if (judged && !attempt!.Expected.Contains(note))
+        if (previewPosition is not null && previewNotes.Contains(note))
+            cr.SetSourceRgb(0.34, 0.80, 0.86);
+        else if (previewPosition is not null)
+            SetKeyColour(cr, note);
+        else if (judged && !attempt!.Expected.Contains(note))
             cr.SetSourceRgb(0.94, 0.39, 0.45);
         else if (judged)
             cr.SetSourceRgb(0.34, 0.80, 0.86);
@@ -254,10 +269,8 @@ internal sealed class PianoKeyboard
             cr.SetSourceRgb(0.72, 0.58, 1.0);
         else if (heard)
             cr.SetSourceRgb(0.55, 0.61, 0.79);
-        else if (note.IsBlack)
-            cr.SetSourceRgb(0.145, 0.158, 0.22);
         else
-            cr.SetSourceRgb(0.93, 0.94, 0.98);
+            SetKeyColour(cr, note);
         RoundedRectangle(cr, key.X + 0.5, top + 1, key.Width - 1, height - 2, note.IsBlack ? 2 : 3);
         cr.Fill();
 
@@ -270,6 +283,14 @@ internal sealed class PianoKeyboard
             cr.MoveTo(key.X + (key.Width - extents.Width) / 2 - extents.XBearing, top + height - 9);
             cr.ShowText(text);
         }
+    }
+
+    private static void SetKeyColour(Cairo.Context cr, PianoNote note)
+    {
+        if (note.IsBlack)
+            cr.SetSourceRgb(0.145, 0.158, 0.22);
+        else
+            cr.SetSourceRgb(0.93, 0.94, 0.98);
     }
 
     private static void RoundedRectangle(Cairo.Context cr, double x, double y, double w, double h, double radius)

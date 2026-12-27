@@ -1,0 +1,64 @@
+using Xunit;
+
+namespace Atomic.Piano.Tests;
+
+public sealed class PreviewTests
+{
+    [Fact]
+    public void PresetPreviewPlaysChordsWithoutChangingPracticeProgress()
+    {
+        Assert.True(Exercise.TryParse("[C4+E4] D4", out var exercise, out _));
+        var practice = new Practice(exercise!);
+        practice.Play([new(60), new(64)]);
+        var preview = new ExercisePreview(practice.Exercise);
+        var events = new List<(int Key, bool Pressed)>();
+        void Play(PianoNote key, bool pressed) => events.Add((key.Midi, pressed));
+        Assert.True(preview.Advance(0, Play));
+        Assert.Equal([(60, true), (64, true)], events);
+        Assert.True(preview.Advance(0.23, Play));
+        Assert.InRange(preview.StepPosition, 0.5, 0.6);
+        Assert.False(preview.Advance(0.9, Play));
+        Assert.Equal([(60, true), (64, true), (60, false), (64, false), (62, true), (62, false)], events);
+        Assert.Equal(1, practice.Completed);
+        Assert.Equal([new PianoNote(62)], practice.ExpectedStep);
+    }
+
+    [Fact]
+    public void MidiSectionKeepsAttackOffsetsLengthsAndRests()
+    {
+        var part = new MidiPart("Fixture", [new(0, 100, 70, 0, 0), new(500, 720, 60, 0, 0),
+            new(518, 950, 64, 0, 0), new(1300, 1500, 62, 0, 0), new(1900, 2050, 75, 0, 0)]);
+        var section = MidiPractice.Build(part, new MidiClock(500, [])).ExerciseFor("Only the middle", 2, 3);
+        var preview = new ExercisePreview(section);
+        var events = new List<(int Key, bool Pressed)>();
+        void Play(PianoNote key, bool pressed) => events.Add((key.Midi, pressed));
+        Assert.True(preview.Advance(0, Play));
+        Assert.Equal([(60, true)], events);
+        Assert.True(preview.Advance(0.019, Play));
+        Assert.Equal([(60, true), (64, true)], events);
+        Assert.True(preview.Advance(0.23, Play));
+        Assert.Equal([(60, true), (64, true), (60, false)], events);
+        Assert.True(preview.Advance(0.46, Play));
+        Assert.Empty(preview.Sounding);
+        Assert.True(preview.Advance(0.81, Play));
+        Assert.Equal([new PianoNote(62)], preview.Sounding);
+        Assert.False(preview.Advance(1.20, Play));
+        Assert.Equal([(60, true), (64, true), (60, false), (64, false), (62, true), (62, false)], events);
+    }
+
+    [Fact]
+    public void EarlierReleaseCannotStopARepeatAndStopReleasesAllHeldKeys()
+    {
+        var part = new MidiPart("Fixture", [new(0, 300, 60, 0, 0), new(200, 700, 60, 0, 0), new(201, 800, 67, 0, 0)]);
+        var exercise = MidiPractice.Build(part, new MidiClock(500, [])).ExerciseFor("Repeat", 1, 2);
+        var preview = new ExercisePreview(exercise);
+        var events = new List<(int Key, bool Pressed)>();
+        void Play(PianoNote key, bool pressed) => events.Add((key.Midi, pressed));
+        Assert.True(preview.Advance(0.35, Play));
+        Assert.Equal([(60, true), (60, true), (67, true)], events);
+        preview.Stop(Play);
+        Assert.Empty(preview.Sounding);
+        Assert.False(preview.Advance(5, Play));
+        Assert.Equal([(60, true), (60, true), (67, true), (60, false), (67, false)], events);
+    }
+}

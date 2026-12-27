@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Atomic.Shared.WindowChrome;
 
 namespace Atomic.Piano;
@@ -15,6 +16,7 @@ internal sealed class PianoWindow
     private readonly Gtk.Label feedback = Label("", "dim-label");
     private readonly Gtk.Label stepLabel = Label("", "numeric");
     private readonly PianoKeyboard keyboard = new();
+    private readonly Gtk.Button play = Gtk.Button.NewWithLabel("Play");
     private readonly Gtk.Button listen = Gtk.Button.NewWithLabel("Start listening");
     private readonly Gtk.DrawingArea inputMeter = Gtk.DrawingArea.New();
     private readonly CancellationTokenSource lifetime = new();
@@ -28,6 +30,9 @@ internal sealed class PianoWindow
     private string? inputStatus;
     private string? playbackError;
     private uint screenAttemptTimer;
+    private ExercisePreview? preview;
+    private uint previewTimer;
+    private long previewStarted;
     private bool usingScreenKeys;
     private bool receivedAudio;
     private bool closed;
@@ -42,6 +47,11 @@ internal sealed class PianoWindow
             if (!closed)
             {
                 playbackError = error;
+                if (preview is not null)
+                {
+                    StopPreview();
+                    inputStatus = error;
+                }
                 UpdatePractice();
             }
         }), lifetime.Token);
@@ -55,6 +65,7 @@ internal sealed class PianoWindow
         var import = Gtk.Button.NewWithLabel("Import MIDI…");
         import.OnClicked += async (_, _) =>
         {
+            StopPreview();
             import.Sensitive = false;
             try { await ImportMidiAsync(); }
             finally { if (!closed) import.Sensitive = true; }
@@ -89,6 +100,7 @@ internal sealed class PianoWindow
         Window.OnCloseRequest += (_, _) =>
         {
             closed = true;
+            StopPreview();
             CancelScreenAttempt();
             lifetime.Cancel();
             lifetime.Dispose();
@@ -108,6 +120,7 @@ internal sealed class PianoWindow
         {
             if (args.Pspec.GetName() != "selected")
                 return;
+            StopPreview();
             var selected = (int)exercises.Selected;
             customRow.Visible = selected == Exercise.Presets.Count;
             customError.Visible = false;
@@ -135,6 +148,18 @@ internal sealed class PianoWindow
             ClearFeedback();
         };
         row.Append(restart);
+
+        play.WidthRequest = 64;
+        play.AddCssClass("piano-play");
+        play.TooltipText = "Hear the selected exercise or MIDI section";
+        play.OnClicked += (_, _) =>
+        {
+            if (preview is null)
+                StartPreview();
+            else
+                StopPreview();
+        };
+        row.Append(play);
 
         listen.AddCssClass("suggested-action");
         listen.TooltipText = "Listen to a piano through the system audio input";
@@ -177,6 +202,62 @@ internal sealed class PianoWindow
         customError.Visible = false;
         customError.Wrap = true;
         return row;
+    }
+
+    private void StartPreview()
+    {
+        if (playbackError is { } error)
+        {
+            inputStatus = error;
+            UpdatePractice();
+            return;
+        }
+        keyboard.ScreenKeys.ReleaseAll();
+        CancelScreenAttempt();
+        active = [];
+        preview = new ExercisePreview(practice.Exercise);
+        inputStatus = null;
+        capture?.Cancel(); // Do not count the app's own sound as a practice attempt.
+        listen.Sensitive = false;
+        play.Label = "Stop";
+        play.TooltipText = "Stop playback and return to practice";
+        UpdatePractice();
+        previewStarted = Stopwatch.GetTimestamp();
+        if (PreviewTick())
+            previewTimer = GLib.Functions.TimeoutAdd(0, 12, PreviewTick);
+    }
+
+    private bool PreviewTick()
+    {
+        if (preview is { } playing && playing.Advance(Stopwatch.GetElapsedTime(previewStarted).TotalSeconds, playback.SetKey))
+        {
+            keyboard.ShowPreview(playing.StepPosition, playing.Sounding);
+            return true;
+        }
+        previewTimer = 0;
+        StopPreview();
+        return false;
+    }
+
+    private void StopPreview()
+    {
+        if (preview is not { } playing)
+            return;
+        preview = null;
+        if (previewTimer != 0)
+        {
+            GLib.Source.Remove(previewTimer);
+            previewTimer = 0;
+        }
+        playing.Stop(playback.SetKey);
+        if (!closed)
+        {
+            play.Label = "Play";
+            play.TooltipText = "Hear the selected exercise or MIDI section";
+            listen.Sensitive = capture?.IsCancellationRequested != true;
+            keyboard.ShowPreview(null, []);
+            UpdatePractice();
+        }
     }
 
     private async Task ListenAsync()
@@ -222,7 +303,7 @@ internal sealed class PianoWindow
                 inputLevel = 0;
                 inputMeter.QueueDraw();
                 listen.Label = "Start listening";
-                listen.Sensitive = true;
+                listen.Sensitive = preview is null;
                 listen.AddCssClass("suggested-action");
                 UpdatePractice();
             }
@@ -247,6 +328,8 @@ internal sealed class PianoWindow
     {
         if (closed)
             return;
+        if (pressed)
+            StopPreview();
         playback.SetKey(note, pressed);
         if (pressed)
         {
@@ -387,6 +470,7 @@ internal sealed class PianoWindow
 
     private void ClearFeedback()
     {
+        StopPreview();
         CancelScreenAttempt();
         lastAttempt = null;
         UpdatePractice(reset: true);
@@ -398,7 +482,9 @@ internal sealed class PianoWindow
         var expected = practice.ExpectedStep;
         stepLabel.Label_ = $"{practice.Completed} / {total}";
         feedback.RemoveCssClass("piano-wrong");
-        if (usingScreenKeys && playbackError is { } soundError)
+        if (preview is not null)
+            feedback.Label_ = "Playing preview · Your practice progress is unchanged";
+        else if (usingScreenKeys && playbackError is { } soundError)
             feedback.Label_ = soundError;
         else if (inputStatus is { } status)
             feedback.Label_ = status;
