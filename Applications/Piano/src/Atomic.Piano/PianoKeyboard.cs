@@ -59,8 +59,7 @@ internal sealed class PianoKeyboard
     private IReadOnlyList<PianoNote> active = [];
     private Attempt? attempt;
     private MidiRoll? roll;
-    private double? previewPosition;
-    private IReadOnlyList<PianoNote> previewNotes = [];
+    private PreviewFrame? previewFrame;
     private int completed;
     private int lastWidth;
     private KeyBounds[] keys = [];
@@ -177,7 +176,8 @@ internal sealed class PianoKeyboard
                 return false;
             rollContact = contact;
             tappedBar = RollLayout.Hit(bars, x, y, strikeY);
-            scrub = new RollScrub(timeline, previewPosition ?? displayedStep, y, e.GetTime(), RollLayout.RowHeight(strikeY));
+            var start = previewFrame is { } frame ? timeline.StepAtRow(timeline.RowAtSongTime(frame.SongSeconds)) : displayedStep;
+            scrub = new RollScrub(timeline, start, y, e.GetTime(), RollLayout.RowHeight(strikeY));
             return true;
         }
         UpdateLayout(width);
@@ -324,14 +324,13 @@ internal sealed class PianoKeyboard
         DrawFrame();
     }
 
-    public void ShowPreview(double? position, IReadOnlyList<PianoNote> sounding)
+    public void ShowPreview(PreviewFrame? frame)
     {
-        var notesChanged = !previewNotes.SequenceEqual(sounding);
-        if (previewPosition == position && !notesChanged)
+        if (ReferenceEquals(previewFrame, frame))
             return;
-        keyFacesDirty |= (previewPosition is null) != (position is null) || notesChanged;
-        previewPosition = position;
-        previewNotes = sounding;
+        keyFacesDirty |= (previewFrame is null) != (frame is null) ||
+            !(previewFrame?.Sounding ?? []).SequenceEqual(frame?.Sounding ?? []);
+        previewFrame = frame;
         DrawFrame();
     }
 
@@ -377,17 +376,18 @@ internal sealed class PianoKeyboard
         bounds.Init(0, 0, frameWidth, (float)(strikeY - 1));
         snapshot.PushClip(bounds);
         var dragging = scrub is { Dragging: true };
-        var position = dragging ? scrub!.Position : previewPosition ?? displayedStep;
-        var markedStep = dragging ? scrub!.Destination : previewPosition is null ? completed : (int)position;
-        RollLayout.Arrange(bars, steps, keys, roll, position, strikeY);
+        var position = dragging ? scrub!.Position : previewFrame?.Step ?? displayedStep;
+        var markedStep = dragging ? scrub!.Destination : previewFrame?.Step ?? completed;
+        var playbackRow = !dragging && previewFrame is { } frame ? timeline?.RowAtSongTime(frame.SongSeconds) : null;
+        RollLayout.Arrange(bars, steps, keys, roll, position, strikeY, playbackRow);
         foreach (var bar in bars)
             AddRectangle(snapshot, bounds, HandColour(bar.Hand, bar.Step == markedStep), bar.X, bar.Top, bar.Width, bar.Bottom - bar.Top);
         snapshot.Pop();
         if (keyFaces is not null)
             snapshot.AppendNode(keyFaces);
         using var size = new Graphene.Size { Width = frameWidth, Height = frameHeight };
-        using var frame = snapshot.ToPaintable(size);
-        picture.SetPaintable(frame);
+        using var paintable = snapshot.ToPaintable(size);
+        picture.SetPaintable(paintable);
     }
 
     private Gsk.RenderNode? BuildLanes(Graphene.Rect bounds, double strikeY)
@@ -434,9 +434,9 @@ internal sealed class PianoKeyboard
     private Gdk.RGBA KeyColour(PianoNote note)
     {
         var normal = note.IsBlack ? Palette.BlackKey : Palette.WhiteKey;
-        if (auditionNotes.Contains(note) || (previewPosition is not null && previewNotes.Contains(note)))
+        if (auditionNotes.Contains(note) || (previewFrame is { } frame && frame.Sounding.Contains(note)))
             return Palette.Sounding;
-        if (previewPosition is not null || scrub is { Dragging: true })
+        if (previewFrame is not null || scrub is { Dragging: true })
             return normal;
         var heard = active.Contains(note);
         if (heard && attempt is { } last && last.Heard.Contains(note))

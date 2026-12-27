@@ -1,12 +1,12 @@
 namespace Atomic.Piano;
 
-internal sealed record PreviewFrame(int Step, double Position, IReadOnlyList<PianoNote> Sounding, bool Playing);
+internal sealed record PreviewFrame(int Step, double SongSeconds, IReadOnlyList<PianoNote> Sounding, bool Playing);
 
 /// <summary>Advances a preview in output frames. GTK only reads the latest published frame.</summary>
 internal sealed class PreviewPlayback(ExercisePreview sequence, PlaybackSpeed speed)
 {
     private readonly PlaybackClock clock = new(speed);
-    private PreviewFrame frame = new(sequence.CurrentStep, sequence.CurrentStep, [], true);
+    private PreviewFrame frame = new(sequence.CurrentStep, sequence.StartSeconds, [], true);
     private long frames;
     public PreviewFrame Frame => Volatile.Read(ref frame);
 
@@ -16,8 +16,9 @@ internal sealed class PreviewPlayback(ExercisePreview sequence, PlaybackSpeed sp
 
     public bool AdvanceBlock(Action<PianoNote, bool> playKey)
     {
-        var playing = sequence.Advance(clock.At(Elapsed), playKey);
-        Volatile.Write(ref frame, new(sequence.CurrentStep, sequence.StepPosition, sequence.Sounding, playing));
+        var seconds = clock.At(Elapsed);
+        var playing = sequence.Advance(seconds, playKey);
+        Volatile.Write(ref frame, new(sequence.CurrentStep, sequence.StartSeconds + seconds, sequence.Sounding, playing));
         frames += PianoVoiceMixer.BlockSize;
         return playing;
     }

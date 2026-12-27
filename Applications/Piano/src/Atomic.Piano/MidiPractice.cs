@@ -94,15 +94,17 @@ internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int S
     }
 }
 
-/// <summary>Spacing in roll rows, derived from MIDI time but kept readable at practice speed.</summary>
+/// <summary>Uniform time scale for the roll, regardless of note density or tempo changes.</summary>
 internal sealed record MidiRoll(double[] Positions, double[][] Lengths, PianoHand[][] Hands)
 {
+    public const double SecondsPerRow = 0.32;
+
     public static MidiRoll Build(IReadOnlyList<MidiPracticeStep> steps)
     {
-        const double SecondsPerRow = 0.32;
+        var origin = steps[0].Seconds;
         var positions = new double[steps.Count + 1];
         for (var i = 1; i < steps.Count; i++)
-            positions[i] = positions[i - 1] + Math.Clamp((steps[i].Seconds - steps[i - 1].Seconds) / SecondsPerRow, 0.7, 3.0);
+            positions[i] = (steps[i].Seconds - origin) / SecondsPerRow;
         positions[^1] = positions[^2] + 1;
         var lengths = new double[steps.Count][];
         var next = new Dictionary<PianoNote, double>();
@@ -113,9 +115,12 @@ internal sealed record MidiRoll(double[] Positions, double[][] Lengths, PianoHan
             for (var k = 0; k < step.Keys.Length; k++)
             {
                 var key = step.Keys[k];
-                var length = Math.Clamp(step.Lengths[k] / SecondsPerRow, 0.24, 3.0);
+                var length = step.Lengths[k] / SecondsPerRow;
                 if (next.TryGetValue(key, out var later))
-                    length = Math.Min(length, later - positions[i] - 0.12);
+                {
+                    var gap = later - positions[i];
+                    length = Math.Min(length, gap - Math.Min(0.12, gap * 0.15));
+                }
                 lengths[i][k] = length;
                 next[key] = positions[i];
             }

@@ -7,11 +7,11 @@ internal static class RollLayout
     public static double RowHeight(double strikeY) => Math.Clamp(strikeY / 8, 24, 68);
 
     public static void Arrange(List<RollBar> bars, IReadOnlyList<IReadOnlyList<PianoNote>> steps,
-        IReadOnlyList<KeyBounds> keys, MidiRoll? roll, double position, double strikeY)
+        IReadOnlyList<KeyBounds> keys, MidiRoll? roll, double position, double strikeY, double? playbackRow = null)
     {
         bars.Clear();
         var row = RowHeight(strikeY);
-        var cursor = roll?.Position(position) ?? position;
+        var cursor = playbackRow ?? roll?.Position(position) ?? position;
         for (var step = Math.Max(0, (int)position); step < steps.Count; step++)
         {
             var bottom = strikeY - ((roll?.Positions[step] ?? step) - cursor) * row;
@@ -22,8 +22,9 @@ internal static class RollLayout
                 var note = steps[step][i];
                 var key = keys[note.Midi - PianoNote.Lowest];
                 var width = Math.Max(1, key.Width * 0.79);
+                var height = Math.Max(2, row * (roll?.Lengths[step][i] ?? 0.68));
                 bars.Add(new(step, note, roll?.Hands[step][i] ?? PianoHand.Unknown, key.X + (key.Width - width) / 2,
-                    bottom - row * (roll?.Lengths[step][i] ?? 0.68), width, bottom));
+                    bottom - height, width, bottom));
             }
         }
     }

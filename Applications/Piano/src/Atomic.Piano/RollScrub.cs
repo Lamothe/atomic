@@ -7,9 +7,11 @@ internal sealed class RollTimeline(Exercise exercise)
 
     internal double Row(double step) => exercise.Roll?.Position(step) ?? step;
 
-    public double StepAfterDragging(double step, double rows)
+    public double StepAfterDragging(double step, double rows) => StepAtRow(Row(step) + rows);
+
+    public double StepAtRow(double row)
     {
-        var target = Math.Clamp(Row(step) + rows, 0, Row(Last));
+        var target = Math.Clamp(row, 0, Row(Last));
         if (exercise.Roll is not { } roll)
             return Snap(target);
         var index = Array.BinarySearch(roll.Positions, target);
@@ -25,15 +27,11 @@ internal sealed class RollTimeline(Exercise exercise)
         return Math.Abs(step - nearest) < 1e-9 ? nearest : step;
     }
 
-    public double SongSeconds(double step)
-    {
-        if (exercise.MidiSteps is not { } midi)
-            return step * PracticeBeat;
-        var index = (int)step;
-        if (index >= Last)
-            return midi[Last].Seconds;
-        return midi[index].Seconds + (step - index) * (midi[index + 1].Seconds - midi[index].Seconds);
-    }
+    private double SecondsPerRow => exercise.Roll is null ? PracticeBeat : MidiRoll.SecondsPerRow;
+
+    public double RowAtSongTime(double seconds) => seconds / SecondsPerRow;
+
+    public double SongSeconds(double step) => Row(step) * SecondsPerRow;
 
     public double ClampStep(double step) => Math.Clamp(step, 0, Last);
 }

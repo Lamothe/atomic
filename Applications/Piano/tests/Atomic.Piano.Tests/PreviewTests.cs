@@ -16,7 +16,7 @@ public sealed class PreviewTests
         Assert.True(preview.Advance(0, Play));
         Assert.Equal([(60, true), (64, true)], events);
         Assert.True(preview.Advance(0.23, Play));
-        Assert.InRange(preview.StepPosition, 0.5, 0.6);
+        Assert.Equal(0, preview.CurrentStep);
         Assert.False(preview.Advance(0.9, Play));
         Assert.Equal([(60, true), (64, true), (60, false), (64, false), (62, true), (62, false)], events);
         Assert.Equal(1, practice.Completed);
@@ -69,7 +69,7 @@ public sealed class PreviewTests
         var notes = new List<PianoNote>();
         Assert.True(preview.Advance(0, (note, pressed) => { if (pressed) notes.Add(note); }));
         Assert.Equal(new PianoNote(64), Assert.Single(notes));
-        Assert.Equal(2, preview.StepPosition);
+        Assert.Equal(2, preview.CurrentStep);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class PreviewTests
         var preview = new ExercisePreview(exercise, startStep: 1);
         Assert.True(preview.Advance(0.83, (_, _) => { }));
         Assert.Empty(preview.Sounding);
-        Assert.InRange(preview.StepPosition, 2.1, 2.2);
+        Assert.Equal(2, preview.CurrentStep);
         preview.Stop((_, _) => { });
         var practice = new Practice(exercise);
         practice.Seek(preview.CurrentStep);

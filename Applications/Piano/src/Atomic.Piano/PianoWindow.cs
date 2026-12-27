@@ -252,7 +252,7 @@ internal sealed class PianoWindow
     {
         if (preview?.Frame is { Playing: true } frame)
         {
-            keyboard.ShowPreview(frame.Position, frame.Sounding);
+            keyboard.ShowPreview(frame);
             return true;
         }
         previewTick = 0;
@@ -276,7 +276,7 @@ internal sealed class PianoWindow
             play.Label = "Play";
             play.TooltipText = "Hear the song from the selected step";
             listen.Sensitive = capture?.IsCancellationRequested != true;
-            keyboard.ShowPreview(null, []);
+            keyboard.ShowPreview(null);
             if (keepPosition)
                 FinishRollSeek(playing.Frame.Step);
             else

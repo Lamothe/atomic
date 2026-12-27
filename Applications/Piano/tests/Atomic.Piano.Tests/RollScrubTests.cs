@@ -40,7 +40,7 @@ public sealed class RollScrubTests
     }
 
     [Fact]
-    public void AuditionSpeedUsesOriginalSongTimeInsteadOfJustPixels()
+    public void AuditionSpeedHasTheSameThresholdInDenseAndSparsePassages()
     {
         var part = new MidiPart("fixture", [new(0, 40, 60, 0, 0), new(160, 240, 62, 0, 0), new(3_160, 3_220, 64, 0, 0)]);
         var exercise = MidiPractice.Build(part, new MidiClock(500, [])).ExerciseFor("test", 1, 3);
@@ -48,7 +48,9 @@ public sealed class RollScrubTests
         var quickPassage = new RollScrub(timeline, 0, 100, 0, 50);
         var longGap = new RollScrub(timeline, 1, 100, 0, 50);
         Assert.True(quickPassage.Move(110, 50).Audible);
-        Assert.False(longGap.Move(110, 50).Audible);
+        Assert.True(longGap.Move(110, 50).Audible);
+        Assert.False(quickPassage.Move(125, 70).Audible);
+        Assert.False(longGap.Move(125, 70).Audible);
     }
 
     [Fact]

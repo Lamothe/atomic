@@ -36,13 +36,26 @@ public sealed class PreviewPlaybackTests
         preview.ChangeSpeed(PlaybackSpeed.Half);
         preview.AdvanceBlock(Play);
         Assert.Equal(2, preview.Frame.Step);
-        Assert.InRange(preview.Frame.Position - before.Position, 0, 0.03);
+        Assert.InRange(preview.Frame.SongSeconds - before.SongSeconds, 0, 0.03);
         Assert.NotEmpty(on);
-        var position = preview.Frame.Position;
+        var position = preview.Frame.SongSeconds;
         preview.Stop(Play);
         Assert.Empty(on);
         Assert.Empty(preview.Frame.Sounding);
         Assert.False(preview.Frame.Playing);
-        Assert.Equal(position, preview.Frame.Position);
+        Assert.Equal(position, preview.Frame.SongSeconds);
+    }
+
+    [Fact]
+    public void PreviewFromASectionUsesTimeRelativeToTheExerciseAndKeepsMovingOnTheLastNote()
+    {
+        var part = new MidiPart("fixture", [new(5_000, 5_080, 60, 0, 0), new(6_000, 9_000, 64, 0, 0)]);
+        var exercise = MidiPractice.Build(part, new MidiClock(500, [])).ExerciseFor("fixture", 1, 2);
+        var preview = new PreviewPlayback(new ExercisePreview(exercise, startStep: 1), PlaybackSpeed.Full);
+        Assert.Equal(1, preview.Frame.SongSeconds);
+        for (var i = 0; i <= 180; i++)
+            Assert.True(preview.AdvanceBlock((_, _) => { }));
+        Assert.Equal(1, preview.Frame.Step);
+        Assert.Equal(2.8, preview.Frame.SongSeconds, precision: 8);
     }
 }
