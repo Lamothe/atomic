@@ -13,7 +13,13 @@ ATOMIC Piano is a native .NET 10 and GTK 4 app for practising piano notes by ear
 
 For your own exercise, choose **Custom sequence**, enter note names such as `C4 D4 F#4 Bb4`, and select **Use notes**. Join notes played together with `+`, optionally in brackets, e.g. `[C4+E4+G4]`. The keyboard spans A0 to C8; an exercise step can contain up to four notes.
 
-Play one note or chord at a time. Release the keys before the next strike and avoid the sustain pedal. A very quiet note in a chord, octave pairs whose harmonics overlap, and notes struck while the last chord is still ringing are harder to distinguish. Detection assumes standard tuning (A4 = 440 Hz). Use a quiet room and place the microphone near the piano. MIDI input is not supported. Audio is processed locally in memory; the app does not record it to files or send it anywhere.
+### Import a MIDI song
+
+Select **Import MIDI…** and choose a `.mid` or `.midi` file. Pick **All piano parts** when offered, or choose a specific track and MIDI channel. The preview shows the first few steps of the selection. Keep the default range for the whole part, or set the first and last steps to practise just that section. Select **Practise** to load it. **Imported MIDI** in the exercise list returns to the most recent import for this session; the app does not modify the source file or copy it into a library.
+
+Standard MIDI formats 0 and 1 are supported. The falling bars use MIDI timing and note lengths as a guide, but the exercise still waits for you. Percussion and notes outside A0–C8 aren't playable. Where an imported chord contains more than four notes, use on-screen multi-touch or choose a smaller part: the microphone detector supports up to four simultaneous notes. Live MIDI keyboard input is separate and is not yet supported.
+
+Play one note or chord at a time. Release the keys before the next strike and avoid the sustain pedal. A very quiet note in a chord, octave pairs whose harmonics overlap, and notes struck while the last chord is still ringing are harder to distinguish. Detection assumes standard tuning (A4 = 440 Hz). Use a quiet room and place the microphone near the piano. Audio is processed locally in memory; the app does not record it to files or send it anywhere.
 
 ## Build and test
 

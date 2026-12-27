@@ -6,7 +6,9 @@ internal sealed class PianoWindow
 {
     public const string ApplicationId = "atomic.piano";
     private readonly Adw.Application app;
-    private readonly Gtk.DropDown exercises = Gtk.DropDown.NewFromStrings([.. Exercise.Presets.Select(e => e.Name), "Custom sequence"]);
+    private readonly Gtk.StringList exerciseNames = Gtk.StringList.New([.. Exercise.Presets.Select(e => e.Name), "Custom sequence"]);
+    private readonly Gtk.DropDown exercises;
+    private readonly Adw.WindowTitle title = Adw.WindowTitle.New("ATOMIC Piano", "");
     private readonly Gtk.Entry custom = Gtk.Entry.New();
     private readonly Gtk.Box customRow = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly Gtk.Label customError = Label("", "piano-wrong");
@@ -19,6 +21,7 @@ internal sealed class PianoWindow
     private readonly PianoPlayback playback;
     private Practice practice = new(Exercise.Presets[0]);
     private Exercise? customExercise;
+    private Exercise? midiExercise;
     private Attempt? lastAttempt;
     private IReadOnlyList<PianoNote> active = [];
     private CancellationTokenSource? capture;
@@ -33,6 +36,7 @@ internal sealed class PianoWindow
     public PianoWindow(Adw.Application app)
     {
         this.app = app;
+        exercises = Gtk.DropDown.New(exerciseNames, null);
         playback = new(new Progress<string>(error =>
         {
             if (!closed)
@@ -47,7 +51,15 @@ internal sealed class PianoWindow
         Window.SetDefaultSize(1040, 630);
         Window.SetSizeRequest(450, 370);
         var header = Adw.HeaderBar.New();
-        header.TitleWidget = Adw.WindowTitle.New("ATOMIC Piano", "");
+        header.TitleWidget = title;
+        var import = Gtk.Button.NewWithLabel("Import MIDI…");
+        import.OnClicked += async (_, _) =>
+        {
+            import.Sensitive = false;
+            try { await ImportMidiAsync(); }
+            finally { if (!closed) import.Sensitive = true; }
+        };
+        header.PackStart(import);
         if (GtkWindowChrome.DecorationLayout is { } layout)
             header.DecorationLayout = layout;
         var toolbar = Adw.ToolbarView.New();
@@ -108,6 +120,10 @@ internal sealed class PianoWindow
             else if (selected >= 0 && selected < Exercise.Presets.Count)
             {
                 ChangeExercise(Exercise.Presets[selected]);
+            }
+            else if (selected == Exercise.Presets.Count + 1 && midiExercise is not null)
+            {
+                ChangeExercise(midiExercise);
             }
         };
         row.Append(exercises);
@@ -273,6 +289,84 @@ internal sealed class PianoWindow
         keyboard.ScreenKeys.TakeStruck();
     }
 
+    private async Task ImportMidiAsync()
+    {
+        string? path;
+        try
+        {
+            var picker = Gtk.FileDialog.New();
+            picker.Title = "Open MIDI file";
+            picker.Modal = true;
+            var filter = Gtk.FileFilter.New();
+            filter.SetName("MIDI files (.mid, .midi)");
+            filter.AddSuffix("mid");
+            filter.AddSuffix("midi");
+            picker.SetDefaultFilter(filter);
+            using var file = await picker.OpenAsync(Window);
+            if (file is null || closed)
+                return;
+            path = file.GetPath();
+        }
+        catch (GLib.GException)
+        {
+            // The file chooser was dismissed.
+            return;
+        }
+        if (path is null)
+        {
+            ShowImportError("Choose a MIDI file available through the local file system.");
+            return;
+        }
+
+        try
+        {
+            var token = lifetime.Token;
+            var (midi, parts) = await Task.Run(async () =>
+            {
+                var file = await MidiReader.OpenAsync(path, token).ConfigureAwait(false);
+                return (file, MidiPart.Choices(file));
+            }, token);
+            if (closed)
+                return;
+            if (parts.Count == 0)
+            {
+                ShowImportError("This file has no melodic notes on the A0–C8 keyboard.");
+                return;
+            }
+            var name = Path.GetFileNameWithoutExtension(path);
+            var lesson = await MidiImportDialog.ChooseAsync(Window, name, midi, parts, token);
+            if (lesson is null || closed)
+                return;
+            if (midiExercise is null)
+                exerciseNames.Append("Imported MIDI");
+            midiExercise = lesson;
+            var selected = (uint)Exercise.Presets.Count + 1;
+            if (exercises.Selected == selected)
+                ChangeExercise(lesson);
+            else
+                exercises.Selected = selected;
+        }
+        catch (OperationCanceledException) when (closed) { }
+        catch (InvalidDataException error)
+        {
+            if (!closed)
+                ShowImportError(error.Message);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            if (!closed)
+                ShowImportError("The file could not be read. Check that it is still available and try again.");
+        }
+    }
+
+    private void ShowImportError(string body)
+    {
+        var dialog = Adw.AlertDialog.New("Could not import MIDI", body);
+        dialog.AddResponse("close", "Close");
+        dialog.DefaultResponse = dialog.CloseResponse = "close";
+        dialog.Present(Window);
+    }
+
     private void ApplyCustom()
     {
         customError.Visible = !Exercise.TryParse(custom.GetText(), out var exercise, out var error);
@@ -287,6 +381,7 @@ internal sealed class PianoWindow
     private void ChangeExercise(Exercise exercise)
     {
         practice = new(exercise);
+        title.Subtitle = exercise.Roll is not null ? exercise.Name : "";
         ClearFeedback();
     }
 

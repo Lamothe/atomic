@@ -5,7 +5,7 @@ namespace Atomic.Piano;
 /// played together: a single note for ordinary melodies, or two or more
 /// notes for an exercise in harmony.
 /// </summary>
-internal sealed record Exercise(string Name, IReadOnlyList<IReadOnlyList<PianoNote>> Steps)
+internal sealed record Exercise(string Name, IReadOnlyList<IReadOnlyList<PianoNote>> Steps, MidiRoll? Roll = null)
 {
     public const int MaxSteps = 256;
     public const int MaxNotesPerStep = 4;

@@ -52,6 +52,7 @@ internal sealed class PianoKeyboard
     private IReadOnlyList<IReadOnlyList<PianoNote>> steps = [];
     private IReadOnlyList<PianoNote> active = [];
     private Attempt? attempt;
+    private MidiRoll? roll;
     private int completed;
     private int lastWidth;
     private KeyBounds[] keys = [];
@@ -134,6 +135,7 @@ internal sealed class PianoKeyboard
         active = sounding;
         attempt = feedback;
         steps = practice.Exercise.Steps;
+        roll = practice.Exercise.Roll;
         if (reset)
         {
             completed = practice.Completed;
@@ -204,15 +206,16 @@ internal sealed class PianoKeyboard
             }
         }
         cr.SelectFontFace("Sans", Cairo.FontSlant.Normal, Cairo.FontWeight.Bold);
+        var cursor = roll?.Position(displayedStep) ?? displayedStep;
         for (var index = Math.Max(0, (int)displayedStep); index < steps.Count; index++)
         {
-            var bottom = strikeY - (index - displayedStep) * row;
-            var top = bottom - row * 0.68;
+            var bottom = strikeY - ((roll?.Positions[index] ?? index) - cursor) * row;
             if (bottom <= 0)
                 break;
-            foreach (var note in steps[index])
+            for (var k = 0; k < steps[index].Count; k++)
             {
-                var key = keys[note.Midi - PianoNote.Lowest];
+                var top = bottom - row * (roll?.Lengths[index][k] ?? 0.68);
+                var key = keys[steps[index][k].Midi - PianoNote.Lowest];
                 if (index == completed)
                     cr.SetSourceRgb(0.72, 0.58, 1.0);
                 else if (index < completed)
