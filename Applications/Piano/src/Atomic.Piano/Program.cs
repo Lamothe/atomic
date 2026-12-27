@@ -9,6 +9,7 @@ app.OnStartup += (_, _) =>
         return;
     using var style = Gtk.CssProvider.New();
     style.LoadFromString("""
+        .piano-feedback-line { min-height: 1.65em; }
         .piano-wrong { color: @error_color; font-weight: bold; }
         """);
     Gtk.StyleContext.AddProviderForDisplay(display, style, 600);

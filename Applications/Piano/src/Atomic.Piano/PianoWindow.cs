@@ -60,9 +60,16 @@ internal sealed class PianoWindow
         content.Append(keyboard.Widget);
 
         var footer = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
-        feedback.Hexpand = true;
         feedback.SetEllipsize(Pango.EllipsizeMode.End);
-        footer.Append(feedback);
+        // A sharp sign can use a fallback font with taller metrics. Draw the
+        // feedback in a reserved line without letting it resize the keyboard.
+        var feedbackLine = Gtk.Overlay.New();
+        feedbackLine.Hexpand = true;
+        feedbackLine.AddCssClass("piano-feedback-line");
+        feedbackLine.AddOverlay(feedback);
+        feedbackLine.SetMeasureOverlay(feedback, false);
+        feedbackLine.SetClipOverlay(feedback, true);
+        footer.Append(feedbackLine);
         footer.Append(stepLabel);
         content.Append(footer);
         toolbar.Content = content;
