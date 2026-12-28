@@ -22,8 +22,9 @@ Requires:       atomic-fedora-dependencies
 # Declared here as well as in atomic-fedora-dependencies so that
 # installing atomic-desktop directly always brings in RPM Fusion Free
 # and Nonfree and the RPM Fusion ffmpeg. packaging/atomic.repo enables
-# the RPM Fusion repositories before the transaction starts, which is
-# what lets these resolve on a fresh system (see
+# the RPM Fusion repositories before the transaction starts, and the
+# ATOMIC repository publishes vendored rpmfusion-*-release packages,
+# which is what lets these resolve on a fresh system (see
 # atomic-fedora-dependencies.spec).
 Requires:       rpmfusion-free-release
 Requires:       rpmfusion-nonfree-release

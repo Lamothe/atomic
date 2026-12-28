@@ -59,8 +59,8 @@ jobs:
 
       - name: Publish to gh-pages
         run: |
-          rm -rf pages/repodata pages/atomic-fedora-dependencies-*.noarch.rpm
-          cp build/atomic-repo/atomic-fedora-dependencies-*.noarch.rpm pages/
+          rm -rf pages/repodata pages/atomic-fedora-dependencies-*.noarch.rpm pages/rpmfusion-*-release-*.noarch.rpm
+          cp build/atomic-repo/*.noarch.rpm pages/
           cp -a build/atomic-repo/repodata pages/
           cp packaging/RPM-GPG-KEY-atomic packaging/RPM-GPG-KEY-rpmfusion-*-fedora-* packaging/atomic.repo pages/
           cd pages

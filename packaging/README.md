@@ -41,13 +41,32 @@ on the same GitHub Pages site, copied from the matching
 `dnf install atomic-desktop` on a fresh system installs RPM Fusion
 Free and Nonfree and the RPM Fusion FFmpeg (with H.264). That only
 resolves in a single transaction because `atomic.repo` enables RPM
-Fusion before dnf starts; no enabled repository otherwise provides
-`rpmfusion-*-release`, and Fedora's `ffmpeg-free` does not provide
-`ffmpeg`. Machines that already have RPM Fusion installed are
-unaffected and do not need a new `atomic.repo` to upgrade, because the
-requirements are already satisfied. When targeting a new Fedora
+Fusion before dnf starts; without them (and without the vendored
+fallbacks below) no enabled repository provides `rpmfusion-*-release`,
+and Fedora's `ffmpeg-free` does not provide `ffmpeg`. A machine that
+already has all three packages installed does not need a new
+`atomic.repo` to upgrade, because the requirements are already
+satisfied; a machine missing any of them does, so check rather than
+assume (see below). When targeting a new Fedora
 release, host the matching RPM Fusion key files alongside
-`atomic.repo`. If Fedora's `ffmpeg-free` is already installed (it is
+`atomic.repo`, and replace the vendored packages below.
+
+The ATOMIC repository also publishes vendored copies of
+`rpmfusion-free-release` and `rpmfusion-nonfree-release` from
+[vendor](vendor/) (currently the 45-4 builds from
+`download1.rpmfusion.org`, SHA-256 `6f7f61e7…ab75` and `cb9f9b90…c0f6`
+respectively, verified 28 December 2026 with `rpm -K` against the
+hosted RPM Fusion keys; `build-repo.sh` re-signs the copies it
+publishes with the ATOMIC key, payloads unchanged). This is a
+fallback for machines whose `atomic.repo` predates the RPM Fusion
+sections above, or from which RPM Fusion was removed: dnf can still
+resolve the `*-release` packages from the ATOMIC repository. It does
+not cover `ffmpeg`, which is only in RPM Fusion itself — a machine
+without the RPM Fusion FFmpeg still needs the current `atomic.repo`
+copied first, as above. Do not assume an existing machine is already
+covered: check `rpm -q rpmfusion-free-release
+rpmfusion-nonfree-release ffmpeg` and refresh its `atomic.repo` if
+any are missing. If Fedora's `ffmpeg-free` is already installed (it is
 not on a fresh Fedora Server), the RPM Fusion `ffmpeg` conflicts with
 it, so add `--allowerasing` to the install command to swap it, as
 `install.sh` does.

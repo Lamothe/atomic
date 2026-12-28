@@ -22,9 +22,18 @@
 # ffmpeg-free does not provide ffmpeg). When targeting a new Fedora
 # release, host the matching RPM-GPG-KEY-rpmfusion-*-fedora-<release>
 # files from that release's rpmfusion-*-release packages.
+#
+# The same repository also publishes vendored copies of
+# rpmfusion-*-release (packaging/vendor/, re-signed with the ATOMIC
+# key). Those cover machines whose atomic.repo is older than the RPM
+# Fusion sections, or from which RPM Fusion was removed: dnf can
+# always resolve the *-release packages from here. The ffmpeg
+# requirement still needs RPM Fusion enabled (current atomic.repo or
+# an existing RPM Fusion install) on a machine that does not already
+# have the RPM Fusion ffmpeg.
 Name:           atomic-fedora-dependencies
 Version:        1.0
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Fedora packages required by ATOMIC
 License:        Proprietary
 BuildArch:      noarch
@@ -108,6 +117,12 @@ LIST
 %{_datadir}/atomic-fedora-dependencies/dependencies.txt
 
 %changelog
+* Mon Dec 28 2026 Michael Lamothe - 1.0-4
+- Publish vendored rpmfusion-free-release and rpmfusion-nonfree-release
+  packages in the ATOMIC repository so the RPM Fusion requirements
+  resolve even with an older atomic.repo. Refreshing atomic.repo is
+  still required on machines that lack the RPM Fusion ffmpeg.
+
 * Mon Dec 28 2026 Michael Lamothe - 1.0-3
 - Require rpmfusion-free-release, rpmfusion-nonfree-release and ffmpeg,
   so installing atomic-desktop on a fresh system also installs RPM
