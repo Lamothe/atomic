@@ -66,19 +66,19 @@ public sealed class BarNavigationTests
     [InlineData(3, 260)]
     [InlineData(72, 300)]
     [InlineData(10000000, 110)]
-    public void RailKeepsEndpointsAndSpacesVisibleLabels(long count, int height)
+    public void RailStartsAtKeyboardAndSpacesVisibleLabels(long count, int height)
     {
         const double inset = 15;
         var labels = BarRailLayout.Labels(count, height - inset * 2).ToArray();
         Assert.Equal(1, labels[0]);
         if (height - inset * 2 >= 24)
             Assert.Equal(count, labels[^1]);
-        Assert.Equal(1, BarRailLayout.BarAt(-50, height, inset, count));
-        Assert.Equal(count, BarRailLayout.BarAt(1000, height, inset, count));
+        Assert.Equal(count, BarRailLayout.BarAt(-50, height, inset, count));
+        Assert.Equal(1, BarRailLayout.BarAt(1000, height, inset, count));
         foreach (var bar in labels)
             Assert.Equal(bar, BarRailLayout.BarAt(BarRailLayout.Position(bar, height, inset, count), height, inset, count));
         for (var i = 1; i < labels.Length; i++)
-            Assert.True(BarRailLayout.Position(labels[i], height, inset, count) -
-                        BarRailLayout.Position(labels[i - 1], height, inset, count) >= 23.999);
+            Assert.True(BarRailLayout.Position(labels[i - 1], height, inset, count) -
+                        BarRailLayout.Position(labels[i], height, inset, count) >= 23.999);
     }
 }

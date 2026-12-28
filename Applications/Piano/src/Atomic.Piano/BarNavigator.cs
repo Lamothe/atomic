@@ -187,9 +187,9 @@ internal sealed class BarNavigator
             cr.LineWidth = 4;
             cr.SetSourceRgb(0.26, 0.25, 0.35);
             cr.MoveTo(TrackX, Y(1));
-            cr.LineTo(TrackX, Math.Max(Y(1) + 0.1, height - Inset));
+            cr.LineTo(TrackX, Math.Min(Y(1) - 0.1, Inset));
             cr.Stroke();
-            if (here > Y(1))
+            if (here < Y(1))
             {
                 cr.SetSourceRgb(0.55, 0.43, 0.79);
                 cr.MoveTo(TrackX, Y(1));
@@ -230,10 +230,10 @@ internal sealed class BarNavigator
 internal static class BarRailLayout
 {
     public static double Position(long bar, double height, double inset, long count) =>
-        inset + Math.Max(1, height - 2 * inset) * (bar - 1) / Math.Max(1, count - 1);
+        height - inset - Math.Max(1, height - 2 * inset) * (bar - 1) / Math.Max(1, count - 1);
 
     public static long BarAt(double y, double height, double inset, long count) =>
-        1 + (long)Math.Round(Math.Clamp((y - inset) / Math.Max(1, height - 2 * inset), 0, 1) * (count - 1));
+        1 + (long)Math.Round(Math.Clamp((height - inset - y) / Math.Max(1, height - 2 * inset), 0, 1) * (count - 1));
 
     public static IEnumerable<long> Labels(long count, double space)
     {
