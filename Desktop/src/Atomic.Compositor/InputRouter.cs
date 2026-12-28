@@ -34,6 +34,7 @@ internal sealed partial class InputRouter
     private readonly HashSet<int> _chromePressConsumedButtons = new();
     private readonly HashSet<int> _settingsPressConsumedButtons = new();
     private (SurfaceHandler Surface, TitleBarAction Action)? _titleBarPress;
+    private XdgToplevelHandler? _fullscreenExitPress;
 
     /// <summary>
     /// Where each button's press landed (the implicit grab, lite): its
@@ -256,6 +257,8 @@ internal sealed partial class InputRouter
             _chromePressConsumedButtons.Clear();
             _settingsPressConsumedButtons.Clear();
             _titleBarPress = null;
+            _fullscreenExitPress = null;
+            _scene.CancelFullscreenExitReveal();
             if (_shell is { } keyboardShell)
             {
                 CloseKeyboard(keyboardShell);
@@ -385,6 +388,7 @@ internal sealed partial class InputRouter
         if (code == InputConstants.ButtonLeft)
         {
             _titleBarPress = null;
+            _fullscreenExitPress = null;
             _keyboardPress = null;
             if (_shell is { TaskbarPress: not null } shell)
             {
@@ -712,12 +716,18 @@ internal sealed partial class InputRouter
         var capture = dialogProcess == 0 ? _seat.ConstrainPointer(_scene, previous, ref current, out locked) : null;
         if (locked && capture is not null)
         {
+            _scene.CancelFullscreenExitReveal();
             _seat.SendRelativeMotion(capture, (double)dx / outputScale, (double)dy / outputScale);
             _seat.SendPointerFrame(capture);
             return;
         }
         (_cursorX, _cursorY) = current;
         _scene.Cursor = (_cursorX, _cursorY);
+        if (_shell is not null && (moveX != 0 || moveY != 0))
+        {
+            _scene.UpdateFullscreenExitReveal(capture is null && !_seat.Drag.IsActive &&
+                (_heldButtons.Count == 0 || _fullscreenExitPress is not null));
+        }
 
         if (_seat.RouteDialogDragMotion(_scene, current))
         {
@@ -821,7 +831,8 @@ internal sealed partial class InputRouter
         }
 
         var (width, height) = _scene.OutputSize;
-        if (shell.Notifications.Hit(width, x, y) || shell.DockMenu?.Bounds.Contains(x, y) == true)
+        if (shell.Notifications.Hit(width, x, y) || shell.DockMenu?.Bounds.Contains(x, y) == true ||
+            _scene.FullscreenExitAt(x, y) is not null)
         {
             return true;
         }
@@ -886,9 +897,11 @@ internal sealed partial class InputRouter
         }
 
         var titleBarPress = _titleBarPress;
+        var fullscreenExitPress = _fullscreenExitPress;
         if (code == InputConstants.ButtonLeft)
         {
             _titleBarPress = null;
+            _fullscreenExitPress = null;
         }
 
         var dialogProcess = _scene.DashboardDialogProcess;
@@ -966,6 +979,10 @@ internal sealed partial class InputRouter
                 if (code == InputConstants.ButtonLeft && _keyboardPress is not null)
                 {
                     CompleteKeyboardPress(time);
+                }
+                else if (code == InputConstants.ButtonLeft && fullscreenExitPress is not null && capture is null)
+                {
+                    _scene.ExitFullscreen(fullscreenExitPress, _cursorX, _cursorY);
                 }
                 else if (code == InputConstants.ButtonLeft && titleBarPress is { } titlePress && titlePress.Surface == titleBarOwner)
                 {
@@ -1064,6 +1081,17 @@ internal sealed partial class InputRouter
         if (pressed && _shell is { } noticeShell && PressNotification(noticeShell, code))
         {
             _chromePressConsumedButtons.Add(code);
+            return;
+        }
+
+        if (pressed && capture is null && _scene.FullscreenExitAt(_cursorX, _cursorY) is { } fullscreenExit)
+        {
+            if (code == InputConstants.ButtonLeft)
+            {
+                _fullscreenExitPress = fullscreenExit;
+            }
+            _chromePressConsumedButtons.Add(code);
+            _seat.SetPointerFocus(null, 0, 0);
             return;
         }
 

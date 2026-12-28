@@ -23,7 +23,7 @@ internal interface ISceneOverlay
 /// The compositor's scene: windows in mapping order over the desktop
 /// background, shared between client threads and the scanout loop.
 /// </summary>
-public sealed class Scene
+public sealed partial class Scene
 {
     private static int _nextLockOrder;
     private readonly int _lockOrder = Interlocked.Increment(ref _nextLockOrder);
@@ -784,6 +784,7 @@ public sealed class Scene
             OutputSize = logicalSize;
             Scale = scale.RasterScale;
             PresentationScalePercent = scale.Percent;
+            CancelFullscreenExitReveal();
             _cursor = pointer;
             _dashboardBackdrop = null;
             if (Shell is { } shell)
@@ -999,6 +1000,7 @@ public sealed class Scene
                 if (value)
                 {
                     _magnifyUntil = 0;
+                    CancelFullscreenExitReveal();
                 }
                 _dirty = true;
                 _damage.Add(CursorDamage(_cursor, footprint));
@@ -1300,12 +1302,14 @@ public sealed class Scene
     // Scanout waits for the page flip too. Subtract time spent rendering and
     // waiting for vblank so a full sleep does not skip the next refresh.
     internal TimeSpan? UntilShellTransitionTick =>
-        _dockSlide.InProgress || _dashboardFade.InProgress
+        _dockSlide.InProgress || _dashboardFade.InProgress || _fullscreenExitSlide.InProgress
             ? TimeSpan.FromMilliseconds(Math.Clamp(12 - (Now() - _lastTransitionTick), 1, 12))
             : null;
 
     private void AdvanceShellTransitions(int width, int height)
     {
+        var now = Now();
+        AdvanceFullscreenExit(now);
         if (!AnimateShell || Shell is not { } shell)
         {
             return;
@@ -1314,7 +1318,6 @@ public sealed class Scene
         const int dockDuration = 160;
         const int dashboardCloseDuration = 150;
         const int heightOfBar = Atomic.Desktop.Compositor.Shell.BarHeight;
-        var now = Now();
         _lastTransitionTick = now;
         var dock = _dockSlide.Advance(now, shell.DockVisible, dockDuration);
         var dashboardOpen = shell.Dashboard.IsOpen;
@@ -1499,6 +1502,7 @@ public sealed class Scene
             shell.Draw(taskbar, pixels, width / scale, height / scale, stride, scale, clock, tasks, layout,
                 dockVisible, dockGlass, panel, FocusedWindow, region, pointer);
         }
+        DrawFullscreenExit(pixels, width, height, stride, scale, region);
         shell?.Notifications.Draw(pixels, width, height, stride, scale, region, inDashboard: dashboardOpen);
         if (keyboardLayout is not null)
         {
@@ -1634,6 +1638,7 @@ public sealed class Scene
 
         lock (_gate)
         {
+            var fullscreenExit = _fullscreenExitPainted.Bounds.ToDamage(scale);
             var hover = shell?.LastBarLayout is { } layout
                 ? shell.HoverLabel(layout, _cursor, width / scale)?.Bounds.ToDamage(scale) ?? default
                 : default;
@@ -1650,7 +1655,7 @@ public sealed class Scene
                 var clip = WindowRect(surface, scale).Intersect(screen);
                 var chrome = WindowChrome.Bounds(surface).ToDamage(scale);
                 if (!clip.IsEmpty && !clip.Intersects(dock) && !clip.Intersects(hover) && !clip.Intersects(chrome) &&
-                    !above.Exists(region => region.Intersects(clip)) &&
+                    !clip.Intersects(fullscreenExit) && !above.Exists(region => region.Intersects(clip)) &&
                     surface.AcquireOpaqueGpuImage() is { } image)
                 {
                     var bounds = new DamageRect(surface.Position.X * scale, surface.Position.Y * scale,

@@ -269,8 +269,10 @@ machine and launch once on the primary desktop after ATOMIC starts.
 In the same menu, **Start in Fullscreen** opens new windows for that app
 without the ATOMIC title bar. It applies whether you open the app manually
 or use **Start at Login**. These settings are independent and off by default.
-To leave fullscreen for the current window, use **Super+F11** or **Exit
-Fullscreen** in the app's dock menu. That doesn't change the launch setting.
+To leave fullscreen for the current window, move the pointer to the top edge
+of the screen and click the **Exit Fullscreen** button that slides down in the
+centre. You can also use **Super+F11** or **Exit Fullscreen** in the app's dock
+menu. None of these changes the launch setting.
 App-drawn controls depend on the app; ATOMIC Piano hides its own header too.
 This is fullscreen, not a restricted kiosk session.
 
