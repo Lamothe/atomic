@@ -17,7 +17,7 @@ public sealed class PreviewPlaybackTests
             Assert.True(preview.AdvanceBlock((note, velocity) => { if (velocity != 0) starts.Add((block, note)); }));
         Assert.Equal([(0, new PianoNote(60)), (nextBlock, new PianoNote(62))], starts);
         Assert.Equal(1, preview.Frame.Step);
-        Assert.Equal([new PianoNote(62)], preview.Frame.Sounding);
+        Assert.Equal([new PianoNote(62)], preview.Frame.Held.Select(key => key.Note));
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class PreviewPlaybackTests
         var position = preview.Frame.SongSeconds;
         preview.Stop(Play);
         Assert.Empty(on);
-        Assert.Empty(preview.Frame.Sounding);
+        Assert.Empty(preview.Frame.Held);
         Assert.False(preview.Frame.Playing);
         Assert.Equal(position, preview.Frame.SongSeconds);
     }
@@ -78,6 +78,6 @@ public sealed class PreviewPlaybackTests
         preview.Stop(Send);
         Assert.Equal([(60, (byte)0), (64, (byte)0), (67, (byte)0)], events.Skip(3));
         Assert.False(preview.Frame.Playing);
-        Assert.Empty(preview.Frame.Sounding);
+        Assert.Empty(preview.Frame.Held);
     }
 }

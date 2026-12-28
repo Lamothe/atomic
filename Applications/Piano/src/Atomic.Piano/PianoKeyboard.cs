@@ -329,7 +329,7 @@ internal sealed class PianoKeyboard
         if (ReferenceEquals(previewFrame, frame))
             return;
         keyFacesDirty |= (previewFrame is null) != (frame is null) ||
-            !(previewFrame?.Sounding ?? []).SequenceEqual(frame?.Sounding ?? []);
+            !(previewFrame?.Held ?? []).SequenceEqual(frame?.Held ?? []);
         previewFrame = frame;
         DrawFrame();
     }
@@ -378,10 +378,12 @@ internal sealed class PianoKeyboard
         var dragging = scrub is { Dragging: true };
         var position = dragging ? scrub!.Position : previewFrame?.Step ?? displayedStep;
         var markedStep = dragging ? scrub!.Destination : previewFrame?.Step ?? completed;
-        var playbackRow = !dragging && previewFrame is { } frame ? timeline?.RowAtSongTime(frame.SongSeconds) : null;
-        RollLayout.Arrange(bars, steps, keys, roll, position, strikeY, playbackRow);
+        if (!dragging && previewFrame is { } frame && exercise is { } song)
+            RollLayout.ArrangePlayback(bars, song, keys, frame, strikeY);
+        else
+            RollLayout.Arrange(bars, steps, keys, roll, position, strikeY);
         foreach (var bar in bars)
-            AddRectangle(snapshot, bounds, HandColour(bar.Hand, bar.Step == markedStep), bar.X, bar.Top, bar.Width, bar.Bottom - bar.Top);
+            AddRectangle(snapshot, bounds, HandColour(bar.Hand, bar.Held || bar.Step == markedStep), bar.X, bar.Top, bar.Width, bar.Bottom - bar.Top);
         snapshot.Pop();
         if (keyFaces is not null)
             snapshot.AppendNode(keyFaces);
@@ -434,7 +436,7 @@ internal sealed class PianoKeyboard
     private Gdk.RGBA KeyColour(PianoNote note)
     {
         var normal = note.IsBlack ? Palette.BlackKey : Palette.WhiteKey;
-        if (auditionNotes.Contains(note) || (previewFrame is { } frame && frame.Sounding.Contains(note)))
+        if (auditionNotes.Contains(note) || (previewFrame is { } frame && frame.Held.Any(key => key.Note == note)))
             return Palette.Sounding;
         if (previewFrame is not null || scrub is { Dragging: true })
             return normal;

@@ -1,6 +1,6 @@
 namespace Atomic.Piano;
 
-internal sealed record PreviewFrame(int Step, double SongSeconds, IReadOnlyList<PianoNote> Sounding, bool Playing);
+internal sealed record PreviewFrame(int Step, double SongSeconds, IReadOnlyList<HeldPreviewNote> Held, bool Playing);
 
 /// <summary>Advances a preview on the chosen output clock. GTK only reads the published state.</summary>
 internal sealed class PreviewPlayback(ExercisePreview sequence, PlaybackSpeed speed)
@@ -31,7 +31,7 @@ internal sealed class PreviewPlayback(ExercisePreview sequence, PlaybackSpeed sp
     {
         var seconds = clock.At(elapsed);
         var playing = sequence.Advance(seconds, playKey);
-        Volatile.Write(ref frame, new(sequence.CurrentStep, sequence.StartSeconds + seconds, sequence.Sounding, playing));
+        Volatile.Write(ref frame, new(sequence.CurrentStep, sequence.StartSeconds + seconds, sequence.Held, playing));
         return playing;
     }
 
@@ -44,6 +44,6 @@ internal sealed class PreviewPlayback(ExercisePreview sequence, PlaybackSpeed sp
     public void Stop(Action<PianoNote, byte> playKey)
     {
         sequence.Stop(playKey);
-        Volatile.Write(ref frame, Frame with { Sounding = [], Playing = false });
+        Volatile.Write(ref frame, Frame with { Held = [], Playing = false });
     }
 }

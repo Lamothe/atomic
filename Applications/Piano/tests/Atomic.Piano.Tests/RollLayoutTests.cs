@@ -44,7 +44,6 @@ public sealed class RollLayoutTests
             new(3_100, 3_140, 60, 0, 0), new(3_150, 3_180, 62, 0, 0), new(4_500, 4_680, 72, 0, 0)]);
         var exercise = MidiPractice.Build(part, new MidiClock(500, [])).ExerciseFor("fixture", 1, 5);
         var preview = new PreviewPlayback(new ExercisePreview(exercise), Enum.Parse<PlaybackSpeed>(speed));
-        var timeline = new RollTimeline(exercise);
         var keys = KeyboardLayout.AtWidth(1040);
         List<RollBar> bars = [];
         const double strike = 450;
@@ -55,10 +54,10 @@ public sealed class RollLayoutTests
         {
             Assert.True(preview.AdvanceBlock((_, _) => { }));
             var frame = preview.Frame;
-            RollLayout.Arrange(bars, exercise.Steps, keys, exercise.Roll, frame.Step, strike, timeline.RowAtSongTime(frame.SongSeconds));
+            RollLayout.ArrangePlayback(bars, exercise, keys, frame, strike);
             var marker = Assert.Single(bars, bar => bar.Note.Midi == 72);
             if (previous is { } bottom)
-                Assert.Equal(rate * pixelsPerSecond / 100, marker.Bottom - bottom, precision: 8);
+                Assert.Equal(rate * pixelsPerSecond / 100, marker.Bottom - bottom, tolerance: 1e-8);
             previous = marker.Bottom;
         }
     }
@@ -76,5 +75,56 @@ public sealed class RollLayoutTests
         List<RollBar> bars = [];
         RollLayout.Arrange(bars, exercise.Steps, KeyboardLayout.AtWidth(1040), roll, 0, 450);
         Assert.Equal(2, bars[1].Bottom - bars[1].Top);
+    }
+
+    [Fact]
+    public void BassBarStaysHeldThroughLaterStepsAndDisappearsAtRelease()
+    {
+        var notes = new MidiStrike[]
+        {
+            new(0, 1_000, 48, 0, 0, PianoHand.Left), new(0, 100, 64, 0, 0, PianoHand.Right),
+            new(200, 350, 65, 0, 0, PianoHand.Right), new(420, 560, 67, 0, 0, PianoHand.Right),
+            new(800, 1_250, 69, 0, 0, PianoHand.Right),
+        };
+        var exercise = MidiPractice.Build(new("held bass", notes), new MidiClock(500, [])).ExerciseFor("test", 1, 4);
+        var playback = new PreviewPlayback(new ExercisePreview(exercise), PlaybackSpeed.Full);
+        var keys = KeyboardLayout.AtWidth(1040);
+        List<RollBar> bars = [];
+        const double strikeY = 450;
+        var pps = RollLayout.RowHeight(strikeY) / MidiRoll.SecondsPerRow;
+        foreach (var (seconds, step) in new[] { (0.0, 0), (0.25, 1), (0.49, 2), (0.90, 3), (0.99, 3) })
+        {
+            Assert.True(playback.AdvanceAt(seconds, (_, _) => { }));
+            Assert.Equal(step, playback.Frame.Step);
+            RollLayout.ArrangePlayback(bars, exercise, keys, playback.Frame, strikeY);
+            var bass = Assert.Single(bars, bar => bar.Note.Midi == 48);
+            Assert.Equal(PianoHand.Left, bass.Hand);
+            Assert.True(bass.Held);
+            Assert.Equal(strikeY - (1.0 - seconds) * pps, bass.Top, tolerance: 1e-8);
+            if (seconds > 0)
+                Assert.DoesNotContain(bars, bar => bar.Note.Midi == 64);
+        }
+        Assert.True(playback.AdvanceAt(1.0, (_, _) => { }));
+        RollLayout.ArrangePlayback(bars, exercise, keys, playback.Frame, strikeY);
+        Assert.DoesNotContain(bars, bar => bar.Note.Midi == 48);
+        Assert.True(Assert.Single(bars, bar => bar.Note.Midi == 69).Held);
+    }
+
+    [Fact]
+    public void PlaybackUsesIndividualAttackOffsetsAndDoesNotDrawUnplayedEarlierNotesAfterSeeking()
+    {
+        var notes = new MidiStrike[] { new(0, 1_000, 48, 0, 0), new(500, 740, 60, 0, 0), new(525, 900, 64, 0, 0) };
+        var exercise = MidiPractice.Build(new("staggered", notes), new MidiClock(500, [])).ExerciseFor("test", 1, 2);
+        var playback = new PreviewPlayback(new ExercisePreview(exercise, startStep: 1), PlaybackSpeed.Half);
+        var keys = KeyboardLayout.AtWidth(1040);
+        List<RollBar> bars = [];
+        Assert.True(playback.AdvanceAt(0.02, (_, _) => { }));
+        RollLayout.ArrangePlayback(bars, exercise, keys, playback.Frame, 450);
+        Assert.DoesNotContain(bars, bar => bar.Note.Midi == 48);
+        Assert.False(Assert.Single(bars, bar => bar.Note.Midi == 64).Held);
+        Assert.True(Assert.Single(bars, bar => bar.Note.Midi == 60).Held);
+        Assert.True(playback.AdvanceAt(0.06, (_, _) => { }));
+        RollLayout.ArrangePlayback(bars, exercise, keys, playback.Frame, 450);
+        Assert.All(bars, bar => Assert.True(bar.Held));
     }
 }

@@ -39,9 +39,9 @@ public sealed class PreviewTests
         Assert.True(preview.Advance(0.23, Play));
         Assert.Equal([(60, true), (64, true), (60, false)], events);
         Assert.True(preview.Advance(0.46, Play));
-        Assert.Empty(preview.Sounding);
+        Assert.Empty(preview.Held);
         Assert.True(preview.Advance(0.81, Play));
-        Assert.Equal([new PianoNote(62)], preview.Sounding);
+        Assert.Equal([new PianoNote(62)], preview.Held.Select(key => key.Note));
         Assert.False(preview.Advance(1.20, Play));
         Assert.Equal([(60, true), (64, true), (60, false), (64, false), (62, true), (62, false)], events);
     }
@@ -57,7 +57,7 @@ public sealed class PreviewTests
         Assert.True(preview.Advance(0.35, Play));
         Assert.Equal([(60, true), (60, true), (67, true)], events);
         preview.Stop(Play);
-        Assert.Empty(preview.Sounding);
+        Assert.Empty(preview.Held);
         Assert.False(preview.Advance(5, Play));
         Assert.Equal([(60, true), (60, true), (67, true), (60, false), (67, false)], events);
     }
@@ -80,7 +80,7 @@ public sealed class PreviewTests
         var exercise = MidiPractice.Build(part, new MidiClock(500, [])).ExerciseFor("Test", 1, 4);
         var preview = new ExercisePreview(exercise, startStep: 1);
         Assert.True(preview.Advance(0.83, (_, _) => { }));
-        Assert.Empty(preview.Sounding);
+        Assert.Empty(preview.Held);
         Assert.Equal(2, preview.CurrentStep);
         preview.Stop((_, _) => { });
         var practice = new Practice(exercise);
