@@ -10,9 +10,15 @@ internal sealed record DesktopModule(string Id, string Name, string Active, stri
         && !Installed.Equals(Active, StringComparison.OrdinalIgnoreCase);
 }
 
-internal sealed record DesktopModuleState(DesktopModule[] Modules, bool RequiresSignIn = false)
+// SessionSuperseded only records that the running session started from a
+// different release directory than the currently installed one. It says
+// nothing about whether any session code actually changed (rebuilt binaries
+// differ on every build), so it must never be presented as a claim that
+// signing in is needed to finish an update; it only withholds module
+// reloads into a session from another release.
+internal sealed record DesktopModuleState(DesktopModule[] Modules, bool SessionSuperseded = false)
 {
-    public IEnumerable<DesktopModule> Pending => RequiresSignIn ? [] : Modules.Where(module => module.Pending);
+    public IEnumerable<DesktopModule> Pending => SessionSuperseded ? [] : Modules.Where(module => module.Pending);
 }
 
 internal interface IDesktopModules
@@ -31,7 +37,7 @@ internal sealed class DesktopModules : IDesktopModules
     public async Task<DesktopModuleState> Check()
     {
         var modules = Parse(await Request("modules").ConfigureAwait(false));
-        return new(modules, SessionRequiresSignIn(modules, "/usr/lib/atomic-suite"));
+        return new(modules, SessionIsSuperseded(modules, "/usr/lib/atomic-suite"));
     }
 
     public async Task Reload(string moduleId)
@@ -70,7 +76,7 @@ internal sealed class DesktopModules : IDesktopModules
         return [.. result];
     }
 
-    internal static bool SessionRequiresSignIn(IEnumerable<DesktopModule> modules, string suiteRoot)
+    internal static bool SessionIsSuperseded(IEnumerable<DesktopModule> modules, string suiteRoot)
     {
         var path = modules.FirstOrDefault(module => module.Id == "taskbar")?.Path;
         var releases = Path.Combine(suiteRoot, "releases") + Path.DirectorySeparatorChar;

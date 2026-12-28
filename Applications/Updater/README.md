@@ -10,7 +10,9 @@ firmware or Fedora release upgrades.
 - **Update** installs packages that do not require a system restart. When it
   finishes, Updater reloads any newer desktop modules available to the running
   ATOMIC session. If the session is still running a superseded ATOMIC release,
-  Updater asks you to sign out and back in instead.
+  Updater does not offer module reloads into it. It cannot tell whether any
+  session code changed, so it makes no claim that signing in would finish
+  an update.
 - **Reload modules** appears when reloadable desktop modules are pending and
   no actionable RPM updates remain. It does not install packages or sign you out.
 - **Update & Restart** is offered whenever updates are available — beside

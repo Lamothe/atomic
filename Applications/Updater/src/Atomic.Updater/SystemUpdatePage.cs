@@ -269,9 +269,8 @@ internal sealed class SystemUpdatePage
             _ => ($"{state.Packages.Length} package {(state.Packages.Length == 1 ? "update" : "updates")} available",
                 "Review the packages below, then choose Update to install now, or Update &amp; Restart to install at the next restart — save your work first."),
         };
-        moduleNotice.Label_ = moduleState?.RequiresSignIn == true
-            ? "Sign out and back in to finish updating ATOMIC Desktop."
-            : moduleState?.Pending.Any() == true ? "New desktop modules are ready to reload without signing out." : "";
+        moduleNotice.Label_ = moduleState?.Pending.Any() == true
+            ? "New desktop modules are ready to reload without signing out." : "";
         moduleNotice.Visible = moduleNotice.Label_.Length > 0;
         foreach (var package in state?.Packages ?? [])
         {

@@ -24,7 +24,7 @@ if (args.Contains("--check-fedora"))
 if (args.Contains("--check-modules"))
 {
     var state = await new DesktopModules().Check();
-    Console.WriteLine($"ATOMIC reported {state.Modules.Length} modules; pending reload: {state.Pending.Count()}; needs sign-in: {state.RequiresSignIn}.");
+    Console.WriteLine($"ATOMIC reported {state.Modules.Length} modules; pending reload: {state.Pending.Count()}; session superseded: {state.SessionSuperseded}.");
     return 0;
 }
 
@@ -186,10 +186,10 @@ static void CheckModuleStatus()
         Assert(modules.Length == 4, "Only supported module commands are accepted.");
         Assert(modules.Where(module => module.Pending).Select(module => module.Id).SequenceEqual(["taskbar", "dashboard-apps"]),
             "Installed and active builds are compared, including a built-in active build, but missing files aren’t reloadable.");
-        Assert(!DesktopModules.SessionRequiresSignIn(modules, root.FullName), "A session on the installed RPM can reload available files.");
+        Assert(!DesktopModules.SessionIsSuperseded(modules, root.FullName), "A session on the installed RPM can reload available files.");
         var superseded = reply.Replace("/releases/new/", "/releases/old/", StringComparison.Ordinal);
-        Assert(DesktopModules.SessionRequiresSignIn(DesktopModules.Parse(superseded), root.FullName),
-            "A running session in a superseded RPM needs a fresh sign-in, not a reload of old files.");
+        Assert(DesktopModules.SessionIsSuperseded(DesktopModules.Parse(superseded), root.FullName),
+            "A running session from a superseded RPM release is detected, without claiming a sign-in would finish an update.");
     }
     finally { root.Delete(recursive: true); }
 }
@@ -239,10 +239,11 @@ static async Task CheckDesktopReload(Adw.Application app)
         "Live Update checks module builds again after installing packages and reloads the newly available build.");
 
     system.UpdatesAvailable = false;
-    modules.State = new([FakeDesktopModules.Taskbar], RequiresSignIn: true);
+    modules.State = new([FakeDesktopModules.Taskbar], SessionSuperseded: true);
     await Click(check);
     Assert(!reload.Visible, "A superseded desktop session must not be offered a live reload.");
-    Find<Label>(window, l => l.Visible && l.Label_ == "Sign out and back in to finish updating ATOMIC Desktop.");
+    Assert(!Walk(window).OfType<Label>().Any(l => l.Visible && l.Label_ == "Sign out and back in to finish updating ATOMIC Desktop."),
+        "A superseded session makes no claim that signing in would finish an update.");
     window.Close();
 }
 
