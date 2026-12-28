@@ -25,6 +25,8 @@ ATOMIC starts the Fedora `lxqt-policykit` agent at login so desktop apps can ask
 
 Open **ATOMIC Updater** to build and publish updates for individual ATOMIC apps or the full suite. See [ATOMIC Updater](Applications/Updater/README.md) for setup on an existing installation.
 
+The `atomic-desktop` RPM also includes an optional [ATOMIC boot splash](Desktop/docs/boot-splash.md).
+
 ## Projects
 Suite launchers and desktop-entry IDs use `atomic-<app>` (for example, `atomic-downloader` and `atomic-downloader.desktop`). Keep previous IDs only in compatibility or migration code.
 

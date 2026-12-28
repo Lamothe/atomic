@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=ATOMIC Register
+Description=ATOMIC's Register boot reveal and static shutdown mark
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/atomic-register
+ScriptFile=/usr/share/plymouth/themes/atomic-register/atomic-register.script
+Font=Noto Sans 16

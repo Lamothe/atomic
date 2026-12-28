@@ -51,6 +51,7 @@ mkdir -p -- "$work/rpmbuild"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 rpmbuild -bb \
     --define "_topdir $work/rpmbuild" \
     --define "atomic_stage $stage" \
+    --define "atomic_boot_splash $repo/Desktop/BootSplash" \
     --define "atomic_version $version" \
     "$repo/packaging/atomic-desktop.spec"
 

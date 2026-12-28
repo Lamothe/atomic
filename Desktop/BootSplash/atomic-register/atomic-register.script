@@ -1,0 +1,162 @@
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+boot = Plymouth.GetMode() == "boot";
+step = 0;
+last_frame = 35;
+shown = -1;
+finished = !boot;
+clock_start = -1;
+clock_step = 0;
+mode = Plymouth.GetMode();
+last_message = "";
+font = "Noto Sans 16";
+small_font = "Noto Sans 12";
+
+brand = Sprite();
+brand.SetZ(0);
+message_sprite = Sprite();
+message_sprite.SetZ(10);
+status_sprite = Sprite();
+status_sprite.SetZ(11);
+prompt_sprite = Sprite();
+prompt_sprite.SetZ(20);
+entry_sprite = Sprite();
+entry_sprite.SetZ(21);
+layout_sprite = Sprite();
+layout_sprite.SetZ(22);
+
+hold_image = Image("hold.png");
+
+fun center(sprite, image, fraction, role) {
+    if (!image) return;
+    local.width = Window.GetWidth();
+    local.height = Window.GetHeight();
+    if (width < 1 || height < 1) return;
+    local.factor = 1;
+    if (image.GetWidth() > width * 0.90)
+        factor = width * 0.90 / image.GetWidth();
+    if (role == "brand" && image.GetHeight() * factor > height * 0.44)
+        factor = height * 0.44 / image.GetHeight();
+    if (factor < 1) image = image.Scale(Math.Int(image.GetWidth() * factor), Math.Int(image.GetHeight() * factor));
+    sprite.SetImage(image);
+    sprite.SetX(Window.GetX() + (width - image.GetWidth()) / 2);
+    sprite.SetY(Window.GetY() + height * fraction - image.GetHeight() / 2);
+    sprite.SetOpacity(1);
+}
+
+fun draw_brand(index) {
+    if (index == last_frame) {
+        center(brand, hold_image, 0.443, "brand");
+    } else {
+        local.image = Image("frame-" + index + ".png");
+        if (image) center(brand, image, 0.443, "brand");
+        else {
+            global.finished = 1;
+            center(brand, hold_image, 0.443, "brand");
+        }
+    }
+    global.shown = index;
+}
+
+fun hold() {
+    global.finished = 1;
+    draw_brand(last_frame);
+    Plymouth.SetRefreshRate(5);
+}
+
+fun refresh() {
+    if (finished) return;
+    local.index = step;
+    if (clock_step > index) index = clock_step;
+    if (index >= last_frame) {
+        hold();
+        return;
+    }
+    if (index != shown) draw_brand(index);
+    global.step = index + 1;
+}
+
+fun boot_clock(seconds, fraction) {
+    if (finished) return;
+    if (clock_start < 0) global.clock_start = seconds;
+    global.clock_step = Math.Int((seconds - clock_start) * 20);
+}
+
+fun hotplug() {
+    if (finished) draw_brand(last_frame);
+    else if (shown >= 0) draw_brand(shown);
+}
+
+fun display_normal() {
+    prompt_sprite.SetOpacity(0);
+    entry_sprite.SetOpacity(0);
+    layout_sprite.SetOpacity(0);
+}
+
+fun prompt_text(prompt) {
+    if (!finished) hold();
+    if (!prompt) prompt = "Enter the disk passphrase";
+    center(prompt_sprite, Image.Text(prompt, 0.95, 0.97, 0.93, 1, font, "center"), 0.66, "text");
+}
+
+fun display_password(prompt, count) {
+    prompt_text(prompt);
+    local.dots = "";
+    local.i;
+    if (count > 40) count = 40;
+    for (i = 0; i < count; i++) dots += "• ";
+    if (count == 0) dots = "—";
+    center(entry_sprite, Image.Text(dots, 0.77, 0.98, 0.58, 1, font), 0.73, "text");
+    local.layout = Plymouth.GetKeyboardLayout();
+    if (!layout) layout = "";
+    if (Plymouth.GetCapslockState()) layout += "  Caps Lock is on";
+    if (layout != "")
+        center(layout_sprite, Image.Text(layout, 0.66, 0.68, 0.65, 1, small_font), 0.79, "text");
+    else layout_sprite.SetOpacity(0);
+}
+
+fun display_question(prompt, input) {
+    prompt_text(prompt);
+    if (!input || input == "") input = "—";
+    center(entry_sprite, Image.Text(input, 0.77, 0.98, 0.58, 1, font), 0.73, "text");
+    layout_sprite.SetOpacity(0);
+}
+
+fun show_message(text) {
+    global.last_message = text;
+    if (text && text != "")
+        center(message_sprite, Image.Text(text, 0.76, 0.78, 0.75, 1, small_font, "center"), 0.89, "text");
+}
+
+fun clear_message(text) {
+    if (!text || text == last_message) message_sprite.SetOpacity(0);
+}
+
+fun system_update(percent) {
+    local.label = "Installing updates";
+    if (mode == "system-upgrade") label = "Upgrading the system";
+    if (mode == "firmware-upgrade") label = "Updating firmware";
+    if (mode == "system-reset") label = "Resetting the system";
+    if (percent >= 0 && percent <= 100) label += "  ·  " + Math.Int(percent) + "%";
+    label += "\nDo not turn off your computer";
+    center(status_sprite, Image.Text(label, 0.95, 0.97, 0.93, 1, font, "center"), 0.70, "text");
+}
+
+Plymouth.SetRefreshFunction(refresh);
+Plymouth.SetBootProgressFunction(boot_clock);
+Plymouth.SetDisplayHotplugFunction(hotplug);
+Plymouth.SetDisplayNormalFunction(display_normal);
+Plymouth.SetDisplayPasswordFunction(display_password);
+Plymouth.SetDisplayQuestionFunction(display_question);
+Plymouth.SetDisplayMessageFunction(show_message);
+Plymouth.SetHideMessageFunction(clear_message);
+Plymouth.SetSystemUpdateFunction(system_update);
+
+if (boot) {
+    Plymouth.SetRefreshRate(20);
+    draw_brand(0);
+} else {
+    hold();
+    if (mode != "shutdown" && mode != "reboot" && mode != "unknown") system_update(-1);
+}

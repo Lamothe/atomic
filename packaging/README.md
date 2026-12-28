@@ -76,6 +76,9 @@ system-wide under `/usr/lib/atomic-suite/` (alongside Updater installs
 for now), with per-application vault capability files under
 `/usr/share/atomic/capabilities/` (see `vault-design.md`).
 
+The RPM also ships the [ATOMIC Register boot splash](../Desktop/docs/boot-splash.md)
+as an opt-in Plymouth theme for Fedora, including Fedora Server.
+
 ```bash
 ./scripts/build-suite.sh /path/to/stage            # full suite
 ATOMIC_REPO_GPG_KEY_ID=<keyid> ATOMIC_REPO_GPG_PASSPHRASE_FILE=<passphrase-file> \

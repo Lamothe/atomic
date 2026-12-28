@@ -3,8 +3,7 @@
 # The payload is a staged suite tree produced by scripts/build-suite.sh:
 #   <stage>/release/   suite payload (bin/, Applications/, electron/, ...)
 #   <stage>/system/    generated .desktop files and session helpers
-# packaging/build-rpm.sh drives this spec; %{atomic_stage} and
-# %{atomic_version} are defines it supplies.
+# packaging/build-rpm.sh supplies the stage, boot splash source and version.
 #
 # First step scope: the RPM installs alongside the existing Updater
 # installs (system-wide under /usr/lib/atomic-suite) and does not yet
@@ -29,6 +28,13 @@ Requires:       atomic-fedora-dependencies
 # atomic-fedora-dependencies.spec).
 Requires:       rpmfusion-free-release
 Requires:       rpmfusion-nonfree-release
+# Fedora Server may only have the text Plymouth renderer. Install what
+# Register needs without changing which splash is selected.
+Requires:       plymouth-graphics-libs
+Requires:       plymouth-plugin-script >= 26.134.222
+Requires:       plymouth-plugin-label
+Requires:       plymouth-scripts
+Requires:       fontconfig
 
 %description
 ATOMIC Desktop environment and application suite, installed system-wide
@@ -46,6 +52,18 @@ mkdir -p "$payload" \
     "%{buildroot}/usr/bin"
 
 cp -a "$stage/release/." "$payload/"
+
+# The dracut snippet is a template: do not rebuild any initramfs or
+# add any host boot configuration during an RPM transaction.
+register="%{atomic_boot_splash}/atomic-register"
+theme_dir="%{buildroot}%{_datadir}/plymouth/themes/atomic-register"
+install -d "$theme_dir"
+install -m 644 "$register/atomic-register.plymouth" "$register/atomic-register.script" "$register/hold.png" "$theme_dir/"
+for index in $(seq 0 34); do
+    install -m 644 "$register/frame-$index.png" "$theme_dir/"
+done
+install -Dm644 "%{atomic_boot_splash}/55-atomic-register.conf" \
+    "%{buildroot}%{_datadir}/atomic/boot-splash/55-atomic-register.conf"
 
 # Browser's bundled extract-zip ships prebuilt native modules for every
 # platform; rpm's ELF scanner turns the foreign ones (aarch64, armhf,
@@ -122,6 +140,8 @@ done
 /usr/share/applications/
 /usr/share/wayland-sessions/
 /usr/share/atomic/capabilities/
+%{_datadir}/atomic/boot-splash/
+%{_datadir}/plymouth/themes/atomic-register/
 /usr/bin/atomic-session
 /usr/bin/atomic-greeter
 
