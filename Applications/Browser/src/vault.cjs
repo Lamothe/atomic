@@ -67,10 +67,11 @@ function vaultKey(entry) {
 }
 
 class Vault {
-  constructor(directory, safeStorage) {
+  constructor(directory, keyring) {
     this.filename = path.join(directory, 'vault.dat');
-    this.safeStorage = safeStorage;
-    this.syncing = false;
+    this.keyring = keyring;
+    this.writing = false;
+    this.localRead = null;
     this.brokerActive = false;
     this.brokerSnapshot = new Map();
   }
@@ -96,6 +97,7 @@ class Vault {
         try { resolve(JSON.parse(buffer.slice(0, newline))); } catch (error) { reject(error); }
       });
       socket.on('error', reject);
+      socket.on('end', () => reject(new Error('vault broker closed without a reply')));
     });
   }
 
@@ -104,6 +106,8 @@ class Vault {
   // sync when no broker is running. Returns true when broker entries were
   // loaded into the local store.
   async loadFromBroker() {
+    if (this.writing) return false;
+    this.writing = true;
     try {
       const registered = await this.brokerRequest({ op: 'register', appId: 'atomic-browser' });
       if (!registered.ok) return false;
@@ -115,12 +119,14 @@ class Vault {
         if (!got.ok) continue;
         entries.push({ origin: meta.origin, username: meta.username, password: got.value, updated: meta.updated || 0 });
       }
-      this.saveLocal(entries);
+      await this.saveLocal(entries);
       this.brokerActive = true;
       this.brokerSnapshot = new Map(entries.map(entry => [vaultKey(entry), entry]));
       return true;
     } catch {
       return false;
+    } finally {
+      this.writing = false;
     }
   }
 
@@ -138,88 +144,109 @@ class Vault {
     }
   }
 
-  available() {
-    return this.safeStorage.isEncryptionAvailable() &&
-      (process.platform !== 'linux' || this.safeStorage.getSelectedStorageBackend() !== 'basic_text');
+  async available() {
+    try {
+      if ((await this.read()) !== null) return true;
+      return await this.keyring.available();
+    } catch {
+      return false;
+    }
   }
 
   read() {
-    if (!this.available()) throw new Error('An unlocked system keyring is required to use the password vault.');
-    let encrypted;
-    try {
-      encrypted = fs.readFileSync(this.filename);
-    } catch (error) {
-      if (error.code === 'ENOENT') return [];
-      throw error;
-    }
-    return JSON.parse(this.safeStorage.decryptString(encrypted)).map(entry => ({ updated: 0, ...entry }));
+    return this.localRead ?? this.cacheRead(this.readLocal());
   }
 
-  accounts(input) {
+  cacheRead(pending) {
+    this.localRead = pending;
+    const clear = () => {
+      if (this.localRead === pending) this.localRead = null;
+    };
+    // Share a pending unlock and reuse the result briefly, without keeping
+    // decrypted local vault data in memory for the Browser's whole lifetime.
+    void pending.then(() => setTimeout(clear, 30_000).unref(), clear);
+    return pending;
+  }
+
+  async readLocal() {
+    let encrypted;
+    try {
+      encrypted = await fs.promises.readFile(this.filename);
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+    return JSON.parse(await this.keyring.decrypt(encrypted)).map(entry => ({ updated: 0, ...entry }));
+  }
+
+  async accounts(input) {
     const origin = webUrl(input)?.origin;
-    if (!origin?.startsWith('https:') || !fs.existsSync(this.filename) || !this.available()) return [];
-    return this.read().filter(entry => entry.origin === origin && entry.password !== null).map(entry => entry.username);
+    if (!origin?.startsWith('https:')) return [];
+    return ((await this.read()) ?? []).filter(entry => entry.origin === origin && entry.password !== null).map(entry => entry.username);
   }
 
   import(filename) {
-    this.requireIdle();
-    if (!this.available()) throw new Error('An unlocked system keyring is required to import passwords.');
-    if (fs.statSync(filename).size > 12 * 1024 * 1024) throw new Error('Choose a CSV smaller than 12 MB.');
-    const { entries, skipped } = googleEntries(fs.readFileSync(filename, 'utf8'));
-    const key = entry => JSON.stringify([entry.origin, entry.username]);
-    const all = new Map(this.read().map(entry => [key(entry), entry]));
-    for (const entry of entries) {
-      const previous = all.get(key(entry));
-      if (!previous || previous.password !== entry.password) {
-        all.set(key(entry), { ...entry, updated: this.timestamp(previous) });
+    return this.mutate(async () => {
+      if ((await fs.promises.stat(filename)).size > 12 * 1024 * 1024) throw new Error('Choose a CSV smaller than 12 MB.');
+      const { entries, skipped } = googleEntries(await fs.promises.readFile(filename, 'utf8'));
+      const all = new Map(((await this.read()) ?? []).map(entry => [vaultKey(entry), entry]));
+      for (const entry of entries) {
+        const previous = all.get(vaultKey(entry));
+        if (!previous || previous.password !== entry.password) {
+          all.set(vaultKey(entry), { ...entry, updated: this.timestamp(previous) });
+        }
       }
-    }
-    if (entries.length) this.save([...all.values()]);
-    return { imported: new Set(entries.map(key)).size, skipped, count: [...all.values()].filter(entry => entry.password !== null).length };
+      if (entries.length) await this.save([...all.values()]);
+      return { imported: new Set(entries.map(vaultKey)).size, skipped, count: [...all.values()].filter(entry => entry.password !== null).length };
+    });
   }
 
-  credential(origin, username) {
-    return this.read().find(entry => entry.origin === origin && entry.username === username && entry.password !== null);
+  async credential(origin, username) {
+    return (await this.read())?.find(entry => entry.origin === origin && entry.username === username && entry.password !== null);
   }
 
   remove(origin, username) {
-    this.requireIdle();
-    const entries = this.read().map(entry => entry.origin === origin && entry.username === username
-      ? { ...entry, updated: this.timestamp(entry), password: null } : entry);
-    this.save(entries);
+    return this.mutate(async () => {
+      const entries = ((await this.read()) ?? []).map(entry => entry.origin === origin && entry.username === username
+        ? { ...entry, updated: this.timestamp(entry), password: null } : entry);
+      await this.save(entries);
+    });
   }
 
   timestamp(previous) {
     return Math.max(Date.now(), (previous?.updated || 0) + 1);
   }
 
-  requireIdle() {
-    if (this.syncing) throw new Error('Wait for the cloud vault sync to finish.');
+  async mutate(action) {
+    if (this.writing) throw new Error('Wait for the current vault operation to finish.');
+    this.writing = true;
+    try {
+      return await action();
+    } finally {
+      this.writing = false;
+    }
   }
 
-  save(entries) {
-    this.saveLocal(entries);
+  async save(entries) {
+    await this.saveLocal(entries);
     if (this.brokerActive) this.pushToBroker(entries).catch(() => {});
   }
 
-  saveLocal(entries) {
-    privateWrite(this.filename, this.safeStorage.encryptString(JSON.stringify(entries)));
+  async saveLocal(entries) {
+    privateWrite(this.filename, await this.keyring.encrypt(JSON.stringify(entries)));
+    this.cacheRead(Promise.resolve(entries));
   }
 
-  async sync(directory, passphrase) {
-    this.requireIdle();
-    const core = process.env.ATOMIC_DESKTOP_CORE;
-    if (!core) throw new Error('Start ATOMIC through its .NET desktop host to sync passwords.');
-    const local = this.read();
-    this.syncing = true;
-    try {
+  sync(directory, passphrase) {
+    return this.mutate(async () => {
+      const core = process.env.ATOMIC_DESKTOP_CORE;
+      if (!core) throw new Error('Start ATOMIC through its .NET desktop host to sync passwords.');
+      const local = (await this.read()) ?? [];
       const response = await runJson('dotnet', [core, 'cloud-vault'], { directory, passphrase, local },
         { label: 'the encrypted vault service', milliseconds: 45_000, limit: 32 * 1024 * 1024 });
-      this.save(response.local);
+      await this.save(response.local);
       return response.local.filter(entry => entry.password !== null).length;
-    } finally {
-      this.syncing = false;
-    }
+    });
   }
 }
 

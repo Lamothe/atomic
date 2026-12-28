@@ -451,6 +451,7 @@ async function saveSiteRule(remove = false) {
 
 async function loadAccounts() {
   const request = ++accountsRequest;
+  $('accounts').replaceChildren();
   const details = await send('password:details');
   if (!details || request !== accountsRequest) return;
   $('vault-state').textContent = details.available
@@ -470,9 +471,9 @@ async function loadAccounts() {
   $('accounts').replaceChildren(...details.accounts.map(username => {
     const item = row(username || 'Password only');
     item.append(button('Fill login', async () => {
-      if (await send('password:fill', username)) notify('Login filled.');
+      if (await send('password:fill', { username, origin: details.origin })) notify('Login filled.');
     }, 'primary'), button('Remove', async () => {
-      if (await send('password:remove', username)) {
+      if (await send('password:remove', { username, origin: details.origin })) {
         notify('Login removed.');
         await loadAccounts();
       }

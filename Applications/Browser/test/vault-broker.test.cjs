@@ -31,18 +31,17 @@ test('Browser loads logins from the Desktop broker and writes changes back', asy
     });
   });
   await new Promise(resolve => server.listen(socketPath, resolve));
-  const safeStorage = {
-    isEncryptionAvailable: () => true,
-    getSelectedStorageBackend: () => 'gnome_libsecret',
-    encryptString: value => Buffer.from(value),
-    decryptString: buffer => buffer.toString(),
+  const keyring = {
+    available: async () => true,
+    encrypt: async value => Buffer.from(value),
+    decrypt: async buffer => buffer.toString(),
   };
   try {
-    const vault = new Vault(profile, safeStorage);
+    const vault = new Vault(profile, keyring);
     assert.equal(await vault.loadFromBroker(), true);
-    assert.equal(vault.credential('https://example.org', 'alice').password, 'broker-password');
+    assert.equal((await vault.credential('https://example.org', 'alice')).password, 'broker-password');
 
-    vault.save([{ origin: 'https://example.org', username: 'alice', password: 'changed-password', updated: 99 }]);
+    await vault.save([{ origin: 'https://example.org', username: 'alice', password: 'changed-password', updated: 99 }]);
     for (let tries = 0; puts.length === 0 && tries < 50; tries++) await new Promise(r => setTimeout(r, 20));
     assert.equal(puts.length, 1);
     assert.equal(puts[0].password, 'changed-password');

@@ -9,6 +9,7 @@ const { BookmarkIcons } = require('./bookmark-icons.cjs');
 const { Browser, chromeUrl } = require('./browser.cjs');
 const { Preferences, profileDirectory } = require('./profile.cjs');
 const { Vault } = require('./vault.cjs');
+const { createKeyring } = require('./keyring.cjs');
 const { WidevinePlayback } = require('./widevine.cjs');
 const { startBridge, descriptorPath } = require('./mcp-bridge.cjs');
 const { aiOrigin, launchUrls, siteKey, webUrl } = require('./urls.cjs');
@@ -130,7 +131,7 @@ async function start() {
   Menu.setApplicationMenu(null);
   const siteRuleSync = new SiteRuleSync(preferences, profile);
   browser = new Browser(preferences, new Blocker(preferences, profile, siteRuleSync.bundled),
-    new Vault(profile, safeStorage), bookmarkIcons, siteRuleSync, widevine);
+    new Vault(profile, createKeyring(app, safeStorage)), bookmarkIcons, siteRuleSync, widevine);
   browser.vault.loadFromBroker().catch(() => {});
   applyStagedChromeBookmarks(profile, browser.bookmarks);
   bookmarkIcons.retain(browser.bookmarks.origins());
@@ -255,16 +256,19 @@ async function command(action, data) {
       if (!['ads', 'balanced'].includes(data)) throw new Error('Unknown filtering mode.');
       preferences.set('filterMode', data);
       return reloadRegularTabs();
-    case 'password:details':
+    case 'password:details': {
+      const url = active.aiOrigin ? '' : active.contents.getURL();
+      const available = await vault.available();
       return {
-        available: vault.available(),
+        available,
         automatic: preferences.data.passwordAutofill !== false,
         cloudFolder: preferences.data.cloudFolder || '',
         bookmarkSync: preferences.data.bookmarkSync?.enabled === true,
         bookmarkSyncPath: preferences.data.bookmarkSync?.directory || '',
-        accounts: active.aiOrigin || active.error || active.pending ? [] : vault.accounts(active.contents.getURL()),
-        origin: active.aiOrigin ? '' : webUrl(active.contents.getURL())?.origin
+        accounts: available && !active.error && !active.pending ? await vault.accounts(url) : [],
+        origin: webUrl(url)?.origin || ''
       };
+    }
     case 'password:google':
       return shell.openExternal('https://passwords.google.com/');
     case 'password:import': {
@@ -284,8 +288,11 @@ async function command(action, data) {
     case 'password:cloud-sync':
       if (!preferences.data.cloudFolder || typeof data !== 'string') throw new Error('Choose a cloud folder and enter its vault passphrase.');
       return vault.sync(preferences.data.cloudFolder, data);
-    case 'password:fill':
-      return browser.fillPassword(active, data);
+    case 'password:fill': {
+      const url = browser.passwordPage(active);
+      if (!url || url.origin !== data?.origin) throw new Error('Open the matching HTTPS site before filling a login.');
+      return browser.fillPassword(active, data.username, url.href);
+    }
     case 'password:choose':
       return browser.choosePassword(data);
     case 'password:auto': {
@@ -295,13 +302,15 @@ async function command(action, data) {
       return data;
     }
     case 'password:remove': {
-      const origin = !active.aiOrigin && webUrl(active.contents.getURL())?.origin;
-      if (!origin?.startsWith('https:') || typeof data !== 'string') throw new Error('Open the matching HTTPS site first.');
+      const origin = browser.passwordPage(active)?.origin;
+      if (!origin || origin !== data?.origin || typeof data.username !== 'string') {
+        throw new Error('Open the matching HTTPS site first.');
+      }
       const result = await dialog.showMessageBox(browser.window, {
         type: 'question', message: 'Remove this login from the ATOMIC vault?',
         buttons: ['Keep', 'Remove'], defaultId: 0, cancelId: 0
       });
-      if (result.response === 1) vault.remove(origin, data);
+      if (result.response === 1) await vault.remove(origin, data.username);
       return result.response === 1;
     }
     case 'mcp:enable':

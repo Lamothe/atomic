@@ -814,30 +814,33 @@ class Browser {
     return url?.protocol === 'https:' ? url : null;
   }
 
-  watchLogin(tab) {
+  async watchLogin(tab) {
     const url = this.passwordPage(tab);
     if (!url || this.panel || !this.window.isFocused()) return;
     if (tab.passwordForm?.url !== url.href) tab.passwordForm = { url: url.href, choices: 0 };
     const form = tab.passwordForm;
     if (form.watching || form.handled || form.choices) return;
-    let accounts;
-    try { accounts = this.vault.accounts(url.href); } catch { return; }
-    if (!accounts.length) return;
+    const stillActive = () => tab.passwordForm === form && this.passwordPage(tab)?.href === url.href &&
+      !this.panel && this.window.isFocused();
 
     form.watching = true;
-    const ready = async found => {
-      if (!found || tab.passwordForm !== form || this.passwordPage(tab)?.href !== url.href ||
-          this.panel || !this.window.isFocused()) return;
-      const matches = this.vault.accounts(url.href);
+    try {
+      if (!(await this.vault.accounts(url.href)).length || !stillActive()) return;
+      const found = await runPasswordFill(tab.contents, { origin: url.origin, url: url.href, automatic: true, waitForForm: true });
+      if (!found || !stillActive()) return;
+      const matches = await this.vault.accounts(url.href);
+      if (!stillActive()) return;
       if (matches.length === 1 && this.preferences.data.passwordAutofill !== false) {
         form.handled = await this.fillPassword(tab, matches[0], url.href, 'automatic');
       } else if (matches.length) {
         form.choices = matches.length;
         this.publish();
       }
-    };
-    void runPasswordFill(tab.contents, { origin: url.origin, url: url.href, automatic: true, waitForForm: true })
-      .then(ready).catch(() => {}).finally(() => { form.watching = false; });
+    } catch {
+      // A locked or unavailable vault must not interfere with browsing.
+    } finally {
+      form.watching = false;
+    }
   }
 
   async fillPassword(tab, username, expectedUrl, mode = 'manual') {
@@ -845,7 +848,9 @@ class Browser {
     if (!url || (expectedUrl && expectedUrl !== url.href) || typeof username !== 'string') {
       throw new Error('Open the matching HTTPS site before filling a login.');
     }
-    const credential = this.vault.credential(url.origin, username);
+    const credential = await this.vault.credential(url.origin, username);
+    if (this.passwordPage(tab)?.href !== url.href ||
+        (mode === 'automatic' && (this.panel || !this.window.isFocused()))) return false;
     if (!credential) throw new Error('No matching login was found.');
     if (mode === 'manual' && this.panel) this.setPanel('');
     const filled = await runPasswordFill(tab.contents, {
@@ -855,12 +860,12 @@ class Browser {
     return filled;
   }
 
-  choosePassword(anchor) {
+  async choosePassword(anchor) {
     const tab = this.active;
     const url = this.passwordPage(tab);
     if (!url || !tab.passwordForm?.choices) return;
-    const accounts = this.vault.accounts(url.href);
-    if (!accounts.length) return;
+    const accounts = await this.vault.accounts(url.href);
+    if (!accounts.length || this.passwordPage(tab)?.href !== url.href || !this.window.isFocused()) return;
     return new Promise((resolve, reject) => {
       let picked = false;
       const items = accounts.map(username => ({
