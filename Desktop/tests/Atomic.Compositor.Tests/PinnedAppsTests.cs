@@ -312,21 +312,27 @@ public class PinnedAppsTests
         var directory = Directory.CreateTempSubdirectory("atomic-startup-");
         try
         {
-            var config = Path.Combine(directory.FullName, "startup-apps");
+            var startup = Path.Combine(directory.FullName, "startup-apps");
+            var fullscreen = Path.Combine(directory.FullName, "fullscreen-apps");
             var chrome = new PinnedLauncher("Browser", "browser.desktop", [], ["browser"], null, null,
                 argv => [.. argv, "--wayland"]);
             var editor = new PinnedLauncher("Editor", "editor.desktop", [], ["editor"], null, null);
-            new StartupApps(config).Toggle(chrome.DesktopId);
+            File.WriteAllLines(startup, [chrome.DesktopId]); // Preserve the existing Start at Login file.
+            new AppLaunchPreferences(startup, fullscreen).ToggleFullscreen(editor.DesktopId);
 
-            var loaded = new StartupApps(config);
+            var loaded = new AppLaunchPreferences(startup, fullscreen);
             var registry = new FakeWindowRegistry();
-            Assert.True(loaded.Contains(chrome.DesktopId));
+            Assert.True(loaded.StartsAtLogin(chrome.DesktopId));
             loaded.Launch([chrome, editor, chrome], registry);
             Assert.Equal(["/usr/bin/env", "ATOMIC_START_AT_LOGIN=1", "browser", "--wayland"], Assert.Single(registry.Launched));
 
-            loaded.Toggle(chrome.DesktopId);
+            Assert.True(loaded.StartsFullscreen(editor.DesktopId));
+            Assert.False(loaded.StartsAtLogin(editor.DesktopId));
+            Assert.False(loaded.StartsFullscreen(chrome.DesktopId));
+            loaded.ToggleStartup(chrome.DesktopId);
+            Assert.True(loaded.StartsFullscreen(editor.DesktopId));;
             registry.Launched.Clear();
-            new StartupApps(config).Launch([chrome, editor], registry);
+            new AppLaunchPreferences(startup, fullscreen).Launch([chrome, editor], registry);
             Assert.Empty(registry.Launched);
         }
         finally

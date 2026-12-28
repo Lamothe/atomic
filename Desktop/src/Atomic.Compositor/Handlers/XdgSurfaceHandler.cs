@@ -151,6 +151,8 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
 
     internal bool IsMapped => _mapped;
 
+    internal bool InitialConfigureSent => _initialConfigureSent;
+
     internal bool HasCommittedBuffer => _mapped || _surface.HasAttachedBuffer;
 
     internal SurfaceHandler? RootToplevelSurface => _popupParent?.RootToplevelSurface ?? (_toplevel is not null ? _surface : null);
@@ -296,6 +298,7 @@ internal sealed class XdgSurfaceHandler : IRequestHandler, ISurfaceRole, IDispos
             {
                 if (!_initialConfigureSent)
                 {
+                    _toplevel?.ApplyInitialFullscreen();
                     SendConfigure();
                     _initialConfigureSent = true;
                 }

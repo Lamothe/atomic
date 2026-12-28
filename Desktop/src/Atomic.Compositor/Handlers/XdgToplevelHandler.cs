@@ -21,6 +21,7 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     private XdgToplevelHandler? _parent;
     private bool _capabilitiesSent;
     private volatile bool _fullscreen;
+    private bool _checkedInitialFullscreen;
     private volatile WindowDock _dock;
     private XdgDecoration? _decoration;
     private ServerObject? _decorationResource;
@@ -93,6 +94,31 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     }
 
     internal WindowDock Dock => _dock;
+
+    internal bool IsFullscreen => _fullscreen;
+
+    internal bool CanToggleFullscreen => _fullscreen || CanStartFullscreen;
+
+    private bool CanStartFullscreen => _parent is null && !UsesNaturalSize;
+
+    internal bool ApplyInitialFullscreen()
+    {
+        if (_checkedInitialFullscreen || string.IsNullOrWhiteSpace(AppId))
+            return false;
+        _checkedInitialFullscreen = true;
+        var shell = _surface.Scene.Shell;
+        if (_fullscreen || !CanStartFullscreen || shell?.LaunchPreferences is not { } preferences ||
+            !preferences.StartsFullscreen(AppId, shell.Pinned, shell.FindPinDesktopId))
+            return false;
+        _fullscreen = true;
+        return true;
+    }
+
+    internal void SetFullscreen(bool fullscreen) => Surface.WithScene(_ =>
+    {
+        _fullscreen = fullscreen;
+        _surface.ReflowAndConfigure();
+    });
 
     internal bool CanDock => _surface.Scene.Shell is not null && !_fullscreen && !UsesNaturalSize &&
         _surface.WorkArea.Width >= 2 * WindowChrome.MinimumWidth;
@@ -213,7 +239,8 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
                 {
                     var usedNaturalSize = UsesNaturalSize;
                     AppId = request.Arguments[0].AsNullableString() ?? "";
-                    if (usedNaturalSize != UsesNaturalSize)
+                    var startsFullscreen = _surface.InitialConfigureSent && ApplyInitialFullscreen();
+                    if (startsFullscreen || usedNaturalSize != UsesNaturalSize)
                     {
                         _surface.ReflowAndConfigure();
                     }
@@ -272,11 +299,7 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
             case "set_fullscreen":
             case "unset_fullscreen":
                 // There is one output, so it is used for any fullscreen request.
-                Surface.WithScene(_ =>
-                {
-                    _fullscreen = description.Name == "set_fullscreen";
-                    _surface.ReflowAndConfigure();
-                });
+                SetFullscreen(description.Name == "set_fullscreen");
                 break;
 
             case "set_minimized":

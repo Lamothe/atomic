@@ -265,7 +265,7 @@ internal sealed class Shell
     /// </summary>
     internal LaunchSpinner Spinner { get; }
 
-    internal StartupApps? StartupApps { get; set; }
+    internal AppLaunchPreferences? LaunchPreferences { get; set; }
 
     internal Func<PinnedLauncher[]>? ResolvePinned { get; init; }
     internal Func<string, string?> FindPinDesktopId { get; init; } =
@@ -459,9 +459,11 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
 {
     private const int RowHeight = 36;
     private const int SeparatorHeight = 9;
-    private enum Item { Move, TileLeft, TileRight, Restore, Pin, Startup, Close, Quit, Reload, Separator }
+    private enum Item { Move, TileLeft, TileRight, Restore, Pin, Startup, StartFullscreen, ExitFullscreen, Close, Quit, Reload, Separator }
 
     internal bool ReloadTaskbar { get; init; }
+    internal bool StartsFullscreen { get; init; }
+    internal SurfaceHandler? FullscreenWindow { get; init; }
     internal string[]? QuitArgv { get; init; }
     internal SurfaceHandler? TileWindow { get; init; }
     internal bool KeepsDockVisible { get; init; } = true;
@@ -472,19 +474,24 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
 
     internal static DockMenu Create(Rect anchor, int outputWidth, SurfaceHandler[] windows, SurfaceHandler? moveWindow = null,
         string? startupId = null, bool startsAtLogin = false, string? removePinId = null, string? addPinId = null, string[]? quitArgv = null,
-        bool canQuit = false, SurfaceHandler? tileWindow = null)
+        bool canQuit = false, SurfaceHandler? tileWindow = null, bool startsFullscreen = false, SurfaceHandler? fullscreenWindow = null)
     {
         var hasWideRow = moveWindow is not null || removePinId is not null || addPinId is not null || tileWindow is not null;
-        var width = Math.Min(startupId is not null ? 200 : hasWideRow ? 180 : 144, outputWidth);
+        var width = Math.Min(startupId is not null ? 210 : hasWideRow || fullscreenWindow is not null ? 180 : 144, outputWidth);
         var items = new List<Item>();
         if (moveWindow is not null) items.Add(Item.Move);
         AddTileChoices(items, tileWindow);
+        if (fullscreenWindow is not null) items.Add(Item.ExitFullscreen);
 
         if (removePinId is not null || addPinId is not null || startupId is not null)
         {
             if (items.Count > 0) items.Add(Item.Separator);
             if (removePinId is not null || addPinId is not null) items.Add(Item.Pin);
-            if (startupId is not null) items.Add(Item.Startup);
+            if (startupId is not null)
+            {
+                items.Add(Item.Startup);
+                items.Add(Item.StartFullscreen);
+            }
         }
 
         var showQuit = canQuit || quitArgv is not null;
@@ -501,6 +508,8 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
             startsAtLogin, removePinId, addPinId)
         {
             QuitArgv = quitArgv,
+            StartsFullscreen = startsFullscreen,
+            FullscreenWindow = fullscreenWindow,
             TileWindow = tileWindow,
             Items = items,
         };
@@ -550,6 +559,8 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
         TileChoice(WindowDock.None).Contains(x, y) ? WindowDock.None : null;
 
     internal bool HitStartup(int x, int y) => Row(Item.Startup).Contains(x, y);
+    internal bool HitStartFullscreen(int x, int y) => Row(Item.StartFullscreen).Contains(x, y);
+    internal bool HitExitFullscreen(int x, int y) => Row(Item.ExitFullscreen).Contains(x, y);
     internal bool HitRemovePin(int x, int y) => RemovePinId is not null && Row(Item.Pin).Contains(x, y);
     internal bool HitAddPin(int x, int y) => AddPinId is not null && Row(Item.Pin).Contains(x, y);
     internal bool HitQuit(int x, int y) => Row(Item.Quit).Contains(x, y);
@@ -595,7 +606,7 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
             }
 
             DrawRow(pixels, stride, scale, row, Label(item), pointer);
-            if (item == Item.Startup && StartsAtLogin)
+            if ((item == Item.Startup && StartsAtLogin) || (item == Item.StartFullscreen && StartsFullscreen))
             {
                 PowerIcons.Draw(pixels, clipW, clipH, stride, PowerGlyph.Check,
                     row.X + row.W - 16, row.Y + row.H / 2, 0xFF7BB7FF, scale, 16);
@@ -611,6 +622,8 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
         Item.Restore => "Restore Full Width",
         Item.Pin => RemovePinId is not null ? "Remove from Taskbar" : "Pin to taskbar",
         Item.Startup => "Start at Login",
+        Item.StartFullscreen => "Start in Fullscreen",
+        Item.ExitFullscreen => "Exit Fullscreen",
         Item.Close => CloseWindows.Length == 1 ? "Close Window" : "Close All Windows",
         Item.Quit => "Quit",
         Item.Reload => "Reload Taskbar",

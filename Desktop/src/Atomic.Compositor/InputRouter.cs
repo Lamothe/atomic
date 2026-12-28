@@ -1069,7 +1069,17 @@ internal sealed partial class InputRouter
             else if (code == InputConstants.ButtonLeft && menu.HitStartup(_cursorX, _cursorY) &&
                 menu.StartupId is { } startupId)
             {
-                menuShell.StartupApps?.Toggle(startupId);
+                menuShell.LaunchPreferences?.ToggleStartup(startupId);
+            }
+            else if (code == InputConstants.ButtonLeft && menu.HitStartFullscreen(_cursorX, _cursorY) &&
+                menu.StartupId is { } fullscreenId)
+            {
+                menuShell.LaunchPreferences?.ToggleFullscreen(fullscreenId);
+            }
+            else if (code == InputConstants.ButtonLeft && menu.HitExitFullscreen(_cursorX, _cursorY) &&
+                menu.FullscreenWindow is { IsInputVisible: true, XdgRole.Toplevel: { } fullscreen })
+            {
+                fullscreen.SetFullscreen(false);
             }
             else if (code == InputConstants.ButtonLeft && menu.HitRemovePin(_cursorX, _cursorY) &&
                 menu.RemovePinId is { } removePinId)
@@ -1511,6 +1521,14 @@ internal sealed partial class InputRouter
             return true;
         }
 
+        if (code == InputConstants.KeyF11 && SuperDown && !AltDown && !CtrlDown && !ShiftDown &&
+            _shell is { Dashboard.IsOpen: false, Screenshot.IsSelecting: false } && !_seat.Drag.IsActive &&
+            _seat.KeyboardFocus?.XdgRole?.RootToplevelSurface?.XdgRole?.Toplevel is { CanToggleFullscreen: true } top)
+        {
+            top.SetFullscreen(!top.IsFullscreen);
+            return true;
+        }
+
         if (code is InputConstants.KeyLeft or InputConstants.KeyRight && SuperDown && !AltDown && !CtrlDown && !ShiftDown &&
             _shell is { Dashboard.IsOpen: false, Screenshot.IsSelecting: false } && !_seat.Drag.IsActive &&
             _seat.KeyboardFocus?.XdgRole?.RootToplevelSurface is { } window)
@@ -1640,11 +1658,14 @@ internal sealed partial class InputRouter
                 .Select(task => task.Surface).ToArray();
             var remote = remoteTasks.LastOrDefault(task =>
                 PinnedMatch.Matches(task.AppId, pin.Launcher.MatchKeys))?.Surface;
-            var startupId = shell.StartupApps is null ? null : pin.Launcher.DesktopId;
+            var preferences = shell.LaunchPreferences;
+            var startupId = preferences is null ? null : pin.Launcher.DesktopId;
             shell.DockMenu = DockMenu.Create(pin.Rect, outputWidth, windows, remote, startupId,
-                startupId is not null && shell.StartupApps!.Contains(startupId), removePinId: pin.Launcher.DesktopId,
+                startupId is not null && preferences!.StartsAtLogin(startupId), removePinId: pin.Launcher.DesktopId,
                 quitArgv: QuitActionFor(pin.Launcher.DesktopId), canQuit: windows.Length > 0,
-                tileWindow: windows.LastOrDefault(CanTileFromDock));
+                tileWindow: windows.LastOrDefault(CanTileFromDock),
+                startsFullscreen: startupId is not null && preferences!.StartsFullscreen(startupId),
+                fullscreenWindow: windows.LastOrDefault(IsFullscreenFromDock));
             _scene.MarkDirty();
             return;
         }
@@ -1666,7 +1687,8 @@ internal sealed partial class InputRouter
                     .Select(candidate => candidate.Surface).ToArray();
                 shell.DockMenu = DockMenu.Create(rect, outputWidth, appWindows, remote, addPinId: pinId,
                     quitArgv: quitId is null ? null : QuitActionFor(quitId), canQuit: true,
-                    tileWindow: CanTileFromDock(task.Surface) ? task.Surface : null);
+                    tileWindow: CanTileFromDock(task.Surface) ? task.Surface : null,
+                    fullscreenWindow: IsFullscreenFromDock(task.Surface) ? task.Surface : null);
                 _scene.MarkDirty();
                 return;
             }
@@ -1675,6 +1697,9 @@ internal sealed partial class InputRouter
 
     private static bool CanTileFromDock(SurfaceHandler surface) =>
         surface.IsInputVisible && surface.XdgRole?.Toplevel is { CanDock: true };
+
+    private static bool IsFullscreenFromDock(SurfaceHandler surface) =>
+        surface.IsInputVisible && surface.XdgRole?.Toplevel is { IsFullscreen: true };
 
     private bool PressNotification(Shell shell, int code)
     {

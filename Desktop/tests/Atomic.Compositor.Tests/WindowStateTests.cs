@@ -77,6 +77,54 @@ public class WindowStateTests
     }
 
     [Fact]
+    public void FullscreenPreferenceIsInFirstConfigureAndDoesNotFullscreenDialogs()
+    {
+        var dir = Directory.CreateTempSubdirectory("atomic-fullscreen-");
+        try
+        {
+            using var harness = new Harness();
+            var prefs = new AppLaunchPreferences(Path.Combine(dir.FullName, "startup"), Path.Combine(dir.FullName, "fullscreen"));
+            prefs.ToggleFullscreen("atomic-piano.desktop");
+            harness.Shell.LaunchPreferences = prefs;
+            harness.Shell.Pinned = [new("Piano", "atomic-piano.desktop", ["atomic.piano"], [], null, null)];
+            harness.OpenDecorations();
+            harness.CreateToplevel(8, 11, 12);
+            harness.Client.SendRequest(12, "xdg_toplevel", "set_app_id", WireArgument.String("atomic.piano"));
+            harness.Client.SendRequest(70, XdgDecorationManager.Interface, "get_toplevel_decoration", WireArgument.NewId(71), WireArgument.Object(12));
+            harness.Client.RegisterObject(71, "zxdg_toplevel_decoration_v1");
+            harness.Client.SendRequest(71, "zxdg_toplevel_decoration_v1", "set_mode", WireArgument.UInt32(2));
+            harness.Client.SendRequest(8, "wl_surface", "commit");
+            var initial = harness.Client.ReadUntil(12, "configure");
+            Assert.Equal(BitConverter.GetBytes(2u), initial.Arguments[2].AsArray().ToArray());
+            Assert.Equal(harness.Scene.WorkArea.W, initial.Arguments[0].AsInt32());
+            Assert.Equal(harness.Scene.WorkArea.H, initial.Arguments[1].AsInt32());
+            var configure = harness.Client.ReadUntil(11, "configure");
+            harness.Client.SendRequest(11, "xdg_surface", "ack_configure", WireArgument.UInt32(configure.Arguments[0].AsUInt32()));
+            harness.Client.SendRequest(8, "wl_surface", "attach", WireArgument.Object(7), WireArgument.Int32(0), WireArgument.Int32(0));
+            harness.Client.SendRequest(8, "wl_surface", "commit");
+            harness.RoundTrip();
+            var parent = harness.MappedSurface(8).XdgRole!.Toplevel!;
+            Assert.True(parent.IsFullscreen);
+            Assert.False(parent.HasTitleBar);
+
+            harness.CreateToplevel(30, 31, 32);
+            harness.Client.SendRequest(32, "xdg_toplevel", "set_parent", WireArgument.Object(12));
+            harness.Client.SendRequest(32, "xdg_toplevel", "set_app_id", WireArgument.String("atomic.piano"));
+            var dialog = harness.MapExisting(30, 31, 32).XdgRole!.Toplevel!;
+            Assert.False(dialog.IsFullscreen);
+
+            harness.Client.SendRequest(12, "xdg_toplevel", "unset_fullscreen");
+            harness.RoundTrip();
+            Assert.False(parent.IsFullscreen);
+            Assert.True(parent.HasTitleBar);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void TileButton_LetsYouChooseEitherSideAndRestoreFullWidth()
     {
         using var harness = new Harness();
@@ -436,6 +484,34 @@ public class WindowStateTests
             harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyLeftMeta, InputConstants.KeyPressed));
             harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, key, InputConstants.KeyPressed));
             harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, key, InputConstants.KeyReleased));
+            harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyLeftMeta, InputConstants.KeyReleased));
+        }
+    }
+
+    [Fact]
+    public void SuperF11TogglesFullscreenWithoutSendingF11ToTheApp()
+    {
+        using var harness = new Harness();
+        harness.OpenKeyboard();
+        harness.OpenDecorations();
+        harness.MapWindow(8, 11, 12, decorationId: 71);
+        var window = harness.MappedSurface(8);
+        harness.ClickAt(200, 200);
+        harness.DrainUntilRoundTrip();
+        Toggle();
+        Assert.True(window.XdgRole!.Toplevel!.IsFullscreen);
+        Assert.Equal((0, 0, 1920, 1080), window.Visible);
+        Toggle();
+        Assert.False(window.XdgRole.Toplevel.IsFullscreen);
+        Assert.Equal(WindowChrome.TitleBarHeight, window.Visible.Y);
+        Assert.DoesNotContain(harness.DrainUntilRoundTrip(), message => message.ObjectId == 21 &&
+            harness.Client.EventName(message) == "key" && message.Arguments[2].AsUInt32() == InputConstants.KeyF11);
+
+        void Toggle()
+        {
+            harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyLeftMeta, InputConstants.KeyPressed));
+            harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyF11, InputConstants.KeyPressed));
+            harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyF11, InputConstants.KeyReleased));
             harness.Router.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyLeftMeta, InputConstants.KeyReleased));
         }
     }

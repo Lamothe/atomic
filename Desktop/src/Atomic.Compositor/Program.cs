@@ -241,6 +241,13 @@ internal static class Program
         }
 
         LiveReload.Repaint = Repaint;
+        var launchPreferences = AppLaunchPreferences.ForMachine();
+        primary.Shell.LaunchPreferences = launchPreferences;
+        if (secondary is not null)
+        {
+            secondary.Shell.LaunchPreferences = launchPreferences;
+        }
+
         primary.Start(xWaylandHelper, renderReader);
         secondary?.Start(xWaylandHelper, renderReader);
         using var polkitAgent = PolkitAgentSession.Start(socketPath);
@@ -251,13 +258,6 @@ internal static class Program
         }, () => primary.Power.IsBlanked);
         using var portalSession = PortalSession.Start(primary.Display);
         using var vaultBroker = Vault.VaultBroker.StartFromEnvironment();
-        var startupApps = StartupApps.ForMachine();
-        primary.Shell.StartupApps = startupApps;
-        if (secondary is not null)
-        {
-            secondary.Shell.StartupApps = startupApps;
-        }
-
         var wallpaper = new WallpaperService(
             Path.Combine(
                 Environment.GetEnvironmentVariable("XDG_CACHE_HOME")
@@ -325,7 +325,7 @@ internal static class Program
         try
         {
             sessionSwitch.Attach(device, scanouts, input);
-            startupApps.Launch(primary.Shell.Pinned, primary.Shell.Windows!);
+            launchPreferences.Launch(primary.Shell.Pinned, primary.Shell.Windows!);
             input.Start();
             Volatile.Write(ref runningInput, input);
             if (secondary is not null)

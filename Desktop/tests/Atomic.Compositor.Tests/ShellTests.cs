@@ -381,19 +381,72 @@ public class ShellTests
         Assert.False(menu.HitRemovePin(x, y + 76));
         Assert.True(menu.HitRemovePin(x, y + 99));
         Assert.True(menu.HitStartup(x, y + 135));
-        Assert.Equal(default, menu.HoverBounds((x, y + 157)));
-        Assert.False(menu.HitClose(x, y + 157));
-        Assert.True(menu.HitClose(x, y + 180));
-        Assert.True(menu.HitQuit(x, y + 216));
-        Assert.Equal(234, menu.Bounds.H);
+        Assert.True(menu.HitStartFullscreen(x, y + 171));
+        Assert.Equal(default, menu.HoverBounds((x, y + 193)));
+        Assert.False(menu.HitClose(x, y + 193));
+        Assert.True(menu.HitClose(x, y + 216));
+        Assert.True(menu.HitQuit(x, y + 252));
+        Assert.Equal(270, menu.Bounds.H);
 
         const int stride = 800 * 4;
         var frame = new byte[stride * 500];
         menu.Draw(frame, stride, scale: 1, pointer: (x, y + 76));
-        foreach (var separatorY in new[] { y + 76, y + 157 })
+        foreach (var separatorY in new[] { y + 76, y + 193 })
         {
             Assert.Equal(0xFF4B4D56u, PixelAt(frame, stride, x, separatorY));
             Assert.Equal(0xFF23242Au, PixelAt(frame, stride, x, separatorY - 1));
+        }
+    }
+
+    [Fact]
+    public void DockFullscreenSettingAppliesNextTimeAndExitDoesNotChangeIt()
+    {
+        var dir = Directory.CreateTempSubdirectory("atomic-launch-preferences-");
+        try
+        {
+            using var harness = new Harness();
+            var app = Pin("Piano", ["atomic.piano"]);
+            var preferences = new AppLaunchPreferences(Path.Combine(dir.FullName, "startup"), Path.Combine(dir.FullName, "fullscreen"));
+            harness.Shell.LaunchPreferences = preferences;
+            harness.Shell.Pinned = [app];
+            harness.MapWindow(8, 11, 12, appId: "atomic.piano");
+            var existing = harness.MappedSurface(8).XdgRole!.Toplevel!;
+            Choose(menu => menu.HitStartFullscreen);
+            Assert.True(preferences.StartsFullscreen(app.DesktopId));
+            Assert.False(preferences.StartsAtLogin(app.DesktopId));
+            Assert.False(existing.IsFullscreen);
+
+            harness.MapWindow(30, 31, 32, appId: "atomic.piano");
+            var opened = harness.MappedSurface(30).XdgRole!.Toplevel!;
+            Assert.True(opened.IsFullscreen);
+            Choose(menu => menu.HitExitFullscreen);
+            Assert.False(opened.IsFullscreen);
+            Assert.True(preferences.StartsFullscreen(app.DesktopId));
+
+            Choose(menu => menu.HitStartup);
+            Assert.True(preferences.StartsAtLogin(app.DesktopId));
+            Choose(menu => menu.HitStartFullscreen);
+            Assert.False(preferences.StartsFullscreen(app.DesktopId));
+            Assert.True(preferences.StartsAtLogin(app.DesktopId));
+
+            void Choose(Func<DockMenu, Func<int, int, bool>> select)
+            {
+                harness.RevealDock();
+                harness.RenderFrame();
+                var icon = Assert.Single(harness.Shell.LastBarLayout!.Pinned).Rect;
+                harness.Router.PlaceCursor(icon.X + 2, icon.Y + 2);
+                harness.Press(InputConstants.ButtonRight);
+                harness.Release(InputConstants.ButtonRight);
+                var menu = Assert.IsType<DockMenu>(harness.Shell.DockMenu);
+                var hit = select(menu);
+                var x = menu.Bounds.X + menu.Bounds.W / 2;
+                var y = Enumerable.Range(menu.Bounds.Y, menu.Bounds.H).First(y => hit(x, y));
+                harness.ClickAt(x, y);
+            }
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
         }
     }
 

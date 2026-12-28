@@ -260,8 +260,16 @@ The ChatGPT launcher uses the installed application's normal profile and
 connects to Wayland.
 
 To start a pinned app automatically, right-click its dock icon and choose
-**Start at Login**. Choose **Remove from Startup** to turn it off. Selections
-are saved per machine and open once on the primary desktop after ATOMIC starts.
+**Start at Login**. Select it again to turn it off. Selections are saved per
+machine and launch once on the primary desktop after ATOMIC starts.
+
+In the same menu, **Start in Fullscreen** opens new windows for that app
+without the ATOMIC title bar. It applies whether you open the app manually
+or use **Start at Login**. These settings are independent and off by default.
+To leave fullscreen for the current window, use **Super+F11** or **Exit
+Fullscreen** in the app's dock menu. That doesn't change the launch setting.
+App-drawn controls depend on the app; ATOMIC Piano hides its own header too.
+This is fullscreen, not a restricted kiosk session.
 
 Use **Super+Left** or **Super+Right** to tile the focused app window to either
 half of the screen. Press the same shortcut again to restore full width. You

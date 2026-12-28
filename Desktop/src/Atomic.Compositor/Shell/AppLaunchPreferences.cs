@@ -1,36 +1,55 @@
 namespace Atomic.Desktop.Compositor;
 
-/// <summary>The dock apps selected to start on this machine at Atomic login.</summary>
-internal sealed class StartupApps(string path)
+/// <summary>Independent per-machine preferences for starting apps and opening their windows.</summary>
+internal sealed class AppLaunchPreferences(string startupPath, string fullscreenPath)
 {
     private readonly object _gate = new();
 
-    internal static StartupApps ForMachine()
+    internal static AppLaunchPreferences ForMachine()
     {
         var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
         if (string.IsNullOrEmpty(config) || !Path.IsPathFullyQualified(config))
         {
             config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
         }
-        return new StartupApps(Path.Combine(config, "atomic", $"startup-apps.{Environment.MachineName}"));
+        var folder = Path.Combine(config, "atomic");
+        return new AppLaunchPreferences(Path.Combine(folder, $"startup-apps.{Environment.MachineName}"),
+            Path.Combine(folder, $"fullscreen-apps.{Environment.MachineName}"));
     }
 
-    internal bool Contains(string desktopId)
+    internal bool StartsAtLogin(string desktopId) => Contains(startupPath, desktopId);
+    internal bool StartsFullscreen(string desktopId) => Contains(fullscreenPath, desktopId);
+    internal void ToggleStartup(string desktopId) => Toggle(startupPath, desktopId);
+    internal void ToggleFullscreen(string desktopId) => Toggle(fullscreenPath, desktopId);
+
+    internal bool StartsFullscreen(string appId, IReadOnlyList<PinnedLauncher> pins, Func<string, string?> findDesktopId)
+    {
+        HashSet<string> ids;
+        lock (_gate)
+        {
+            ids = Read(fullscreenPath);
+        }
+        return ids.Count != 0 &&
+            (pins.Any(p => ids.Contains(p.DesktopId) && PinnedMatch.Matches(appId, p.MatchKeys)) ||
+                findDesktopId(appId) is { } desktopId && ids.Contains(desktopId));
+    }
+
+    private bool Contains(string path, string desktopId)
     {
         lock (_gate)
         {
-            return Read().Contains(desktopId);
+            return Read(path).Contains(desktopId);
         }
     }
 
-    internal void Toggle(string desktopId)
+    private void Toggle(string path, string desktopId)
     {
         lock (_gate)
         {
             var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                var ids = Read();
+                var ids = Read(path);
                 if (!ids.Remove(desktopId))
                 {
                     ids.Add(desktopId);
@@ -42,7 +61,7 @@ internal sealed class StartupApps(string path)
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                Console.Error.WriteLine($"startup apps: could not save {path}: {error.Message}");
+                Console.Error.WriteLine($"app launch preferences: could not save {path}: {error.Message}");
             }
             finally
             {
@@ -51,7 +70,7 @@ internal sealed class StartupApps(string path)
                     try { File.Delete(temporary); }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                     {
-                        Console.Error.WriteLine($"startup apps: could not remove {temporary}: {error.Message}");
+                        Console.Error.WriteLine($"app launch preferences: could not remove {temporary}: {error.Message}");
                     }
                 }
             }
@@ -63,7 +82,7 @@ internal sealed class StartupApps(string path)
         HashSet<string> ids;
         lock (_gate)
         {
-            ids = Read();
+            ids = Read(startupPath);
         }
 
         foreach (var pin in pins)
@@ -75,7 +94,7 @@ internal sealed class StartupApps(string path)
         }
     }
 
-    private HashSet<string> Read()
+    private static HashSet<string> Read(string path)
     {
         try
         {
@@ -88,7 +107,7 @@ internal sealed class StartupApps(string path)
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine($"startup apps: could not read {path}: {error.Message}");
+            Console.Error.WriteLine($"app launch preferences: could not read {path}: {error.Message}");
             return new HashSet<string>(StringComparer.Ordinal);
         }
     }

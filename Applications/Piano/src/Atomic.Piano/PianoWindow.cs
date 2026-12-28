@@ -75,6 +75,11 @@ internal sealed class PianoWindow
             header.DecorationLayout = layout;
         var toolbar = Adw.ToolbarView.New();
         toolbar.AddTopBar(header);
+        Window.OnNotify += (_, args) =>
+        {
+            if (args.Pspec.GetName() == "fullscreened")
+                toolbar.RevealTopBars = !Window.IsFullscreen();
+        };
         var content = Gtk.Box.New(Gtk.Orientation.Vertical, 8);
         content.MarginTop = content.MarginBottom = content.MarginStart = content.MarginEnd = 10;
         content.Append(BuildControls());
