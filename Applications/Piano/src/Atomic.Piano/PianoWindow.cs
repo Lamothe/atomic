@@ -26,6 +26,7 @@ internal sealed class PianoWindow
     private IReadOnlyList<PianoNote> active = [];
     private CancellationTokenSource? capture;
     private string? inputStatus;
+    private string? connectedPiano;
     private string? playbackError;
     private uint screenAttemptTimer;
     private PreviewPlayback? preview;
@@ -149,7 +150,7 @@ internal sealed class PianoWindow
         row.Append(playbackControls);
 
         listen.AddCssClass("suggested-action");
-        listen.TooltipText = "Listen to a piano through the system audio input";
+        listen.TooltipText = "Listen to a connected piano or the system audio input";
         listen.OnClicked += async (_, _) =>
         {
             if (capture is { } current)
@@ -295,7 +296,7 @@ internal sealed class PianoWindow
         receivedAudio = false;
         listen.Label = "Stop listening";
         listen.RemoveCssClass("suggested-action");
-        inputStatus = "Opening the system audio input…";
+        inputStatus = "Checking for a connected piano…";
         UpdatePractice();
         string? error = null;
         app.Hold();
@@ -306,7 +307,23 @@ internal sealed class PianoWindow
         });
         try
         {
-            await Task.Run(() => PulseAudio.ListenAsync(frames, token.Token));
+            using var midi = await Task.Run(AlsaMidi.TryOpen, token.Token);
+            token.Token.ThrowIfCancellationRequested();
+            if (midi is not null)
+            {
+                connectedPiano = midi.Name;
+                inputMeter.Opacity = 0;
+                listen.TooltipText = $"Listening to {midi.Name}";
+                inputStatus = $"Listening to {midi.Name}";
+                UpdatePractice();
+                await Task.Run(() => midi.ListenAsync(frames, token.Token));
+            }
+            else
+            {
+                inputStatus = "Opening the system audio input…";
+                UpdatePractice();
+                await Task.Run(() => PulseAudio.ListenAsync(frames, token.Token));
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception e) when (e is IOException or OperationCanceledException)
@@ -316,6 +333,7 @@ internal sealed class PianoWindow
         finally
         {
             capture = null;
+            connectedPiano = null;
             app.Release();
             if (!closed)
             {
@@ -325,7 +343,9 @@ internal sealed class PianoWindow
                     inputStatus = error ?? "Listening paused";
                 }
                 inputLevel = 0;
+                inputMeter.Opacity = 1;
                 inputMeter.QueueDraw();
+                listen.TooltipText = "Listen to a connected piano or the system audio input";
                 listen.Label = "Start listening";
                 listen.Sensitive = HasSong && preview is null;
                 listen.AddCssClass("suggested-action");
@@ -336,8 +356,11 @@ internal sealed class PianoWindow
 
     private void ApplyFrame(AudioFrame frame)
     {
-        inputLevel = Math.Clamp((60 + 20 * Math.Log10(Math.Max(frame.Level, 0.001f))) / 60, 0, 1);
-        inputMeter.QueueDraw();
+        if (connectedPiano is null)
+        {
+            inputLevel = Math.Clamp((60 + 20 * Math.Log10(Math.Max(frame.Level, 0.001f))) / 60, 0, 1);
+            inputMeter.QueueDraw();
+        }
         var changed = !receivedAudio || !active.SequenceEqual(frame.Active) || frame.NewNotes.Count > 0;
         receivedAudio = true;
         inputStatus = null;
@@ -558,7 +581,7 @@ internal sealed class PianoWindow
                 : $"Extra: {Exercise.FormatStep(wrong.Extra)}";
         }
         else if (capture is null && !usingScreenKeys)
-            feedback.Label_ = "Play the keys below, or start listening to use a microphone";
+            feedback.Label_ = "Play the keys below, or start listening to your piano";
         else if (lastAttempt is { Correct: true } right && expected.SequenceEqual(right.Heard))
             feedback.Label_ = $"Release and play {Exercise.FormatStep(expected)} again";
         else
