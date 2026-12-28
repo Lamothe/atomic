@@ -44,7 +44,7 @@
 #    (`journalctl -u atomic-rpmfusion-ffmpeg`).
 Name:           atomic-fedora-dependencies
 Version:        1.0
-Release:        5%{?dist}
+Release:        6%{?dist}
 Summary:        Fedora packages required by ATOMIC
 License:        Proprietary
 BuildArch:      noarch
@@ -144,6 +144,24 @@ else
     dnf install -y --setopt=install_weak_deps=False ffmpeg --allowerasing || exit 1
 fi
 dnf -y mark user rpmfusion-free-release rpmfusion-nonfree-release ffmpeg || true
+# Installed-but-broken FFmpeg (for example libraries removed outside
+# dnf, so `dnf install ffmpeg` is a no-op): install whatever provides
+# the shared libraries ldd reports missing, then fall through to the
+# final probe.
+for lib in $(ldd "$(command -v ffmpeg)" 2>/dev/null | awk '/not found/{print $1}'); do
+    dnf install -y --setopt=install_weak_deps=False "$lib" \
+        || dnf install -y --setopt=install_weak_deps=False "*/$lib" || true
+    # If the provider was already installed in the rpmdb, the install
+    # above is a no-op and the missing file stays missing; reinstall
+    # the provider to put it back.
+    provider="$(dnf repoquery --latest-limit 1 --queryformat '%%{name}' --whatprovides "$lib()(64bit)" 2>/dev/null | head -n 1)"
+    if [ -z "$provider" ]; then
+        provider="$(dnf repoquery --latest-limit 1 --queryformat '%%{name}' --whatprovides "$lib" 2>/dev/null | head -n 1)"
+    fi
+    if [ -n "$provider" ]; then
+        dnf -y reinstall --setopt=install_weak_deps=False "$provider" || true
+    fi
+done
 if ffmpeg -hide_banner -h encoder=libx264 2>/dev/null | grep -q '^Encoder libx264 '; then
     printf 'atomic-rpmfusion-ffmpeg: FFmpeg now provides libx264\n'
     exit 0
@@ -194,6 +212,11 @@ fi
 /usr/lib/systemd/system/atomic-rpmfusion-ffmpeg.service
 
 %changelog
+* Mon Dec 28 2026 Michael Lamothe - 1.0-6
+- Setup service: when FFmpeg is installed but cannot start because
+  shared libraries are missing, install the packages providing them
+  instead of retrying a no-op `dnf install ffmpeg` forever.
+
 * Mon Dec 28 2026 Michael Lamothe - 1.0-5
 - Guarantee the RPM Fusion FFmpeg with the atomic-rpmfusion-ffmpeg
   service instead of a hard Requires. The service is enabled
