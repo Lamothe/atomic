@@ -178,6 +178,42 @@ public sealed class FileSystemTests : IDisposable
         Assert.Null(FileSystem.CountDirectoryItems(remote, false, cancellation));
     }
 
+    [Fact]
+    public void QueryTypeDistinguishesFoldersFilesAndMissingPaths()
+    {
+        var folder = Local(CreateFolder("a folder"));
+        var filePath = Path.Combine(folder.GetPath()!, "notes.txt");
+        var file = Local(filePath);
+        System.IO.File.WriteAllText(filePath, "notes");
+        var linkFolder = Local(CreateFolder("target folder"));
+        var folderLink = Path.Combine(root, "folder link");
+        var fileLink = Path.Combine(root, "file link.txt");
+        Directory.CreateSymbolicLink(folderLink, linkFolder.GetPath()!);
+        File.CreateSymbolicLink(fileLink, filePath);
+
+        Assert.Equal(Gio.FileType.Directory, FileSystem.QueryType(folder));
+        Assert.Equal(Gio.FileType.Regular, FileSystem.QueryType(file));
+        Assert.Equal(Gio.FileType.Directory, FileSystem.QueryType(Local(folderLink)));
+        Assert.Equal(Gio.FileType.Regular, FileSystem.QueryType(Local(fileLink)));
+        Assert.Null(FileSystem.QueryType(Local(Path.Combine(root, "missing.txt"))));
+        Assert.True(FileSystem.IsFolderType(Gio.FileType.Directory));
+        Assert.True(FileSystem.IsFolderType(Gio.FileType.Mountable));
+        Assert.False(FileSystem.IsFolderType(Gio.FileType.Regular));
+    }
+
+    [Theory]
+    [InlineData("/home/michael/notes.txt", "/home/michael/notes.txt")]
+    [InlineData("  /home/michael/a folder  ", "/home/michael/a folder")]
+    [InlineData("\r\n/home/michael/notes.txt\r\n/home/michael/other.txt\r\n", "/home/michael/notes.txt")]
+    [InlineData("\"/home/michael/a folder\"", "/home/michael/a folder")]
+    [InlineData("'/home/michael/notes.txt'", "/home/michael/notes.txt")]
+    [InlineData("", null)]
+    [InlineData("  \r\n  ", null)]
+    public void FirstPastedLineTakesTheFirstNonEmptyLineTrimmedAndUnquoted(string text, string? expected)
+    {
+        Assert.Equal(expected, FileSystem.FirstPastedLine(text));
+    }
+
     [Theory]
     [InlineData(0, true, "Today, 02:45")]
     [InlineData(1, true, "Yesterday, 02:45")]

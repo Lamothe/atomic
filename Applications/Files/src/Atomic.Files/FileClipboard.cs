@@ -95,11 +95,24 @@ internal sealed class FileClipboard(Gdk.Clipboard clipboard)
         const int limit = 16 * 1024 * 1024;
         while (buffer.Length < limit)
         {
-            using var chunk = stream.ReadBytes(65536, null);
-            var length = chunk.GetSize();
-            if (length == 0)
+            GLib.Bytes chunk;
+            try
+            {
+                chunk = stream.ReadBytes(65536, null);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // An empty chunk at end-of-stream makes the GirCore Bytes
+                // constructor throw instead of returning a zero-length chunk.
                 return Encoding.UTF8.GetString(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
-            buffer.Write(chunk.GetRegionSpan<byte>(0, length));
+            }
+            using (chunk)
+            {
+                var length = chunk.GetSize();
+                if (length == 0)
+                    return Encoding.UTF8.GetString(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
+                buffer.Write(chunk.GetRegionSpan<byte>(0, length));
+            }
         }
         throw new IOException("The clipboard contains too many file paths.");
     }

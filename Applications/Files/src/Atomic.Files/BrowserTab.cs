@@ -34,6 +34,7 @@ internal sealed class BrowserTab
     private int gridIconSize;
     private int listIconSize;
     private bool countHiddenItems;
+    private Gio.File? pendingSelection;
 
     public BrowserTab(FileWindow owner, Preferences preferences)
     {
@@ -119,6 +120,41 @@ internal sealed class BrowserTab
     }
 
     public void Refresh() => OpenLocation(connect: false);
+
+    // Navigate to the file's parent folder and select the file there.
+    public void NavigateSelecting(Gio.File file)
+    {
+        var parent = file.GetParent() ?? FileSystem.Home;
+        if (Location.Equal(parent) && !HasSearch)
+        {
+            pendingSelection = file;
+            TrySelectPendingFile();
+            return;
+        }
+        Navigate(parent);
+        pendingSelection = file;
+        TrySelectPendingFile();
+    }
+
+    private bool TrySelectPendingFile()
+    {
+        if (pendingSelection is not { } target)
+            return false;
+        for (uint position = 0; position < Count; position++)
+        {
+            if (sorted.GetObject(position) is not Gio.FileInfo info ||
+                info.GetAttributeObject(FileSystem.FileAttribute) is not Gio.File file ||
+                !file.Equal(target))
+                continue;
+            SelectOnly(position);
+            if (preferences.ListView)
+                list.ScrollTo(position, null, Gtk.ListScrollFlags.None, null);
+            else
+                grid.ScrollTo(position, Gtk.ListScrollFlags.None, null);
+            return true;
+        }
+        return false;
+    }
 
     public void Detach()
     {
@@ -269,6 +305,7 @@ internal sealed class BrowserTab
         Filters = new SearchFilters(FilenamesOnly: Filters.FilenamesOnly);
         searchResults = null;
         visibility.SetFilterFunc(item => preferences.ShowHidden || !FileSystem.IsHidden((Gio.FileInfo)item));
+        pendingSelection = null;
         selection.UnselectAll();
         owner.LocationChanged(this);
         if (Location.GetUriScheme() == "atomic-starred")
@@ -410,15 +447,26 @@ internal sealed class BrowserTab
                 return;
             if (source.GetError() is { } error && Count == 0)
             {
+                pendingSelection = null;
                 SetStatus("Could not open folder", error.Message, "dialog-error-symbolic");
                 return;
             }
         }
         if (Count == 0)
         {
+            pendingSelection = null;
             SetStatus(HasSearch ? "No Results Found" : "Folder is Empty",
                 null, HasSearch ? "edit-find-symbolic" : "folder-symbolic");
             return;
+        }
+        if (pendingSelection is not null)
+        {
+            if (TrySelectPendingFile())
+                pendingSelection = null;
+            else if (!HasSearch && (directory is null || !directory.IsLoading()))
+                // The folder has finished loading without the file (for example it is
+                // hidden while hidden files are not shown), so there is nothing to select.
+                pendingSelection = null;
         }
         loading.Stop();
         view.VisibleChildName = preferences.ListView ? "list" : "grid";

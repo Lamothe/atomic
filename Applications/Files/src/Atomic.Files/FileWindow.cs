@@ -41,6 +41,7 @@ internal sealed class FileWindow
     private Gtk.PopoverMenu? contextMenu;
     private bool closed;
     private bool mutating;
+    private int addressRequests;
 
     public FileWindow(Adw.Application app, Preferences preferences)
     {
@@ -436,6 +437,34 @@ internal sealed class FileWindow
             return true;
         };
         Window.AddController(findKeys);
+        // Paste keys are handled here rather than as a window accelerator, which
+        // would be matched before the focused entry. Pasting a path that exists
+        // into the location entry navigates straight away (selecting a pasted
+        // file in its parent folder); pasting into any other entry is left to
+        // that entry, and elsewhere the key pastes files into the folder.
+        var pasteKey = Gdk.Functions.KeyvalFromName("v");
+        var insertKey = Gdk.Functions.KeyvalFromName("Insert");
+        var pasteKeys = Gtk.EventControllerKey.New();
+        pasteKeys.PropagationPhase = Gtk.PropagationPhase.Capture;
+        pasteKeys.OnKeyPressed += (_, args) =>
+        {
+            var key = Gdk.Functions.KeyvalToLower(args.Keyval);
+            var control = (args.State & Gdk.ModifierType.ControlMask) != 0;
+            var shift = (args.State & Gdk.ModifierType.ShiftMask) != 0;
+            if (!((control && key == pasteKey) || (shift && key == insertKey)))
+                return false;
+            var focus = Window.GetFocus();
+            if (path.VisibleChildName == "address" && FocusWithin(focus, address))
+            {
+                PasteAddress();
+                return true;
+            }
+            if (FocusIsEditable(focus))
+                return false;
+            Paste();
+            return true;
+        };
+        Window.AddController(pasteKeys);
         path.Hexpand = true;
         var locationControls = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
         locationControls.Append(path);
@@ -572,7 +601,7 @@ internal sealed class FileWindow
         Action("select-all", () => Active?.SelectAll(), "<Control>a");
         Action("copy", () => Copy(false), "<Control>c");
         Action("cut", () => Copy(true), "<Control>x");
-        Action("paste", Paste, "<Control>v");
+        Action("paste", Paste);
         Action("new-folder", NewFolder, "<Control><Shift>n");
         Action("new-document", () => NewDocument(null));
         var fromTemplate = Gio.SimpleAction.New("new-from-template", GLib.VariantType.New("s"));
@@ -953,24 +982,132 @@ internal sealed class FileWindow
             tab.Search("", new SearchFilters(FilenamesOnly: tab.Filters.FilenamesOnly));
     }
 
-    private void OpenAddress(string input, bool serverOnly)
+    private async void OpenAddress(string input, bool serverOnly)
     {
         if (string.IsNullOrWhiteSpace(input))
             return;
+        Gio.File location;
         try
         {
-            var location = FileSystem.FromAddress(input, Active?.Location);
-            if (serverOnly && !FileSystem.IsServer(location))
-            {
-                Notify("Enter an SMB, SFTP, FTP, WebDAV, AFP or NFS server address.");
-                return;
-            }
-            Navigate(location, serverOnly);
+            location = FileSystem.FromAddress(FileSystem.FirstPastedLine(input) ?? input, Active?.Location);
         }
-        catch (ArgumentException error)
+        catch (Exception error) when (error is ArgumentException or GLib.GException)
         {
             Notify(error.Message);
+            return;
         }
+        if (serverOnly && !FileSystem.IsServer(location))
+        {
+            Notify("Enter an SMB, SFTP, FTP, WebDAV, AFP or NFS server address.");
+            return;
+        }
+        var request = ++addressRequests;
+        var type = IsDirectLocation(location) ? null
+            : await Task.Run(() => FileSystem.QueryType(location));
+        if (closed || request != addressRequests)
+            return;
+        NavigateResolved(location, type, serverOnly);
+    }
+
+    private async void PasteAddress()
+    {
+        var request = ++addressRequests;
+        try
+        {
+            var (pastedFiles, _) = await clipboard.Read();
+            // Plain-text paths in the clipboard are parsed as URIs by the file
+            // clipboard and come back without a scheme; the text read below
+            // handles those, so only keep real URIs here.
+            var target = pastedFiles.FirstOrDefault(file => file.GetUriScheme() is not null);
+            string? fallbackText = target?.GetParseName();
+            if (target is null)
+            {
+                // Plain text: a typed-out path or address rather than copied files.
+                var clipText = await Window.GetClipboard().ReadTextAsync();
+                var line = FileSystem.FirstPastedLine(clipText ?? "");
+                fallbackText = line;
+                if (line is not null)
+                {
+                    try { target = FileSystem.FromAddress(line, Active?.Location); }
+                    catch (Exception error) when (error is ArgumentException or GLib.GException) { }
+                }
+            }
+            if (closed || request != addressRequests)
+                return;
+            if (target is null)
+            {
+                InsertAddressText(fallbackText);
+                return;
+            }
+            var direct = IsDirectLocation(target);
+            var type = direct ? Gio.FileType.Directory
+                : await Task.Run(() => FileSystem.QueryType(target));
+            if (closed || request != addressRequests)
+                return;
+            if (!direct && type is null)
+            {
+                // Not an existing file or folder (yet): leave the pasted text in
+                // the entry so it can be edited before pressing Enter.
+                InsertAddressText(fallbackText);
+                return;
+            }
+            NavigateResolved(target, type, connect: false);
+        }
+        catch (Exception error)
+        {
+            if (!closed)
+                Notify(error.Message);
+        }
+    }
+
+    private static bool FocusWithin(Gtk.Widget? widget, Gtk.Widget ancestor)
+    {
+        for (var current = widget; current is not null; current = current.GetParent())
+            if (current == ancestor)
+                return true;
+        return false;
+    }
+
+    private static bool FocusIsEditable(Gtk.Widget? widget)
+    {
+        for (var current = widget; current is not null; current = current.GetParent())
+            if (current is Gtk.Editable)
+                return true;
+        return false;
+    }
+
+    private void InsertAddressText(string? text)
+    {
+        if (string.IsNullOrEmpty(text) || closed)
+            return;
+        var value = text.Replace('\r', ' ').Replace('\n', ' ');
+        var start = address.GetPosition();
+        if (address.GetSelectionBounds(out var selectionStart, out var selectionEnd))
+        {
+            address.DeleteText(selectionStart, selectionEnd - selectionStart);
+            start = selectionStart;
+        }
+        address.InsertText(value, value.Length, ref start);
+        address.SetPosition(start);
+        address.GrabFocus();
+    }
+
+    // Locations that are always opened as folders or views, without asking what
+    // sits at the address first.
+    private static bool IsDirectLocation(Gio.File location) =>
+        FileSystem.IsServer(location) ||
+        location.GetUriScheme() is "recent" or "network" or "trash" or "atomic-starred";
+
+    private void NavigateResolved(Gio.File target, Gio.FileType? type, bool connect)
+    {
+        // A file (or anything else that is not a folder) opens its parent folder
+        // with the file selected. An unreadable address keeps the previous
+        // behaviour of showing the error for that location.
+        if (!connect && !IsDirectLocation(target) && type is { } fileType &&
+            !FileSystem.IsFolderType(fileType) && fileType != Gio.FileType.Unknown && Active is { } tab)
+            tab.NavigateSelecting(target);
+        else
+            Navigate(target, connect);
     }
 
     private async void ConnectToServer()

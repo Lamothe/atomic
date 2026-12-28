@@ -42,6 +42,39 @@ internal static class FileSystem
     public static bool IsServer(Gio.File location) => location.GetUriScheme() is
         "smb" or "sftp" or "ssh" or "ftp" or "ftps" or "dav" or "davs" or "afp" or "nfs";
 
+    public static bool IsFolderType(Gio.FileType type) =>
+        type is Gio.FileType.Directory or Gio.FileType.Mountable;
+
+    // The type at a location, following symlinks, or null when it cannot be read
+    // (it does not exist, is not mounted, or access was denied).
+    public static Gio.FileType? QueryType(Gio.File location)
+    {
+        try
+        {
+            using var info = location.QueryInfo("standard::type", Gio.FileQueryInfoFlags.None, null);
+            return info.GetFileType();
+        }
+        catch (GLib.GException)
+        {
+            return null;
+        }
+    }
+
+    // The first non-empty line of pasted text, trimmed and unquoted when the
+    // whole line is wrapped in matching quotes, as shells quote paths with spaces.
+    public static string? FirstPastedLine(string text)
+    {
+        foreach (var rawLine in text.Split(['\r', '\n']))
+        {
+            var line = rawLine.Trim();
+            if (line.Length >= 2 && line[0] == line[^1] && line[0] is '"' or '\'')
+                line = line[1..^1].Trim();
+            if (line.Length > 0)
+                return line;
+        }
+        return null;
+    }
+
     public static Gio.File FileOf(Gio.FileInfo info) =>
         info.GetAttributeObject(FileAttribute) as Gio.File
         ?? throw new IOException("The file's location is unavailable.");
