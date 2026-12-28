@@ -1241,16 +1241,19 @@ internal sealed class FileWindow
                 return;
 
             var type = info.GetContentType();
-            var (choices, defaultApp) = type is not null ? FileApps.ForType(type) : ([], null);
+            var (choices, defaultApp) = type is not null
+                ? FileApps.ForType(type, location, preferences.OpenWithLaunchers.GetValueOrDefault(type) ?? [])
+                : ([], null);
             try
             {
-                if (await OpenWithDialog.Choose(Window, location, info.GetDisplayName(), choices, defaultApp) is { } choice && !closed)
+                if (await OpenWithDialog.Choose(Window, location, info.GetDisplayName(), choices, defaultApp) is { } choice)
                 {
-                    // A program chosen by browsing (see OpenWithDialog) is not
-                    // among the registered choices and is owned by the caller.
-                    var isCustom = !choices.Any(app => ReferenceEquals(app, choice.App));
+                    // A newly browsed app is owned separately from the existing choices.
+                    var isCustom = choice.LauncherPath is not null;
                     try
                     {
+                        if (closed)
+                            return;
                         if (choice.SetAsDefault)
                         {
                             var appName = choice.App.GetDisplayName();
@@ -1261,6 +1264,8 @@ internal sealed class FileWindow
                         else
                         {
                             FileApps.Launch(choice.App, location, context);
+                            if (type is not null && choice.LauncherPath is { } path && preferences.RememberLauncher(type, path))
+                                preferences.Save();
                         }
                     }
                     finally

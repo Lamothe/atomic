@@ -42,6 +42,7 @@ internal sealed class PianoWindow
     private bool usingScreenKeys;
     private bool receivedAudio;
     private bool closed;
+    private int fileOpenRequest;
     private double inputLevel;
 
     public PianoWindow(Adw.Application app)
@@ -569,6 +570,34 @@ internal sealed class PianoWindow
         pages.VisibleChildName = "piano";
         pages.Remove(view.Widget);
         open.GrabFocus();
+    }
+
+    public async Task OpenMidiFile(string? path)
+    {
+        var request = ++fileOpenRequest;
+        var token = lifetime.Token;
+        try
+        {
+            if (path is null)
+                throw new IOException("Choose a local MIDI file.");
+            var song = await Task.Run(async () => MidiSong.Open(
+                await MidiReader.OpenAsync(path, token).ConfigureAwait(false), Path.GetFileNameWithoutExtension(path)), token);
+            if (!closed && request == fileOpenRequest)
+            {
+                CloseLibrary();
+                LoadSong(song);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            if (closed || request != fileOpenRequest)
+                return;
+            var alert = Adw.AlertDialog.New("Could not open MIDI file", error.Message);
+            alert.AddResponse("close", "Close");
+            alert.CloseResponse = "close";
+            alert.Present(Window);
+        }
     }
 
     private void LoadSong(MidiSong song)

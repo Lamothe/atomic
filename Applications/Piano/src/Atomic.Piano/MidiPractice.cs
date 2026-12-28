@@ -39,7 +39,7 @@ internal sealed record MidiSong(Exercise Exercise, MidiMetadata Metadata, int Sk
 {
     public const string Untitled = "Untitled song";
 
-    public static MidiSong Open(MidiDocument document)
+    public static MidiSong Open(MidiDocument document, string fallbackTitle = Untitled)
     {
         var part = MidiPart.Choices(document).FirstOrDefault()
             ?? throw new InvalidDataException("This song has no melodic notes on the A0–C8 keyboard.");
@@ -47,7 +47,7 @@ internal sealed record MidiSong(Exercise Exercise, MidiMetadata Metadata, int Sk
         var meter = resolution > 0 ? new MidiMeter(resolution, document.TimeSignatures ?? []) : null;
         var selection = MidiPractice.Build(part, document.Clock, meter);
         var metadata = document.Metadata ?? new MidiMetadata();
-        var title = metadata.Title ?? Untitled;
+        var title = metadata.Title ?? fallbackTitle;
         var bars = meter is null ? null : new MidiBarNavigation(meter, document.Clock, selection.Steps,
             meter.LastBar(selection.Steps[^1].Tick, part.Notes.Where(MidiPart.InRange).Max(note => note.End)));
         return new(selection.ExerciseFor(title, 1, selection.Steps.Count), metadata, selection.Skipped, bars);

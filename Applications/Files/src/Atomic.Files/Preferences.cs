@@ -23,6 +23,22 @@ internal sealed class Preferences
     public List<Bookmark> Starred { get; set; } = [];
     public List<Bookmark> Servers { get; set; } = [];
 
+    // Keep these suggestions in Files; adding a system MIME association can also create an implicit default.
+    public Dictionary<string, List<string>> OpenWithLaunchers { get; set; } = [];
+
+    public bool RememberLauncher(string type, string path)
+    {
+        if (!OpenWithLaunchers.TryGetValue(type, out var paths))
+            OpenWithLaunchers[type] = paths = [];
+        if (paths.Count > 0 && paths[0] == path)
+            return false;
+        paths.Remove(path);
+        paths.Insert(0, path);
+        if (paths.Count > 10)
+            paths.RemoveRange(10, paths.Count - 10);
+        return true;
+    }
+
     public event Action? Changed;
 
     public static ReadOnlySpan<int> IconSizes(bool listView) => listView ? ListIconSizes : GridIconSizes;

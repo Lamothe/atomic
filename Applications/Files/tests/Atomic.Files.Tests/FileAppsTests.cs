@@ -127,6 +127,32 @@ public sealed class FileAppsTests : IDisposable
     }
 
     [Fact]
+    public void RememberedLauncherAppearsWithoutBecomingDefault()
+    {
+        const string type = "application/x-atomic-files-test-remembered-launcher";
+        var desktop = Path.Combine(root, "test.desktop");
+        File.WriteAllText(desktop, "[Desktop Entry]\nName=Test Application\nExec=/usr/bin/true\n");
+        var preferences = new Preferences();
+        Assert.True(preferences.RememberLauncher(type, desktop));
+        Assert.False(preferences.RememberLauncher(type, desktop));
+        using var target = Gio.FileHelper.NewForPath(Path.Combine(root, "test.file"));
+
+        var (apps, defaultApp) = FileApps.ForType(type, target,
+            [Path.Combine(root, "missing.desktop"), ..preferences.OpenWithLaunchers[type]]);
+        try
+        {
+            Assert.Null(defaultApp);
+            Assert.Equal("Test Application", Assert.Single(apps).GetDisplayName());
+            Assert.Null(Gio.AppInfoHelper.GetDefaultForType(type, mustSupportUris: false));
+        }
+        finally
+        {
+            foreach (var app in apps)
+                app.Dispose();
+        }
+    }
+
+    [Fact]
     public void CustomLauncherRejectsProgramsWithoutTheExecutableBit()
     {
         var program = Path.Combine(root, "plain");

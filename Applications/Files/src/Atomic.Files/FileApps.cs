@@ -24,7 +24,7 @@ internal static class FileApps
         return await completion.Task;
     }
 
-    public static (Gio.AppInfo[] Apps, Gio.AppInfo? DefaultApp) ForType(string type)
+    public static (Gio.AppInfo[] Apps, Gio.AppInfo? DefaultApp) ForType(string type, Gio.File target, IReadOnlyList<string> remembered)
     {
         var choices = new List<Gio.AppInfo>();
         var preferred = Gio.AppInfoHelper.GetDefaultForType(type, mustSupportUris: false);
@@ -45,6 +45,27 @@ internal static class FileApps
             // Free the full GList; the generated handle frees only its first node.
             GLib.Internal.List.Free(registered.Handle);
             registered.Handle.SetHandleAsInvalid();
+        }
+
+        foreach (var path in remembered)
+        {
+            if (!Path.IsPathFullyQualified(path))
+                continue;
+            try
+            {
+                using var program = Gio.FileHelper.NewForPath(path);
+                var app = CreateCustomLauncher(program, target);
+                var command = app.GetCommandline();
+                if ((preferred is not null && preferred.GetCommandline() == command) ||
+                    choices.Any(existing => existing.GetCommandline() == command))
+                    app.Dispose();
+                else
+                    choices.Add(app);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or GLib.GException)
+            {
+                // The program might have been moved or uninstalled since it was picked.
+            }
         }
 
         var sorted = choices.OrderBy(app => app.GetDisplayName(), StringComparer.CurrentCultureIgnoreCase);
@@ -85,7 +106,7 @@ internal static class FileApps
     /// an executable binary or script, used directly, or a <c>.desktop</c>
     /// launcher, whose <c>Exec</c> line is honoured. Local targets are passed
     /// with <c>%f</c> and remote targets with <c>%u</c>. The result is not
-    /// registered as an application and cannot be made the default for a type.
+    /// registered as an application by this method.
     /// </summary>
     public static Gio.AppInfo CreateCustomLauncher(Gio.File program, Gio.File target)
     {

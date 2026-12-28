@@ -207,7 +207,7 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/Piano/Atomic.Piano" "$@"
 LAUNCH
     chmod 755 "$release/bin/$id"
-    register_launcher "$id" 'Piano' Piano/atomic-piano.svg '' '' atomic.piano
+    register_launcher "$id" 'Piano' Piano/atomic-piano.svg '%f' '' atomic.piano
 }
 
 build_comfyui() {

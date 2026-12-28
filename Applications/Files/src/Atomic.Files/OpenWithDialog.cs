@@ -4,7 +4,7 @@ namespace Atomic.Files;
 
 internal static class OpenWithDialog
 {
-    internal sealed record Choice(Gio.AppInfo App, bool SetAsDefault);
+    internal sealed record Choice(Gio.AppInfo App, bool SetAsDefault, string? LauncherPath = null);
 
     public static Task<Choice?> Choose(Gtk.Window parent, Gio.File target, string fileName, Gio.AppInfo[] choices, Gio.AppInfo? defaultApp)
     {
@@ -66,7 +66,7 @@ internal static class OpenWithDialog
         content.Append(pickerError);
 
         var chooseAnother = Gtk.Button.NewWithLabel("Choose Another Application…");
-        chooseAnother.TooltipText = "Open this file with a program of your choice that is not listed above (a one-off launch; it does not become the default)";
+        chooseAnother.TooltipText = "Open this file with a program of your choice that is not listed above (it will be remembered, but will not become the default)";
         chooseAnother.Halign = Gtk.Align.Start;
         content.Append(chooseAnother);
 
@@ -120,16 +120,13 @@ internal static class OpenWithDialog
                 picker.SetDefaultFilter(filter);
                 if (Directory.Exists("/usr/share/applications"))
                     picker.SetInitialFolder(Gio.FileHelper.NewForPath("/usr/share/applications"));
-                using var picked = await picker.OpenAsync(dialog) ??
-                    throw new IOException("No program was selected.");
+                using var picked = await PickProgram(picker, dialog);
+                if (picked is null)
+                    return;
                 var app = FileApps.CreateCustomLauncher(picked, target);
-                if (!completion.TrySetResult(new Choice(app, SetAsDefault: false)))
+                if (!completion.TrySetResult(new Choice(app, SetAsDefault: false, LauncherPath: picked.GetPath())))
                     app.Dispose();
                 dialog.Close();
-            }
-            catch (GLib.GException)
-            {
-                // The file chooser was cancelled; stay in this dialog.
             }
             catch (Exception error)
             {
@@ -168,6 +165,12 @@ internal static class OpenWithDialog
         dialog.Present();
         list.GetSelectedRow()?.GrabFocus();
         return completion.Task;
+    }
+
+    private static async Task<Gio.File?> PickProgram(Gtk.FileDialog picker, Gtk.Window parent)
+    {
+        try { return await picker.OpenAsync(parent); }
+        catch (GLib.GException) { return null; } // The user dismissed the picker.
     }
 
     private static Gtk.Overlay WithResizeGrip(Gtk.Window dialog, Gtk.Widget content)

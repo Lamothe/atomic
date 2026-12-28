@@ -2,7 +2,7 @@ using Atomic.Piano;
 
 Adw.Module.Initialize();
 GLib.Functions.SetApplicationName("ATOMIC Piano");
-var app = Adw.Application.New(PianoWindow.ApplicationId, Gio.ApplicationFlags.DefaultFlags);
+var app = Adw.Application.New(PianoWindow.ApplicationId, Gio.ApplicationFlags.HandlesCommandLine);
 app.OnStartup += (_, _) =>
 {
     if (Gdk.Display.GetDefault() is not { } display)
@@ -67,7 +67,7 @@ app.OnStartup += (_, _) =>
     Gtk.StyleContext.AddProviderForDisplay(display, style, 600);
 };
 PianoWindow? window = null;
-app.OnActivate += (_, _) =>
+PianoWindow PresentWindow()
 {
     if (window is null)
     {
@@ -79,5 +79,18 @@ app.OnActivate += (_, _) =>
         };
     }
     window.Window.Present();
+    return window;
+}
+app.OnActivate += (_, _) => PresentWindow();
+app.OnCommandLine += (sender, args) =>
+{
+    var command = args.CommandLine;
+    var window = PresentWindow();
+    if (command.GetArguments(out _).Skip(1).FirstOrDefault(argument => argument != "--") is { } path)
+    {
+        using var file = command.CreateFileForArg(path);
+        _ = window.OpenMidiFile(file.GetPath());
+    }
+    return 0;
 };
 return app.RunWithSynchronizationContext([PianoWindow.ApplicationId, .. args]);
