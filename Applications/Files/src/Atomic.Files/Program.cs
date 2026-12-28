@@ -8,6 +8,7 @@ if (Environment.GetEnvironmentVariable("ATOMIC_FILES_NEW_INSTANCE") == "1")
     flags |= Gio.ApplicationFlags.NonUnique;
 var app = Adw.Application.New(FileWindow.ApplicationId, flags);
 var preferences = Preferences.Load();
+var transfers = new FileTransfers(app);
 
 app.OnStartup += (_, _) =>
 {
@@ -60,7 +61,7 @@ app.OnStartup += (_, _) =>
 };
 app.OnActivate += (_, _) =>
 {
-    var window = new FileWindow(app, preferences);
+    var window = new FileWindow(app, preferences, transfers);
     window.NewTab(FileSystem.Home);
     window.Window.Present();
 };
@@ -74,7 +75,7 @@ app.OnCommandLine += (sender, args) =>
         return 0;
     }
 
-    var window = new FileWindow(app, preferences);
+    var window = new FileWindow(app, preferences, transfers);
     foreach (var location in locations)
         window.OpenArgument(command.CreateFileForArg(location));
     window.Window.Present();

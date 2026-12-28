@@ -8,6 +8,8 @@ internal sealed class FileWindow
     public const string ApplicationId = "atomic.files";
     private readonly Adw.Application application;
     private readonly Preferences preferences;
+    private readonly FileTransfers transfers;
+    private readonly TransferPanel transferPanel;
     private readonly Adw.OverlaySplitView split = Adw.OverlaySplitView.New();
     private readonly Adw.TabView tabs = Adw.TabView.New();
     private readonly Dictionary<Adw.TabPage, BrowserTab> browsers = [];
@@ -43,11 +45,14 @@ internal sealed class FileWindow
     private bool mutating;
     private int addressRequests;
 
-    public FileWindow(Adw.Application app, Preferences preferences)
+    public FileWindow(Adw.Application app, Preferences preferences, FileTransfers transfers)
     {
         application = app;
         this.preferences = preferences;
+        this.transfers = transfers;
         Window = Adw.ApplicationWindow.New(app);
+        transferPanel = new TransferPanel(transfers);
+        transfers.Finished += OnTransferFinished;
         Window.Title = "ATOMIC Files";
         Window.SetDefaultSize(930, 590);
         Window.SetSizeRequest(360, 320);
@@ -100,6 +105,8 @@ internal sealed class FileWindow
         Window.OnCloseRequest += (_, _) =>
         {
             closed = true;
+            transferPanel.Dispose();
+            transfers.Finished -= OnTransferFinished;
             CloseContext();
             preferences.Changed -= ApplyPreferences;
             if (desktopInterface is not null)
@@ -526,6 +533,7 @@ internal sealed class FileWindow
         Widgets.Margins(networkBar, 12, 8);
         networkBar.Visible = false;
         toolbar.AddBottomBar(networkBar);
+        toolbar.AddBottomBar(transferPanel.Widget);
         selectionStatus.AddCssClass("dim-label");
         Widgets.Margins(selectionStatus, 14, 5);
         toolbar.AddBottomBar(selectionStatus);
@@ -536,7 +544,7 @@ internal sealed class FileWindow
     {
         Action("new-window", () =>
         {
-            var window = new FileWindow(application, preferences);
+            var window = new FileWindow(application, preferences, transfers);
             window.NewTab(Active?.Location ?? FileSystem.Home);
             window.Window.Present();
         }, "<Control>n");
@@ -1245,11 +1253,7 @@ internal sealed class FileWindow
     public async void TransferDropped(Gio.File destination, Gio.File[] files, bool move)
     {
         if (Active is { } tab)
-            await RunFileOperation(tab, () =>
-            {
-                foreach (var file in files)
-                    FileSystem.Transfer(file, destination, move);
-            });
+            await RunFileOperation(tab, () => transfers.Run(files, destination, move));
     }
 
     private async void Paste()
@@ -1260,20 +1264,27 @@ internal sealed class FileWindow
         try
         {
             var (locations, move) = await clipboard.Read();
+            if (closed)
+                return;
             if (locations.Length == 0)
             {
                 Notify("The clipboard does not contain files.");
                 return;
             }
-            var succeeded = await RunFileOperation(tab, () =>
-            {
-                foreach (var file in locations)
-                    FileSystem.Transfer(file, destination, move);
-            });
-            if (move && succeeded)
-                clipboard.ClearMove(locations);
+            await RunFileOperation(tab, () => transfers.Run(locations, destination, move,
+                move ? () => clipboard.ClearMove(locations) : null));
         }
         catch (Exception error) { Notify(error.Message); }
+    }
+
+    private void OnTransferFinished(string message)
+    {
+        if (!closed && application.ActiveWindow == Window)
+        {
+            var toast = Adw.Toast.New(message);
+            toast.UseMarkup = false;
+            toasts.AddToast(toast);
+        }
     }
 
     private async void NewFolder()
@@ -1468,16 +1479,19 @@ internal sealed class FileWindow
         });
     }
 
-    private async Task<bool> RunFileOperation(BrowserTab tab, Action operation)
+    private Task<bool> RunFileOperation(BrowserTab tab, Action operation) =>
+        RunFileOperation(tab, () => Task.Run(operation));
+
+    private async Task<bool> RunFileOperation(BrowserTab tab, Func<Task> operation)
     {
-        if (mutating)
+        if (mutating || closed)
             return false;
         mutating = true;
         var succeeded = false;
         UpdateSelection(tab);
         try
         {
-            await Task.Run(operation);
+            await operation();
             succeeded = true;
         }
         catch (Exception error)

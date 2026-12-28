@@ -75,6 +75,26 @@ public sealed class FileSystemTests : IDisposable
     }
 
     [Fact]
+    public void FolderCopyReportsBytesForEachNestedFile()
+    {
+        var source = CreateFolder("source");
+        var nested = Directory.CreateDirectory(Path.Combine(source, "nested")).FullName;
+        var destination = CreateFolder("destination");
+        System.IO.File.WriteAllBytes(Path.Combine(source, "first.bin"), new byte[65536]);
+        System.IO.File.WriteAllBytes(Path.Combine(nested, "second.bin"), new byte[131072]);
+        var samples = new List<(string Name, long Bytes, long Total)>();
+
+        FileSystem.Transfer(Local(source), Local(destination), move: false,
+            (name, bytes, total) => samples.Add((name, bytes, total)));
+
+        Assert.Equal(("first.bin", 0L, 0L), samples.First(sample => sample.Name == "first.bin"));
+        Assert.Equal(("first.bin", 65536L, 65536L), samples.Last(sample => sample.Name == "first.bin"));
+        Assert.Equal(("second.bin", 0L, 0L), samples.First(sample => sample.Name == "second.bin"));
+        Assert.Equal(("second.bin", 131072L, 131072L), samples.Last(sample => sample.Name == "second.bin"));
+        Assert.True(System.IO.File.Exists(Path.Combine(destination, "source", "nested", "second.bin")));
+    }
+
+    [Fact]
     public void CopyPreservesExistingFilesWhenNamesConflict()
     {
         var source = CreateFolder("source");

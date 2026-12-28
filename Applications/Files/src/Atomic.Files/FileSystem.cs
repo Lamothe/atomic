@@ -214,7 +214,8 @@ internal static class FileSystem
         }
     }
 
-    public static void Transfer(Gio.File source, Gio.File folder, bool move)
+    public static void Transfer(Gio.File source, Gio.File folder, bool move,
+        Action<string, long, long>? report = null)
     {
         var name = source.GetBasename() ?? throw new IOException("The source file has no name.");
         var destination = folder.GetChild(name);
@@ -228,14 +229,14 @@ internal static class FileSystem
         if (move)
         {
             // GIO handles normal moves and same-backend renames, without overwriting.
-            source.Move(destination, Gio.FileCopyFlags.NofollowSymlinks, null, IgnoreProgress);
+            source.Move(destination, Gio.FileCopyFlags.NofollowSymlinks, null, ProgressFor(source, report));
             return;
         }
 
         var created = new List<Gio.File>();
         try
         {
-            Copy(source, destination, created);
+            Copy(source, destination, created, report);
         }
         catch
         {
@@ -375,11 +376,12 @@ internal static class FileSystem
     internal static void SetFile(Gio.FileInfo info, Gio.File file) =>
         info.SetAttributeObject(FileAttribute, (GObject.Object)file);
 
-    private static void Copy(Gio.File source, Gio.File destination, List<Gio.File> created)
+    private static void Copy(Gio.File source, Gio.File destination, List<Gio.File> created,
+        Action<string, long, long>? report)
     {
         if (source.QueryFileType(Gio.FileQueryInfoFlags.NofollowSymlinks, null) != Gio.FileType.Directory)
         {
-            source.Copy(destination, Gio.FileCopyFlags.NofollowSymlinks, null, IgnoreProgress);
+            source.Copy(destination, Gio.FileCopyFlags.NofollowSymlinks, null, ProgressFor(source, report));
             created.Add(destination);
             return;
         }
@@ -388,9 +390,18 @@ internal static class FileSystem
         created.Add(destination);
         VisitChildren(source, null, (child, info) =>
         {
-            Copy(child, destination.GetChild(info.GetName()), created);
+            Copy(child, destination.GetChild(info.GetName()), created, report);
             return true;
         });
+    }
+
+    private static Gio.FileProgressCallback ProgressFor(Gio.File source, Action<string, long, long>? report)
+    {
+        if (report is null)
+            return IgnoreProgress;
+        var name = source.GetBasename() ?? source.GetParseName();
+        report(name, 0, 0);
+        return (bytes, total, _) => report(name, bytes, total);
     }
 
     private static void VisitChildren(
