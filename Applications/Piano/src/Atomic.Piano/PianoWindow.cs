@@ -116,7 +116,9 @@ internal sealed class PianoWindow
     private Gtk.Box BuildControls()
     {
         var row = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
-        var actions = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        var actions = Adw.WrapBox.New();
+        actions.Align = 1;
+        actions.ChildSpacing = actions.LineSpacing = 6;
         actions.Halign = Gtk.Align.End;
         var song = Gtk.Box.New(Gtk.Orientation.Vertical, 1);
         song.Hexpand = true;
@@ -130,7 +132,7 @@ internal sealed class PianoWindow
         song.Append(composer);
         row.Append(song);
         row.Append(actions);
-        var compact = Adw.Breakpoint.New(Adw.BreakpointCondition.Parse("max-width: 600sp"));
+        var compact = Adw.Breakpoint.New(Adw.BreakpointCondition.Parse("max-width: 680sp"));
         compact.OnApply += (_, _) => row.SetOrientation(Gtk.Orientation.Vertical);
         compact.OnUnapply += (_, _) => row.SetOrientation(Gtk.Orientation.Horizontal);
         Window.AddBreakpoint(compact);
@@ -147,7 +149,7 @@ internal sealed class PianoWindow
         open.OnClicked += async (_, _) => await OpenLibraryAsync();
         actions.Append(open);
 
-        play.WidthRequest = 76;
+        play.WidthRequest = 88;
         play.AddCssClass("piano-touch");
         play.AddCssClass("piano-play");
         play.TooltipText = "Hear the song from the selected step";
@@ -180,7 +182,8 @@ internal sealed class PianoWindow
                 await ListenAsync();
             }
         };
-        actions.Append(listen);
+        var listeningControls = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        listeningControls.Append(listen);
         inputMeter.ContentWidth = 5;
         inputMeter.ContentHeight = 23;
         inputMeter.Valign = Gtk.Align.Center;
@@ -196,7 +199,8 @@ internal sealed class PianoWindow
                 cr.Fill();
             }
         });
-        actions.Append(inputMeter);
+        listeningControls.Append(inputMeter);
+        actions.Append(listeningControls);
 
         play.Sensitive = listen.Sensitive = HasSong;
         return row;

@@ -10,24 +10,41 @@ app.OnStartup += (_, _) =>
     using var style = Gtk.CssProvider.New();
     style.LoadFromString("""
         button.piano-touch, menubutton.piano-touch > button {
-            min-height: 48px;
-            min-width: 48px;
-            padding: 0 12px;
-            font-size: 1.15em;
+            min-height: 60px;
+            min-width: 60px;
+            padding: 0 14px;
+            font-size: 1.25em;
         }
         button.piano-icon, menubutton.piano-icon > button { padding: 0; }
-        menubutton.piano-speed-button > button { min-width: 54px; padding: 0 8px; }
-        button.piano-listen { min-width: 112px; }
+        menubutton.piano-speed-button > button { min-width: 60px; padding: 0 8px; }
+        button.piano-listen { min-width: 120px; }
         checkbutton.piano-speed-choice {
-            min-height: 48px;
-            min-width: 144px;
-            padding: 0 10px;
+            min-height: 60px;
+            min-width: 160px;
+            padding: 0 12px;
             border-radius: 8px;
-            font-size: 1.15em;
+            font-size: 1.25em;
         }
         checkbutton.piano-speed-choice:hover { background-color: alpha(currentColor, 0.08); }
-        .piano-song-title { font-size: 1.4em; }
-        .piano-composer { font-size: 1.15em; }
+        /* Keep the native single-choice semantics and keyboard navigation, but draw just a tick. */
+        checkbutton.piano-speed-choice > radio {
+            min-width: 22px;
+            min-height: 22px;
+            margin-left: 5px;
+            margin-right: 5px;
+            border: none;
+            background: none;
+            box-shadow: none;
+            -gtk-icon-shadow: none;
+            -gtk-icon-source: none;
+            -gtk-icon-size: 22px;
+        }
+        checkbutton.piano-speed-choice > radio:checked {
+            color: @accent_color;
+            -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
+        }
+        .piano-song-title { font-size: 1.55em; }
+        .piano-composer { font-size: 1.2em; }
         .piano-library-song .title { font-size: 1.15em; }
         .piano-library-song .subtitle { font-size: 1em; }
         button.piano-play { background-color: @success_bg_color; color: @success_fg_color; }
