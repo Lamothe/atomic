@@ -35,7 +35,7 @@ internal sealed record MidiPart(string Label, IReadOnlyList<MidiStrike> Notes)
     public static bool InRange(MidiStrike note) => note.Key is >= PianoNote.Lowest and <= PianoNote.Highest;
 }
 
-internal sealed record MidiSong(Exercise Exercise, MidiMetadata Metadata, int Skipped)
+internal sealed record MidiSong(Exercise Exercise, MidiMetadata Metadata, int Skipped, MidiBarNavigation? Bars)
 {
     public const string Untitled = "Untitled song";
 
@@ -43,20 +43,24 @@ internal sealed record MidiSong(Exercise Exercise, MidiMetadata Metadata, int Sk
     {
         var part = MidiPart.Choices(document).FirstOrDefault()
             ?? throw new InvalidDataException("This song has no melodic notes on the A0–C8 keyboard.");
-        var selection = MidiPractice.Build(part, document.Clock);
+        var resolution = document.Clock.TicksPerQuarter;
+        var meter = resolution > 0 ? new MidiMeter(resolution, document.TimeSignatures ?? []) : null;
+        var selection = MidiPractice.Build(part, document.Clock, meter);
         var metadata = document.Metadata ?? new MidiMetadata();
         var title = metadata.Title ?? Untitled;
-        return new(selection.ExerciseFor(title, 1, selection.Steps.Count), metadata, selection.Skipped);
+        var bars = meter is null ? null : new MidiBarNavigation(meter, document.Clock, selection.Steps,
+            meter.LastBar(selection.Steps[^1].Tick, part.Notes.Where(MidiPart.InRange).Max(note => note.End)));
+        return new(selection.ExerciseFor(title, 1, selection.Steps.Count), metadata, selection.Skipped, bars);
     }
 }
 
-internal sealed record MidiPracticeStep(double Seconds, PianoNote[] Keys, double[] Lengths, double[] Offsets, PianoHand[] Hands, byte[] Velocities);
+internal sealed record MidiPracticeStep(double Seconds, PianoNote[] Keys, double[] Lengths, double[] Offsets, PianoHand[] Hands, byte[] Velocities, long Tick = 0);
 
 internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int Skipped)
 {
     private const double ChordWindow = 0.030;
 
-    public static MidiPractice Build(MidiPart part, MidiClock clock)
+    public static MidiPractice Build(MidiPart part, MidiClock clock, MidiMeter? meter = null)
     {
         var notes = part.Notes.Where(MidiPart.InRange).OrderBy(n => n.Start).ToArray();
         var steps = new List<MidiPracticeStep>();
@@ -64,13 +68,15 @@ internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int S
         var i = 0;
         while (i < notes.Length)
         {
-            var start = clock.Seconds(notes[i].Start);
+            var tick = notes[i].Start;
+            var start = clock.Seconds(tick);
+            var nextBar = meter?.StartOf(meter.BarAt(tick) + 1) ?? double.PositiveInfinity;
             while (i < notes.Length)
             {
                 var note = notes[i];
                 var attack = clock.Seconds(note.Start);
                 var repeated = chord.TryGetValue(note.Key, out var existing) && existing.Tick != note.Start;
-                if (attack - start > ChordWindow || repeated)
+                if (attack - start > ChordWindow || repeated || note.Start >= nextBar)
                     break; // A repeat of the same key is a new step, not a chord member.
                 var length = clock.Seconds(note.End) - attack;
                 // A unison is still one target; two explicit hands are ambiguous and draw purple.
@@ -79,7 +85,7 @@ internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int S
             }
             steps.Add(new(start, chord.Keys.Select(n => new PianoNote(n)).ToArray(),
                 chord.Values.Select(v => v.Length).ToArray(), chord.Values.Select(v => v.Offset).ToArray(),
-                chord.Values.Select(v => v.Hand).ToArray(), chord.Values.Select(v => v.Velocity).ToArray()));
+                chord.Values.Select(v => v.Hand).ToArray(), chord.Values.Select(v => v.Velocity).ToArray(), tick));
             chord.Clear();
         }
         return new(steps, part.Notes.Count - notes.Length);

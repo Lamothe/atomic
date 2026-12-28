@@ -48,6 +48,9 @@ internal static class KeyboardLayout
 
 internal sealed class PianoKeyboard
 {
+    private readonly Gtk.Box body = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+    private readonly BarNavigator navigator = new();
+    private int? barSeek;
     private readonly Gtk.Overlay canvas = Gtk.Overlay.New();
     private readonly Gtk.Picture picture = Gtk.Picture.New();
     private int frameWidth;
@@ -91,12 +94,40 @@ internal sealed class PianoKeyboard
                 return;
             frameWidth = args.Width;
             frameHeight = args.Height;
+            navigator.BottomMargin = (int)Math.Round(KeyboardLayout.KeyHeight(frameHeight));
             ReleaseNodes();
             DrawFrame();
         };
         canvas.Vexpand = true;
         canvas.Hexpand = true;
         canvas.Child = sizing;
+        body.Append(canvas);
+        body.Append(navigator.Widget);
+        navigator.SeekStarted += () =>
+        {
+            CancelScrub();
+            SeekStarted?.Invoke();
+        };
+        navigator.SeekMoved += step =>
+        {
+            barSeek = step;
+            keyFacesDirty = true;
+            SeekPositionChanged?.Invoke(step);
+            DrawFrame();
+        };
+        navigator.SeekFinished += step =>
+        {
+            barSeek = null;
+            keyFacesDirty = true;
+            SeekFinished?.Invoke(step);
+        };
+        navigator.SeekCancelled += () =>
+        {
+            barSeek = null;
+            keyFacesDirty = true;
+            SeekPositionChanged?.Invoke(null);
+            DrawFrame();
+        };
         picture.CanShrink = true;
         picture.CanTarget = false;
         picture.ContentFit = Gtk.ContentFit.Fill;
@@ -161,6 +192,7 @@ internal sealed class PianoKeyboard
     {
         ScreenKeys.ReleaseAll();
         CancelScrub();
+        navigator.Cancel();
     }
 
     private bool Begin(nint contact, Gdk.Event e)
@@ -172,7 +204,7 @@ internal sealed class PianoKeyboard
         var strikeY = height - KeyboardLayout.KeyHeight(height);
         if (x >= 0 && x < width && y >= 0 && y < strikeY)
         {
-            if (timeline is null || scrub is not null)
+            if (timeline is null || scrub is not null || barSeek is not null)
                 return false;
             rollContact = contact;
             tappedBar = RollLayout.Hit(bars, x, y, strikeY);
@@ -278,7 +310,9 @@ internal sealed class PianoKeyboard
         return true;
     }
 
-    public Gtk.Widget Widget => canvas;
+    public Gtk.Widget Widget => body;
+
+    public void SetBars(MidiBarNavigation? bars) => navigator.SetSong(bars);
 
     public void Update(Practice practice, IReadOnlyList<PianoNote> sounding, Attempt? feedback, bool reset)
     {
@@ -375,9 +409,10 @@ internal sealed class PianoKeyboard
             snapshot.AppendNode(lanes);
         bounds.Init(0, 0, frameWidth, (float)(strikeY - 1));
         snapshot.PushClip(bounds);
-        var dragging = scrub is { Dragging: true };
-        var position = dragging ? scrub!.Position : previewFrame?.Step ?? displayedStep;
-        var markedStep = dragging ? scrub!.Destination : previewFrame?.Step ?? completed;
+        var dragging = barSeek is not null || scrub is { Dragging: true };
+        var position = barSeek ?? (dragging ? scrub!.Position : previewFrame?.Step ?? displayedStep);
+        var markedStep = barSeek ?? (dragging ? scrub!.Destination : previewFrame?.Step ?? completed);
+        navigator.ShowPosition(markedStep, dragging ? null : previewFrame?.SongSeconds);
         if (!dragging && previewFrame is { } frame && exercise is { } song)
             RollLayout.ArrangePlayback(bars, song, keys, frame, strikeY);
         else
@@ -438,7 +473,7 @@ internal sealed class PianoKeyboard
         var normal = note.IsBlack ? Palette.BlackKey : Palette.WhiteKey;
         if (auditionNotes.Contains(note) || (previewFrame is { } frame && frame.Held.Any(key => key.Note == note)))
             return Palette.Sounding;
-        if (previewFrame is not null || scrub is { Dragging: true })
+        if (previewFrame is not null || barSeek is not null || scrub is { Dragging: true })
             return normal;
         var heard = active.Contains(note);
         if (heard && attempt is { } last && last.Heard.Contains(note))

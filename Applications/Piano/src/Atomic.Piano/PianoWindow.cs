@@ -575,6 +575,7 @@ internal sealed class PianoWindow
         StopListeningForSongChange();
         CancelScreenAttempt();
         practice = new(song.Exercise);
+        keyboard.SetBars(song.Bars);
         previewFrom = 0;
         lastAttempt = null;
         active = [];

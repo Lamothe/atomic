@@ -79,6 +79,15 @@ public sealed class MidiTests
     }
 
     [Fact]
+    public void ReadsTimeSignaturesFromTheConductorTrackAndIgnoresMalformedOnes()
+    {
+        var file = MidiReader.Read(Smf(1, 480,
+            Track("00 FF 58 04 09 03 18 08 00 FF 58 04 00 02 18 08 90 70 FF 58 04 03 02 18 08 00 FF 2F 00"),
+            Track("00 90 3C 40 83 60 80 3C 00 00 FF 2F 00")));
+        Assert.Equal([new(0, 9, 3), new(2160, 3, 2)], file.TimeSignatures);
+    }
+
+    [Fact]
     public void SupportsSmpteTimeAndSkipsOtherEventTypes()
     {
         var file = MidiReader.Read(Smf(0, 0xe728, Track( // 25 frames/s, 40 ticks/frame

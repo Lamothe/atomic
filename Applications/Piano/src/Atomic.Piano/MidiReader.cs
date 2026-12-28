@@ -5,7 +5,8 @@ namespace Atomic.Piano;
 internal readonly record struct MidiStrike(long Start, long End, byte Key, byte Channel, byte Program, PianoHand Hand = PianoHand.Unknown, byte Velocity = 80);
 internal sealed record MidiTrack(string Name, IReadOnlyList<MidiStrike> Notes);
 internal readonly record struct MidiTempo(long Tick, int MicrosecondsPerQuarter);
-internal sealed record MidiDocument(IReadOnlyList<MidiTrack> Tracks, MidiClock Clock, MidiMetadata? Metadata = null);
+internal sealed record MidiDocument(IReadOnlyList<MidiTrack> Tracks, MidiClock Clock, MidiMetadata? Metadata = null,
+    IReadOnlyList<MidiTimeSignature>? TimeSignatures = null);
 
 /// <summary>Reads Standard MIDI Files, independently of GTK and the current lesson.</summary>
 internal static class MidiReader
@@ -40,6 +41,7 @@ internal static class MidiReader
         var division = header.UInt16();
         var tracks = new List<MidiTrack>(trackCount);
         var tempos = new List<MidiTempo>();
+        var signatures = new List<MidiTimeSignature>();
         var metadata = new MidiMetadataReader();
         var budget = MaxEvents;
         while (tracks.Count < trackCount)
@@ -48,12 +50,13 @@ internal static class MidiReader
             var kind = file.Take(4);
             var track = file.Chunk();
             if (kind.SequenceEqual("MTrk"u8))
-                tracks.Add(ReadTrack(track, tempos, metadata, ref budget, token));
+                tracks.Add(ReadTrack(track, tempos, signatures, metadata, ref budget, token));
         }
-        return new(tracks, new MidiClock(division, tempos), metadata.Build(tracks[0].Name));
+        return new(tracks, new MidiClock(division, tempos), metadata.Build(tracks[0].Name), signatures);
     }
 
-    private static MidiTrack ReadTrack(ReadOnlySpan<byte> data, List<MidiTempo> tempos, MidiMetadataReader metadata, ref int budget, CancellationToken token)
+    private static MidiTrack ReadTrack(ReadOnlySpan<byte> data, List<MidiTempo> tempos, List<MidiTimeSignature> signatures,
+        MidiMetadataReader metadata, ref int budget, CancellationToken token)
     {
         var track = new Reader(data);
         var notes = new List<MidiStrike>();
@@ -87,6 +90,8 @@ internal static class MidiReader
                     if (tempo > 0)
                         tempos.Add(new(tick, tempo));
                 }
+                if (type == 0x58 && payload.Length == 4 && payload[0] > 0 && payload[1] <= 8)
+                    signatures.Add(new(tick, payload[0], payload[1]));
                 continue;
             }
             if (next is 0xf0 or 0xf7)
@@ -187,6 +192,7 @@ internal sealed class MidiClock
 {
     private readonly record struct Segment(long Tick, double Seconds, double SecondsPerTick);
     private readonly Segment[] segments;
+    public int TicksPerQuarter { get; }
 
     public MidiClock(ushort division, IEnumerable<MidiTempo> tempos)
     {
@@ -202,6 +208,7 @@ internal sealed class MidiClock
         if (division == 0)
             throw new InvalidDataException("The MIDI file has an invalid time division.");
 
+        TicksPerQuarter = division;
         var points = new List<Segment> { new(0, 0, 0.5 / division) }; // 120 BPM default.
         foreach (var tempo in tempos.OrderBy(t => t.Tick))
         {
@@ -215,7 +222,7 @@ internal sealed class MidiClock
         segments = [.. points];
     }
 
-    public double Seconds(long tick)
+    public double Seconds(double tick)
     {
         int lo = 0, hi = segments.Length;
         while (lo + 1 < hi)
@@ -229,6 +236,6 @@ internal sealed class MidiClock
         return At(segments[lo], tick);
     }
 
-    private static double At(Segment segment, long tick) =>
+    private static double At(Segment segment, double tick) =>
         segment.Seconds + (tick - segment.Tick) * segment.SecondsPerTick;
 }

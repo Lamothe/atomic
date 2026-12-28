@@ -51,6 +51,17 @@ app.OnStartup += (_, _) =>
         button.piano-play:hover { background-color: shade(@success_bg_color, 1.12); }
         button.piano-play:active { background-color: shade(@success_bg_color, 0.9); }
         .piano-feedback-line { min-height: 1.65em; }
+        .piano-bar-navigator { background: #1b1a29; color: #e2dfed; border-radius: 10px; }
+        menubutton.piano-bar-jump > button {
+            min-height: 44px;
+            padding: 0 5px;
+            border-radius: 9px;
+            font-weight: bold;
+            background: #302641;
+            color: #e9ddff;
+        }
+        menubutton.piano-bar-jump > button:hover { background: #47365f; }
+        spinbutton.piano-bar-number, button.piano-bar-go { min-height: 42px; }
         .piano-wrong { color: @error_color; font-weight: bold; }
         """);
     Gtk.StyleContext.AddProviderForDisplay(display, style, 600);
