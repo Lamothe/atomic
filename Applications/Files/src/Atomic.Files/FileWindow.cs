@@ -192,6 +192,7 @@ internal sealed class FileWindow
         var count = entries.Length;
         var inTrash = tab.Location.HasUriScheme("trash");
         var editable = !tab.IsVirtual;
+        var archive = ArchiveOperation(tab, entries);
         var label = count switch
         {
             0 when tab.SearchInProgress => tab.Count == 0 ? "Searching…" : $"{tab.Count:N0} matches · Searching…",
@@ -204,6 +205,8 @@ internal sealed class FileWindow
         Enable("open", count > 0);
         Enable("open-with", count == 1 && !FileSystem.IsDirectory(entries[0]));
         Enable("open-tab", count == 1 && FileSystem.IsDirectory(entries[0]));
+        Enable("extract", archive == ZipOperation.Extract && !mutating);
+        Enable("compress", archive == ZipOperation.Compress && !mutating);
         Enable("copy", count > 0 && !inTrash);
         Enable("copy-path", count > 0);
         Enable("cut", count > 0 && editable);
@@ -259,6 +262,13 @@ internal sealed class FileWindow
                     [("Cut", "cut"), ("Copy", "copy"), ("Copy Full Path", "copy-path"), ("Rename…", "rename")],
                     [("Toggle Star", "star"), ("Move to Trash", "trash"), ("Delete Permanently…", "delete")],
                     [("Properties", "properties")]);
+        if (ArchiveOperation(tab, entries) is { } archive)
+        {
+            var section = Gio.Menu.New();
+            section.Append(archive == ZipOperation.Extract ? "Extract" : "Compress",
+                archive == ZipOperation.Extract ? "win.extract" : "win.compress");
+            model.InsertSection(1, null, section);
+        }
         var actions = Gio.SimpleActionGroup.New();
         if (!inTrash)
         {
@@ -303,6 +313,12 @@ internal sealed class FileWindow
                 Add(editing, "Rename…", "rename", () => _ = Rename(tab, file, name));
             model.AppendSection(null, editing);
             AddBookmarkContext(model, actions, file, name, bookmark);
+            if (canModify && FileArchives.OperationFor(entry, file) == ZipOperation.Compress)
+            {
+                var archive = Gio.Menu.New();
+                Add(archive, "Compress", "compress", () => _ = RunArchiveOperation(tab, file, ZipOperation.Compress));
+                model.AppendSection(null, archive);
+            }
             if (canModify)
             {
                 var removal = Gio.Menu.New();
@@ -673,6 +689,8 @@ internal sealed class FileWindow
         Action("folder-properties", ShowFolderProperties);
         Action("star-folder", StarFolder);
         Action("rename", Rename, "F2");
+        Action("extract", () => ArchiveSelection(ZipOperation.Extract));
+        Action("compress", () => ArchiveSelection(ZipOperation.Compress));
         Action("trash", Trash, "Delete");
         Action("empty-trash", EmptyTrash);
         Action("delete", Delete, "<Shift>Delete");
@@ -1209,8 +1227,11 @@ internal sealed class FileWindow
 
     private void Notify(string message)
     {
-        if (!closed)
-            toasts.AddToast(Adw.Toast.New(message));
+        if (closed)
+            return;
+        var toast = Adw.Toast.New(message);
+        toast.UseMarkup = false;
+        toasts.AddToast(toast);
     }
 
     private async void OpenFile(Gio.File location, bool alwaysAsk)
@@ -1428,6 +1449,36 @@ internal sealed class FileWindow
         Gio.File? renamed = null;
         if (await RunFileOperation(tab, () => renamed = file.SetDisplayName(FileSystem.ValidateName(name), null)) && renamed is not null)
             FollowChangedLocation(file, renamed);
+    }
+
+    private static ZipOperation? ArchiveOperation(BrowserTab tab, Gio.FileInfo[] entries) =>
+        !tab.IsVirtual && entries is [var entry] && entry.GetAttributeObject(FileSystem.FileAttribute) is Gio.File file
+            ? FileArchives.OperationFor(entry, file) : null;
+
+    private void ArchiveSelection(ZipOperation operation)
+    {
+        if (Active is not { } tab)
+            return;
+        var entries = tab.Selected();
+        if (ArchiveOperation(tab, entries) == operation)
+            _ = RunArchiveOperation(tab, FileSystem.FileOf(entries[0]), operation);
+    }
+
+    private async Task RunArchiveOperation(BrowserTab tab, Gio.File source, ZipOperation operation)
+    {
+        if (mutating || closed)
+            return;
+
+        var extracting = operation == ZipOperation.Extract;
+        Notify(extracting ? "Extracting ZIP archive…" : "Compressing folder…");
+        var result = "";
+        application.Hold();
+        try
+        {
+            if (await RunFileOperation(tab, () => result = FileArchives.Run(source, operation)))
+                Notify(extracting ? $"Extracted to “{result}”" : $"Created “{result}”");
+        }
+        finally { application.Release(); }
     }
 
     private void Trash()
