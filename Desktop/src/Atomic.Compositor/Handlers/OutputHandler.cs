@@ -21,14 +21,14 @@ internal sealed record OutputInfo(
 /// scale of the driven output, so toolkits size and render correctly
 /// (HiDPI clients render at the output scale and set buffer_scale to match).
 /// </summary>
-internal sealed class OutputHandler(OutputState state) : IRequestHandler, IBindEvents, IDisposable
+internal sealed class OutputHandler(OutputState state, bool xwayland) : IRequestHandler, IBindEvents, IDisposable
 {
     private ServerObject? _bound;
 
     public void SendBindEvents(ClientSession session, ServerObject bound)
     {
         _bound = bound;
-        state.Bind(session, bound);
+        state.Bind(session, bound, xwayland);
     }
 
     internal static void SendInitial(ClientSession session, ServerObject bound, OutputInfo info)
@@ -44,12 +44,7 @@ internal sealed class OutputHandler(OutputState state) : IRequestHandler, IBindE
             WireArgument.String(info.Model),
             WireArgument.Int32(0));
 
-        // mode size is physical pixels; refresh is milli-Hz.
-        SendIfSupported(session, bound, "mode",
-            WireArgument.UInt32(1), // current
-            WireArgument.Int32(info.Width),
-            WireArgument.Int32(info.Height),
-            WireArgument.Int32(info.RefreshMilliHz));
+        session.SendEvent(bound, "mode", ModeArguments(info));
 
         SendIfSupported(session, bound, "scale", WireArgument.Int32(info.Scale));
 
@@ -61,6 +56,14 @@ internal sealed class OutputHandler(OutputState state) : IRequestHandler, IBindE
         SendIfSupported(session, bound, "description", WireArgument.String($"{info.Make} {info.Model}"));
         SendIfSupported(session, bound, "done");
     }
+
+    internal static WireArgument[] ModeArguments(OutputInfo info) =>
+    [
+        WireArgument.UInt32(1), // current
+        WireArgument.Int32(info.Width),
+        WireArgument.Int32(info.Height),
+        WireArgument.Int32(info.RefreshMilliHz),
+    ];
 
     public void HandleRequest(ClientSession session, ServerObject target, DecodedMessage request)
     {

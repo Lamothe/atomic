@@ -125,12 +125,14 @@ public sealed class FractionalScaleTests
     }
 
     [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void WaylandReportsLogicalGeometryAndKeepsTheRealMode(uint version)
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    public void OutputReportsLogicalGeometryAndTheModeForItsClient(uint version, bool xwayland)
     {
         var output = new OutputState(new OutputInfo(1920, 1080, 344, 222, 60000, 1, "eDP", "1920x1080", "eDP-1"));
-        var factory = new CompositorHandlerFactory(new Scene(), new SeatState(), outputState: output);
+        var factory = new CompositorHandlerFactory(new Scene(), new SeatState(), includeXwaylandProtocols: xwayland, outputState: output);
         using var server = new DisplayServer(Path.Combine(Path.GetTempPath(), $"atomic-scale-{Guid.NewGuid():N}"), factory.Globals, factory);
         server.Start();
         using var client = new TestClient(server.SocketPath);
@@ -154,6 +156,13 @@ public sealed class FractionalScaleTests
         CheckScale(new OutputScale(125), 1536, 864, rasterChanged: true);
         CheckScale(new OutputScale(150), 1280, 720, rasterChanged: false);
         CheckScale(new OutputScale(100), 1920, 1080, rasterChanged: true);
+        CheckScale(new OutputScale(125), 1536, 864, rasterChanged: true);
+
+        // Newly bound clients get the same mode as clients already connected.
+        Bind(5, "wl_output", 4, 53);
+        var lateMode = client.ReadUntil(53, "mode");
+        Assert.Equal(xwayland ? 3072 : 1920, lateMode.Arguments[1].AsInt32());
+        Assert.Equal(xwayland ? 1728 : 1080, lateMode.Arguments[2].AsInt32());
 
         void CheckScale(OutputScale scale, int width, int height, bool rasterChanged)
         {
@@ -163,6 +172,13 @@ public sealed class FractionalScaleTests
             Assert.Equal(width, changed.Arguments[0].AsInt32());
             Assert.Equal(height, changed.Arguments[1].AsInt32());
             if (version < 3) client.ReadUntil(52, "done");
+            if (xwayland)
+            {
+                var updatedMode = client.ReadEvent();
+                Assert.Equal((50u, "mode"), (updatedMode.ObjectId, client.EventName(updatedMode)));
+                Assert.Equal(width * scale.RasterScale, updatedMode.Arguments[1].AsInt32());
+                Assert.Equal(height * scale.RasterScale, updatedMode.Arguments[2].AsInt32());
+            }
             if (rasterChanged) Assert.Equal(scale.RasterScale, client.ReadUntil(50, "scale").Arguments[0].AsInt32());
             var done = client.ReadEvent();
             Assert.Equal((50u, "done"), (done.ObjectId, client.EventName(done)));

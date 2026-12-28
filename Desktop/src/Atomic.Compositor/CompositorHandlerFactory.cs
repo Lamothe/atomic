@@ -74,7 +74,7 @@ internal sealed class CompositorHandlerFactory : IGlobalHandlerFactory
             "wl_seat" => new SeatHandler(_seat),
             "wl_data_device_manager" => new ClipboardManager(_seat),
             PrimarySelectionManager.Interface => new PrimarySelectionManager(_seat),
-            "wl_output" => _output is null ? null : new OutputHandler(_output),
+            "wl_output" => _output is null ? null : new OutputHandler(_output, _includeXwaylandProtocols),
             "xdg_wm_base" => new XdgWmBaseHandler(),
             DmaBufHandler.Interface when _dmaBuf is not null => new DmaBufHandler(_dmaBuf),
             IdleInhibitHandler.Interface => new IdleInhibitHandler(),

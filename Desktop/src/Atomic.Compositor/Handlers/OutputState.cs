@@ -7,16 +7,16 @@ namespace Atomic.Desktop.Compositor;
 internal sealed class OutputState(OutputInfo info)
 {
     private readonly object _gate = new();
-    private readonly Dictionary<ServerObject, ClientSession> _outputs = [];
+    private readonly Dictionary<ServerObject, (ClientSession Session, bool XWayland)> _outputs = [];
     private readonly Dictionary<ServerObject, ClientSession> _logicalOutputs = [];
     private OutputInfo _info = info;
 
-    internal void Bind(ClientSession session, ServerObject output)
+    internal void Bind(ClientSession session, ServerObject output, bool xwayland)
     {
         lock (_gate)
         {
-            OutputHandler.SendInitial(session, output, _info);
-            _outputs.Add(output, session);
+            OutputHandler.SendInitial(session, output, xwayland ? XWaylandMode(_info) : _info);
+            _outputs.Add(output, (session, xwayland));
         }
     }
 
@@ -52,13 +52,19 @@ internal sealed class OutputState(OutputInfo info)
         {
             var previous = _info;
             _info = previous with { Scale = scale.RasterScale, LogicalSize = logicalSize };
+            var previousXMode = XWaylandMode(previous);
+            var xMode = XWaylandMode(_info);
             foreach (var (logical, session) in _logicalOutputs)
             {
                 SendLogicalSize(session, logical, _info);
                 if (logical.Version < 3) session.TrySendEvent(logical, "done");
             }
-            foreach (var (output, session) in _outputs)
+            foreach (var (output, (session, xwayland)) in _outputs)
             {
+                if (xwayland && (previousXMode.Width != xMode.Width || previousXMode.Height != xMode.Height))
+                {
+                    session.TrySendEvent(output, "mode", OutputHandler.ModeArguments(xMode));
+                }
                 if (output.Version < 2) continue;
                 if (previous.Scale != _info.Scale)
                 {
@@ -68,6 +74,14 @@ internal sealed class OutputState(OutputInfo info)
             }
         }
     }
+
+    // The bridge sizes the X root from wl_output.mode, but its X window and
+    // pointer coordinates use logical pixels times the integer raster scale.
+    // At fractional desktop scales that can exceed the real mode, clipping
+    // the X pointer before it reaches the right or bottom of the desktop.
+    private static OutputInfo XWaylandMode(OutputInfo info) => info.LogicalSize is { } logical
+        ? info with { Width = logical.Width * info.Scale, Height = logical.Height * info.Scale }
+        : info;
 
     private static void SendLogicalSize(ClientSession session, ServerObject target, OutputInfo output)
     {
