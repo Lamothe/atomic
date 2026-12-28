@@ -1246,7 +1246,7 @@ internal sealed class FileWindow
                 : ([], null);
             try
             {
-                if (await OpenWithDialog.Choose(Window, location, info.GetDisplayName(), choices, defaultApp) is { } choice)
+                if (await OpenWithDialog.Choose(Window, location, info.GetDisplayName(), choices, defaultApp, canSetDefault: type is not null) is { } choice)
                 {
                     // A newly browsed app is owned separately from the existing choices.
                     var isCustom = choice.LauncherPath is not null;
@@ -1261,12 +1261,9 @@ internal sealed class FileWindow
                                 throw new IOException($"Could not set {appName} as the default application.");
                             Notify($"{appName} is now the default for {Gio.Functions.ContentTypeGetDescription(type!)} files.");
                         }
-                        else
-                        {
-                            FileApps.Launch(choice.App, location, context);
-                            if (type is not null && choice.LauncherPath is { } path && preferences.RememberLauncher(type, path))
-                                preferences.Save();
-                        }
+                        FileApps.Launch(choice.App, location, context);
+                        if (type is not null && choice.LauncherPath is { } path && preferences.RememberLauncher(type, path))
+                            preferences.Save();
                     }
                     finally
                     {

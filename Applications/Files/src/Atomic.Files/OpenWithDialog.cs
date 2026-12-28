@@ -6,7 +6,7 @@ internal static class OpenWithDialog
 {
     internal sealed record Choice(Gio.AppInfo App, bool SetAsDefault, string? LauncherPath = null);
 
-    public static Task<Choice?> Choose(Gtk.Window parent, Gio.File target, string fileName, Gio.AppInfo[] choices, Gio.AppInfo? defaultApp)
+    public static Task<Choice?> Choose(Gtk.Window parent, Gio.File target, string fileName, Gio.AppInfo[] choices, Gio.AppInfo? defaultApp, bool canSetDefault)
     {
         var completion = new TaskCompletionSource<Choice?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var dialog = Adw.Window.New();
@@ -36,7 +36,8 @@ internal static class OpenWithDialog
         list.AddCssClass("boxed-list");
         list.SelectionMode = Gtk.SelectionMode.Single;
         list.ActivateOnSingleClick = false;
-        foreach (var app in choices)
+        var entries = new List<Choice>();
+        void AddRow(Gio.AppInfo app, string? launcherPath = null)
         {
             var row = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
             Widgets.Margins(row, 12, 7);
@@ -54,8 +55,11 @@ internal static class OpenWithDialog
                 current.AddCssClass("dim-label");
                 row.Append(current);
             }
+            entries.Add(new Choice(app, SetAsDefault: false, launcherPath));
             list.Append(row);
         }
+        foreach (var app in choices)
+            AddRow(app);
         content.Append(Widgets.Scroll(list));
 
         var pickerError = Widgets.EllipsizedLabel("");
@@ -66,13 +70,13 @@ internal static class OpenWithDialog
         content.Append(pickerError);
 
         var chooseAnother = Gtk.Button.NewWithLabel("Choose Another Application…");
-        chooseAnother.TooltipText = "Open this file with a program of your choice that is not listed above (it will be remembered, but will not become the default)";
+        chooseAnother.TooltipText = "Browse for an application to select in this list";
         chooseAnother.Halign = Gtk.Align.Start;
         content.Append(chooseAnother);
 
         var actions = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
         var setDefault = Gtk.Button.NewWithLabel("Set as Default");
-        setDefault.TooltipText = "Use the selected application by default for this file type";
+        setDefault.TooltipText = "Set the default for this file type and open the file with it";
         var cancel = Gtk.Button.NewWithLabel("Cancel");
         var open = Gtk.Button.NewWithLabel("Open");
         open.AddCssClass("suggested-action");
@@ -88,14 +92,31 @@ internal static class OpenWithDialog
         {
             if (row is null)
                 return;
-            completion.TrySetResult(new Choice(choices[row.GetIndex()], makeDefault));
-            dialog.Close();
+            var entry = entries[row.GetIndex()];
+            if (completion.TrySetResult(entry with { SetAsDefault = makeDefault }))
+            {
+                DisposeBrowsedExcept(entry.App);
+                dialog.Close();
+            }
+        }
+
+        void DisposeBrowsedExcept(Gio.AppInfo? selected = null)
+        {
+            foreach (var entry in entries)
+                if (entry.LauncherPath is not null && !ReferenceEquals(entry.App, selected))
+                    entry.App.Dispose();
+        }
+
+        void Cancel()
+        {
+            if (completion.TrySetResult(null))
+                DisposeBrowsedExcept();
         }
 
         list.OnRowSelected += (_, args) =>
         {
             open.Sensitive = args.Row is not null;
-            setDefault.Sensitive = args.Row is { } row && !ReferenceEquals(choices[row.GetIndex()], defaultApp);
+            setDefault.Sensitive = canSetDefault && args.Row is { } row && !ReferenceEquals(entries[row.GetIndex()].App, defaultApp);
         };
         list.OnRowActivated += (_, args) => Finish(args.Row, makeDefault: false);
         open.OnClicked += (_, _) => Finish(list.GetSelectedRow(), makeDefault: false);
@@ -121,12 +142,18 @@ internal static class OpenWithDialog
                 if (Directory.Exists("/usr/share/applications"))
                     picker.SetInitialFolder(Gio.FileHelper.NewForPath("/usr/share/applications"));
                 using var picked = await PickProgram(picker, dialog);
-                if (picked is null)
+                if (picked is null || completion.Task.IsCompleted)
                     return;
-                var app = FileApps.CreateCustomLauncher(picked, target);
-                if (!completion.TrySetResult(new Choice(app, SetAsDefault: false, LauncherPath: picked.GetPath())))
-                    app.Dispose();
-                dialog.Close();
+                var path = picked.GetPath() ?? throw new IOException("Choose a local program file.");
+                var index = entries.FindIndex(entry => entry.LauncherPath == path);
+                if (index < 0)
+                {
+                    index = entries.Count;
+                    AddRow(FileApps.CreateCustomLauncher(picked, target), path);
+                }
+                var selected = list.GetRowAtIndex(index);
+                list.SelectRow(selected);
+                selected?.GrabFocus();
             }
             catch (Exception error)
             {
@@ -135,15 +162,16 @@ internal static class OpenWithDialog
             }
             finally
             {
-                chooseAnother.Sensitive = true;
+                if (!completion.Task.IsCompleted)
+                    chooseAnother.Sensitive = true;
             }
         };
         dialog.OnCloseRequest += (_, _) =>
         {
-            completion.TrySetResult(null);
+            Cancel();
             return false;
         };
-        dialog.OnDestroy += (_, _) => completion.TrySetResult(null);
+        dialog.OnDestroy += (_, _) => Cancel();
         var escape = Gdk.Functions.KeyvalFromName("Escape");
         var keys = Gtk.EventControllerKey.New();
         keys.OnKeyPressed += (_, args) =>
@@ -155,11 +183,8 @@ internal static class OpenWithDialog
         };
         dialog.AddController(keys);
 
-        if (choices.Length == 0)
-        {
-            open.Sensitive = false;
-            setDefault.Sensitive = false;
-        }
+        open.Sensitive = false;
+        setDefault.Sensitive = false;
         list.SelectRow(list.GetRowAtIndex(0));
         dialog.DefaultWidget = open;
         dialog.Present();
