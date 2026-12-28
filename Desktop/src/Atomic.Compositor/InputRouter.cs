@@ -224,6 +224,7 @@ internal sealed partial class InputRouter
     {
         lock (_gate)
         {
+            _seat.CancelTouch();
             if (_seat.EndDialogDrag() is { } dialogButton)
             {
                 _buttonPressTargets.Remove(dialogButton);
@@ -805,9 +806,11 @@ internal sealed partial class InputRouter
         return (int)(total / scalePercent);
     }
 
-    private bool PointerOverShell()
+    private bool PointerOverShell() => PointerOverShellAt(_cursorX, _cursorY);
+
+    private bool PointerOverShellAt(int x, int y)
     {
-        if (_shell?.ConfirmDialog.IsOpen == true || _shell?.Dashboard.IsOpen == true || KeyboardAtPointer() is not null)
+        if (_shell?.ConfirmDialog.IsOpen == true || _shell?.Dashboard.IsOpen == true || KeyboardAt(x, y) is not null)
         {
             return true;
         }
@@ -818,7 +821,7 @@ internal sealed partial class InputRouter
         }
 
         var (width, height) = _scene.OutputSize;
-        if (shell.Notifications.Hit(width, _cursorX, _cursorY) || shell.DockMenu?.Bounds.Contains(_cursorX, _cursorY) == true)
+        if (shell.Notifications.Hit(width, x, y) || shell.DockMenu?.Bounds.Contains(x, y) == true)
         {
             return true;
         }
@@ -829,8 +832,8 @@ internal sealed partial class InputRouter
 
         var layout = shell.LastBarLayout
             ?? shell.ComputeBarLayout(width, height, _scene.TaskWindows());
-        return layout.Bounds.Contains(_cursorX, _cursorY)
-            || (shell.Settings.IsOpen && shell.Settings.PanelRect(layout.Clock, width, height).Contains(_cursorX, _cursorY));
+        return layout.Bounds.Contains(x, y)
+            || (shell.Settings.IsOpen && shell.Settings.PanelRect(layout.Clock, width, height).Contains(x, y));
     }
 
     /// <summary>

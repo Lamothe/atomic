@@ -74,6 +74,7 @@ internal sealed partial class InputThread : IDisposable
     private bool _suspended; // guarded by _devicesGate
     private int _keyboardCount;
     private int _pointerCount;
+    private int _touchCount;
 
     internal InputThread(Scene scene, SeatState seat, Action quit, Shell? shell = null, ScreenPower? screenPower = null, Action<int>? switchVt = null, IDeviceSource? source = null, Action<ushort, int>? greeterKey = null,
         (InputRouter Router, SeatState Seat)? secondary = null, Action<int, int>? greeterClick = null)
@@ -319,6 +320,8 @@ internal sealed partial class InputThread : IDisposable
         }
 
         _watchThread?.Join(1000);
+        lock (_inputGate)
+            _activeRouter.CancelNativeTouch();
         InputHandoverLog.Write(_handoverRole, "input shutdown finished");
     }
 
@@ -409,6 +412,13 @@ internal sealed partial class InputThread : IDisposable
                     {
                         seat.HasPointerDevice = true;
                     }
+                    capabilitiesChanged = true;
+                }
+
+                if (touchscreen is not null && !_isGreeter && ++_touchCount == 1)
+                {
+                    foreach (var seat in _seats)
+                        seat.HasTouchDevice = true;
                     capabilitiesChanged = true;
                 }
 
@@ -572,6 +582,7 @@ internal sealed partial class InputThread : IDisposable
                 entry.Resynchronizing = true;
                 if (_touchGesture?.Device == entry)
                 {
+                    _activeRouter.CancelNativeTouch();
                     _touchGesture = null;
                 }
                 _bareAlt = null;
@@ -620,7 +631,7 @@ internal sealed partial class InputThread : IDisposable
                 {
                     return;
                 }
-                if (_touchGesture is { Dragging: false } && input is { Value: InputConstants.KeyPressed,
+                if (_touchGesture is { Native: false, Dragging: false } && input is { Value: InputConstants.KeyPressed,
                     Code: >= InputConstants.ButtonLeft and <= InputConstants.ButtonMiddle })
                 {
                     _touchGesture = null;
@@ -795,12 +806,19 @@ internal sealed partial class InputThread : IDisposable
                 }
                 capabilitiesChanged = true;
             }
+            if (entry.Touchscreen is not null && !_isGreeter && --_touchCount == 0)
+            {
+                foreach (var seat in _seats)
+                    seat.HasTouchDevice = false;
+                capabilitiesChanged = true;
+            }
         }
 
         lock (_inputGate)
         {
             if (_touchGesture?.Device == entry)
             {
+                _activeRouter.CancelNativeTouch();
                 _touchGesture = null;
             }
             ResetDeviceGeneration(entry, refreshTouchscreen: false);

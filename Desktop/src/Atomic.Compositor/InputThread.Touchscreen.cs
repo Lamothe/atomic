@@ -12,6 +12,7 @@ internal sealed partial class InputThread
         public DeviceEntry Device { get; } = device;
         public TouchscreenPointer.Frame Origin { get; } = origin;
         public InputEvent Start { get; } = start;
+        public bool Native { get; init; }
         public bool Dragging { get; set; }
         public bool Multitouch { get; set; }
         public bool Scrolling { get; set; }
@@ -42,8 +43,10 @@ internal sealed partial class InputThread
                 return;
             }
 
-            _activeRouter.MoveTouchscreenPointer(frame.X, frame.Y, input.TimeMs);
-            _touchGesture = new TouchGesture(entry, frame, input);
+            var native = _activeRouter.TryBeginNativeTouch(frame);
+            if (!native)
+                _activeRouter.MoveTouchscreenPointer(frame.X, frame.Y, input.TimeMs);
+            _touchGesture = new TouchGesture(entry, frame, input) { Native = native };
         }
 
         if (_touchGesture is not { } touch || touch.Device != entry)
@@ -52,6 +55,14 @@ internal sealed partial class InputThread
         }
 
         var lifted = frame.Pressed == false;
+        if (touch.Native)
+        {
+            _activeRouter.RouteNativeTouch(frame, input.TimeMs);
+            if (lifted)
+                _touchGesture = null;
+            return;
+        }
+
         if (!touch.Dragging && (touch.Multitouch || frame.MultipleContacts))
         {
             if (lifted)

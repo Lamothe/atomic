@@ -454,6 +454,19 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         }
     }
 
+    /// <summary>Maps touch to surface-local coordinates without dropping fractional motion.</summary>
+    internal (double X, double Y) LocalTouchCoordinates(double sceneX, double sceneY)
+    {
+        lock (_state)
+        {
+            var width = Width;
+            var height = Height;
+            var position = Position;
+            return (width > 0 ? (sceneX - position.X) * ContentWidth / width : 0,
+                height > 0 ? (sceneY - position.Y) * ContentHeight / height : 0);
+        }
+    }
+
     /// <summary>Test seam: the committed content, if any.</summary>
     internal byte[]? Content
     {

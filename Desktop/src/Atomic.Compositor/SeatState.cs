@@ -44,9 +44,10 @@ internal sealed partial class SeatState
 
     /// <summary>Set by the input thread before clients can bind (hot-plug).</summary>
     internal volatile bool HasPointerDevice;
+    internal volatile bool HasTouchDevice;
 
     /// <summary>wl_seat.capabilities: pointer=1, keyboard=2, touch=4.</summary>
-    internal uint Capabilities => (HasPointerDevice ? 1u : 0u) | (HasKeyboard ? 2u : 0u);
+    internal uint Capabilities => (HasPointerDevice ? 1u : 0u) | (HasKeyboard ? 2u : 0u) | (HasTouchDevice ? 4u : 0u);
 
     /// <summary>
     /// Registers a bound wl_seat and runs its bind announce (name, then
@@ -770,7 +771,7 @@ internal sealed partial class SeatState
         }
     }
 
-    /// <summary>Whether a recent pointer press serial belongs to this client.</summary>
+    /// <summary>Whether a recent input serial belongs to this client.</summary>
     internal bool IsValidInputSerial(ClientSession session, uint serial)
     {
         lock (_gate)
@@ -839,6 +840,8 @@ internal sealed partial class SeatState
         lock (_gate)
         {
             Drag.SurfaceHidden(surface);
+            if (IsWithin(_touchSequence?.Surface, surface))
+                CancelTouch();
             // Keep cursor removal atomic with focus teardown, but never call
             // the scene's dirty callback while holding the seat gate.
             cursorCleared = ReferenceEquals(_cursorSurface, surface);

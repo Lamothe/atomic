@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Atomic.Desktop.Input;
+using Atomic.Desktop.Protocol;
 
 namespace Atomic.Desktop.Compositor.Tests;
 
@@ -198,7 +199,7 @@ public sealed class InputThreadTests
         private readonly InputThread _input;
         private readonly FakeDevice _digitiser;
 
-        public TouchDesktop(bool multitouch = false)
+        public TouchDesktop(bool multitouch = false, bool native = false)
         {
             _harness.BindXdg();
             _harness.MapWindow(8, 11, 12);
@@ -212,7 +213,41 @@ public sealed class InputThreadTests
             _digitiser.Touchscreen = new TouchscreenAxes(new AbsoluteAxis(100, 0, width - 1), new AbsoluteAxis(120, 0, height - 1), slots);
             _input = new InputThread(_harness.Scene, _harness.Seat, () => { }, source: source);
             _input.Discover();
+            if (native)
+            {
+                uint caps;
+                do { caps = _harness.Client.ReadUntil(20, "capabilities").Arguments[0].AsUInt32(); }
+                while ((caps & 4) == 0);
+                BindTouch(27);
+            }
             _input.Start();
+        }
+
+        public void BindTouch(uint id)
+        {
+            _harness.Client.SendRequest(20, "wl_seat", "get_touch", WireArgument.NewId(id));
+            _harness.Client.RegisterObject(id, "wl_touch");
+            _harness.RoundTrip();
+        }
+
+        public DecodedMessage Next(uint id, string name)
+        {
+            var message = _harness.NextEventOn(id);
+            Assert.Equal(name, _harness.Client.EventName(message));
+            return message;
+        }
+
+        public DecodedMessage NextTouch(string name) => Next(27, name);
+
+        public List<(uint ObjectId, string EventName)> Events() => _harness.CollectUntilRoundTrip();
+
+        public void ExpectNoMoreTouchOrPointerEvents() => Assert.DoesNotContain(Events(),
+            e => e.ObjectId is 22 or 27 or 28);
+
+        public void Unmap()
+        {
+            _harness.Client.SendRequest(8, "wl_surface", "attach", WireArgument.Object(0), WireArgument.Int32(0), WireArgument.Int32(0));
+            _harness.Client.SendRequest(8, "wl_surface", "commit");
         }
 
         public Task Sync(long atMs) => _digitiser.Send(InputConstants.EventSyn, InputConstants.SynReport, timeMs: atMs);
@@ -283,6 +318,9 @@ public sealed class InputThreadTests
             Assert.Equal(pressed ? 1u : 0u, button.Arguments[3].AsUInt32());
         }
 
+        public SurfaceHandler Surface => _harness.Scene.Surfaces.Single(surface => surface.Id == 8);
+        public uint Capabilities => _harness.Seat.Capabilities;
+
         public (int X, int Y) Cursor => _input.Router.Cursor;
         public bool CursorHidden => _harness.Scene.TouchscreenCursorHidden;
         public void Dispose()
@@ -290,6 +328,96 @@ public sealed class InputThreadTests
             _input.Dispose();
             _harness.Dispose();
         }
+    }
+
+    [Fact]
+    public async Task Touchscreen_NativeSingleFingerSendsLocalCoordinatesAndKeepsItsTargetOutsideTheWindow()
+    {
+        using var desktop = new TouchDesktop(native: true);
+        var cursorBefore = desktop.Cursor;
+        await desktop.Down(10);
+        var down = desktop.NextTouch("down");
+        var id = down.Arguments[3].AsInt32();
+        Assert.Equal(10u, down.Arguments[1].AsUInt32());
+        Assert.Equal(8u, down.Arguments[2].AsObject());
+        var surface = desktop.Surface;
+        double LocalX(int x) => (x - surface.Position.X) * surface.ContentWidth / (double)surface.Width;
+        Assert.Equal(Fixed.FromDouble(LocalX(100)), down.Arguments[4].AsFixed());
+        desktop.NextTouch("frame");
+        Assert.True(desktop.CursorHidden);
+        Assert.Equal(cursorBefore, desktop.Cursor);
+        desktop.BindTouch(28); // A late resource gets no mid-gesture events.
+        await desktop.MoveTo(500, 30);
+        var motion = desktop.NextTouch("motion");
+        Assert.Equal(30u, motion.Arguments[0].AsUInt32());
+        Assert.Equal(id, motion.Arguments[1].AsInt32());
+        Assert.Equal(Fixed.FromDouble(LocalX(500)), motion.Arguments[2].AsFixed());
+        desktop.NextTouch("frame");
+        await desktop.Lift(40);
+        var up = desktop.NextTouch("up");
+        Assert.Equal(40u, up.Arguments[1].AsUInt32());
+        Assert.Equal(id, up.Arguments[2].AsInt32());
+        desktop.NextTouch("frame");
+        desktop.ExpectNoMoreTouchOrPointerEvents();
+    }
+
+    [Fact]
+    public async Task Touchscreen_NativeContactsInOneFrameHaveSeparateIdsAndCanLiftIndependently()
+    {
+        using var desktop = new TouchDesktop(multitouch: true, native: true);
+        await desktop.Contact(0, 51, 10);
+        await desktop.Contact(1, 52, 10);
+        await desktop.Down(10);
+        var first = desktop.NextTouch("down");
+        var second = desktop.NextTouch("down");
+        var id1 = first.Arguments[3].AsInt32();
+        var id2 = second.Arguments[3].AsInt32();
+        Assert.NotEqual(id1, id2);
+        Assert.InRange(second.Arguments[4].AsFixed().ToDouble() - first.Arguments[4].AsFixed().ToDouble(),
+            60.0 * desktop.Surface.ContentWidth / desktop.Surface.Width - 1.0 / 256,
+            60.0 * desktop.Surface.ContentWidth / desktop.Surface.Width + 1.0 / 256);
+        desktop.NextTouch("frame");
+        await desktop.Contact(0, -1, 20);
+        await desktop.MoveContact(1, 175, 120, 20);
+        await desktop.Sync(20);
+        Assert.Equal(id1, desktop.NextTouch("up").Arguments[2].AsInt32());
+        Assert.Equal(id2, desktop.NextTouch("motion").Arguments[1].AsInt32());
+        desktop.NextTouch("frame");
+        await desktop.Lift(30);
+        Assert.Equal(id2, desktop.NextTouch("up").Arguments[2].AsInt32());
+        desktop.NextTouch("frame");
+        desktop.ExpectNoMoreTouchOrPointerEvents();
+    }
+
+    [Theory]
+    [InlineData("overrun")]
+    [InlineData("unmap")]
+    [InlineData("unplug")]
+    [InlineData("suspend")]
+    public async Task Touchscreen_NativeInterruptedContactCancelsWithoutUpOrPointerFallback(string cause)
+    {
+        using var desktop = new TouchDesktop(native: true);
+        await desktop.Down(10);
+        desktop.NextTouch("down");
+        desktop.NextTouch("frame");
+        switch (cause)
+        {
+            case "overrun": await desktop.Drop(20); await desktop.Sync(21); break;
+            case "unmap": desktop.Unmap(); break;
+            case "unplug": await desktop.Unplug(); break;
+            case "suspend": desktop.SuspendAndResume(); break;
+        }
+        desktop.NextTouch("cancel");
+        if (cause != "unplug")
+        {
+            await desktop.MoveTo(160, 30);
+            await desktop.Lift(40);
+        }
+        else
+        {
+            Assert.Equal(0u, desktop.Capabilities & 4);
+        }
+        desktop.ExpectNoMoreTouchOrPointerEvents();
     }
 
     [Theory]

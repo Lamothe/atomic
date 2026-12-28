@@ -13,6 +13,7 @@ internal sealed class TouchscreenPointer(TouchscreenAxes axes)
         public int X;
         public int Y;
         public bool Active;
+        public int TrackingId;
     }
 
     private int _x = axes.X.Value;
@@ -27,8 +28,10 @@ internal sealed class TouchscreenPointer(TouchscreenAxes axes)
     private bool _slotsMoved;
     private bool _contactsChanged;
 
+    internal readonly record struct Contact(int Slot, int TrackingId, double X, double Y);
+
     internal readonly record struct Frame(double X, double Y, bool? Pressed,
-        bool MultipleContacts, (double X, double Y)? Centre, bool ContactsChanged);
+        bool MultipleContacts, (double X, double Y)? Centre, bool ContactsChanged, IReadOnlyList<Contact> Contacts);
 
     internal Frame? Process(InputEvent input)
     {
@@ -68,6 +71,7 @@ internal sealed class TouchscreenPointer(TouchscreenAxes axes)
             {
                 case InputConstants.AbsMtTrackingId:
                     slot.Active = value >= 0;
+                    slot.TrackingId = value;
                     _contactsChanged = true;
                     break;
                 case InputConstants.AbsMtPositionX:
@@ -91,7 +95,10 @@ internal sealed class TouchscreenPointer(TouchscreenAxes axes)
         _pressed = _contact;
         _moved = _slotsMoved = _contactsChanged = false;
 
-        var count = 0;
+        if (!report)
+            return null;
+
+        var contacts = new List<Contact>();
         (double X, double Y)? centre = null;
         if (_slots is { } slots && _multitouch is { } mt)
         {
@@ -103,24 +110,30 @@ internal sealed class TouchscreenPointer(TouchscreenAxes axes)
                     slot.Active = false;
                 }
             }
-            else if (report)
+            else if (_contact)
             {
                 double x = 0, y = 0;
-                foreach (var slot in slots)
+                for (var i = 0; i < slots.Length; i++)
                 {
-                    if (slot.Active)
-                    {
-                        count++;
-                        x += mt.X.Normalise(slot.X);
-                        y += mt.Y.Normalise(slot.Y);
-                    }
+                    var slot = slots[i];
+                    if (!slot.Active)
+                        continue;
+                    var point = new Contact(i, slot.TrackingId, mt.X.Normalise(slot.X), mt.Y.Normalise(slot.Y));
+                    contacts.Add(point);
+                    x += point.X;
+                    y += point.Y;
                 }
-                if (count == 2)
+                if (contacts.Count == 2)
                 {
                     centre = (x / 2, y / 2);
                 }
             }
         }
-        return report ? new Frame(axes.X.Normalise(_x), axes.Y.Normalise(_y), pressed, count >= 2, centre, contactsChanged) : null;
+        var multiple = contacts.Count >= 2;
+        var legacyX = axes.X.Normalise(_x);
+        var legacyY = axes.Y.Normalise(_y);
+        if (_contact && _slots is null)
+            contacts.Add(new(0, 0, legacyX, legacyY));
+        return new Frame(legacyX, legacyY, pressed, multiple, centre, contactsChanged, contacts);
     }
 }

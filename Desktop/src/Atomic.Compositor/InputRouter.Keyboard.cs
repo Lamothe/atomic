@@ -6,7 +6,9 @@ internal sealed partial class InputRouter
 {
     private (OnScreenKey Key, SurfaceHandler? Focus)? _keyboardPress;
 
-    private KeyboardLayout? KeyboardAtPointer()
+    private KeyboardLayout? KeyboardAtPointer() => KeyboardAt(_cursorX, _cursorY);
+
+    private KeyboardLayout? KeyboardAt(int x, int y)
     {
         if (_shell?.Keyboard is not { IsOpen: true } keyboard)
         {
@@ -14,7 +16,7 @@ internal sealed partial class InputRouter
         }
         var (width, height) = _scene.OutputSize;
         var layout = keyboard.Layout(width, height);
-        return layout.Bounds.Contains(_cursorX, _cursorY) ? layout : null;
+        return layout.Bounds.Contains(x, y) ? layout : null;
     }
 
     private bool PressKeyboard(Shell shell, int button)

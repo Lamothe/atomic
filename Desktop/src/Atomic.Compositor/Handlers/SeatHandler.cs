@@ -6,8 +6,7 @@ namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// Handles <c>wl_seat</c>: advertises the devices the compositor found and
-/// hands out <c>wl_keyboard</c>/<c>wl_pointer</c> objects. Direct touch is
-/// routed as pointer input, so the seat does not advertise wl_touch.
+/// hands out <c>wl_keyboard</c>, <c>wl_pointer</c> and <c>wl_touch</c> objects.
 /// </summary>
 internal sealed class SeatHandler : IRequestHandler, IBindEvents, IDisposable
 {
@@ -73,7 +72,13 @@ internal sealed class SeatHandler : IRequestHandler, IBindEvents, IDisposable
             }
 
             case "get_touch":
-                throw new ProtocolErrorException(target.Id, ErrorMissingCapability, "the seat has no touch capability");
+            {
+                RequireCapability(target, _seat.HasTouchDevice, "touch");
+                var touch = new TouchHandler(_seat);
+                var child = HandlerSupport.CreateChild(session, target, "wl_touch", touch, request.Arguments[0].AsNewId());
+                touch.Bind(session, child);
+                break;
+            }
 
             case "release":
                 // Unregister before destroy: after delete_id the id may be
