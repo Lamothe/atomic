@@ -16,6 +16,7 @@ internal static class SongDetails
         if (song.Metadata.Source is { } source)
         {
             var link = Gtk.LinkButton.NewWithLabel(source.AbsoluteUri, "Open source page");
+            link.AddCssClass("piano-touch");
             link.Halign = Gtk.Align.Start;
             link.TooltipText = source.AbsoluteUri;
             content.Append(link);

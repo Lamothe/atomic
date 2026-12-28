@@ -35,6 +35,7 @@ internal sealed class SongLibraryView
 
         var controls = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
         var back = Gtk.Button.NewWithLabel("Back to piano");
+        back.AddCssClass("piano-touch");
         back.OnClicked += (_, _) => Back?.Invoke();
         controls.Append(back);
         search.Hexpand = true;
@@ -122,6 +123,7 @@ internal sealed class SongLibraryView
     private void AddRow(LibrarySong song)
     {
         var row = Adw.ActionRow.New();
+        row.AddCssClass("piano-library-song");
         row.UseMarkup = false;
         row.Title = song.Title;
         row.Subtitle = song.Credit;
@@ -131,6 +133,8 @@ internal sealed class SongLibraryView
         var listen = Gtk.Button.NewFromIconName("media-playback-start-symbolic");
         listen.Valign = Gtk.Align.Center;
         listen.AddCssClass("flat");
+        listen.AddCssClass("piano-touch");
+        listen.AddCssClass("piano-icon");
         listen.TooltipText = "Preview song";
         listen.OnClicked += async (_, _) => await TogglePreviewAsync(song, listen);
         row.AddSuffix(listen);

@@ -116,26 +116,39 @@ internal sealed class PianoWindow
     private Gtk.Box BuildControls()
     {
         var row = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
+        var actions = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        actions.Halign = Gtk.Align.End;
         var song = Gtk.Box.New(Gtk.Orientation.Vertical, 1);
         song.Hexpand = true;
         song.Valign = Gtk.Align.Center;
+        songTitle.AddCssClass("piano-song-title");
+        composer.AddCssClass("piano-composer");
         songTitle.SetEllipsize(Pango.EllipsizeMode.End);
         composer.SetEllipsize(Pango.EllipsizeMode.End);
         composer.Visible = false;
         song.Append(songTitle);
         song.Append(composer);
         row.Append(song);
+        row.Append(actions);
+        var compact = Adw.Breakpoint.New(Adw.BreakpointCondition.Parse("max-width: 600sp"));
+        compact.OnApply += (_, _) => row.SetOrientation(Gtk.Orientation.Vertical);
+        compact.OnUnapply += (_, _) => row.SetOrientation(Gtk.Orientation.Horizontal);
+        Window.AddBreakpoint(compact);
 
+        details.AddCssClass("piano-touch");
+        details.AddCssClass("piano-icon");
         details.IconName = "dialog-information-symbolic";
         details.TooltipText = "Song details";
         details.Visible = false;
-        row.Append(details);
+        actions.Append(details);
 
+        open.AddCssClass("piano-touch");
         open.TooltipText = "Open a song";
         open.OnClicked += async (_, _) => await OpenLibraryAsync();
-        row.Append(open);
+        actions.Append(open);
 
-        play.WidthRequest = 64;
+        play.WidthRequest = 76;
+        play.AddCssClass("piano-touch");
         play.AddCssClass("piano-play");
         play.TooltipText = "Hear the song from the selected step";
         play.OnClicked += (_, _) =>
@@ -149,8 +162,10 @@ internal sealed class PianoWindow
         playbackControls.AddCssClass("linked");
         playbackControls.Append(play);
         playbackControls.Append(BuildSpeedMenu());
-        row.Append(playbackControls);
+        actions.Append(playbackControls);
 
+        listen.AddCssClass("piano-touch");
+        listen.AddCssClass("piano-listen");
         listen.AddCssClass("suggested-action");
         listen.TooltipText = "Listen to a connected piano or the system audio input";
         listen.OnClicked += async (_, _) =>
@@ -165,7 +180,7 @@ internal sealed class PianoWindow
                 await ListenAsync();
             }
         };
-        row.Append(listen);
+        actions.Append(listen);
         inputMeter.ContentWidth = 5;
         inputMeter.ContentHeight = 23;
         inputMeter.Valign = Gtk.Align.Center;
@@ -181,7 +196,7 @@ internal sealed class PianoWindow
                 cr.Fill();
             }
         });
-        row.Append(inputMeter);
+        actions.Append(inputMeter);
 
         play.Sensitive = listen.Sensitive = HasSong;
         return row;
@@ -189,6 +204,8 @@ internal sealed class PianoWindow
 
     private Gtk.MenuButton BuildSpeedMenu()
     {
+        speedMenu.AddCssClass("piano-touch");
+        speedMenu.AddCssClass("piano-speed-button");
         speedMenu.Label = "1×";
         speedMenu.AlwaysShowArrow = true;
         speedMenu.TooltipText = "Playback speed: Full";
@@ -200,6 +217,7 @@ internal sealed class PianoWindow
         {
             var label = speed.ToString();
             var choice = Gtk.CheckButton.NewWithLabel(label);
+            choice.AddCssClass("piano-speed-choice");
             if (first is null)
             {
                 first = choice;
