@@ -23,6 +23,17 @@ function find(items, predicate) {
   return null;
 }
 
+function bookmarkTrail(items, id) {
+  if (id === null) return [];
+  for (const item of items) {
+    if (!item.children) continue;
+    if (item.id === id) return [item];
+    const nested = bookmarkTrail(item.children, id);
+    if (nested) return [item, ...nested];
+  }
+  return null;
+}
+
 function contents(items, folderId) {
   if (folderId == null) return items;
   const match = find(items, item => item.id === folderId && item.children);
@@ -235,6 +246,10 @@ class Bookmarks {
 
   get(id) {
     return find(this.items, item => item.id === id)?.item;
+  }
+
+  folderTrail(id) {
+    return bookmarkTrail(this.items, id);
   }
 
   origins() {

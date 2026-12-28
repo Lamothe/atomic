@@ -209,6 +209,7 @@ async function command(action, data) {
       return;
     }
     case 'bookmarks:menu': return chooseBookmarkAction(data);
+    case 'bookmarks:show-folder': return browser.showBookmarkFolder(data);
     case 'bookmarks:open':
     case 'bookmarks:open-tab': {
       const url = browser.bookmarks.get(data)?.url;

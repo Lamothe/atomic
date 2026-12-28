@@ -7,6 +7,19 @@ const { test } = require('node:test');
 const { Bookmarks, stageChromeBookmarks, applyStagedChromeBookmarks } = require('../src/bookmarks.cjs');
 const { Preferences } = require('../src/profile.cjs');
 
+test('folder trails follow nested folders and reject missing folders and links', () => {
+  const bookmarks = new Bookmarks({ data: { bookmarks: [
+    { id: 'outer', title: 'Outer', children: [
+      { id: 'inner', title: 'Inner', children: [] },
+      { id: 'link', title: 'Link', url: 'https://example.org/' }
+    ] }
+  ] } });
+  assert.deepEqual(bookmarks.folderTrail(null), []);
+  assert.deepEqual(bookmarks.folderTrail('inner').map(item => item.id), ['outer', 'inner']);
+  assert.equal(bookmarks.folderTrail('link'), null);
+  assert.equal(bookmarks.folderTrail('missing'), null);
+});
+
 test('moving, editing, and deleting bookmarks retain item identity and order on disk', () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'atomic-bookmark-edits-'));
   try {

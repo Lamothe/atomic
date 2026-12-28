@@ -74,7 +74,7 @@ Bundled definitions live in [site-styles.json](resources/styles/site-styles.json
 
 ## Bookmarks
 
-Use the address-bar star to save the current page. Find bookmarks under the search box on **Home**, the permanent first tab. Press **Ctrl+T** (**Command+T** on macOS) to jump to Home and focus its search box without opening a blank tab. When you visit a bookmarked site, ATOMIC can save its icon for the bookmark tile. Opening a folder replaces the displayed links with that folder's contents. Use the folder path to return to a parent folder.
+Use the address-bar star to save the current page. Find bookmarks under the search box on **Home**, the permanent first tab. Press **Ctrl+T** (**Command+T** on macOS) to jump to Home and focus its search box without opening a blank tab. When you visit a bookmarked site, ATOMIC can save its icon for the bookmark tile. Opening a folder replaces the displayed links with that folder's contents. Use **Back** to go up one folder, or use the folder path to jump straight to a parent folder or Home.
 
 Click a bookmark, search, or enter an address on Home to open the result in a new tab. The address bar on a web tab still navigates that tab. To open a background tab, middle-click the bookmark or right-click and choose **Open in new tab**. The context menu also offers **Edit** and **Delete**.
 

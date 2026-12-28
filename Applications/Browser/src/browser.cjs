@@ -34,6 +34,7 @@ class Browser {
   constructor(preferences, blocker, vault, bookmarkIcons, siteRuleSync, widevine) {
     this.preferences = preferences;
     this.bookmarks = new Bookmarks(preferences);
+    this.bookmarkFolder = null;
     this.bookmarkIcons = bookmarkIcons;
     this.blocker = blocker;
     this.vault = vault;
@@ -530,9 +531,20 @@ class Browser {
   history(direction) {
     const tab = this.active;
     if (this.panel) return this.setPanel('');
+    if (tab.home) {
+      const trail = this.bookmarks.folderTrail(this.bookmarkFolder);
+      if (direction < 0 && trail?.length) this.showBookmarkFolder(trail.at(-2)?.id ?? null);
+      return;
+    }
     const history = tab.contents.navigationHistory;
     if (direction < 0 && history.canGoBack()) history.goBack();
     if (direction > 0 && history.canGoForward()) history.goForward();
+  }
+
+  showBookmarkFolder(id) {
+    if (!this.active?.home || this.panel || !this.bookmarks.folderTrail(id)) return;
+    this.bookmarkFolder = id;
+    this.publish();
   }
 
   openFind() {
@@ -622,6 +634,9 @@ class Browser {
     const find = this.pageFind;
     const url = this.addressOf(tab);
     const history = tab?.contents.navigationHistory;
+    const trail = tab?.home ? this.bookmarks.folderTrail(this.bookmarkFolder) || [] : [];
+    const folder = trail.at(-1);
+    if (tab?.home) this.bookmarkFolder = folder?.id ?? null;
     const zoomSite = this.zoomSite(tab);
     const appearance = tab && !tab.error ? this.siteAppearanceFor(tab) : null;
     return {
@@ -632,12 +647,14 @@ class Browser {
       home: tab?.home, error: tab?.error, panel: this.panel,
       pageFullscreen: Boolean(tab && tab === this.fullscreenTab && !this.panel),
       find: find && { query: find.query, matches: find.matches, ordinal: find.ordinal },
-      back: history?.canGoBack(), forward: history?.canGoForward(),
+      back: tab?.home ? trail.length > 0 : history?.canGoBack(),
+      forward: !tab?.home && history?.canGoForward(),
       site: siteKey(url), blocking: this.blocker.enabled(url), blocked: tab?.blocked || 0,
       bookmarked: this.bookmarks.has(url),
       loginChoices: !this.panel && tab?.passwordForm?.url === url ? tab.passwordForm.choices : 0,
       zoomPercent: zoomSite ? this.zoomPercent(zoomSite) : null,
-      bookmarks: tab?.home ? this.bookmarkIcons.forDisplay(this.bookmarks.items) : [],
+      bookmarkPath: trail.map(({ id, title }) => ({ id, title })),
+      bookmarks: tab?.home ? this.bookmarkIcons.forDisplay(folder?.children ?? this.bookmarks.items) : [],
       bookmarkRevision: this.bookmarks.revision + this.bookmarkIcons.revision,
       bookmarkSyncStatus: this.bookmarkSync?.status || '',
       siteRuleRegistry: this.panel === 'settings' ? this.siteRuleSync.state(tab?.aiOrigin ? null : webUrl(url)) : null,

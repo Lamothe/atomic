@@ -18,6 +18,7 @@ const icons = {
   lock: '<rect x="6" y="10" width="12" height="10" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/>',
   star: '<path d="m12 3.5 2.7 5.45 6 .87-4.35 4.25 1.03 6L12 17.25l-5.38 2.82 1.03-6L3.3 9.82l6-.87L12 3.5Z"/>',
   globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16m-8-8c-4 4-4 12 0 16m0-16c4 4 4 12 0 16"/>',
+  home: '<path d="m3 10 9-7 9 7M5 9v12h14V9m-9 12v-7h4v7"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
   pencil: '<path d="m13.5 6.5 4 4M5 19l1-4L16 5a2.8 2.8 0 0 1 4 4L10 19l-5 1z"/>',
   cloud: '<path d="M7 18a4 4 0 1 1 .7-8 5 5 0 0 1 9.7 1.5A3.3 3.3 0 1 1 18 18Z"/>',
@@ -145,32 +146,19 @@ function drawTabs(current) {
   if (!document.activeElement?.closest('#tabs')) $('tabs').querySelector('.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-function bookmarkTrail(items, id) {
-  if (id == null) return [];
-  for (const item of items) {
-    if (!item.children) continue;
-    if (item.id === id) return [item];
-    const nested = bookmarkTrail(item.children, id);
-    if (nested) return [item, ...nested];
-  }
-  return null;
-}
-
 function showBookmarkFolder(id) {
-  bookmarkFolder = id;
-  drawBookmarks(state);
-  $('bookmarks').scrollTop = 0;
-  const next = $('bookmarks').querySelector('.bookmark-tile') || $('bookmark-folder');
-  next.focus();
+  return send('bookmarks:show-folder', id);
 }
 
 function drawBookmarks(current) {
-  const trail = bookmarkTrail(current.bookmarks, bookmarkFolder) || [];
+  const trail = current.bookmarkPath;
+  const previousFolder = bookmarkFolder;
   bookmarkFolder = trail.at(-1)?.id ?? null;
   const key = JSON.stringify([current.bookmarkRevision, bookmarkFolder]);
   if (renderedBookmarks === key) return;
   renderedBookmarks = key;
-  const path = [{ id: null, title: 'Bookmarks' }, ...trail];
+  const path = trail.length ? [{ id: null, title: 'Home' }, ...trail] : [];
+  $('bookmark-path').hidden = !path.length;
   $('bookmark-path').replaceChildren(...path.flatMap((part, index) => {
     const last = index === path.length - 1;
     const label = last ? document.createElement('span') : button(part.title, () => showBookmarkFolder(part.id), 'bookmark-action');
@@ -178,14 +166,19 @@ function drawBookmarks(current) {
       label.textContent = part.title;
       label.setAttribute('aria-current', 'location');
     } else label.dataset.bookmarkParent = part.id ?? '';
-    if (!index) return [label];
+    if (!index) {
+      label.innerHTML = icon('home');
+      label.title = part.title;
+      label.setAttribute('aria-label', part.title);
+      return [label];
+    }
     const separator = document.createElement('span');
     separator.className = 'bookmark-chevron';
     separator.textContent = '›';
     separator.setAttribute('aria-hidden', 'true');
     return [separator, label];
   }));
-  const items = trail.at(-1)?.children || current.bookmarks;
+  const items = current.bookmarks;
   $('bookmarks-empty').hidden = !bookmarkFolder || Boolean(items.length);
   $('bookmarks').replaceChildren(...items.map(bookmark => {
     const folder = Boolean(bookmark.children);
@@ -230,6 +223,14 @@ function drawBookmarks(current) {
     entry.append(item, edit);
     return entry;
   }));
+  if (bookmarkFolder !== previousFolder) {
+    const grid = $('bookmarks');
+    grid.scrollTop = 0;
+    if (!current.panel && !$('bookmark-dialog').open) {
+      const exited = [...grid.children].find(node => node.dataset.bookmarkId === previousFolder);
+      (exited?.querySelector('.bookmark-tile') || grid.querySelector('.bookmark-tile') || $('bookmark-folder')).focus();
+    }
+  }
 }
 
 async function showBookmarkMenu(event, bookmark) {
@@ -596,7 +597,7 @@ $('find-close').addEventListener('click', () => send('find:close'));
 
 $('bookmark').addEventListener('click', async () => {
   const saved = await send('bookmark');
-  if (saved === true) notify('Saved to Bookmarks on the start page.');
+  if (saved === true) notify('Bookmark saved on Home.');
   if (saved === false) notify('Bookmark removed.');
 });
 $('bookmark-folder').addEventListener('click', () => openBookmarkDialog());
