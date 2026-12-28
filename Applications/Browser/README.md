@@ -32,6 +32,10 @@ ATOMIC keeps regular browsing data in a local Chromium profile. Its app code inc
 
 Use the page zoom control or **Ctrl +**, **Ctrl −**, and **Ctrl 0** to zoom in, out, or reset. Use **Command** on macOS. ATOMIC remembers the zoom for each site. Guardian crosswords, Connections, and Strands open in dark mode. Use the moon button to switch between dark mode and the site's appearance. ATOMIC remembers each site's choice.
 
+## Spelling
+
+Browser checks spelling in regular web-page text fields using the system’s preferred supported language. Right-click an underlined word to choose a correction or add it to your dictionary. Spellcheck is off in the address bar, Home search box and AI browsing tabs. On Linux and Windows, Electron downloads the language dictionary when needed; it checks what you type locally.
+
 ## Protected playback
 
 ATOMIC Browser’s standard Electron runtime does not include Widevine. Netflix and other services that require it cannot play protected video in this build. Netflix may display `M7701-1003` and suggest changing Chrome’s protected-content settings, but those settings do not apply to ATOMIC.

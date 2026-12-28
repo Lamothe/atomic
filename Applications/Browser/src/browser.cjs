@@ -1,4 +1,4 @@
-const { Menu, WebContentsView, dialog, shell } = require('electron');
+const { Menu, WebContentsView, app, dialog, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -89,6 +89,11 @@ class Browser {
   }
 
   configureSession(profile, ai = false) {
+    if (!ai && process.platform !== 'darwin') {
+      const supported = new Set(profile.availableSpellCheckerLanguages);
+      const language = app.getPreferredSystemLanguages().find(locale => supported.has(locale));
+      if (language) profile.setSpellCheckerLanguages([language]);
+    }
     const grants = new Set();
     profile.setPermissionCheckHandler((contents, permission, origin) => {
       const tab = this.byContents.get(contents?.id);
@@ -153,7 +158,7 @@ class Browser {
     }
     const view = new WebContentsView({
       webPreferences: {
-        ...webPreferences, session: profile,
+        ...webPreferences, session: profile, spellcheck: !home && !aiOrigin,
         preload: aiOrigin ? undefined : path.join(__dirname, 'page-preload.cjs')
       }
     });
@@ -320,6 +325,19 @@ class Browser {
     contents.on('context-menu', (_, details) => {
       const target = webUrl(details.linkURL);
       const items = [];
+      if (details.isEditable && details.misspelledWord && !tab.aiOrigin) {
+        const suggestions = details.dictionarySuggestions.slice(0, 5);
+        for (const suggestion of suggestions) {
+          items.push({ label: suggestion.replaceAll('&', '&&'), click: () => {
+            if (tab === this.active && !this.panel && !contents.isDestroyed()) {
+              contents.replaceMisspelling(suggestion);
+            }
+          } });
+        }
+        if (!suggestions.length) items.push({ label: 'No spelling suggestions', enabled: false });
+        items.push({ label: 'Add to dictionary', click: () => profile.addWordToSpellCheckerDictionary(details.misspelledWord) });
+        items.push({ type: 'separator' });
+      }
       if (target && !tab.aiOrigin && this.tabs.size < 40) {
         items.push({ label: 'Open link in new tab', click: () => this.addTab(target.href) });
       }
