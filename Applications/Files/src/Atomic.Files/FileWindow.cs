@@ -214,6 +214,7 @@ internal sealed class FileWindow
         Enable("star", count > 0 && (editable || tab.Location.HasUriScheme("atomic-starred")));
         Enable("properties", count == 1 || (count == 0 && editable));
         Enable("bookmark", editable);
+        Enable("remove-bookmark", editable);
         Enable("new-document", editable);
         Enable("new-from-template", editable);
         Enable("folder-open-with", editable);
@@ -259,7 +260,7 @@ internal sealed class FileWindow
         ShowContext(relativeTo, x, y, model);
     }
 
-    private void ShowTreeContext(Gtk.Widget relativeTo, double x, double y, Gio.FileInfo entry, bool root, SidebarMount? mount)
+    private void ShowTreeContext(Gtk.Widget relativeTo, double x, double y, Gio.FileInfo entry, bool root, SidebarMount? mount, bool bookmark)
     {
         var file = mount?.Location ?? entry.GetAttributeObject(FileSystem.FileAttribute) as Gio.File;
         if (file?.HasUriScheme("trash") == true)
@@ -286,6 +287,13 @@ internal sealed class FileWindow
             if (canModify)
                 Add(editing, "Rename…", "rename", () => _ = Rename(tab, file, name));
             model.AppendSection(null, editing);
+            if (bookmark)
+            {
+                var shortcuts = Gio.Menu.New();
+                Add(shortcuts, "Rename Bookmark…", "rename-bookmark", () => RenameBookmark(file.GetUri()));
+                Add(shortcuts, "Remove Bookmark", "remove-bookmark", () => RemoveBookmark(file.GetUri()));
+                model.AppendSection(null, shortcuts);
+            }
             if (canModify)
             {
                 var removal = Gio.Menu.New();
@@ -639,6 +647,11 @@ internal sealed class FileWindow
         Action("restore", Restore);
         Action("properties", ShowProperties, "<Alt>Return");
         Action("bookmark", BookmarkFolder, "<Control>d");
+        Action("remove-bookmark", () =>
+        {
+            if (Active is { IsVirtual: false } tab)
+                RemoveBookmark(tab.Location.GetUri());
+        });
         Action("star", ToggleStar);
     }
 
@@ -671,6 +684,7 @@ internal sealed class FileWindow
         UpdateIconSizeMenu();
         selectionActions["hidden"].SetState(GLib.Variant.NewBoolean(preferences.ShowHidden));
         tree.UpdateHidden();
+        tree.UpdateBookmarks(preferences.Bookmarks);
         foreach (var tab in browsers.Values)
             tab.PreferencesChanged();
         UpdateSavedLocations();
@@ -730,7 +744,7 @@ internal sealed class FileWindow
         var bookmarked = preferences.Bookmarks.Any(bookmark => bookmark.Uri == uri);
         var starred = preferences.Starred.Any(bookmark => bookmark.Uri == uri);
         var menu = Widgets.Menu(
-            [("Reload", "refresh"), (bookmarked ? "Remove from Bookmarks" : "Add to Bookmarks", "bookmark"),
+            [("Reload", "refresh"), bookmarked ? ("Remove from Bookmarks", "remove-bookmark") : ("Add to Bookmarks", "bookmark"),
                 (starred ? "Unstar Folder" : "Star Folder", "star-folder"), ("Copy Full Path", "copy-location")],
             [("Paste", "paste"), ("Select All", "select-all")],
             [("Properties", "folder-properties")]);
@@ -1549,17 +1563,35 @@ internal sealed class FileWindow
         if (Active is not { IsVirtual: false } tab)
             return;
         var uri = tab.Location.GetUri();
-        var existing = preferences.Bookmarks.FindIndex(bookmark => bookmark.Uri == uri);
-        if (existing >= 0)
+        if (preferences.Bookmarks.Any(bookmark => bookmark.Uri == uri))
         {
-            preferences.Bookmarks.RemoveAt(existing);
-            Notify("Bookmark removed");
+            Notify("Folder is already bookmarked");
+            return;
         }
-        else
-        {
-            preferences.Bookmarks.Add(new Bookmark(uri, FileSystem.Label(tab.Location)));
-            Notify("Bookmark added");
-        }
+        preferences.Bookmarks.Add(new Bookmark(uri, FileSystem.Label(tab.Location)));
+        preferences.Save();
+        Notify("Bookmark added");
+    }
+
+    private void RemoveBookmark(string uri)
+    {
+        if (preferences.Bookmarks.RemoveAll(bookmark => bookmark.Uri == uri) == 0)
+            return;
+        preferences.Save();
+        Notify("Bookmark removed");
+    }
+
+    private async void RenameBookmark(string uri)
+    {
+        if (preferences.Bookmarks.Find(bookmark => bookmark.Uri == uri) is not { } bookmark)
+            return;
+        var name = (await Prompt("Rename Bookmark", null, "Bookmark name", "Rename", bookmark.Name))?.Trim();
+        if (closed || string.IsNullOrEmpty(name) || name == bookmark.Name)
+            return;
+        var index = preferences.Bookmarks.FindIndex(item => item.Uri == uri);
+        if (index < 0)
+            return;
+        preferences.Bookmarks[index] = bookmark with { Name = name };
         preferences.Save();
     }
 

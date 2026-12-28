@@ -10,6 +10,7 @@ internal sealed class FolderTree
 {
     private const string FolderAttributes = "standard::name,standard::type,standard::display-name," +
         "standard::is-hidden,standard::is-backup,standard::symbolic-icon";
+    private const string BookmarkAttribute = "atomic::bookmark";
     private const string MountAttribute = "atomic::mount";
     private readonly Gio.ListStore roots = Gio.ListStore.New(Gio.FileInfo.GetGType());
     private readonly Gio.File trashLocation = Gio.FileHelper.NewForUri(FileSystem.TrashUri);
@@ -25,12 +26,13 @@ internal sealed class FolderTree
     private (string Key, string Name, bool CanRemove)[] storageRows = [];
     private (string Key, string Name, bool CanRemove)[] otherRows = [];
     private (string Key, string Name, bool CanRemove)[] detachableRows = [];
+    private Bookmark[] bookmarkRows = [];
     private bool expandPath;
     private uint pendingReveal;
 
     public FolderTree(Preferences preferences, Action<Gio.File> navigate, Action<Gio.File, Gio.File[], bool> transfer,
         Action<Gio.Volume> openVolume, Action<SidebarMount> removeMount,
-        Action<Gtk.Widget, double, double, Gio.FileInfo, bool, SidebarMount?> showContext)
+        Action<Gtk.Widget, double, double, Gio.FileInfo, bool, SidebarMount?, bool> showContext)
     {
         roots.Append(FileSystem.MakeEntry(FileSystem.Home, "Home", "user-home-symbolic", Gio.FileType.Directory));
         roots.Append(FileSystem.MakeEntry(Gio.FileHelper.NewForPath("/"), "File System",
@@ -41,8 +43,9 @@ internal sealed class FolderTree
         names = Gtk.CustomSorter.New<Gio.FileInfo>(FileSystem.CompareNames);
         tree = Gtk.TreeListModel.New(roots, false, false, item =>
         {
-            var location = LocationOf((Gio.FileInfo)item);
-            if (location is null || location.Equal(trashLocation))
+            var entry = (Gio.FileInfo)item;
+            var location = LocationOf(entry);
+            if (location is null || location.Equal(trashLocation) || IsBookmark(entry))
                 return null;
 
             var model = visibleChildren.TryGetValue(location.GetUri(), out var children) ? children.Model : LoadChildren(location);
@@ -79,7 +82,7 @@ internal sealed class FolderTree
                 rightClick.OnPressed += (_, args) =>
                 {
                     if (expander.ListRow is { } treeRow && treeRow.GetItem() is Gio.FileInfo entry)
-                        showContext(expander, args.X, args.Y, entry, treeRow.GetDepth() == 0, FindMount(entry));
+                        showContext(expander, args.X, args.Y, entry, treeRow.GetDepth() == 0, FindMount(entry), IsBookmark(entry));
                 };
                 expander.AddController(rightClick);
                 FileDragDrop.EnableDrop(expander, (_, _) =>
@@ -99,11 +102,12 @@ internal sealed class FolderTree
                     image.GetNextSibling() is not Gtk.Label label || content.GetLastChild() is not Gtk.Button eject)
                     return;
                 var mount = FindMount(entry);
-                BindChildren(expander, row, LocationOf(entry));
+                var location = LocationOf(entry);
+                BindChildren(expander, row, IsBookmark(entry) ? null : location);
                 Widgets.SetIcon(image, entry.GetSymbolicIcon(), "folder-symbolic");
                 label.SetText(entry.GetDisplayName());
                 expander.TooltipText = mount?.UnmountedVolume is not null
-                    ? $"Mount {entry.GetDisplayName()}" : entry.GetDisplayName();
+                    ? $"Mount {entry.GetDisplayName()}" : IsBookmark(entry) ? location?.GetParseName() : entry.GetDisplayName();
                 eject.Visible = mount?.Remove is not null;
                 eject.TooltipText = $"{(mount?.IsStorage == true ? "Eject" : "Disconnect")} {entry.GetDisplayName()}";
             },
@@ -197,6 +201,31 @@ internal sealed class FolderTree
         QueueReveal();
     }
 
+    private static bool IsBookmark(Gio.FileInfo entry) => entry.HasAttribute(BookmarkAttribute);
+
+    public void UpdateBookmarks(IReadOnlyList<Bookmark> bookmarks)
+    {
+        if (bookmarkRows.SequenceEqual(bookmarks))
+            return;
+
+        // Bookmarks are shortcuts, so simply listing the sidebar never browses their targets.
+        var entries = bookmarks.Select(bookmark =>
+        {
+            var location = Gio.FileHelper.NewForUri(bookmark.Uri);
+            var entry = FileSystem.MakeEntry(location, bookmark.Name,
+                FileSystem.IsServer(location) ? "folder-remote-symbolic" : "bookmark-new-symbolic", Gio.FileType.Directory);
+            entry.SetAttributeBoolean(BookmarkAttribute, true);
+            return entry;
+        }).ToArray();
+        if (followed?.GetUri() is { } uri && bookmarks.Any(bookmark => bookmark.Uri == uri) &&
+            !bookmarkRows.Any(bookmark => bookmark.Uri == uri))
+            expandPath = true;
+        var start = roots.GetNItems() - (uint)(detachableRows.Length + 1 + bookmarkRows.Length);
+        roots.Splice(start, (uint)bookmarkRows.Length, entries, (uint)entries.Length);
+        bookmarkRows = bookmarks.ToArray();
+        QueueReveal();
+    }
+
     public void UpdateMounts(SidebarMount[] storage, SidebarMount[] others)
     {
         mounts = storage.Concat(others).ToDictionary(mount => mount.Key, StringComparer.Ordinal);
@@ -270,13 +299,26 @@ internal sealed class FolderTree
                     continue;
 
                 var location = LocationOf(entry);
-                if (location is null || !FileSystem.IsWithin(followed, location) ||
+                if (location is null)
+                    continue;
+
+                var exact = followed.Equal(location);
+                if (IsBookmark(entry))
+                {
+                    if (!exact)
+                        continue;
+                    // Prefer the shortcut to a matching mount or built-in root.
+                    match = row;
+                    bestMatch = location;
+                    break;
+                }
+                if (!FileSystem.IsWithin(followed, location) ||
                     (bestMatch is not null && !location.HasPrefix(bestMatch)))
                     continue;
 
                 match = row;
                 bestMatch = location;
-                if (parent is not null || followed.Equal(location))
+                if (parent is not null)
                     break;
             }
 
