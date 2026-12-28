@@ -10,7 +10,6 @@ internal sealed class PianoWindow
     private readonly Gtk.Button open = Gtk.Button.NewWithLabel("Open");
     private readonly Gtk.Label songTitle = Label("No song open", "heading");
     private readonly Gtk.Label composer = Label("", "dim-label");
-    private readonly Gtk.MenuButton details = Gtk.MenuButton.New();
     private readonly Gtk.Label feedback = Label("", "dim-label");
     private readonly Gtk.Label stepLabel = Label("", "numeric");
     private readonly PianoKeyboard keyboard = new();
@@ -141,13 +140,6 @@ internal sealed class PianoWindow
         compact.OnApply += (_, _) => row.SetOrientation(Gtk.Orientation.Vertical);
         compact.OnUnapply += (_, _) => row.SetOrientation(Gtk.Orientation.Horizontal);
         Window.AddBreakpoint(compact);
-
-        details.AddCssClass("piano-touch");
-        details.AddCssClass("piano-icon");
-        details.IconName = "dialog-information-symbolic";
-        details.TooltipText = "Song details";
-        details.Visible = false;
-        actions.Append(details);
 
         open.AddCssClass("piano-touch");
         open.TooltipText = "Open a song";
@@ -592,8 +584,6 @@ internal sealed class PianoWindow
         composer.Label_ = song.Metadata.Composer ?? "";
         composer.TooltipText = song.Metadata.Composer;
         composer.Visible = song.Metadata.Composer is not null;
-        details.Popover = SongDetails.Create(song);
-        details.Visible = true;
         play.Sensitive = true;
         listen.Sensitive = capture?.IsCancellationRequested != true;
         UpdatePractice(reset: true);
