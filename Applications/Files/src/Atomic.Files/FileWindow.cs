@@ -403,7 +403,7 @@ internal sealed class FileWindow
         mainMenu.TooltipText = "Main Menu";
         var menu = Widgets.Menu(
             [("New Window", "new-window"), ("New Tab", "new-tab"), ("New Folder", "new-folder")],
-            [("Connect to Server…", "connect")],
+            [("Connect to Server…", "connect"), ("Google Drive…", "google-drive")],
             [("Show Hidden Files", "hidden"), ("Sidebar", "sidebar"), ("Parent Folder", "up"), ("Reload", "refresh")],
             [("Close Tab", "close-tab")]);
         var locations = Gio.Menu.New();
@@ -628,6 +628,7 @@ internal sealed class FileWindow
         Action("search", ShowSearch, "<Control>f");
         Action("refresh", () => Active?.Refresh(), "F5", "<Control>r");
         Action("connect", ConnectToServer, "<Control>k");
+        Action("google-drive", () => GoogleDriveWindow.Show(Window));
         Action("grid", () => SetView(false), "<Control>1");
         Action("list", () => SetView(true), "<Control>2");
         var iconSize = Gio.SimpleAction.NewStateful("icon-size", GLib.VariantType.New("i"),

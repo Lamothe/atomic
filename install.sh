@@ -59,7 +59,7 @@ if [[ -z "$stage" ]]; then
         google-noto-sans-fonts google-noto-sans-mono-fonts adwaita-icon-theme
         xorg-x11-server-Xwayland xwayland-satellite
         pipewire pipewire-pulseaudio pipewire-utils wireplumber pulseaudio-utils
-        xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam lxqt-policykit qt6-qtwayland zenity
+        xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam libsecret lxqt-policykit qt6-qtwayland zenity
         CuraEngine desktop-file-utils
     )
     sudo dnf install -y --setopt=install_weak_deps=False "${fedora_packages[@]}"

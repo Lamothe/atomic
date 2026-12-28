@@ -4,7 +4,7 @@ ATOMIC Files is a C# file manager for Linux. It uses GTK 4 and libadwaita and is
 
 ## Run from a checkout
 
-Install the .NET 10 SDK, GTK 4, libadwaita and GVfs. On Fedora, install `gvfs-smb` for SMB and `gvfs-fuse` so other apps can access files on mounted shares.
+Install the .NET 10 SDK, GTK 4, libadwaita and GVfs. The Google Drive feature also uses the system keyring and Fedora’s `libsecret` package. On Fedora, install `gvfs-smb` for SMB and `gvfs-fuse` so other apps can access files on mounted shares.
 
 ```sh
 dotnet run --project Applications/Files/src/Atomic.Files -- /path/to/folder
@@ -30,3 +30,30 @@ Run `Applications/Files/stage.sh /path/to/stage` to publish Files and stage its 
 - Double-clicking a binary executable file (an ELF program or AppImage with its executable bit set) runs the file itself. **Open With…** instead asks which application to use, and its **Choose Another Application…** button lets you browse for an executable binary, script or `.desktop` launcher. Selecting it adds it to **Open With**. Choose **Open** to launch it and remember it as an option, or **Set as Default** to make it the default for that file type and open the file.
 
 The available server protocols and remote file operations depend on the installed GVfs backends and server permissions. ATOMIC Files stores its bookmarks and display preferences under `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/files/`.
+
+## Google Drive without a mount
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), enable the
+   **Google Drive API** for a project. Set up the OAuth consent screen, and add
+   your Google account as a test user if the app is in testing. Create and
+   download a **Desktop app** OAuth client JSON file. Don't commit or share it.
+2. In Files, open **Main Menu → Google Drive… → Connect…** and choose that JSON
+   file. Sign in using your normal web browser. If Google rejects the default
+   browser for sign-in, switch to a supported browser such as Firefox or Chrome
+   and try again.
+3. Open a folder or choose **New Folder…**, **Upload…**, **Download…** or
+   **Replace…**. Downloads don't overwrite local files. The Drive view works
+   with ordinary files and folders, not native Google Docs, Sheets or Slides.
+
+Files requests Google's `drive.file` permission, not whole-Drive access. You
+can work with files this OAuth client created or has already been granted
+access to; the view does not import existing Drive files or folders. An
+existing folder named `ATOMIC` does not become accessible by creating another
+folder with the same name. The saved sign-in stays in the system keyring;
+**Disconnect** removes it from this device, or revoke the app in your Google
+Account to remove Google's grant. For external OAuth apps in Google's testing
+mode, expect to reconnect when Google expires the testing grant.
+
+This view is not a filesystem mount. Existing Browser vault/bookmark sync and
+RPM signing workflows that use `~/Google Drive` still need that folder until
+those workflows are migrated separately.

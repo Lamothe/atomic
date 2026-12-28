@@ -35,6 +35,7 @@ Requires:       plymouth-plugin-script >= 26.134.222
 Requires:       plymouth-plugin-label
 Requires:       plymouth-scripts
 Requires:       fontconfig
+Requires:       libsecret
 
 %description
 ATOMIC Desktop environment and application suite, installed system-wide
