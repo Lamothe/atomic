@@ -3,16 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 
-namespace Atomic.Files;
-
-internal sealed class GoogleDriveException(string message) : Exception(message);
-
-internal sealed record GoogleDriveEntry(string Id, string Name, string MimeType)
-{
-    public const string FolderType = "application/vnd.google-apps.folder";
-    public bool IsFolder => MimeType == FolderType;
-    public bool IsBinary => !MimeType.StartsWith("application/vnd.google-apps.", StringComparison.Ordinal);
-}
+namespace Atomic.Drive;
 
 internal sealed class GoogleDriveApi(HttpClient http, Func<CancellationToken, Task<string>> accessToken)
 {
@@ -53,19 +44,18 @@ internal sealed class GoogleDriveApi(HttpClient http, Func<CancellationToken, Ta
         using var response = await SendAsync(request, cancellation);
     }
 
-    public async Task UploadAsync(string parent, string localPath, string? replaceId, CancellationToken cancellation)
+    public async Task<GoogleDriveEntry> UploadAsync(string parent, string name, Stream source, long length,
+        string? replaceId, CancellationToken cancellation)
     {
-        await using var source = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536,
-            FileOptions.Asynchronous | FileOptions.SequentialScan);
         var endpoint = replaceId is null ? Upload : $"{Upload}/{Uri.EscapeDataString(replaceId)}";
         using var start = new HttpRequestMessage(replaceId is null ? HttpMethod.Post : HttpMethod.Patch,
             $"{endpoint}?uploadType=resumable&fields={EntryFields}")
         {
-            Content = replaceId is null ? JsonContent.Create(new { name = Path.GetFileName(localPath), parents = new[] { parent } })
+            Content = replaceId is null ? JsonContent.Create(new { name = name, parents = new[] { parent } })
                 : JsonContent.Create(new { }),
         };
         start.Headers.Add("X-Upload-Content-Type", "application/octet-stream");
-        start.Headers.Add("X-Upload-Content-Length", source.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        start.Headers.Add("X-Upload-Content-Length", length.ToString(System.Globalization.CultureInfo.InvariantCulture));
         using var session = await SendAsync(start, cancellation);
         var location = session.Headers.Location;
         if (!IsDriveUpload(location))
@@ -73,42 +63,26 @@ internal sealed class GoogleDriveApi(HttpClient http, Func<CancellationToken, Ta
 
         using var upload = new HttpRequestMessage(HttpMethod.Put, location) { Content = new StreamContent(source) };
         upload.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        upload.Content.Headers.ContentLength = source.Length;
+        upload.Content.Headers.ContentLength = length;
         using var result = await SendAsync(upload, cancellation);
+        var entry = await result.Content.ReadFromJsonAsync<GoogleDriveEntry>(cancellation);
+        return entry is { Id.Length: > 0 } ? entry : throw new GoogleDriveException("Google Drive did not return the uploaded file ID.");
     }
 
-    public async Task DownloadAsync(string id, string destination, CancellationToken cancellation)
+    public async Task DownloadAsync(string id, Stream destination, CancellationToken cancellation)
     {
-        var fullPath = Path.GetFullPath(destination);
-        if (File.Exists(fullPath))
-            throw new GoogleDriveException("That local file already exists. Choose a new name or location.");
-        var temporary = Path.Combine(Path.GetDirectoryName(fullPath)!, $".atomic-drive-{Guid.NewGuid():N}");
-        var created = false;
-        try
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{Drive}/{Uri.EscapeDataString(id)}?alt=media");
+        using var response = await SendAsync(request, cancellation);
+        await response.Content.CopyToAsync(destination, cancellation);
+    }
+
+    internal async Task TrashTestFileAsync(string id, CancellationToken cancellation)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Patch, $"{Drive}/{Uri.EscapeDataString(id)}")
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"{Drive}/{Uri.EscapeDataString(id)}?alt=media");
-            using var response = await SendAsync(request, cancellation);
-            await using (var file = new FileStream(temporary, new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew, Access = FileAccess.Write, Options = FileOptions.Asynchronous,
-                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
-            }))
-            {
-                created = true;
-                await response.Content.CopyToAsync(file, cancellation);
-            }
-            cancellation.ThrowIfCancellationRequested();
-            File.Move(temporary, fullPath, overwrite: false);
-        }
-        finally
-        {
-            if (created)
-            {
-                try { File.Delete(temporary); }
-                catch (IOException) { /* Keep the original transfer error if cleanup fails. */ }
-                catch (UnauthorizedAccessException) { }
-            }
-        }
+            Content = JsonContent.Create(new { trashed = true }),
+        };
+        using var response = await SendAsync(request, cancellation);
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)

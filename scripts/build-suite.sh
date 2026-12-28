@@ -39,6 +39,9 @@ build_desktop() {
     fi
     test -x "$release/session/Atomic.Compositor"
     test -f "$release/session/Atomic.Compositor.runtimeconfig.json"
+    dotnet publish "$repo/Desktop/src/Atomic.Drive.Service/Atomic.Drive.Service.csproj" \
+        -c Release -r linux-x64 -o "$release/session/drive" --nologo -m:1
+    test -x "$release/session/drive/Atomic.Drive.Service"
     dotnet publish "$repo/Desktop/tools/Atomic.Driver/Atomic.Driver.csproj" \
         -c Release -r linux-x64 -o "$release/driver" --nologo -m:1
     test -x "$release/driver/atomic-driver"

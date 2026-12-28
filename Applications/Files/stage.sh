@@ -36,3 +36,17 @@ Categories=System;FileTools;FileManager;
 MimeType=inode/directory;
 ENTRY
 desktop-file-validate "$tree/system/applications/$id.desktop"
+
+cat > "$tree/system/applications/atomic-google-drive.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=Google Drive
+Comment=Manage the Google Drive connection for ATOMIC Desktop
+Exec=$install_root/bin/$id --google-drive
+TryExec=$install_root/bin/$id
+Icon=folder-remote
+Terminal=false
+StartupNotify=true
+Categories=System;FileTools;
+ENTRY
+desktop-file-validate "$tree/system/applications/atomic-google-drive.desktop"

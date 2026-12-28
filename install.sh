@@ -53,7 +53,7 @@ flock -n 8 || { printf 'ATOMIC is already building from this checkout.\n' >&2; e
 if [[ -z "$stage" ]]; then
     printf '\nInstalling Fedora prerequisites\n'
     fedora_packages=(
-        dotnet-sdk-10.0 nodejs24 nodejs24-npm git-core curl ca-certificates cpio unzip
+        dotnet-sdk-10.0 aspnetcore-runtime-10.0 nodejs24 nodejs24-npm git-core curl ca-certificates cpio unzip
         greetd dbus-tools PackageKit gtk3 gtk4 libadwaita vte291-gtk4 adwaita-mono-fonts gvfs gvfs-smb gvfs-fuse libnotify mesa-dri-drivers mesa-libEGL libglvnd-gles mesa-libgbm
         at-spi2-core atk cups-libs alsa-lib libXrandr libXcomposite libXdamage nss
         google-noto-sans-fonts google-noto-sans-mono-fonts adwaita-icon-theme

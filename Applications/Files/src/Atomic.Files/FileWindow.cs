@@ -628,7 +628,7 @@ internal sealed class FileWindow
         Action("search", ShowSearch, "<Control>f");
         Action("refresh", () => Active?.Refresh(), "F5", "<Control>r");
         Action("connect", ConnectToServer, "<Control>k");
-        Action("google-drive", () => GoogleDriveWindow.Show(Window));
+        Action("google-drive", () => GoogleDriveWindow.Show(application, Window));
         Action("grid", () => SetView(false), "<Control>1");
         Action("list", () => SetView(true), "<Control>2");
         var iconSize = Gio.SimpleAction.NewStateful("icon-size", GLib.VariantType.New("i"),

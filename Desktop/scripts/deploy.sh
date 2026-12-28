@@ -40,6 +40,8 @@ fi
 
 "$dotnet" publish "$root/src/Atomic.Compositor/Atomic.Compositor.csproj" \
     -c Release --self-contained -o "$root/build/atomic" --nologo
+"$dotnet" publish "$root/src/Atomic.Drive.Service/Atomic.Drive.Service.csproj" \
+    -c Release -r linux-x64 --self-contained -o "$root/build/atomic/drive" --nologo
 
 DOTNET="$dotnet" "$root/scripts/publish-taskbar.sh"
 DOTNET="$dotnet" "$root/scripts/publish-dashboard.sh"
@@ -55,6 +57,11 @@ fi
 
 if [ ! -x "$root/build/atomic/Atomic.Compositor" ]; then
     echo "atomic: compositor binary missing from the publish" >&2
+    exit 1
+fi
+
+if [ ! -x "$root/build/atomic/drive/Atomic.Drive.Service" ]; then
+    echo "atomic: Drive service binary missing from the publish" >&2
     exit 1
 fi
 

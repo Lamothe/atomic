@@ -69,6 +69,11 @@ app.OnCommandLine += (sender, args) =>
 {
     var command = args.CommandLine;
     var locations = command.GetArguments(out _).Skip(1).Where(argument => argument != "--").ToArray();
+    if (locations is ["--google-drive"])
+    {
+        GoogleDriveWindow.Show(app);
+        return 0;
+    }
     if (locations.Length == 0)
     {
         app.Activate();

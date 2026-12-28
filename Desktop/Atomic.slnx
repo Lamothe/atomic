@@ -3,6 +3,8 @@
     <Project Path="src/Atomic.Compositor/Atomic.Compositor.csproj" />
     <Project Path="src/Atomic.Control/Atomic.Control.csproj" />
     <Project Path="src/Atomic.DashboardWidgets/Atomic.DashboardWidgets.csproj" />
+    <Project Path="src/Atomic.Drive/Atomic.Drive.csproj" />
+    <Project Path="src/Atomic.Drive.Service/Atomic.Drive.Service.csproj" />
     <Project Path="src/Atomic.Drm/Atomic.Drm.csproj" />
     <Project Path="src/Atomic.Input/Atomic.Input.csproj" />
     <Project Path="src/Atomic.Protocol/Atomic.Protocol.csproj" />
@@ -14,6 +16,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Atomic.Compositor.Tests/Atomic.Compositor.Tests.csproj" />
     <Project Path="tests/Atomic.Control.Tests/Atomic.Control.Tests.csproj" />
+    <Project Path="tests/Atomic.Drive.Tests/Atomic.Drive.Tests.csproj" />
     <Project Path="tests/Atomic.Drm.Tests/Atomic.Drm.Tests.csproj" />
     <Project Path="tests/Atomic.Input.Tests/Atomic.Input.Tests.csproj" />
     <Project Path="tests/Atomic.Protocol.Tests/Atomic.Protocol.Tests.csproj" />

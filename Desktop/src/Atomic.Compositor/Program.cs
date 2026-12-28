@@ -257,6 +257,7 @@ internal static class Program
             secondary?.Scene.SetSessionIdleInhibited(inhibited);
         }, () => primary.Power.IsBlanked);
         using var portalSession = PortalSession.Start(primary.Display);
+        using var driveSession = DriveSessionProcess.Start();
         using var vaultBroker = Vault.VaultBroker.StartFromEnvironment();
         var wallpaper = new WallpaperService(
             Path.Combine(

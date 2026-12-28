@@ -1,23 +1,16 @@
-using System.Net;
+using Atomic.Drive;
 using Atomic.Shared.WindowChrome;
 
 namespace Atomic.Files;
 
 internal sealed class GoogleDriveWindow
 {
-    private static readonly HttpClient Http = new(new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false,
-        ConnectTimeout = TimeSpan.FromSeconds(15),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-    }) { Timeout = TimeSpan.FromHours(1) };
     private static GoogleDriveWindow? active;
     private readonly Adw.Window window = Adw.Window.New();
     private readonly Gtk.ListBox list = Gtk.ListBox.New();
     private readonly Gtk.Label status = Gtk.Label.New("");
     private readonly Gtk.Label location = Gtk.Label.New("");
-    private readonly GoogleDriveSession session = new(Http, new GoogleDriveKeyring());
-    private readonly GoogleDriveApi drive;
+    private readonly DesktopDriveClient drive = new();
     private readonly CancellationTokenSource lifetime = new();
     private readonly List<GoogleDriveEntry> folders = [new("root", "My Drive", GoogleDriveEntry.FolderType)];
     private GoogleDriveEntry[] entries = [];
@@ -25,16 +18,18 @@ internal sealed class GoogleDriveWindow
     private readonly Gtk.Button up;
     private readonly Gtk.Button reload;
     private readonly Gtk.Button create;
+    private readonly Gtk.Button probe;
     private readonly Gtk.Button upload;
     private readonly Gtk.Button download;
     private readonly Gtk.Button replace;
+    private bool connected;
     private bool busy;
     private bool closed;
 
-    private GoogleDriveWindow(Gtk.Window parent)
+    private GoogleDriveWindow(Adw.Application app, Gtk.Window? parent)
     {
-        drive = new GoogleDriveApi(Http, session.GetAccessTokenAsync);
-        window.Title = "Google Drive";
+        window.Application = app;
+        window.Title = "Google Drive — ATOMIC Desktop";
         window.TransientFor = parent;
         window.DestroyWithParent = true;
         window.SetDefaultSize(640, 500);
@@ -47,6 +42,8 @@ internal sealed class GoogleDriveWindow
 
         account = Button("Connect…", ChangeAccountAsync);
         header.PackStart(account);
+        probe = Button("Test Connection…", ProbeAsync);
+        header.PackEnd(probe);
         var body = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
         Widgets.Margins(body, 14, 14);
         toolbar.Content = body;
@@ -93,7 +90,7 @@ internal sealed class GoogleDriveWindow
             closed = true;
             lifetime.Cancel();
             if (!busy)
-                lifetime.Dispose();
+                DisposeConnection();
             if (ReferenceEquals(active, this))
                 active = null;
             return false;
@@ -101,20 +98,20 @@ internal sealed class GoogleDriveWindow
         UpdateControls();
     }
 
-    public static void Show(Gtk.Window parent)
+    public static void Show(Adw.Application app, Gtk.Window? parent = null)
     {
         if (active is { } existing)
         {
             existing.window.Present();
             return;
         }
-        var view = new GoogleDriveWindow(parent);
+        var view = new GoogleDriveWindow(app, parent);
         active = view;
         view.window.Present();
         _ = view.RunAsync(async () =>
         {
-            await view.session.RestoreAsync(view.lifetime.Token);
-            if (view.session.Connected)
+            view.connected = await view.drive.IsConnectedAsync(view.lifetime.Token);
+            if (view.connected)
                 await view.RefreshAsync();
             else
                 view.SetStatus("Connect using a Desktop OAuth client from Google Cloud. Only files authorised for this app will appear.");
@@ -135,7 +132,7 @@ internal sealed class GoogleDriveWindow
                 SetStatus("The operation timed out or was cancelled.");
         }
         catch (Exception error) when (error is GoogleDriveException or IOException or UnauthorizedAccessException or
-            HttpRequestException or HttpListenerException or System.Text.Json.JsonException or GLib.GException)
+            HttpRequestException or System.Text.Json.JsonException or GLib.GException)
         {
             var message = error is GoogleDriveException or IOException or UnauthorizedAccessException ? error.Message
                 : error is HttpRequestException ? "Could not reach Google Drive. Check your connection and try again."
@@ -148,7 +145,7 @@ internal sealed class GoogleDriveWindow
         {
             busy = false;
             if (closed)
-                lifetime.Dispose();
+                DisposeConnection();
             else
                 UpdateControls();
         }
@@ -156,9 +153,10 @@ internal sealed class GoogleDriveWindow
 
     private async Task ChangeAccountAsync()
     {
-        if (session.Connected)
+        if (connected)
         {
-            await session.DisconnectAsync(lifetime.Token);
+            await drive.DisconnectAsync(lifetime.Token);
+            connected = false;
             folders.RemoveRange(1, folders.Count - 1);
             ShowEntries([]);
             SetStatus("Disconnected on this device.");
@@ -170,8 +168,7 @@ internal sealed class GoogleDriveWindow
         if (file is null)
             return;
         var path = file.GetPath() ?? throw new GoogleDriveException("Choose a local client JSON file.");
-        var client = await GoogleDriveClient.ImportAsync(path, lifetime.Token);
-        await session.ConnectAsync(client, async uri =>
+        await drive.ConnectAsync(path, async uri =>
         {
             SetStatus("Finish signing in in your web browser. Close this window to cancel.");
             using var target = Gio.FileHelper.NewForUri(uri.AbsoluteUri);
@@ -179,7 +176,24 @@ internal sealed class GoogleDriveWindow
             if (!await FileApps.LaunchDefault(target, launch))
                 throw new GoogleDriveException("Could not open the default web browser for Google sign-in.");
         }, lifetime.Token);
+        connected = true;
         await RefreshAsync();
+    }
+
+    private async Task ProbeAsync()
+    {
+        if (!await ConfirmAsync(Adw.AlertDialog.New("Test Google Drive Connection?",
+            "ATOMIC Desktop will upload one dummy file, download it to verify the contents and move it to Trash."), "Run Test"))
+            return;
+        SetStatus("Testing upload and download…");
+        await drive.ProbeAsync(lifetime.Token);
+        SetStatus("Connection test passed. The test file is in Trash.");
+    }
+
+    private void DisposeConnection()
+    {
+        drive.Dispose();
+        lifetime.Dispose();
     }
 
     private async Task OpenFolderAsync(GoogleDriveEntry folder)
@@ -315,9 +329,9 @@ internal sealed class GoogleDriveWindow
     {
         if (closed)
             return;
-        var connected = session.Connected;
         account.Label = connected ? "Disconnect" : "Connect…";
         account.Sensitive = !busy;
+        probe.Sensitive = connected && !busy;
         location.SetText(connected ? string.Join(" / ", folders.Select(folder => folder.Name)) : "Google Drive");
         up.Sensitive = connected && !busy && folders.Count > 1;
         list.Sensitive = reload.Sensitive = create.Sensitive = upload.Sensitive = connected && !busy;

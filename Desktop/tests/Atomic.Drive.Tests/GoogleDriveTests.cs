@@ -5,12 +5,10 @@ using System.Text.Json;
 using System.Web;
 using Xunit;
 
-namespace Atomic.Files.Tests;
+namespace Atomic.Drive.Tests;
 
-public sealed class GoogleDriveTests : IDisposable
+public sealed class GoogleDriveTests
 {
-    private readonly string root = Directory.CreateTempSubdirectory("atomic-drive-test-").FullName;
-
     [Fact]
     public async Task ListsAllPagesAndUsesTheSelectedFolder()
     {
@@ -42,9 +40,8 @@ public sealed class GoogleDriveTests : IDisposable
     [InlineData(true)]
     public async Task UploadsOrReplacesTheChosenFileWithoutChangingFolderOrNameOnReplace(bool replace)
     {
-        var path = Path.Combine(root, "fixture.txt");
         const string bytes = "test document\n";
-        await File.WriteAllTextAsync(path, bytes);
+        using var source = new MemoryStream(Encoding.UTF8.GetBytes(bytes));
         var calls = 0;
         using var http = Handler(async (request, cancellation) =>
         {
@@ -71,7 +68,7 @@ public sealed class GoogleDriveTests : IDisposable
             Assert.Equal(bytes, await request.Content.ReadAsStringAsync(cancellation));
             return Json(Entry("file-id", "fixture.txt", "text/plain"));
         });
-        await Api(http).UploadAsync("folder-id", path, replace ? "file-id" : null, CancellationToken.None);
+        await Api(http).UploadAsync("folder-id", "fixture.txt", source, source.Length, replace ? "file-id" : null, CancellationToken.None);
         Assert.Equal(2, calls);
     }
 
@@ -82,38 +79,15 @@ public sealed class GoogleDriveTests : IDisposable
     [InlineData("https://www.googleapis.com:444/upload/drive/v3/files?upload_id=bad")]
     public async Task DoesNotSendTheTokenOrFileToAnUnexpectedUploadEndpoint(string endpoint)
     {
-        var path = Path.Combine(root, "fixture.txt");
-        await File.WriteAllTextAsync(path, "fixture");
+        using var source = new MemoryStream("fixture"u8.ToArray());
         var calls = 0;
         using var http = Handler((_, _) =>
         {
             Assert.Equal(1, ++calls);
             return Task.FromResult(UploadSession(endpoint));
         });
-        await Assert.ThrowsAsync<GoogleDriveException>(() => Api(http).UploadAsync("root", path, null, CancellationToken.None));
+        await Assert.ThrowsAsync<GoogleDriveException>(() => Api(http).UploadAsync("root", "fixture.txt", source, source.Length, null, CancellationToken.None));
         Assert.Equal(1, calls);
-    }
-
-    [Fact]
-    public async Task WritesPrivateLocalDownloadsAndNeverOverwritesAnExistingFile()
-    {
-        var path = Path.Combine(root, "download.txt");
-        var calls = 0;
-        using var http = Handler((request, _) =>
-        {
-            Assert.Equal(HttpMethod.Get, request.Method);
-            Assert.Equal("/drive/v3/files/fixture-id?alt=media", request.RequestUri!.PathAndQuery);
-            calls++;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("fixture", Encoding.UTF8) });
-        });
-        var api = Api(http);
-        await api.DownloadAsync("fixture-id", path, CancellationToken.None);
-        Assert.Equal("fixture", await File.ReadAllTextAsync(path));
-        if (!OperatingSystem.IsWindows())
-            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
-        await Assert.ThrowsAsync<GoogleDriveException>(() => api.DownloadAsync("fixture-id", path, CancellationToken.None));
-        Assert.Equal(1, calls);
-        Assert.Equal(path, Assert.Single(Directory.GetFiles(root)));
     }
 
     [Fact]
@@ -217,7 +191,7 @@ public sealed class GoogleDriveTests : IDisposable
         Assert.Equal(1, requests);
     }
 
-    private sealed class MemoryGrantStore : IGoogleDriveGrantStore
+    internal sealed class MemoryGrantStore : IGoogleDriveGrantStore
     {
         public GoogleDriveGrant? Value { get; set; }
         public Task<GoogleDriveGrant?> LoadAsync(CancellationToken cancellation) => Task.FromResult(Value);
@@ -232,8 +206,6 @@ public sealed class GoogleDriveTests : IDisposable
             return Task.CompletedTask;
         }
     }
-
-    public void Dispose() => Directory.Delete(root, recursive: true);
 
     private static object Entry(string id, string name, string mimeType) => new { id, name, mimeType };
     private static GoogleDriveApi Api(HttpClient http) => new(http, _ => Task.FromResult("fixture-token"));
@@ -250,7 +222,7 @@ public sealed class GoogleDriveTests : IDisposable
         Assert.Equal("Bearer fixture-token", request.Headers.Authorization?.ToString());
         return handle(request, cancel);
     }));
-    private sealed class Stub(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    internal sealed class Stub(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request, cancellationToken);
     }

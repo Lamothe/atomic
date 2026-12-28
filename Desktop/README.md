@@ -395,3 +395,12 @@ cc -O2 -o /tmp/cursor-check tools/Atomic.CursorLab/check.c -ldl
 /tmp/cursor-check ~/.local/share/icons/Atomic-Ring-Glass
 ```
 
+
+## Google Drive
+
+Open **Google Drive** from the app launcher to connect ATOMIC Desktop. Use
+**Test Connection…** to verify upload and download without touching existing
+files. The Desktop session runs the Drive service; the sign-in grant stays
+in the system keyring. The service opens no filesystem mount and only accepts
+its matching ATOMIC Files front end. See the [Google Cloud setup and file
+operations](../Applications/Files/README.md#google-drive-without-a-mount).

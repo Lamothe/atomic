@@ -28,7 +28,7 @@ public sealed class DeployScriptTests : IDisposable
         // must be reviewed before redirecting its registration paths in tests.
         var deployBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "deploy.sh"));
         var digest = Convert.ToHexString(SHA256.HashData(deployBytes));
-        Assert.Equal("9B38DF24CC6841BC2DC72DDD82DB0723D0D71F4C0AA3CAC87D32C34CC2C3B97C", digest);
+        Assert.Equal("4271958A94D0EC61FD4D0D3D0A74318D3E61CCAF15729C9AF13CC25AAE331D80", digest);
         var deploy = System.Text.Encoding.UTF8.GetString(deployBytes)
             .Replace("installed_session=/usr/local/bin/atomic-session", $"installed_session='{_installedSession}'", StringComparison.Ordinal)
             .Replace("installed_desktop=/usr/share/wayland-sessions/atomic.desktop", $"installed_desktop='{_installedDesktop}'", StringComparison.Ordinal);
@@ -58,6 +58,12 @@ public sealed class DeployScriptTests : IDisposable
                 printf 'module' > "$2/$project.dll"
                 exit
             fi
+            if [ "$(basename "$2" .csproj)" = Atomic.Drive.Service ]; then
+                mkdir -p "$FAKE_PROJECT/build/atomic/drive"
+                printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKE_PROJECT/build/atomic/drive/Atomic.Drive.Service"
+                chmod 755 "$FAKE_PROJECT/build/atomic/drive/Atomic.Drive.Service"
+                exit
+            fi
             mkdir -p "$FAKE_PROJECT/build/atomic"
             printf '' > "$FAKE_PROJECT/build/atomic/libcoreclr.so"
             printf 'compositor' > "$FAKE_PROJECT/build/atomic/Atomic.Compositor.dll"
@@ -76,6 +82,7 @@ public sealed class DeployScriptTests : IDisposable
         Assert.Equal(0, result.ExitCode);
         Assert.DoesNotContain("WARNING:", result.Error);
         Assert.True(File.Exists(Path.Combine(_project, "build", "atomic", "libcoreclr.so")));
+        Assert.True(File.Exists(Path.Combine(_project, "build", "atomic", "drive", "Atomic.Drive.Service")));
         Assert.True(File.Exists(TaskbarGeneration.PublishedPath(Path.Combine(_project, "build", "atomic"))));
         Assert.True(File.Exists(DashboardWidgetModules.PublishedPath(Path.Combine(_project, "build", "atomic"))));
         Assert.True(File.Exists(WindowChromeModules.PublishedPath(Path.Combine(_project, "build", "atomic"))));

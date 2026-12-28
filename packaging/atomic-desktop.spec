@@ -36,6 +36,7 @@ Requires:       plymouth-plugin-label
 Requires:       plymouth-scripts
 Requires:       fontconfig
 Requires:       libsecret
+Requires:       aspnetcore-runtime-10.0
 
 %description
 ATOMIC Desktop environment and application suite, installed system-wide

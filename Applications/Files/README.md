@@ -37,15 +37,17 @@ The available server protocols and remote file operations depend on the installe
    **Google Drive API** for a project. Set up the OAuth consent screen, and add
    your Google account as a test user if the app is in testing. Create and
    download a **Desktop app** OAuth client JSON file. Don't commit or share it.
-2. In Files, open **Main Menu → Google Drive… → Connect…** and choose that JSON
-   file. Sign in using your normal web browser. If Google rejects the default
+2. Open **Google Drive** from the ATOMIC app launcher (or **Files → Main Menu
+   → Google Drive…**). Choose **Connect…**, select the JSON file and sign in
+   using your normal web browser. If Google rejects the default
    browser for sign-in, switch to a supported browser such as Firefox or Chrome
    and try again.
-3. Open a folder or choose **New Folder…**, **Upload…**, **Download…** or
-   **Replace…**. Downloads don't overwrite local files. The Drive view works
+3. Optional: choose **Test Connection…** to upload, download and trash one
+   dummy file. Then use **New Folder…**, **Upload…**, **Download…** or **Replace…**. Downloads don't overwrite local files. The Drive view works
    with ordinary files and folders, not native Google Docs, Sheets or Slides.
 
-Files requests Google's `drive.file` permission, not whole-Drive access. You
+ATOMIC Desktop’s Drive service requests Google’s `drive.file` permission, not
+whole-Drive access. Files uses that single connection without holding the token. You
 can work with files this OAuth client created or has already been granted
 access to; the view does not import existing Drive files or folders. An
 existing folder named `ATOMIC` does not become accessible by creating another

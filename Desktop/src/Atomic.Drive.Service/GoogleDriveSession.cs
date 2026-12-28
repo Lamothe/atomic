@@ -7,14 +7,13 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Atomic.Files;
+namespace Atomic.Drive;
 
 internal sealed record GoogleDriveClient(string ClientId, string ClientSecret)
 {
-    public static async Task<GoogleDriveClient> ImportAsync(string path, CancellationToken cancellation)
+    public static async Task<GoogleDriveClient> ImportAsync(Stream stream, CancellationToken cancellation)
     {
-        const int limit = 32 * 1024;
-        await using var stream = File.OpenRead(path);
+        const int limit = DriveProtocol.MaxClientBytes;
         var bytes = new byte[limit + 1];
         var size = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, cancellation);
         if (size > limit)
@@ -39,7 +38,7 @@ internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore
 {
     internal const string Scope = "https://www.googleapis.com/auth/drive.file";
     private const string TokenUrl = "https://oauth2.googleapis.com/token";
-    private const string CallbackResponse = "You can close this tab and return to ATOMIC Files.";
+    private const string CallbackResponse = "You can close this tab and return to ATOMIC Desktop.";
 
     private Token? token;
     private DateTimeOffset refreshAfter;

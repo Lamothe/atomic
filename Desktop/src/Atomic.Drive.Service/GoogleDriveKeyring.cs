@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace Atomic.Files;
+namespace Atomic.Drive;
 
 internal interface IGoogleDriveGrantStore
 {
@@ -32,7 +32,8 @@ internal sealed class GoogleDriveKeyring : IGoogleDriveGrantStore
         };
         start.ArgumentList.Add(operation);
         if (operation == "store")
-            start.ArgumentList.Add("--label=ATOMIC Files — Google Drive");
+            start.ArgumentList.Add("--label=ATOMIC Desktop — Google Drive");
+        // Retain the original attributes so existing installs keep their grant.
         foreach (var argument in new[] { "application", "atomic-files", "service", "google-drive" })
             start.ArgumentList.Add(argument);
         Process process;
