@@ -67,4 +67,22 @@ public sealed class RollScrubTests
         practice.Seek(-1);
         Assert.Equal(0, practice.Completed);
     }
+
+    [Fact]
+    public void LandingInsideAChordSnapsBackToItsAttackEvenWhenTheNextNoteIsCloser()
+    {
+        var part = new MidiPart("fixture", [new(0, 120, 60, 0, 0), new(500, 910, 64, 0, 0),
+            new(515, 960, 67, 0, 0), new(1_000, 1_150, 62, 0, 0)]);
+        var exercise = MidiPractice.Build(part, new MidiClock(500, [])).ExerciseFor("test", 1, 3);
+        var timeline = new RollTimeline(exercise);
+        var drag = new RollScrub(timeline, 0, 100, 0, 50);
+        var at = 100 + 50 * timeline.RowAtSongTime(0.93);
+        drag.Move(at, 60);
+        Assert.True(drag.Position > 1.5);
+        Assert.Equal(1, drag.Destination);
+        var practice = new Practice(exercise);
+        practice.Seek(drag.Destination);
+        Assert.Equal([new PianoNote(64), new PianoNote(67)], practice.ExpectedStep);
+        Assert.Equal(2, timeline.PracticeStepAt(timeline.StepAtRow(timeline.RowAtSongTime(0.98))));
+    }
 }

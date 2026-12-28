@@ -63,6 +63,18 @@ public sealed class NoteTrackerTests
         Assert.Equal(chord, onsets);
     }
 
+    [Fact]
+    public void SeekingDiscardsPendingMicrophoneVotesWithoutCountingAHeldNoteAgain()
+    {
+        var tracker = new NoteTracker();
+        var note = new PianoNote(69);
+        Assert.Empty(Feed(tracker, note, 0.2f, 8));
+        tracker.DiscardAttempt();
+        Assert.Empty(Feed(tracker, note, 0.2f, 20));
+        Feed(tracker, [], 0, 4);
+        Assert.Equal([note], Feed(tracker, note, 0.2f, 15));
+    }
+
     private static PianoNote[] Feed(NoteTracker tracker, PianoNote note, float level, int hops) =>
         Feed(tracker, [note], level, hops);
 

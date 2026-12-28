@@ -89,9 +89,10 @@ internal sealed class AlsaMidi : IDisposable
         }
     }
 
-    public async Task ListenAsync(IProgress<AudioFrame> frames, CancellationToken token)
+    public async Task ListenAsync(IProgress<AudioFrame> frames, InputSeekGate seek, CancellationToken token)
     {
-        var tracker = new MidiKeyTracker(frames.Report);
+        var epoch = seek.Epoch;
+        var tracker = new MidiKeyTracker(frame => frames.Report(frame with { InputEpoch = epoch }));
         var start = Stopwatch.GetTimestamp();
         double checkDeviceAt = 0;
         var bytes = new byte[32];
@@ -105,6 +106,15 @@ internal sealed class AlsaMidi : IDisposable
                     throw new IOException("The connected piano disconnected. Reconnect it and start listening again.");
                 checkDeviceAt = now + 500;
             }
+            var nextEpoch = seek.Epoch;
+            var crossedBoundary = epoch != nextEpoch;
+            if (crossedBoundary)
+            {
+                tracker.DiscardAttempt();
+                epoch = nextEpoch;
+            }
+            // Still track releases and held keys, but do not judge queued input across a seek.
+            var acceptsAttacks = !crossedBoundary && InputSeekGate.IsListening(epoch);
             // Bound each drain so cancellation and disconnect checks cannot starve.
             for (var i = 0; i < 128; i++)
             {
@@ -116,7 +126,7 @@ internal sealed class AlsaMidi : IDisposable
                 // The first byte of snd_seq_event_t is its event type: note-on, note-off or controller.
                 if (midiEvent != 0 && Marshal.ReadByte(midiEvent) is 6 or 7 or 10 &&
                     snd_midi_event_decode(decoder, bytes, bytes.Length, midiEvent) == 3)
-                    tracker.Push(bytes.AsSpan(0, 3), now);
+                    tracker.Push(bytes.AsSpan(0, 3), now, acceptsAttacks);
             }
             tracker.Advance(now);
             await Task.Delay(5, token).ConfigureAwait(false);

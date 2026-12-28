@@ -33,6 +33,25 @@ internal sealed class RollTimeline(Exercise exercise)
 
     public double SongSeconds(double step) => Row(step) * SecondsPerRow;
 
+    public int PracticeStepAt(double position)
+    {
+        var at = ClampStep(position);
+        var started = (int)at;
+        var elapsed = SongSeconds(at) - SongSeconds(started);
+        if (exercise.MidiSteps is { } midi)
+        {
+            var step = midi[started];
+            for (var i = 0; i < step.Keys.Length; i++)
+                if (elapsed >= step.Offsets[i] && elapsed < step.Offsets[i] + step.Lengths[i])
+                    return started;
+        }
+        else if (elapsed < PracticeBeat * 0.68)
+        {
+            return started;
+        }
+        return (int)Math.Floor(at + 0.5);
+    }
+
     public double ClampStep(double step) => Math.Clamp(step, 0, Last);
 }
 
@@ -48,7 +67,7 @@ internal sealed class RollScrub(RollTimeline timeline, double startStep, double 
     private uint lastTime = timestamp;
     public double Position { get; private set; } = timeline.ClampStep(startStep);
     public bool Dragging { get; private set; }
-    public int Destination => (int)Math.Floor(Position + 0.5);
+    public int Destination => timeline.PracticeStepAt(Position);
 
     public ScrubUpdate Move(double y, uint time)
     {

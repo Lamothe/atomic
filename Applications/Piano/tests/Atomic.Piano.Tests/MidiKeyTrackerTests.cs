@@ -56,4 +56,40 @@ public sealed class MidiKeyTrackerTests
         Assert.Empty(frames[^1].Active);
         Assert.Equal(60, Assert.Single(frames.SelectMany(frame => frame.NewNotes)).Midi);
     }
+
+    [Fact]
+    public void SeekingDropsPendingAndQueuedAttacksButKeepsTheConnectionAndHeldKeys()
+    {
+        var seek = new InputSeekGate();
+        var epoch = seek.Epoch;
+        var frames = new List<AudioFrame>();
+        var tracker = new MidiKeyTracker(frame => frames.Add(frame with { InputEpoch = epoch }));
+        var practice = new Practice(new Exercise("test", [[new PianoNote(60)], [new PianoNote(64), new PianoNote(67)]]));
+
+        tracker.Push([0x90, 60, 90], 0);
+        tracker.Advance(65); // A frame can be waiting in the UI queue when the seek starts.
+        tracker.Push([0x90, 64, 90], 72); // An uncommitted chord may already be in the MIDI tracker.
+        seek.Suspend();
+        epoch = seek.Epoch;
+        tracker.DiscardAttempt();
+        tracker.Push([0x90, 67, 90], 85, acceptAttack: false);
+        tracker.Advance(150);
+        practice.Seek(1);
+        seek.Resume();
+        epoch = seek.Epoch;
+        tracker.DiscardAttempt();
+
+        Assert.Empty(frames.Where(frame => seek.Accepts(frame.InputEpoch)).SelectMany(frame => frame.NewNotes));
+        tracker.Push([0x80, 64, 0], 180);
+        tracker.Push([0x90, 67, 95], 185); // G4 is still held: no new strike.
+        tracker.Push([0x80, 67, 0], 190);
+        tracker.Advance(250);
+        Assert.Empty(frames.Where(frame => seek.Accepts(frame.InputEpoch)).SelectMany(frame => frame.NewNotes));
+        tracker.Push([0x90, 64, 90], 251);
+        tracker.Push([0x90, 67, 90], 262);
+        tracker.Advance(314);
+        var fresh = Assert.Single(frames, frame => seek.Accepts(frame.InputEpoch) && frame.NewNotes.Count > 0);
+        Assert.True(practice.Play(fresh.NewNotes)!.Correct);
+        Assert.Equal(2, practice.Completed);
+    }
 }

@@ -5,7 +5,7 @@ namespace Atomic.Piano;
 
 internal static class PulseAudio
 {
-    public static async Task ListenAsync(IProgress<AudioFrame> frames, CancellationToken cancellationToken)
+    public static async Task ListenAsync(IProgress<AudioFrame> frames, InputSeekGate seek, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         // With no explicit device, PulseAudio follows the system audio routing.
@@ -16,10 +16,12 @@ internal static class PulseAudio
         try
         {
             var analyser = new PianoAudioAnalyser();
+            var analysedEpoch = seek.Epoch;
             var bytes = new byte[PianoAudioAnalyser.HopBytes];
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             while (true)
             {
+                var epoch = seek.Epoch;
                 deadline.CancelAfter(TimeSpan.FromSeconds(4));
                 try
                 {
@@ -36,7 +38,14 @@ internal static class PulseAudio
                 deadline.CancelAfter(Timeout.Infinite);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                frames.Report(analyser.Push(bytes));
+                if (epoch != analysedEpoch)
+                {
+                    analyser.DiscardAttempt();
+                    analysedEpoch = epoch;
+                }
+                var frame = analyser.Push(bytes);
+                if (seek.Accepts(epoch))
+                    frames.Report(frame with { InputEpoch = epoch });
             }
         }
         finally

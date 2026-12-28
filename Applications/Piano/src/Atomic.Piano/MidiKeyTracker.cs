@@ -8,7 +8,9 @@ internal sealed class MidiKeyTracker(Action<AudioFrame> report)
     private readonly HashSet<PianoNote> struck = [];
     private double deadline;
 
-    public void Push(ReadOnlySpan<byte> message, double now)
+    public void DiscardAttempt() => struck.Clear();
+
+    public void Push(ReadOnlySpan<byte> message, double now, bool acceptAttack = true)
     {
         Advance(now);
         if (message.Length != 3)
@@ -33,11 +35,14 @@ internal sealed class MidiKeyTracker(Action<AudioFrame> report)
             var alreadyHeld = held.Any(key => key.Note == note);
             if (!held.Add(key) || alreadyHeld)
                 return; // A layered instrument can send the same key on two channels.
-            if (struck.Contains(note))
-                Commit();
-            if (struck.Count == 0)
-                deadline = now + ChordWindowMilliseconds;
-            struck.Add(note);
+            if (acceptAttack)
+            {
+                if (struck.Contains(note))
+                    Commit();
+                if (struck.Count == 0)
+                    deadline = now + ChordWindowMilliseconds;
+                struck.Add(note);
+            }
             Report([]);
         }
         else if (held.Remove(key))

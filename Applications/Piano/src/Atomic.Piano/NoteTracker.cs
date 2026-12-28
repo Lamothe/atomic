@@ -1,6 +1,6 @@
 namespace Atomic.Piano;
 
-internal readonly record struct AudioFrame(float Level, IReadOnlyList<PianoNote> Active, IReadOnlyList<PianoNote> NewNotes);
+internal readonly record struct AudioFrame(float Level, IReadOnlyList<PianoNote> Active, IReadOnlyList<PianoNote> NewNotes, int InputEpoch = 0);
 
 /// <summary>
 /// Judges one attempt per attack, not per change of pitch estimate. The first
@@ -20,6 +20,14 @@ internal sealed class NoteTracker
     private float envelope;
     private float previousLevel;
     private PianoNote[] active = [];
+
+    public void DiscardAttempt()
+    {
+        // Preserve the signal envelope so an already sounding note is not a new attack.
+        age = VoteEnd;
+        Array.Clear(votes);
+        active = [];
+    }
 
     public AudioFrame Update(IReadOnlyList<PianoNote> detected, float level, float gate = PianoAudioAnalyser.DefaultGate)
     {

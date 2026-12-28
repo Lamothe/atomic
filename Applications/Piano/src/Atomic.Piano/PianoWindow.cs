@@ -19,6 +19,7 @@ internal sealed class PianoWindow
     private readonly Gtk.Button listen = Gtk.Button.NewWithLabel("Start listening");
     private readonly Gtk.DrawingArea inputMeter = Gtk.DrawingArea.New();
     private readonly CancellationTokenSource lifetime = new();
+    private readonly InputSeekGate seekInput = new();
     private readonly PianoPlayback playback;
     private Practice practice = new(new Exercise("", []));
     private bool HasSong => practice.Exercise.Steps.Count > 0;
@@ -302,7 +303,7 @@ internal sealed class PianoWindow
         app.Hold();
         var frames = new Progress<AudioFrame>(frame =>
         {
-            if (!closed && capture == token && !token.IsCancellationRequested)
+            if (!closed && capture == token && !token.IsCancellationRequested && seekInput.Accepts(frame.InputEpoch))
                 ApplyFrame(frame);
         });
         try
@@ -316,13 +317,13 @@ internal sealed class PianoWindow
                 listen.TooltipText = $"Listening to {midi.Name}";
                 inputStatus = $"Listening to {midi.Name}";
                 UpdatePractice();
-                await Task.Run(() => midi.ListenAsync(frames, token.Token));
+                await Task.Run(() => midi.ListenAsync(frames, seekInput, token.Token));
             }
             else
             {
                 inputStatus = "Opening the system audio input…";
                 UpdatePractice();
-                await Task.Run(() => PulseAudio.ListenAsync(frames, token.Token));
+                await Task.Run(() => PulseAudio.ListenAsync(frames, seekInput, token.Token));
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -405,16 +406,18 @@ internal sealed class PianoWindow
 
     private void BeginRollSeek()
     {
+        seekInput.Suspend();
         StopPreview();
         CancelScreenAttempt();
         keyboard.ScreenKeys.ReleaseAll();
         active = [];
-        PauseCaptureForRoll();
     }
 
     private void ShowSeekPosition(int? step)
     {
         seekStep = step;
+        if (step is null)
+            seekInput.Resume();
         if (!closed)
             UpdatePractice();
     }
@@ -426,10 +429,11 @@ internal sealed class PianoWindow
         previewFrom = step;
         lastAttempt = null;
         inputStatus = null;
+        seekInput.Resume();
         UpdatePractice(reset: true);
     }
 
-    private void PauseCaptureForRoll()
+    private void StopListeningForSongChange()
     {
         if (capture is { IsCancellationRequested: false } recording)
         {
@@ -444,7 +448,9 @@ internal sealed class PianoWindow
         if (closed || notes.Count == 0)
             return;
         StopPreview();
-        PauseCaptureForRoll();
+        // Keep microphone listening active without feeding our own scrub sounds into it.
+        if (capture is { IsCancellationRequested: false } && connectedPiano is null)
+            return;
         if (playbackError is { } error)
         {
             inputStatus = error;
@@ -507,7 +513,7 @@ internal sealed class PianoWindow
         StopPreview(keepPosition: true);
         keyboard.ReleaseContacts();
         CancelScreenAttempt();
-        PauseCaptureForRoll();
+        StopListeningForSongChange();
         var view = new SongLibraryView(playback, () => playbackError);
         library = view;
         view.Back += CloseLibrary;
@@ -536,7 +542,7 @@ internal sealed class PianoWindow
     {
         StopPreview();
         keyboard.ReleaseContacts();
-        PauseCaptureForRoll();
+        StopListeningForSongChange();
         CancelScreenAttempt();
         practice = new(song.Exercise);
         previewFrom = 0;

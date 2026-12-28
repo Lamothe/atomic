@@ -15,6 +15,8 @@ internal sealed class PianoAudioAnalyser
     private readonly float[] window = new float[PolyphonicDetector.WindowSize];
     private int count;
 
+    public void DiscardAttempt() => tracker.DiscardAttempt();
+
     public AudioFrame Push(ReadOnlySpan<byte> pcm, float gate = DefaultGate)
     {
         if (pcm.Length != HopBytes)
