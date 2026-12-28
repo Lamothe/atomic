@@ -24,7 +24,7 @@ chmod 755 "$release/bin/$id"
 cat > "$tree/system/applications/$id.desktop" <<ENTRY
 [Desktop Entry]
 Type=Application
-Name=ATOMIC Files
+Name=Files
 Comment=Browse files and network shares
 Exec=$install_root/bin/$id %U
 TryExec=$install_root/bin/$id

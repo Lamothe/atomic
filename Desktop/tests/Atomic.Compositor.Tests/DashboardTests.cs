@@ -362,7 +362,7 @@ public class DashboardTests
 
         var apps = DashboardApp.Installed([directory.User, directory.System]);
 
-        Assert.Equal(["ATOMIC Keyboard", "Notes", "Reader"], apps.Select(app => app.Name));
+        Assert.Equal(["Keyboard", "Notes", "Reader"], apps.Select(app => app.Name));
         Assert.Equal("notes", apps[1].Icon);
     }
 

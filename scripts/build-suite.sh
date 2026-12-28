@@ -103,9 +103,11 @@ ENTRY
 
 build_electron_app() {
     local app="$1" id="$2" icon="$3" backend="${4:-}"
-    local src="$applications/$app" dst="$release/Applications/$1" label window_class locked electron_version
+    local src="$applications/$app" dst="$release/Applications/$1" label launcher_label window_class locked electron_version
     electron_version="$(node -p 'require(process.argv[1]).packages["node_modules/electron"].version' "$applications/Slicer/package-lock.json")"
     label="$(node -p 'require(process.argv[1]).productName' "$src/package.json")"
+    # Launcher titles omit the suite prefix; productName still names the window and profile.
+    launcher_label="${label#ATOMIC }"
     # The package name identifies the running window. The desktop-file ID still matches existing pins.
     window_class="$(node -p 'require(process.argv[1]).name' "$src/package.json")"
     printf '\nBuilding %s\n' "$label"
@@ -151,9 +153,9 @@ LAUNCH
     chmod 755 "$release/bin/$id"
 
     if [[ "$id" == atomic-downloader ]]; then
-        register_launcher "$id" "$label" "$app/$icon" '%U' 'application/x-bittorrent;x-scheme-handler/magnet;' "$window_class"
+        register_launcher "$id" "$launcher_label" "$app/$icon" '%U' 'application/x-bittorrent;x-scheme-handler/magnet;' "$window_class"
     else
-        register_launcher "$id" "$label" "$app/$icon" '' '' "$window_class"
+        register_launcher "$id" "$launcher_label" "$app/$icon" '' '' "$window_class"
     fi
 }
 
@@ -188,7 +190,7 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/Atomic3dViewer/run-atomic-3d-viewer.sh" "$@"
 LAUNCH
     chmod 755 "$release/bin/atomic-3d-viewer"
-    register_launcher atomic-3d-viewer 'ATOMIC 3D Viewer' Atomic3dViewer/atomic-3d-viewer.svg '%F' 'model/gltf-binary;model/gltf+json;'
+    register_launcher atomic-3d-viewer '3D Viewer' Atomic3dViewer/atomic-3d-viewer.svg '%F' 'model/gltf-binary;model/gltf+json;'
 }
 
 build_piano() {
@@ -205,7 +207,7 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/Piano/Atomic.Piano" "$@"
 LAUNCH
     chmod 755 "$release/bin/$id"
-    register_launcher "$id" 'ATOMIC Piano' Piano/atomic-piano.svg '' '' atomic.piano
+    register_launcher "$id" 'Piano' Piano/atomic-piano.svg '' '' atomic.piano
 }
 
 build_comfyui() {
@@ -220,7 +222,7 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 exec "$root/Applications/ComfyUILauncher/launch.sh" "$@"
 LAUNCH
     chmod 755 "$release/bin/atomic-comfyui-launcher"
-    register_launcher atomic-comfyui-launcher 'ATOMIC ComfyUI Launcher' ComfyUILauncher/atomic-comfyui-launcher.png
+    register_launcher atomic-comfyui-launcher 'ComfyUI Launcher' ComfyUILauncher/atomic-comfyui-launcher.png
 }
 
 for target in "${targets[@]}"; do

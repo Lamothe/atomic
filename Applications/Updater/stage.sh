@@ -31,7 +31,7 @@ chmod 755 "$tree/release/bin/atomic-updater"
 cat > "$tree/system/applications/atomic-updater.desktop" <<'ENTRY'
 [Desktop Entry]
 Type=Application
-Name=ATOMIC Updater
+Name=Updater
 Comment=Update Fedora and ATOMIC packages
 Exec=/usr/local/lib/atomic-suite/current/bin/atomic-updater %u
 TryExec=/usr/local/lib/atomic-suite/current/bin/atomic-updater

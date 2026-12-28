@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=ATOMIC Slicer
+Name=Slicer
 Comment=Slice STL models for the Creality Ender-5 Pro
 Exec=/home/michael/Projects/atomic/Applications/Slicer/launch.sh
 TryExec=/home/michael/Projects/atomic/Applications/Slicer/launch.sh

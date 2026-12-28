@@ -24,7 +24,7 @@ chmod 755 "$release/bin/$id"
 cat > "$tree/system/applications/$id.desktop" <<ENTRY
 [Desktop Entry]
 Type=Application
-Name=ATOMIC Terminal
+Name=Terminal
 Comment=Run commands in a terminal
 Exec=$install_root/bin/$id
 TryExec=$install_root/bin/$id

@@ -14,7 +14,7 @@ internal enum OnScreenModifiers
 
 internal sealed class OnScreenKeyboard
 {
-    internal const string Name = "ATOMIC Keyboard";
+    internal const string Name = "Keyboard";
     internal volatile bool IsOpen;
     internal volatile OnScreenModifiers Latched;
     internal volatile OnScreenModifiers Physical;

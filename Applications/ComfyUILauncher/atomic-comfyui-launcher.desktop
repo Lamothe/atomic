@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=ATOMIC ComfyUI Launcher
+Name=ComfyUI Launcher
 Comment=Update ComfyUI and open it in your browser
 Exec=/home/michael/Projects/atomic/Applications/ComfyUILauncher/launch.sh
 Icon=/home/michael/Projects/atomic/Applications/ComfyUILauncher/atomic-comfyui-launcher.png
