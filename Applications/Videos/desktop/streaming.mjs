@@ -31,13 +31,14 @@ export const SERVICES = Object.freeze({
   jellyfin: Object.freeze({
     id: "jellyfin",
     label: "Jellyfin",
-    // Michael's Jellyfin server on platinum (192.168.86.78): plain HTTP on
-    // the LAN, the default Jellyfin port. The hostname is pinned, not the
-    // IP, so the embedded sign-in stays on one origin (and one stored
-    // session) if the server's address ever changes. No Widevine is
-    // involved: Jellyfin serves Michael's own files without DRM.
-    home: "http://platinum:8096/",
-    origin: "http://platinum:8096",
+    // Michael's Jellyfin server on platinum, served over HTTPS at
+    // videos.atomic.lan by Atomic.Gateway (local CA, port 443). The
+    // hostname is pinned, not the IP, so the embedded sign-in stays on one
+    // origin (and one stored session) if the server's address ever
+    // changes. No Widevine is involved: Jellyfin serves Michael's own
+    // files without DRM.
+    home: "https://videos.atomic.lan/",
+    origin: "https://videos.atomic.lan",
     backgroundColor: "#000000",
     requiresWidevine: false,
     legacyProfileName: null,

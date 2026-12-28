@@ -28,8 +28,8 @@ Add `--streaming=netflix`, `--streaming=crunchyroll` or `--streaming=jellyfin` t
 Streaming notes:
 
 - Sign-in is per service (separate session partitions) and never touches ATOMIC Browser. On first use, an existing sign-in from the retired ATOMIC Netflix app is copied into Videos automatically; Crunchyroll and Jellyfin need a fresh sign-in.
-- Top-level navigation stays on each service's own pages (HTTPS for Netflix and Crunchyroll; the pinned `http://platinum:8096` origin for Jellyfin); pop-ups and downloads are disabled. Subresources such as video CDNs are allowed. Fullscreen is allowed from the service pages.
-- Jellyfin is Michael's own server on platinum, reached over plain HTTP on the LAN at `http://platinum:8096`. It serves no DRM, so the tab needs no Widevine runtime (and shows no Widevine notice); only that one origin is treated as a secure context (for the web client's transcoded playback), and top-level navigation cannot leave it.
+- Top-level navigation stays on each service's own pages (HTTPS for Netflix and Crunchyroll; the pinned `https://videos.atomic.lan` origin for Jellyfin); pop-ups and downloads are disabled. Subresources such as video CDNs are allowed. Fullscreen is allowed from the service pages.
+- Jellyfin is Michael's own server on platinum, reached over HTTPS on the LAN at `https://videos.atomic.lan` (Atomic.Gateway on platinum, with a certificate from the local CA trusted by this machine). It serves no DRM, so the tab needs no Widevine runtime (and shows no Widevine notice); its HTTPS origin is a secure context for the web client's transcoded playback, and top-level navigation cannot leave it.
 - **Alt+Home** returns to the service home, **Alt+Left** / **Alt+Right** navigate, and the source bar has back, forward, reload and home buttons. **Ctrl+R** / **F5** reload the active source.
 - Playback still needs normal sign-in and a licence from the service itself; Widevine being present does not guarantee a service accepts the player.
 

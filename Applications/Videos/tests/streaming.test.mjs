@@ -30,30 +30,31 @@ test("each public service accepts only its own HTTPS pages as top-level navigati
   }
 });
 
-test("Jellyfin accepts only its own pinned platinum origin as top-level navigation", () => {
+test("Jellyfin accepts only its own pinned videos.atomic.lan origin as top-level navigation", () => {
   for (const url of [
-    "http://platinum:8096/",
-    "http://platinum:8096/web/",
-    "http://platinum:8096/web/index.html#!/home",
-    "http://platinum:8096/Items?foo=bar",
+    "https://videos.atomic.lan/",
+    "https://videos.atomic.lan/web/",
+    "https://videos.atomic.lan/web/index.html#!/home",
+    "https://videos.atomic.lan/Items?foo=bar",
   ]) {
     assert.equal(isServicePage("jellyfin", url), true, url);
   }
   for (const url of [
+    "http://videos.atomic.lan/",
+    "https://videos.atomic.lan:8443/",
+    "https://www.videos.atomic.lan/",
+    "https://ai.atomic.lan/",
+    "http://platinum:8096/",
     "https://platinum:8096/",
-    "http://platinum/",
-    "http://platinum:8920/",
     "http://192.168.86.78:8096/",
-    "http://pt:8096/",
-    "http://platinum.local:8096/",
-    "http://platinum:8096@evil.example.org/",
-    "http://evilplatinum:8096/",
+    "https://videos.atomic.lan@evil.example.org/",
+    "https://evilvideos.atomic.lan/",
     "https://www.netflix.com/browse",
     "file:///tmp/video",
   ]) {
     assert.equal(isServicePage("jellyfin", url), false, url);
   }
-  assert.equal(SERVICES.jellyfin.home, "http://platinum:8096/");
+  assert.equal(SERVICES.jellyfin.home, "https://videos.atomic.lan/");
   assert.equal(isServicePage("jellyfin", SERVICES.jellyfin.home), true);
   // Jellyfin serves its own files without DRM, so it must never wait on or
   // warn about Widevine; the public services still require it.

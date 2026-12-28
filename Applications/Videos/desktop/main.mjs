@@ -15,14 +15,6 @@ let backend;
 let window;
 let quitting = false;
 
-// Jellyfin is served over plain HTTP on the LAN, and its web client's
-// transcoded playback needs secure-context APIs (MSE) that Chromium withholds
-// from insecure origins. Treating only that one origin as secure restores
-// them without weakening anything else. Must run before the app is ready.
-for (const service of Object.values(SERVICES)) {
-  if (service.origin) app.commandLine.appendSwitch("unsafely-treat-insecure-origin-as-secure", service.origin);
-}
-
 // --- Streaming (Netflix / Crunchyroll / Jellyfin) ------------------------
 // Widevine is best-effort: the stock Electron runtime has no Widevine CDM
 // component registered, and that must never stop local playback. The suite
