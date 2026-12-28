@@ -17,7 +17,6 @@ const icons = {
   settings: '<path d="M4 8h3.5m5 0H20M4 16h8.5m5 0H20"/><circle cx="10" cy="8" r="2.5"/><circle cx="15" cy="16" r="2.5"/>',
   lock: '<rect x="6" y="10" width="12" height="10" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/>',
   star: '<path d="m12 3.5 2.7 5.45 6 .87-4.35 4.25 1.03 6L12 17.25l-5.38 2.82 1.03-6L3.3 9.82l6-.87L12 3.5Z"/>',
-  home: '<path d="m3 10 9-7 9 7m-2-1v11h-5v-6h-4v6H5V9"/>',
   globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16m-8-8c-4 4-4 12 0 16m0-16c4 4 4 12 0 16"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
   pencil: '<path d="m13.5 6.5 4 4M5 19l1-4L16 5a2.8 2.8 0 0 1 4 4L10 19l-5 1z"/>',
@@ -105,15 +104,29 @@ function drawTabs(current) {
     const select = button('', () => send('tab:select', tab.id), 'tab-main');
     select.setAttribute('aria-pressed', String(tab.id === current.active));
     select.title = tabName;
+    item.append(select);
     const glyph = document.createElement('span');
     glyph.className = tab.ai ? 'tab-icon ai' : 'tab-icon';
-    glyph.innerHTML = icon(tab.home ? 'home' : tab.loading ? 'refresh' : tab.ai ? 'spark' : 'globe');
-    const title = document.createElement('span');
-    title.className = 'tab-label';
-    title.textContent = tabName;
-    select.append(glyph, title);
-    item.append(select);
-    if (!tab.home) {
+    select.append(glyph);
+    if (tab.home) {
+      select.setAttribute('aria-label', tabName);
+      const image = document.createElement('img');
+      image.src = 'atomic-tab.png';
+      image.alt = '';
+      glyph.append(image);
+    } else {
+      const fallback = () => { glyph.innerHTML = icon(tab.loading ? 'refresh' : tab.ai ? 'spark' : 'globe'); };
+      if (tab.icon) {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.addEventListener('error', fallback, { once: true });
+        image.src = tab.icon;
+        glyph.append(image);
+      } else fallback();
+      const title = document.createElement('span');
+      title.className = 'tab-label';
+      title.textContent = tabName;
+      select.append(title);
       const close = button('', () => send('tab:close', tab.id), 'tab-close');
       close.innerHTML = icon('close');
       close.setAttribute('aria-label', `Close ${tabName}`);

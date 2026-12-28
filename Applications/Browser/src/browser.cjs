@@ -8,6 +8,7 @@ const { accessSync, constants, existsSync } = require('node:fs');
 const { addressTarget, siteKey, webUrl } = require('./urls.cjs');
 const { clipboardWriteAllowed } = require('./permissions.cjs');
 const { Bookmarks } = require('./bookmarks.cjs');
+const { faviconCandidates, loadFavicon } = require('./favicons.cjs');
 const { runPasswordFill } = require('./password-fill.cjs');
 const { findSiteStyle, globalSiteStyles, siteStyleEnabled, siteScripts } = require('./site-styles.cjs');
 
@@ -225,7 +226,8 @@ class Browser {
       tab.pending = '';
       tab.error = '';
       tab.title = '';
-      tab.faviconUrls = [];
+      tab.faviconRequest = null;
+      tab.favicon = null;
       tab.siteAppearance = undefined;
       tab.blockingStyle = undefined;
       tab.ranSiteScripts = null;
@@ -272,11 +274,10 @@ class Browser {
       this.publish();
     });
     contents.on('page-favicon-updated', (_, icons) => {
-      tab.faviconUrls = icons;
-      this.captureBookmarkIcon(tab);
+      this.captureFavicon(tab, icons);
     });
     contents.on('did-finish-load', () => {
-      this.captureBookmarkIcon(tab);
+      if (!tab.faviconRequest) this.captureFavicon(tab, []);
       this.watchLogin(tab);
     });
     contents.on('did-fail-load', (_, errorCode, description, url, main) => {
@@ -625,7 +626,9 @@ class Browser {
     const appearance = tab && !tab.error ? this.siteAppearanceFor(tab) : null;
     return {
       active: tab?.id,
-      tabs: [...this.tabs.values()].map(item => this.summarize(item)),
+      tabs: [...this.tabs.values()].map(item => ({
+        ...this.summarize(item), icon: !item.pending && !item.error ? item.favicon?.dataUrl : undefined
+      })),
       home: tab?.home, error: tab?.error, panel: this.panel,
       pageFullscreen: Boolean(tab && tab === this.fullscreenTab && !this.panel),
       find: find && { query: find.query, matches: find.matches, ordinal: find.ordinal },
@@ -728,20 +731,40 @@ class Browser {
     const url = this.addressOf(this.active);
     if (!webUrl(url) || this.active.aiOrigin) return;
     const saved = this.bookmarks.toggle(url, this.summarize(this.active).title);
-    if (saved) this.captureBookmarkIcon(this.active);
+    if (saved) this.cacheBookmarkIcon(this.active);
     else this.bookmarkIcons.retain(this.bookmarks.origins());
     this.publish();
     return saved;
   }
 
-  captureBookmarkIcon(tab) {
+  captureFavicon(tab, urls) {
     if (tab.home || tab.aiOrigin || tab.pending || tab.error || tab.contents.isDestroyed()) return;
     const origin = webUrl(tab.contents.getURL())?.origin;
-    if (!origin || !this.bookmarks.origins().has(origin)) return;
-    void this.bookmarkIcons.remember(tab.contents, origin, tab.faviconUrls || [],
-      () => this.bookmarks.origins().has(origin))
-      .then(saved => { if (saved) this.publish(); })
-      .catch(() => {});
+    if (!origin) return;
+    const candidates = faviconCandidates(origin, urls);
+    const signature = JSON.stringify(candidates);
+    if (tab.faviconRequest?.signature === signature) return;
+    const request = { signature };
+    tab.faviconRequest = request;
+    void loadFavicon(tab.contents, origin, candidates).then(image => {
+      if (tab.faviconRequest !== request || !this.tabs.has(tab.id) ||
+          tab.error || tab.contents.isDestroyed() || webUrl(tab.contents.getURL())?.origin !== origin) return;
+      const dataUrl = image && `data:image/png;base64,${image.toString('base64')}`;
+      if (tab.favicon?.dataUrl === dataUrl || !tab.favicon && !image) return;
+      tab.favicon = image ? { origin, image, dataUrl } : null;
+      this.cacheBookmarkIcon(tab);
+      this.schedulePublish();
+    }).catch(() => {});
+  }
+
+  cacheBookmarkIcon(tab) {
+    const favicon = tab.favicon;
+    if (!favicon || tab.pending || tab.error || !this.bookmarks.origins().has(favicon.origin)) return;
+    try {
+      this.bookmarkIcons.store(favicon.origin, favicon.image);
+    } catch {
+      // A cache write failure must not hide the tab's favicon or undo a bookmark.
+    }
   }
 
   passwordPage(tab) {

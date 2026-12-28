@@ -38,7 +38,8 @@ const ui = new Map([
   ['/index.html', 'text/html; charset=utf-8'],
   ['/chrome.css', 'text/css; charset=utf-8'],
   ['/chrome.js', 'text/javascript; charset=utf-8'],
-  ['/atomic-icon.png', 'image/png']
+  ['/atomic-icon.png', 'image/png'],
+  ['/atomic-tab.png', 'image/png']
 ]);
 
 let browser;
@@ -112,8 +113,8 @@ async function start() {
     }
     const mime = ui.get(url.pathname);
     if (!mime) return new Response(null, { status: 404 });
-    const filename = url.pathname === '/atomic-icon.png'
-      ? path.join(__dirname, '..', 'resources', 'atomic-icon.png')
+    const filename = mime === 'image/png'
+      ? path.join(__dirname, '..', 'resources', path.basename(url.pathname))
       : path.join(__dirname, 'ui', path.basename(url.pathname));
     const body = readFileSync(filename);
     return new Response(body, {
