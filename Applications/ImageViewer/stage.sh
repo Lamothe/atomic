@@ -24,7 +24,7 @@ chmod 755 "$release/bin/$id"
 cat > "$tree/system/applications/$id.desktop" <<ENTRY
 [Desktop Entry]
 Type=Application
-Name=ATOMIC Image Viewer
+Name=Image Viewer
 Comment=View images, capture screenshots, highlight and redact
 Exec=$install_root/bin/$id %F
 TryExec=$install_root/bin/$id
