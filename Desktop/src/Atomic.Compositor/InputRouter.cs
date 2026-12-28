@@ -1526,6 +1526,39 @@ internal sealed partial class InputRouter
         return false;
     }
 
+    internal byte[] CaptureScreenshot(bool region)
+    {
+        ScreenshotSelection screenshot;
+        var reply = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (!_desktopActive || Suspended || _greeterKey is not null || _heldButtons.Count != 0 ||
+                _shell?.Screenshot is not { } available)
+            {
+                throw new InvalidOperationException("The desktop is not ready to capture a screenshot.");
+            }
+
+            screenshot = available;
+            var (width, height) = _scene.OutputSize;
+            screenshot.BeginRequest(region, width, height, reply);
+            if (region)
+                _seat.SetPointerFocus(null, 0, 0);
+            _scene.MarkDirty();
+        }
+
+        try
+        {
+            return reply.Task.WaitAsync(region ? TimeSpan.FromMinutes(2) : TimeSpan.FromSeconds(10))
+                .GetAwaiter().GetResult();
+        }
+        catch (TimeoutException)
+        {
+            if (screenshot.CancelRequest(reply))
+                _scene.MarkDirty();
+            throw new InvalidOperationException("The screenshot request timed out.");
+        }
+    }
+
     /// <summary>The fixed keybindings. True = the key is consumed outright.</summary>
     private bool TryHandleBinding(int code)
     {

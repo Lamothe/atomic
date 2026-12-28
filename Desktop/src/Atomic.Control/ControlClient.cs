@@ -14,10 +14,21 @@ public sealed class ControlClient : IDisposable
 
     private readonly Socket _socket;
 
-    public ControlClient(string socketPath)
+    public ControlClient(string socketPath, int receiveTimeout = 0)
     {
-        _socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        _socket.Connect(new UnixDomainSocketEndPoint(socketPath));
+        _socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+        {
+            ReceiveTimeout = receiveTimeout,
+        };
+        try
+        {
+            _socket.Connect(new UnixDomainSocketEndPoint(socketPath));
+        }
+        catch
+        {
+            _socket.Dispose();
+            throw;
+        }
     }
 
     public static string DefaultSocketPath =>

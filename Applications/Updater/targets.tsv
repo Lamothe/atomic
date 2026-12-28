@@ -7,6 +7,7 @@ studio	ATOMIC Studio	atomic-studio
 piano	ATOMIC Piano	atomic-piano
 videos	ATOMIC Videos	atomic-videos
 slicer	ATOMIC Slicer	atomic-slicer
+image-viewer	ATOMIC Image Viewer	atomic-image-viewer
 viewer	ATOMIC 3D Viewer	atomic-3d-viewer
 comfyui	ATOMIC ComfyUI Launcher	atomic-comfyui-launcher
 home	ATOMIC Home	atomic-home

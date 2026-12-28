@@ -20,6 +20,12 @@ internal sealed class FakeTarget : IControlTarget
         return FramePayload;
     }
 
+    public byte[] CaptureScreenshot(bool region)
+    {
+        Calls.Add(region ? "region" : "screen");
+        return region ? [] : [0x89, 0x50, 0x4e, 0x47];
+    }
+
     public string SurfaceTable()
     {
         Calls.Add("table");
@@ -105,6 +111,24 @@ public sealed class ControlServerTests : IDisposable
         var server = new ControlServer(_path, target);
         var client = new ControlClient(_path);
         return (server, target, client);
+    }
+
+    [Fact]
+    public void ScreenshotReturnsBinaryPngOrEmptyCancellation()
+    {
+        var (server, target, client) = Start();
+        using (server)
+        using (client)
+        {
+            var screen = client.Send("screenshot screen");
+            Assert.True(screen.Ok);
+            Assert.Equal(new byte[] { 0x89, 0x50, 0x4e, 0x47 }, screen.Payload);
+            var region = client.Send("screenshot region");
+            Assert.True(region.Ok);
+            Assert.Empty(region.Payload);
+            Assert.False(client.Send("screenshot window").Ok);
+            Assert.Equal(["screen", "region"], target.Calls);
+        }
     }
 
     [Fact]

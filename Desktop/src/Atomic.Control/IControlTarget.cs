@@ -11,6 +11,9 @@ public interface IControlTarget
     /// <summary>The composited frame as PPM bytes, captured from the render thread.</summary>
     byte[] CaptureFrame();
 
+    /// <summary>A user screenshot as PNG, or an empty payload if selection was cancelled.</summary>
+    byte[] CaptureScreenshot(bool region);
+
     /// <summary>The surface state table (the same text the frame dump logs).</summary>
     string SurfaceTable();
 

@@ -998,27 +998,43 @@ internal sealed class Scanout : IDisposable
         var bottom = selection.Y + selection.H == _scene.OutputSize.Height ? height : scaled.Y + scaled.H;
         var region = new DamageRect(scaled.X, scaled.Y, right - scaled.X, bottom - scaled.Y)
             .Intersect(DamageRect.For(width, height));
-        if (!region.IsEmpty)
+        if (region.IsEmpty)
         {
-            var original = capture.Frame.Pixels;
-            var stride = capture.Frame.Stride;
-            var resampler = _fractional;
-            _ = Task.Run(() =>
-            {
-                void Save(byte[] pixels, int pitch, DamageRect bounds) =>
-                    FrameDump.SaveScreenshot(pixels, pitch, bounds, png => _scene.Seat?.Clipboard.CopyPng(png));
-                if (resampler is not { } fractional)
-                {
-                    Save(original, stride, region);
-                    return;
-                }
-                var (physicalWidth, physicalHeight) = OutputSize;
-                var pixels = new byte[checked(physicalWidth * physicalHeight * 4)];
-                var physical = fractional.PhysicalRegion(region);
-                fractional.Sample(original, pixels, physical);
-                Save(pixels, physicalWidth * 4, physical);
-            });
+            capture.Reply?.TrySetResult([]);
+            return;
         }
+
+        var resampler = _fractional;
+        var (physicalWidth, physicalHeight) = OutputSize;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var pixels = capture.Frame.Pixels;
+                var stride = capture.Frame.Stride;
+                var bounds = region;
+                if (resampler is { } fractional)
+                {
+                    var sampled = new byte[checked(physicalWidth * physicalHeight * 4)];
+                    bounds = fractional.PhysicalRegion(region);
+                    fractional.Sample(pixels, sampled, bounds);
+                    pixels = sampled;
+                    stride = physicalWidth * 4;
+                }
+
+                if (capture.Reply is { } reply)
+                    reply.TrySetResult(FrameDump.EncodePng(pixels, stride, bounds));
+                else
+                    FrameDump.SaveScreenshot(pixels, stride, bounds, png => _scene.Seat?.Clipboard.CopyPng(png));
+            }
+            catch (Exception exception)
+            {
+                if (capture.Reply is { } reply)
+                    reply.TrySetException(exception);
+                else
+                    Console.Error.WriteLine($"atomic: could not capture screenshot: {exception.Message}");
+            }
+        });
     }
 
     private sealed class FrameTiming(string output, double refreshHz)

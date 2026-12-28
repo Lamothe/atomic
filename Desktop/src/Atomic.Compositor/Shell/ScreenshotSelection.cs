@@ -23,6 +23,7 @@ internal sealed class ScreenshotSelection
     private ScreenshotFrame? _frame;
     private (int X, int Y)? _anchor;
     private Rect? _pending;
+    private TaskCompletionSource<byte[]>? _reply;
 
     internal bool IsSelecting
     {
@@ -33,6 +34,8 @@ internal sealed class ScreenshotSelection
     {
         lock (_gate)
         {
+            _reply?.TrySetResult([]);
+            _reply = null;
             _generation++;
             _frame = null;
             _pending = null;
@@ -46,16 +49,44 @@ internal sealed class ScreenshotSelection
     {
         lock (_gate)
         {
-            if (!_selecting)
+            if (!_selecting && _reply is null)
             {
                 return false;
             }
 
             _generation++;
             _frame = null;
+            _pending = null;
             _selecting = false;
             _anchor = null;
+            _reply?.TrySetResult([]);
+            _reply = null;
             return true;
+        }
+    }
+
+    internal void BeginRequest(bool region, int width, int height, TaskCompletionSource<byte[]> reply)
+    {
+        lock (_gate)
+        {
+            if (_selecting || _pending is not null)
+            {
+                throw new InvalidOperationException("Another screenshot is already in progress.");
+            }
+
+            if (region)
+                Start();
+            else
+                CaptureOutput(width, height);
+            _reply = reply;
+        }
+    }
+
+    internal bool CancelRequest(TaskCompletionSource<byte[]> reply)
+    {
+        lock (_gate)
+        {
+            return _reply == reply && Cancel();
         }
     }
 
@@ -124,7 +155,7 @@ internal sealed class ScreenshotSelection
         }
     }
 
-    internal (ScreenshotFrame Frame, Rect Region)? TakeCapture()
+    internal (ScreenshotFrame Frame, Rect Region, TaskCompletionSource<byte[]>? Reply)? TakeCapture()
     {
         lock (_gate)
         {
@@ -135,7 +166,9 @@ internal sealed class ScreenshotSelection
 
             _frame = null;
             _pending = null;
-            return (frame, region);
+            var reply = _reply;
+            _reply = null;
+            return (frame, region, reply);
         }
     }
 

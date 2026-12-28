@@ -49,6 +49,8 @@ internal sealed class ControlAdapter : IControlTarget
         };
     }
 
+    public byte[] CaptureScreenshot(bool region) => _input().Router.CaptureScreenshot(region);
+
     public string SurfaceTable() => string.Join('\n', _desktop().Scene.DescribeSurfaces());
 
     public string ReloadTaskbar() => _input().Router.ReloadTaskbar();

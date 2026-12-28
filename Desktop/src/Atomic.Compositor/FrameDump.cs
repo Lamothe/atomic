@@ -15,9 +15,7 @@ internal static class FrameDump
     {
         try
         {
-            using var buffer = new MemoryStream();
-            WritePng(buffer, pixels, stride, region);
-            var png = buffer.ToArray();
+            var png = EncodePng(pixels, stride, region);
             copy(png);
 
             var pictures = Environment.GetFolderPath(
@@ -41,6 +39,13 @@ internal static class FrameDump
         {
             Console.Error.WriteLine($"atomic: could not save screenshot: {exception.Message}");
         }
+    }
+
+    internal static byte[] EncodePng(byte[] pixels, int stride, DamageRect region)
+    {
+        using var buffer = new MemoryStream();
+        WritePng(buffer, pixels, stride, region);
+        return buffer.ToArray();
     }
 
     internal static void WritePng(Stream output, ReadOnlySpan<byte> pixels, int stride, DamageRect region)

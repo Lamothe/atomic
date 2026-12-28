@@ -233,6 +233,15 @@ public sealed class ControlServer : IDisposable
                     SendPayload(client, _target.CaptureFrame());
                     break;
 
+                case "screenshot":
+                    if (parts.Length != 2 || parts[1] is not ("region" or "screen"))
+                    {
+                        SendError(client, "usage: screenshot <region|screen>");
+                        break;
+                    }
+                    SendPayload(client, _target.CaptureScreenshot(parts[1] == "region"));
+                    break;
+
                 case "table":
                     SendPayload(client, Encoding.UTF8.GetBytes(_target.SurfaceTable()));
                     break;
