@@ -23,7 +23,8 @@ internal sealed class SystemUpdatePage
     private int _spinnerFrame;
     private int _progressPercent = -1;
     private readonly Button check = new() { IconName = "view-refresh-symbolic", TooltipText = "Check for System Updates" };
-    private readonly Button updateButton = new() { Label = "Update & Restart", Visible = false };
+    private readonly Button updateButton = new() { Label = "Update", Visible = false };
+    private readonly Button restartButton = new() { Label = "Update & Restart", Visible = false };
     private readonly Button reloadButton = new() { Label = "Reload modules", Visible = false };
     private readonly Label moduleNotice = new() { Xalign = 0, Wrap = true, Visible = false };
     private SystemUpdateState? state;
@@ -58,9 +59,10 @@ internal sealed class SystemUpdatePage
         footer.MarginStart = footer.MarginEnd = 20;
         updateButton.AddCssClass("suggested-action");
         updateButton.OnClicked += (_, _) => UpdatePackages();
+        restartButton.OnClicked += (_, _) => UpdateAndRestartPackages();
         reloadButton.AddCssClass("suggested-action");
         reloadButton.OnClicked += (_, _) => ReloadModules();
-        foreach (var widget in new Widget[] { spinner, status, updateButton, reloadButton }) footer.Append(widget);
+        foreach (var widget in new Widget[] { spinner, status, updateButton, restartButton, reloadButton }) footer.Append(widget);
         var root = Box.New(Orientation.Vertical, 0);
         foreach (var widget in new Widget[] { scroll, Separator.New(Orientation.Horizontal), footer }) root.Append(widget);
         Page = root;
@@ -83,12 +85,15 @@ internal sealed class SystemUpdatePage
     public void UpdateActions()
     {
         check.Sensitive = !Busy && !restartRequested;
-        updateButton.SetLabel(state is { RestartRequired: true } or { Prepared: true } or { Scheduled: true }
-            ? "Update & Restart" : "Update");
-        updateButton.Visible = !restartRequested && state is { OtherOfflineUpdate: false } &&
-            (state.Prepared || state.Scheduled || state.Packages.Any(p => !p.Blocked));
+        updateButton.Visible = !restartRequested && state is { OtherOfflineUpdate: false, RestartRequired: false, Prepared: false, Scheduled: false } &&
+            state.Packages.Any(p => !p.Blocked);
         updateButton.Sensitive = !Busy && canChange();
-        reloadButton.Visible = !restartRequested && !updateButton.Visible && moduleState?.Pending.Any() == true;
+        restartButton.Visible = !restartRequested && state is { OtherOfflineUpdate: false } &&
+            (state.Prepared || state.Scheduled || state.Packages.Any(p => !p.Blocked));
+        restartButton.Sensitive = !Busy && canChange();
+        if (updateButton.Visible) restartButton.RemoveCssClass("suggested-action");
+        else restartButton.AddCssClass("suggested-action");
+        reloadButton.Visible = !restartRequested && !updateButton.Visible && !restartButton.Visible && moduleState?.Pending.Any() == true;
         reloadButton.Sensitive = !Busy && canChange();
     }
 
@@ -106,23 +111,25 @@ internal sealed class SystemUpdatePage
     private void UpdatePackages()
     {
         if (Busy || restartRequested || !canChange() || !updateButton.Visible) return;
+        if (state is not { } available) return;
+        var ids = available.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
+        if (ids.Length == 0) return;
+        Run("Installing updates…", "Couldn’t install updates", progress => backend.InstallLive(ids, progress), changing: true,
+            reloadAfterInstall: true, downloadOperation: true);
+    }
+
+    private void UpdateAndRestartPackages()
+    {
+        if (Busy || restartRequested || !canChange() || !restartButton.Visible) return;
         if (state is { Prepared: true } or { Scheduled: true }) { RequestRestart(); return; }
         if (state is not { } available) return;
         var ids = available.Packages.Where(p => !p.Blocked).Select(p => p.Id).ToArray();
         if (ids.Length == 0) return;
-        if (available.RestartRequired)
-        {
-            Run("Downloading updates…", "Couldn’t download updates", progress => backend.Download(ids, progress), changing: true,
-                completed: result =>
-                {
-                    if (result.Prepared) RequestRestart();
-                }, downloadOperation: true);
-        }
-        else
-        {
-            Run("Installing updates…", "Couldn’t install updates", progress => backend.InstallLive(ids, progress), changing: true,
-                reloadAfterInstall: true, downloadOperation: true);
-        }
+        Run("Downloading updates…", "Couldn’t download updates", progress => backend.Download(ids, progress), changing: true,
+            completed: result =>
+            {
+                if (result.Prepared) RequestRestart();
+            }, downloadOperation: true);
     }
 
     private async void Run(string working, string failed, Func<Action<int>?, Task<SystemUpdateState>> operation, bool changing = false,
@@ -257,8 +264,10 @@ internal sealed class SystemUpdatePage
             { Prepared: true } => ("Updates ready to install",
                 "Downloaded updates are ready. Choose Update &amp; Restart to install them now."),
             { Packages.Length: 0 } => ("Fedora is up to date", "No RPM package updates are available."),
+            { RestartRequired: true } => ($"{state.Packages.Length} package {(state.Packages.Length == 1 ? "update" : "updates")} available",
+                "Review the packages below, then choose Update &amp; Restart — save your work first."),
             _ => ($"{state.Packages.Length} package {(state.Packages.Length == 1 ? "update" : "updates")} available",
-                "Review the packages below, then choose Update."),
+                "Review the packages below, then choose Update to install now, or Update &amp; Restart to install at the next restart — save your work first."),
         };
         moduleNotice.Label_ = moduleState?.RequiresSignIn == true
             ? "Sign out and back in to finish updating ATOMIC Desktop."

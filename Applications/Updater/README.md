@@ -13,8 +13,11 @@ firmware or Fedora release upgrades.
   Updater asks you to sign out and back in instead.
 - **Reload modules** appears when reloadable desktop modules are pending and
   no actionable RPM updates remain. It does not install packages or sign you out.
-- **Update & Restart** downloads restart-required packages, then requests a
-  restart to install them offline. Save your work before choosing this action.
+- **Update & Restart** is offered whenever updates are available — beside
+  **Update**, or as the only update action when a restart is required or
+  updates have already been downloaded for offline installation. It downloads
+  the packages, then requests a restart to install them offline before
+  sign-in. Save your work before choosing this action.
 - **Last update** shows the latest offline installation result recorded by
   PackageKit. Expand it for the versions PackageKit reports installing, or for
   the error it reported. This is not a history of updates installed directly

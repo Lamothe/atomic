@@ -70,7 +70,8 @@ app.OnActivate += async (_, _) =>
 
         var systemCheck = Find<Button>(window, b => b.TooltipText == "Check for System Updates");
         var update = Find<Button>(window, b => b.Label == "Update & Restart");
-        Assert(!Walk(window).OfType<Adw.SplitButton>().Any(), "Update is a single button, not a split drop-up.");
+        var liveUpdate = Find<Button>(window, b => b.Label == "Update");
+        Assert(!liveUpdate.Visible, "Restart-required updates do not offer a live Update.");
         system.LastUpdate = new(false, [], DateTimeOffset.UtcNow, "Simulated transaction failure: <package> & details");
         await Click(systemCheck);
         Assert(system.Checks.SequenceEqual([true, true]), "Manual check refreshes repository metadata again.");
@@ -95,7 +96,7 @@ app.OnActivate += async (_, _) =>
             "The refresh explains that the listed update is no longer available.");
         system.DownloadFails = false;
 
-        // One button: download, then straight to the restart request (fake fails first).
+        // Download, then straight to the restart request (fake fails first).
         await Click(update);
         Assert(system.Downloaded.SequenceEqual(["example-app;1.0-1.fc45;x86_64;updates"]), "Blocked packages are not downloaded.");
         for (var tries = 0; system.Restarts == 0 && tries < 30; tries++) await Task.Delay(20);
@@ -188,7 +189,17 @@ static async Task CheckDesktopReload(Adw.Application app)
     system.UpdatesAvailable = true;
     await Click(check);
     var update = Find<Button>(window, b => b.Label == "Update");
-    Assert(update.Visible && !reload.Visible, "An available live RPM update gets the primary action.");
+    var restart = Find<Button>(window, b => b.Label == "Update & Restart");
+    Assert(update.Visible && restart.Visible && !reload.Visible,
+        "An available update offers both Update and Update & Restart, with live Update as the primary action.");
+    // Update & Restart downloads for offline installation instead of installing live.
+    var restartsBefore = system.Restarts;
+    await Click(restart);
+    for (var tries = 0; system.Restarts == restartsBefore && tries < 30; tries++) await Task.Delay(20);
+    Assert(system.Restarts == restartsBefore + 1 && restart.Visible && !update.Visible && !system.LiveInstalled,
+        "Update & Restart downloads then requests a restart; failure leaves the prepared updates ready to retry.");
+    await Click(check);
+    Assert(update.Visible && restart.Visible, "Re-checking restores both update actions.");
     var reloadsBeforeInstall = modules.Reloads.Count;
     system.OnLiveInstall = () => modules.State = new([FakeDesktopModules.Audio]);
     await Click(update);
