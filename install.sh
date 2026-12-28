@@ -67,11 +67,17 @@ if [[ -z "$stage" ]]; then
     # without this dnf autoremove can later remove packages ATOMIC needs but no
     # installed package depends on (for example vte291-gtk4).
     sudo dnf -y mark user --skip-unavailable "${fedora_packages[@]}"
+    # RPM Fusion Free and Nonfree are required (the RPM path declares
+    # the same requirements). Install the *-release packages first so
+    # that the RPM Fusion repositories are enabled for the ffmpeg step.
+    for fusion in free nonfree; do
+        if ! rpm -q "rpmfusion-$fusion-release" >/dev/null; then
+            printf '\nInstalling RPM Fusion %s repository\n' "$fusion"
+            sudo dnf install -y --setopt=install_weak_deps=False "https://download1.rpmfusion.org/$fusion/fedora/rpmfusion-$fusion-release-$VERSION_ID.noarch.rpm"
+        fi
+    done
     if ! ffmpeg -hide_banner -h encoder=libx264 2>/dev/null | grep -q '^Encoder libx264 '; then
         printf '\nInstalling FFmpeg with H.264 encoding from RPM Fusion Free for ATOMIC Videos\n'
-        if ! rpm -q rpmfusion-free-release >/dev/null; then
-            sudo dnf install --setopt=install_weak_deps=False "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$VERSION_ID.noarch.rpm"
-        fi
         if rpm -q ffmpeg-free >/dev/null; then
             sudo dnf swap --setopt=install_weak_deps=False ffmpeg-free ffmpeg --allowerasing
         else

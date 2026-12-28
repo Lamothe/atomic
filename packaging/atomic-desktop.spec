@@ -19,6 +19,15 @@ License:        Proprietary
 URL:            https://github.com/Lamothe/atomic
 BuildArch:      x86_64
 Requires:       atomic-fedora-dependencies
+# Declared here as well as in atomic-fedora-dependencies so that
+# installing atomic-desktop directly always brings in RPM Fusion Free
+# and Nonfree and the RPM Fusion ffmpeg. packaging/atomic.repo enables
+# the RPM Fusion repositories before the transaction starts, which is
+# what lets these resolve on a fresh system (see
+# atomic-fedora-dependencies.spec).
+Requires:       rpmfusion-free-release
+Requires:       rpmfusion-nonfree-release
+Requires:       ffmpeg
 
 %description
 ATOMIC Desktop environment and application suite, installed system-wide

@@ -13,3 +13,57 @@ enabled=1
 gpgcheck=1
 repo_gpgcheck=1
 gpgkey=https://lamothe.github.io/atomic/RPM-GPG-KEY-atomic
+
+# RPM Fusion Free and Nonfree. atomic-desktop (via
+# atomic-fedora-dependencies) requires rpmfusion-free-release,
+# rpmfusion-nonfree-release and the RPM Fusion ffmpeg. Enabling these
+# repositories here, before dnf starts the transaction, and verifying
+# them with the hosted RPM Fusion keys, is what lets a single
+# `dnf install atomic-desktop` resolve all three on a fresh system.
+# The key files are copies of the keys shipped in the matching
+# rpmfusion-*-release-<release> packages; host the matching files
+# here when targeting a new Fedora release. Installing
+# rpmfusion-*-release also installs upstream's own copies of these
+# repositories under /usr/share/dnf5/repos.d/; dnf handles the
+# duplicate repository IDs.
+[rpmfusion-free]
+name=RPM Fusion for Fedora $releasever - Free
+metalink=https://mirrors.rpmfusion.org/metalink?repo=free-fedora-$releasever&arch=$basearch
+enabled=1
+metadata_expire=14d
+type=rpm-md
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=https://lamothe.github.io/atomic/RPM-GPG-KEY-rpmfusion-free-fedora-$releasever
+
+[rpmfusion-free-updates]
+name=RPM Fusion for Fedora $releasever - Free - Updates
+metalink=https://mirrors.rpmfusion.org/metalink?repo=free-fedora-updates-released-$releasever&arch=$basearch
+enabled=1
+enabled_metadata=1
+metadata_expire=14d
+type=rpm-md
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=https://lamothe.github.io/atomic/RPM-GPG-KEY-rpmfusion-free-fedora-$releasever
+
+[rpmfusion-nonfree]
+name=RPM Fusion for Fedora $releasever - Nonfree
+metalink=https://mirrors.rpmfusion.org/metalink?repo=nonfree-fedora-$releasever&arch=$basearch
+enabled=1
+metadata_expire=14d
+type=rpm-md
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=https://lamothe.github.io/atomic/RPM-GPG-KEY-rpmfusion-nonfree-fedora-$releasever
+
+[rpmfusion-nonfree-updates]
+name=RPM Fusion for Fedora $releasever - Nonfree - Updates
+metalink=https://mirrors.rpmfusion.org/metalink?repo=nonfree-fedora-updates-released-$releasever&arch=$basearch
+enabled=1
+enabled_metadata=1
+metadata_expire=14d
+type=rpm-md
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=https://lamothe.github.io/atomic/RPM-GPG-KEY-rpmfusion-nonfree-fedora-$releasever

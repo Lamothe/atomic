@@ -89,7 +89,7 @@ jobs:
           packaging/add-desktop-updateinfo.sh "$rpm_file" "$meta/repodata"
           rm -rf pages/atomic-desktop/repodata
           cp -a "$meta/repodata" pages/atomic-desktop/
-          cp packaging/RPM-GPG-KEY-atomic packaging/atomic.repo pages/
+          cp packaging/RPM-GPG-KEY-atomic packaging/RPM-GPG-KEY-rpmfusion-*-fedora-* packaging/atomic.repo pages/
           source packaging/signing.sh
           atomic_sign_metadata pages/atomic-desktop/repodata/repomd.xml.asc pages/atomic-desktop/repodata/repomd.xml
           cd pages

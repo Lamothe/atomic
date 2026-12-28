@@ -74,7 +74,7 @@ rm -rf "$pages_dir/pages/atomic-desktop/repodata" \
        "$pages_dir/pages"/atomic-desktop-*.x86_64.rpm
 mkdir -p "$pages_dir/pages/atomic-desktop"
 cp -a "$meta_dir/repodata" "$pages_dir/pages/atomic-desktop/"
-cp "$repo/packaging/RPM-GPG-KEY-atomic" "$repo/packaging/atomic.repo" "$pages_dir/pages/"
+cp "$repo/packaging/RPM-GPG-KEY-atomic" "$repo"/packaging/RPM-GPG-KEY-rpmfusion-*-fedora-* "$repo/packaging/atomic.repo" "$pages_dir/pages/"
 # shellcheck source=signing.sh
 source "$repo/packaging/signing.sh"
 atomic_sign_metadata "$pages_dir/pages/atomic-desktop/repodata/repomd.xml.asc" \

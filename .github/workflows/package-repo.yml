@@ -62,7 +62,7 @@ jobs:
           rm -rf pages/repodata pages/atomic-fedora-dependencies-*.noarch.rpm
           cp build/atomic-repo/atomic-fedora-dependencies-*.noarch.rpm pages/
           cp -a build/atomic-repo/repodata pages/
-          cp packaging/RPM-GPG-KEY-atomic packaging/atomic.repo pages/
+          cp packaging/RPM-GPG-KEY-atomic packaging/RPM-GPG-KEY-rpmfusion-*-fedora-* packaging/atomic.repo pages/
           cd pages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
