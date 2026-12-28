@@ -11,11 +11,12 @@ public sealed class MidiTests
         var file = MidiReader.Read(Smf(0, 480, Track(
             "00 90 3C 40 00 40 30 83 60 3C 00 00 80 40 20 00 FF 2F 00")));
         var track = Assert.Single(file.Tracks);
-        Assert.Equal([new MidiStrike(0, 480, 60, 0, 0), new MidiStrike(0, 480, 64, 0, 0)], track.Notes);
+        Assert.Equal([new MidiStrike(0, 480, 60, 0, 0, Velocity: 64), new MidiStrike(0, 480, 64, 0, 0, Velocity: 48)], track.Notes);
         var part = Assert.Single(MidiPart.Choices(file));
         var step = Assert.Single(MidiPractice.Build(part, file.Clock).Steps);
         Assert.Equal([new PianoNote(60), new PianoNote(64)], step.Keys);
         Assert.Equal([0.5, 0.5], step.Lengths);
+        Assert.Equal([64, 48], step.Velocities.Select(v => (int)v));
     }
 
     [Fact]

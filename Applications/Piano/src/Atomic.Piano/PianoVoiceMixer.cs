@@ -26,6 +26,8 @@ internal sealed class PianoVoiceMixer
 
     public bool IsSounding => voices.Count > 0;
 
+    public void Clear() => voices.Clear();
+
     public void SetKey(PianoNote note, bool pressed)
     {
         foreach (var voice in voices)

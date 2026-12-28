@@ -14,7 +14,7 @@ public sealed class PreviewPlaybackTests
         var starts = new List<(int Block, PianoNote Note)>();
         var block = 0;
         for (; block <= nextBlock; block++)
-            Assert.True(preview.AdvanceBlock((note, pressed) => { if (pressed) starts.Add((block, note)); }));
+            Assert.True(preview.AdvanceBlock((note, velocity) => { if (velocity != 0) starts.Add((block, note)); }));
         Assert.Equal([(0, new PianoNote(60)), (nextBlock, new PianoNote(62))], starts);
         Assert.Equal(1, preview.Frame.Step);
         Assert.Equal([new PianoNote(62)], preview.Frame.Sounding);
@@ -25,9 +25,9 @@ public sealed class PreviewPlaybackTests
     {
         var preview = new PreviewPlayback(new ExercisePreview(Exercise.Presets[0], startStep: 2), PlaybackSpeed.Full);
         var on = new HashSet<PianoNote>();
-        void Play(PianoNote note, bool pressed)
+        void Play(PianoNote note, byte velocity)
         {
-            if (pressed) on.Add(note);
+            if (velocity != 0) on.Add(note);
             else on.Remove(note);
         }
         for (var i = 0; i < 11; i++)
@@ -57,5 +57,27 @@ public sealed class PreviewPlaybackTests
             Assert.True(preview.AdvanceBlock((_, _) => { }));
         Assert.Equal(1, preview.Frame.Step);
         Assert.Equal(2.8, preview.Frame.SongSeconds, precision: 8);
+    }
+
+    [Fact]
+    public void ExternalClockPreservesStrikeVelocitiesAndReleasesEveryHeldKeyOnStop()
+    {
+        var part = new MidiPart("fixture", [new(0, 1_000, 60, 0, 0, Velocity: 38),
+            new(0, 1_000, 64, 0, 0, Velocity: 87), new(500, 1_000, 67, 0, 0, Velocity: 59)]);
+        var exercise = MidiPractice.Build(part, new MidiClock(500, [])).ExerciseFor("fixture", 1, 2);
+        var preview = new PreviewPlayback(new ExercisePreview(exercise), PlaybackSpeed.Half);
+        var events = new List<(int Key, byte Velocity)>();
+        void Send(PianoNote note, byte velocity) => events.Add((note.Midi, velocity));
+        Assert.True(preview.AdvanceAt(0, Send));
+        Assert.Equal([(60, (byte)38), (64, (byte)87)], events);
+        preview.ChangeSpeed(PlaybackSpeed.Full, elapsed: 0.6);
+        Assert.True(preview.AdvanceAt(0.79, Send));
+        Assert.Equal(2, events.Count);
+        Assert.True(preview.AdvanceAt(0.8, Send));
+        Assert.Equal((67, (byte)59), events[^1]);
+        preview.Stop(Send);
+        Assert.Equal([(60, (byte)0), (64, (byte)0), (67, (byte)0)], events.Skip(3));
+        Assert.False(preview.Frame.Playing);
+        Assert.Empty(preview.Frame.Sounding);
     }
 }

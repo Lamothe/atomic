@@ -50,7 +50,7 @@ internal sealed record MidiSong(Exercise Exercise, MidiMetadata Metadata, int Sk
     }
 }
 
-internal sealed record MidiPracticeStep(double Seconds, PianoNote[] Keys, double[] Lengths, double[] Offsets, PianoHand[] Hands);
+internal sealed record MidiPracticeStep(double Seconds, PianoNote[] Keys, double[] Lengths, double[] Offsets, PianoHand[] Hands, byte[] Velocities);
 
 internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int Skipped)
 {
@@ -60,7 +60,7 @@ internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int S
     {
         var notes = part.Notes.Where(MidiPart.InRange).OrderBy(n => n.Start).ToArray();
         var steps = new List<MidiPracticeStep>();
-        var chord = new SortedDictionary<byte, (long Tick, double Length, double Offset, PianoHand Hand)>();
+        var chord = new SortedDictionary<byte, (long Tick, double Length, double Offset, PianoHand Hand, byte Velocity)>();
         var i = 0;
         while (i < notes.Length)
         {
@@ -74,12 +74,12 @@ internal sealed record MidiPractice(IReadOnlyList<MidiPracticeStep> Steps, int S
                     break; // A repeat of the same key is a new step, not a chord member.
                 var length = clock.Seconds(note.End) - attack;
                 // A unison is still one target; two explicit hands are ambiguous and draw purple.
-                chord[note.Key] = (note.Start, Math.Max(length, existing.Length), attack - start, existing.Hand | note.Hand);
+                chord[note.Key] = (note.Start, Math.Max(length, existing.Length), attack - start, existing.Hand | note.Hand, Math.Max(existing.Velocity, note.Velocity));
                 i++;
             }
             steps.Add(new(start, chord.Keys.Select(n => new PianoNote(n)).ToArray(),
                 chord.Values.Select(v => v.Length).ToArray(), chord.Values.Select(v => v.Offset).ToArray(),
-                chord.Values.Select(v => v.Hand).ToArray()));
+                chord.Values.Select(v => v.Hand).ToArray(), chord.Values.Select(v => v.Velocity).ToArray()));
             chord.Clear();
         }
         return new(steps, part.Notes.Count - notes.Length);

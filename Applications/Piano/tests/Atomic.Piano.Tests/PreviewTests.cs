@@ -12,7 +12,7 @@ public sealed class PreviewTests
         practice.Play([new(60), new(64)]);
         var preview = new ExercisePreview(practice.Exercise);
         var events = new List<(int Key, bool Pressed)>();
-        void Play(PianoNote key, bool pressed) => events.Add((key.Midi, pressed));
+        void Play(PianoNote key, byte velocity) => events.Add((key.Midi, velocity != 0));
         Assert.True(preview.Advance(0, Play));
         Assert.Equal([(60, true), (64, true)], events);
         Assert.True(preview.Advance(0.23, Play));
@@ -31,7 +31,7 @@ public sealed class PreviewTests
         var section = MidiPractice.Build(part, new MidiClock(500, [])).ExerciseFor("Only the middle", 2, 3);
         var preview = new ExercisePreview(section);
         var events = new List<(int Key, bool Pressed)>();
-        void Play(PianoNote key, bool pressed) => events.Add((key.Midi, pressed));
+        void Play(PianoNote key, byte velocity) => events.Add((key.Midi, velocity != 0));
         Assert.True(preview.Advance(0, Play));
         Assert.Equal([(60, true)], events);
         Assert.True(preview.Advance(0.019, Play));
@@ -53,7 +53,7 @@ public sealed class PreviewTests
         var exercise = MidiPractice.Build(part, new MidiClock(500, [])).ExerciseFor("Repeat", 1, 2);
         var preview = new ExercisePreview(exercise);
         var events = new List<(int Key, bool Pressed)>();
-        void Play(PianoNote key, bool pressed) => events.Add((key.Midi, pressed));
+        void Play(PianoNote key, byte velocity) => events.Add((key.Midi, velocity != 0));
         Assert.True(preview.Advance(0.35, Play));
         Assert.Equal([(60, true), (60, true), (67, true)], events);
         preview.Stop(Play);
@@ -67,7 +67,7 @@ public sealed class PreviewTests
     {
         var preview = new ExercisePreview(Exercise.Presets[0], startStep: 2);
         var notes = new List<PianoNote>();
-        Assert.True(preview.Advance(0, (note, pressed) => { if (pressed) notes.Add(note); }));
+        Assert.True(preview.Advance(0, (note, velocity) => { if (velocity != 0) notes.Add(note); }));
         Assert.Equal(new PianoNote(64), Assert.Single(notes));
         Assert.Equal(2, preview.CurrentStep);
     }
@@ -89,7 +89,7 @@ public sealed class PreviewTests
         Assert.Equal([new PianoNote(64)], practice.ExpectedStep);
         var resumed = new ExercisePreview(exercise, preview.CurrentStep);
         var notes = new List<PianoNote>();
-        Assert.True(resumed.Advance(0, (note, pressed) => { if (pressed) notes.Add(note); }));
+        Assert.True(resumed.Advance(0, (note, velocity) => { if (velocity != 0) notes.Add(note); }));
         Assert.Equal(new PianoNote(64), Assert.Single(notes));
     }
 
@@ -102,7 +102,7 @@ public sealed class PreviewTests
         var clock = new PlaybackClock(Enum.Parse<PlaybackSpeed>(value));
         var preview = new ExercisePreview(Exercise.Presets[0]);
         var keys = new List<PianoNote>();
-        void Play(PianoNote key, bool pressed) { if (pressed) keys.Add(key); }
+        void Play(PianoNote key, byte velocity) { if (velocity != 0) keys.Add(key); }
         Assert.True(preview.Advance(clock.At(secondNoteAt - 0.005), Play));
         Assert.Equal(new PianoNote(60), Assert.Single(keys));
         Assert.True(preview.Advance(clock.At(secondNoteAt), Play));

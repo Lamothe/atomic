@@ -233,12 +233,22 @@ internal sealed class SongLibraryView
         }
         var playing = playback.PlayPreview(song.Exercise);
         preview = playing;
+        var announcedOutput = false;
         timer = GLib.Functions.TimeoutAdd(0, 60, () =>
         {
             if (playbackError() is { } problem)
                 SetMessage(problem);
             else if (playing.Frame.Playing)
+            {
+                if (!announcedOutput && playing.OutputDevice is { } output)
+                {
+                    button.TooltipText = $"Stop preview through {output}";
+                    announcedOutput = true;
+                }
                 return true;
+            }
+            else if (playing.Error is { } outputError)
+                SetMessage(outputError);
             timer = 0;
             StopPreview();
             return false;

@@ -1,8 +1,9 @@
+using System.Diagnostics;
 using System.Threading.Channels;
 
 namespace Atomic.Piano;
 
-/// <summary>Mixes notes and schedules song previews on the audio worker, never on GTK.</summary>
+/// <summary>Routes song playback to the MIDI piano or the sampled audio engine, away from GTK.</summary>
 internal sealed class PianoPlayback
 {
     private abstract record Command;
@@ -32,29 +33,47 @@ internal sealed class PianoPlayback
     {
         var mixer = new PianoVoiceMixer();
         var pcm = new byte[PianoVoiceMixer.BlockSize * sizeof(short)];
-        Action<PianoNote, bool> setKey = mixer.SetKey;
+        PulseOutput? stream = null;
+        AlsaMidi? midi = null;
         PreviewPlayback? current = null;
+        long midiStart = 0;
+        var silentBlocks = 0;
+        Action<PianoNote, byte> send = SendPreviewNote;
         try
         {
-            while (await commands.Reader.WaitToReadAsync(token).ConfigureAwait(false))
+            while (true)
             {
+                token.ThrowIfCancellationRequested();
+                if (current is null && stream is null && !mixer.IsSounding &&
+                    !await commands.Reader.WaitToReadAsync(token).ConfigureAwait(false))
+                    break;
                 ReadCommands();
-                if (current is null && !mixer.IsSounding)
+                if (midi is not null)
+                {
+                    try
+                    {
+                        if (!current!.AdvanceAt(Stopwatch.GetElapsedTime(midiStart).TotalSeconds, send))
+                            StopCurrent();
+                    }
+                    catch (IOException)
+                    {
+                        FailMidiPlayback();
+                    }
+                    if (midi is not null)
+                        await Task.Delay(3, token).ConfigureAwait(false);
+                    continue;
+                }
+                if (current is null && stream is null && !mixer.IsSounding)
                     continue;
 
-                using var stream = new PulseOutput();
-                // Write enough idle audio for the last release tail to reach the device before closing.
-                var silentBlocks = 0;
-                while (silentBlocks < 35)
-                {
-                    token.ThrowIfCancellationRequested();
-                    ReadCommands();
-                    if (current is not null && !current.AdvanceBlock(setKey))
-                        current = null;
-                    silentBlocks = current is not null || mixer.IsSounding ? 0 : silentBlocks + 1;
-                    mixer.Render(pcm);
-                    stream.Write(pcm);
-                }
+                stream ??= new PulseOutput();
+                if (current is not null && !current.AdvanceBlock(send))
+                    current = null;
+                silentBlocks = current is not null || mixer.IsSounding ? 0 : silentBlocks + 1;
+                mixer.Render(pcm);
+                stream.Write(pcm);
+                if (silentBlocks >= 35) // Let the final sample release reach the device.
+                    CloseStream();
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -65,7 +84,53 @@ internal sealed class PianoPlayback
         finally
         {
             commands.Writer.TryComplete();
-            current?.Stop(setKey);
+            StopCurrent();
+            CloseStream();
+        }
+
+        void SendPreviewNote(PianoNote note, byte velocity)
+        {
+            if (midi is { } output)
+                output.SendNote(note, velocity);
+            else
+                mixer.SetKey(note, velocity != 0);
+        }
+
+        void CloseStream()
+        {
+            stream?.Dispose();
+            stream = null;
+            silentBlocks = 0;
+        }
+
+        void CloseMidi()
+        {
+            midi?.Dispose();
+            midi = null;
+        }
+
+        void FailMidiPlayback()
+        {
+            current?.Fail("The connected piano stopped responding. Reconnect it or select Play again to use system sound.");
+            current = null;
+            CloseMidi();
+        }
+
+        void StopCurrent()
+        {
+            try
+            {
+                current?.Stop(send);
+            }
+            catch (IOException) when (midi is not null)
+            {
+                FailMidiPlayback();
+            }
+            finally
+            {
+                current = null;
+                CloseMidi();
+            }
         }
 
         void ReadCommands()
@@ -74,17 +139,26 @@ internal sealed class PianoPlayback
             {
                 switch (command)
                 {
-                    case KeyChange key: setKey(key.Note, key.Pressed); break;
+                    case KeyChange key when midi is null:
+                        mixer.SetKey(key.Note, key.Pressed);
+                        break;
                     case Start start:
-                        current?.Stop(setKey);
+                        StopCurrent();
                         current = start.Preview;
+                        midi = AlsaMidi.TryOpenOutput();
+                        if (midi is not null)
+                        {
+                            CloseStream();
+                            mixer.Clear();
+                            current.UseExternalOutput(midi.Name);
+                            midiStart = Stopwatch.GetTimestamp();
+                        }
                         break;
                     case Stop stop when current == stop.Preview:
-                        current.Stop(setKey);
-                        current = null;
+                        StopCurrent();
                         break;
                     case SpeedChange change when current == change.Preview:
-                        current.ChangeSpeed(change.Speed);
+                        current.ChangeSpeed(change.Speed, midi is null ? null : Stopwatch.GetElapsedTime(midiStart).TotalSeconds);
                         break;
                 }
             }

@@ -31,6 +31,7 @@ internal sealed class PianoWindow
     private string? playbackError;
     private uint screenAttemptTimer;
     private PreviewPlayback? preview;
+    private string? previewDevice;
     private uint previewTick;
     private PlaybackSpeed playbackSpeed;
     private SongLibraryView? library;
@@ -252,8 +253,13 @@ internal sealed class PianoWindow
 
     private bool PreviewTick()
     {
-        if (preview?.Frame is { Playing: true } frame)
+        if (preview is { } playing && playing.Frame is { Playing: true } frame)
         {
+            if (playing.OutputDevice != previewDevice)
+            {
+                previewDevice = playing.OutputDevice;
+                UpdatePractice();
+            }
             keyboard.ShowPreview(frame);
             return true;
         }
@@ -267,6 +273,7 @@ internal sealed class PianoWindow
         if (preview is not { } playing)
             return;
         preview = null;
+        previewDevice = null;
         if (previewTick != 0)
         {
             keyboard.Widget.RemoveTickCallback(previewTick);
@@ -282,7 +289,11 @@ internal sealed class PianoWindow
             if (keepPosition)
                 FinishRollSeek(playing.Frame.Step);
             else
+            {
+                if (playing.Error is { } error)
+                    inputStatus = error;
                 UpdatePractice();
+            }
         }
     }
 
@@ -570,7 +581,7 @@ internal sealed class PianoWindow
         if (seekStep is { } destination)
             feedback.Label_ = $"Seeking · Step {destination + 1} · {Exercise.FormatStep(practice.Exercise.Steps[destination])}";
         else if (preview is not null)
-            feedback.Label_ = "Playing preview · Your practice progress is unchanged";
+            feedback.Label_ = previewDevice is { } device ? $"Playing through {device}" : "Playing preview · Your practice progress is unchanged";
         else if (usingScreenKeys && playbackError is { } soundError)
             feedback.Label_ = soundError;
         else if (inputStatus is { } status)

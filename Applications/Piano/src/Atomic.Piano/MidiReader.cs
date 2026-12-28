@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace Atomic.Piano;
 
-internal readonly record struct MidiStrike(long Start, long End, byte Key, byte Channel, byte Program, PianoHand Hand = PianoHand.Unknown);
+internal readonly record struct MidiStrike(long Start, long End, byte Key, byte Channel, byte Program, PianoHand Hand = PianoHand.Unknown, byte Velocity = 80);
 internal sealed record MidiTrack(string Name, IReadOnlyList<MidiStrike> Notes);
 internal readonly record struct MidiTempo(long Tick, int MicrosecondsPerQuarter);
 internal sealed record MidiDocument(IReadOnlyList<MidiTrack> Tracks, MidiClock Clock, MidiMetadata? Metadata = null);
@@ -124,7 +124,7 @@ internal static class MidiReader
                 if (command == 0x9 && second != 0)
                 {
                     (down[key] ??= new Queue<int>()).Enqueue(notes.Count);
-                    notes.Add(new(tick, -1, first, channel, programs[channel]));
+                    notes.Add(new(tick, -1, first, channel, programs[channel], Velocity: second));
                 }
                 else if (down[key] is { } presses && presses.TryDequeue(out var index))
                 {

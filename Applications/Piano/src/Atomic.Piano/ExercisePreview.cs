@@ -4,7 +4,7 @@ namespace Atomic.Piano;
 internal sealed class ExercisePreview
 {
     private const double PracticeBeat = RollTimeline.PracticeBeat;
-    private readonly record struct KeyEvent(double Seconds, PianoNote Note, int Strike, bool Pressed);
+    private readonly record struct KeyEvent(double Seconds, PianoNote Note, int Strike, byte Velocity);
     private readonly KeyEvent[] events;
     private readonly double[] steps;
     private readonly Dictionary<PianoNote, int> held = [];
@@ -30,31 +30,31 @@ internal sealed class ExercisePreview
                 var start = steps[i] + (midi?[step].Offsets[key] ?? 0);
                 var length = Math.Max(0.001, midi?[step].Lengths[key] ?? PracticeBeat * 0.8);
                 var strike = sequence.Count;
-                sequence.Add(new(start, note, strike, true));
-                sequence.Add(new(start + length, note, strike, false));
+                sequence.Add(new(start, note, strike, midi?[step].Velocities[key] ?? 80));
+                sequence.Add(new(start + length, note, strike, 0));
             }
         }
-        events = sequence.OrderBy(e => e.Seconds).ThenBy(e => e.Pressed).ToArray(); // Note-off before note-on at the same time.
+        events = sequence.OrderBy(e => e.Seconds).ThenBy(e => e.Velocity != 0).ToArray(); // Note-off before note-on at the same time.
     }
 
     public IReadOnlyList<PianoNote> Sounding => held.Keys.ToArray();
     public int CurrentStep => firstStep + stepIndex;
     public double StartSeconds { get; }
 
-    public bool Advance(double seconds, Action<PianoNote, bool> playKey)
+    public bool Advance(double seconds, Action<PianoNote, byte> playKey)
     {
         while (eventIndex < events.Length && events[eventIndex].Seconds <= seconds)
         {
             var e = events[eventIndex++];
-            if (e.Pressed)
+            if (e.Velocity != 0)
             {
                 held[e.Note] = e.Strike;
-                playKey(e.Note, true);
+                playKey(e.Note, e.Velocity);
             }
             else if (held.TryGetValue(e.Note, out var latest) && latest == e.Strike)
             {
                 held.Remove(e.Note);
-                playKey(e.Note, false);
+                playKey(e.Note, 0);
             }
         }
         if (eventIndex == events.Length)
@@ -65,10 +65,10 @@ internal sealed class ExercisePreview
         return true;
     }
 
-    public void Stop(Action<PianoNote, bool> playKey)
+    public void Stop(Action<PianoNote, byte> playKey)
     {
         foreach (var key in held.Keys)
-            playKey(key, false);
+            playKey(key, 0);
         held.Clear();
         eventIndex = events.Length;
     }
