@@ -37,6 +37,7 @@ internal sealed class FileWindow
     private readonly Gtk.MenuButton mainMenu = Gtk.MenuButton.New();
     private readonly Gio.Menu iconSizeMenu = Gio.Menu.New();
     private readonly Gio.Menu savedLocations = Gio.Menu.New();
+    private readonly Gio.Menu currentFolderBookmark = Gio.Menu.New();
     private readonly Gio.Settings? desktopInterface;
     private bool? iconSizeMenuForList;
     private readonly FileClipboard clipboard;
@@ -179,6 +180,7 @@ internal sealed class FileWindow
         forward.Sensitive = tab.CanForward;
         networkBar.Visible = location.HasUriScheme("network");
         tree.Follow(location);
+        UpdateCurrentFolderBookmark();
         UpdateSelection(tab);
     }
 
@@ -213,8 +215,6 @@ internal sealed class FileWindow
         Enable("restore", count > 0 && inTrash);
         Enable("star", count > 0 && (editable || tab.Location.HasUriScheme("atomic-starred")));
         Enable("properties", count == 1 || (count == 0 && editable));
-        Enable("bookmark", editable);
-        Enable("remove-bookmark", editable);
         Enable("new-document", editable);
         Enable("new-from-template", editable);
         Enable("folder-open-with", editable);
@@ -243,13 +243,15 @@ internal sealed class FileWindow
         }
     }
 
-    public void ShowContext(Gtk.Widget relativeTo, double x, double y)
+    public void ShowContext(Gtk.Widget relativeTo, double x, double y, Gio.FileInfo? clicked = null)
     {
-        var entries = Active?.Selected() ?? [];
+        if (Active is not { } tab)
+            return;
+        var entries = tab.Selected();
+        var inTrash = tab.Location.HasUriScheme("trash");
         var model = entries.Length == 0
-            ? Widgets.Menu([("New Folder", "new-folder"), ("Paste", "paste")],
-                [("Reload", "refresh"), ("Add to Bookmarks", "bookmark")])
-            : Active!.Location.HasUriScheme("trash")
+            ? Widgets.Menu([("New Folder", "new-folder"), ("Paste", "paste")], [("Reload", "refresh")])
+            : inTrash
                 ? Widgets.Menu([("Restore from Trash", "restore"), ("Delete Permanently…", "delete")],
                     [("Copy Full Path", "copy-path")],
                     [("Properties", "properties")])
@@ -257,7 +259,20 @@ internal sealed class FileWindow
                     [("Cut", "cut"), ("Copy", "copy"), ("Copy Full Path", "copy-path"), ("Rename…", "rename")],
                     [("Toggle Star", "star"), ("Move to Trash", "trash"), ("Delete Permanently…", "delete")],
                     [("Properties", "properties")]);
-        ShowContext(relativeTo, x, y, model);
+        var actions = Gio.SimpleActionGroup.New();
+        if (!inTrash)
+        {
+            if (clicked is null && entries.Length == 0)
+                AddBookmarkContext(model, actions, tab.Location, FileSystem.Label(tab.Location));
+            else if (clicked is not null)
+            {
+                var folder = FileSystem.DestinationOf(clicked);
+                if (FileSystem.IsDirectory(clicked) ||
+                    (tab.Location.HasUriScheme("network") && FileSystem.IsServer(folder)))
+                    AddBookmarkContext(model, actions, folder, clicked.GetDisplayName());
+            }
+        }
+        ShowContext(relativeTo, x, y, model, actions);
     }
 
     private void ShowTreeContext(Gtk.Widget relativeTo, double x, double y, Gio.FileInfo entry, bool root, SidebarMount? mount, bool bookmark)
@@ -287,13 +302,7 @@ internal sealed class FileWindow
             if (canModify)
                 Add(editing, "Rename…", "rename", () => _ = Rename(tab, file, name));
             model.AppendSection(null, editing);
-            if (bookmark)
-            {
-                var shortcuts = Gio.Menu.New();
-                Add(shortcuts, "Rename Bookmark…", "rename-bookmark", () => RenameBookmark(file.GetUri()));
-                Add(shortcuts, "Remove Bookmark", "remove-bookmark", () => RemoveBookmark(file.GetUri()));
-                model.AppendSection(null, shortcuts);
-            }
+            AddBookmarkContext(model, actions, file, name, bookmark);
             if (canModify)
             {
                 var removal = Gio.Menu.New();
@@ -310,13 +319,35 @@ internal sealed class FileWindow
         }
         ShowContext(relativeTo, x, y, model, actions);
 
-        void Add(Gio.Menu section, string label, string actionName, Action invoke)
+        void Add(Gio.Menu section, string label, string actionName, Action invoke) =>
+            AddContextAction(actions, section, label, actionName, invoke);
+    }
+
+    private void AddBookmarkContext(Gio.Menu model, Gio.SimpleActionGroup actions, Gio.File folder, string name,
+        bool isShortcut = false)
+    {
+        if (!CanBookmark(folder))
+            return;
+        var section = Gio.Menu.New();
+        var uri = folder.GetUri();
+        if (HasBookmark(uri))
         {
-            var action = Gio.SimpleAction.New(actionName, null);
-            action.OnActivate += (_, _) => invoke();
-            actions.AddAction(action);
-            section.Append(label, $"folder.{actionName}");
+            if (isShortcut)
+                AddContextAction(actions, section, "Rename Bookmark…", "rename-bookmark", () => RenameBookmark(uri));
+            AddContextAction(actions, section, "Remove Bookmark", "remove-bookmark", () => RemoveBookmark(uri));
         }
+        else
+            AddContextAction(actions, section, "Add Bookmark", "add-bookmark", () => AddBookmark(folder, name));
+        model.InsertSection(1, null, section);
+    }
+
+    private static void AddContextAction(Gio.SimpleActionGroup actions, Gio.Menu section, string label,
+        string actionName, Action invoke)
+    {
+        var action = Gio.SimpleAction.New(actionName, null);
+        action.OnActivate += (_, _) => invoke();
+        actions.AddAction(action);
+        section.Append(label, $"folder.{actionName}");
     }
 
     private void ShowContext(Gtk.Widget relativeTo, double x, double y, Gio.Menu model, Gio.SimpleActionGroup? actions = null)
@@ -356,7 +387,7 @@ internal sealed class FileWindow
         mainMenu.TooltipText = "Main Menu";
         var menu = Widgets.Menu(
             [("New Window", "new-window"), ("New Tab", "new-tab"), ("New Folder", "new-folder")],
-            [("Connect to Server…", "connect"), ("Add to Bookmarks", "bookmark")],
+            [("Connect to Server…", "connect")],
             [("Show Hidden Files", "hidden"), ("Sidebar", "sidebar"), ("Parent Folder", "up"), ("Reload", "refresh")],
             [("Close Tab", "close-tab")]);
         var locations = Gio.Menu.New();
@@ -366,6 +397,7 @@ internal sealed class FileWindow
         AddLocation(locations, "Trash", FileSystem.TrashUri);
         locations.AppendSection(null, savedLocations);
         menu.InsertSubmenu(1, "Go To", locations);
+        menu.InsertSection(3, null, currentFolderBookmark);
         mainMenu.MenuModel = menu;
         header.PackEnd(mainMenu);
         toolbar.AddTopBar(header);
@@ -646,10 +678,15 @@ internal sealed class FileWindow
         Action("delete", Delete, "<Shift>Delete");
         Action("restore", Restore);
         Action("properties", ShowProperties, "<Alt>Return");
-        Action("bookmark", BookmarkFolder, "<Control>d");
+        Action("toggle-bookmark", ToggleCurrentFolderBookmark, "<Control>d");
+        Action("bookmark", () =>
+        {
+            if (Active is { } tab)
+                AddBookmark(tab.Location, FileSystem.Label(tab.Location));
+        });
         Action("remove-bookmark", () =>
         {
-            if (Active is { IsVirtual: false } tab)
+            if (Active is { } tab)
                 RemoveBookmark(tab.Location.GetUri());
         });
         Action("star", ToggleStar);
@@ -725,6 +762,7 @@ internal sealed class FileWindow
         savedLocations.RemoveAll();
         AddSavedLocationMenu("Bookmarks", preferences.Bookmarks);
         AddSavedLocationMenu("Recent Servers", preferences.Servers);
+        UpdateCurrentFolderBookmark();
     }
 
     private void AddSavedLocationMenu(string title, List<Bookmark> locations)
@@ -741,10 +779,9 @@ internal sealed class FileWindow
     private Gio.Menu BuildLocationMenu()
     {
         var uri = Active?.Location.GetUri();
-        var bookmarked = preferences.Bookmarks.Any(bookmark => bookmark.Uri == uri);
         var starred = preferences.Starred.Any(bookmark => bookmark.Uri == uri);
         var menu = Widgets.Menu(
-            [("Reload", "refresh"), bookmarked ? ("Remove from Bookmarks", "remove-bookmark") : ("Add to Bookmarks", "bookmark"),
+            [("Reload", "refresh"),
                 (starred ? "Unstar Folder" : "Star Folder", "star-folder"), ("Copy Full Path", "copy-location")],
             [("Paste", "paste"), ("Select All", "select-all")],
             [("Properties", "folder-properties")]);
@@ -754,6 +791,7 @@ internal sealed class FileWindow
         creation.Append("Open With…", "win.folder-open-with");
         creation.Append("Open in Console", "win.open-console");
         menu.InsertSection(0, null, creation);
+        menu.InsertSection(2, null, currentFolderBookmark);
         return menu;
     }
 
@@ -1558,17 +1596,44 @@ internal sealed class FileWindow
         properties.Present(Window);
     }
 
-    private void BookmarkFolder()
+    private static bool CanBookmark(Gio.File folder) =>
+        Uri.TryCreate(folder.GetUri(), UriKind.Absolute, out var uri) && !uri.UserInfo.Contains(':') &&
+        uri.Scheme is not ("network" or "recent" or "trash" or "atomic-starred");
+
+    private bool HasBookmark(string uri) => preferences.Bookmarks.Any(bookmark => bookmark.Uri == uri);
+
+    private void UpdateCurrentFolderBookmark()
     {
-        if (Active is not { IsVirtual: false } tab)
+        currentFolderBookmark.RemoveAll();
+        var location = Active?.Location;
+        var canBookmark = location is not null && CanBookmark(location);
+        Enable("toggle-bookmark", canBookmark);
+        Enable("bookmark", canBookmark);
+        Enable("remove-bookmark", canBookmark);
+        if (!canBookmark || location is null)
             return;
-        var uri = tab.Location.GetUri();
-        if (preferences.Bookmarks.Any(bookmark => bookmark.Uri == uri))
-        {
-            Notify("Folder is already bookmarked");
+        if (HasBookmark(location.GetUri()))
+            currentFolderBookmark.Append("Remove Bookmark", "win.remove-bookmark");
+        else
+            currentFolderBookmark.Append("Add Bookmark", "win.bookmark");
+    }
+
+    private void ToggleCurrentFolderBookmark()
+    {
+        if (Active is not { } tab)
             return;
-        }
-        preferences.Bookmarks.Add(new Bookmark(uri, FileSystem.Label(tab.Location)));
+        if (HasBookmark(tab.Location.GetUri()))
+            RemoveBookmark(tab.Location.GetUri());
+        else
+            AddBookmark(tab.Location, FileSystem.Label(tab.Location));
+    }
+
+    private void AddBookmark(Gio.File folder, string name)
+    {
+        var uri = folder.GetUri();
+        if (!CanBookmark(folder) || HasBookmark(uri))
+            return;
+        preferences.Bookmarks.Add(new Bookmark(uri, name));
         preferences.Save();
         Notify("Bookmark added");
     }

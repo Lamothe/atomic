@@ -604,9 +604,11 @@ internal sealed class BrowserTab
             rightClick.OnPressed += (_, args) =>
             {
                 var position = item.Position;
+                if (item.Item is not Gio.FileInfo entry)
+                    return;
                 if (!selection.IsSelected(position))
                     SelectOnly(position);
-                owner.ShowContext(cell, args.X, args.Y);
+                owner.ShowContext(cell, args.X, args.Y, entry);
             };
             cell.AddController(rightClick);
             return TrackItem(item, cell);
