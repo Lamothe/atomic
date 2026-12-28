@@ -29,6 +29,7 @@ if (args.Contains("--check-modules"))
 }
 
 CheckModuleStatus();
+CheckDnfHistory();
 Adw.Module.Initialize();
 var app = Adw.Application.New("atomic.updater.test", Gio.ApplicationFlags.NonUnique);
 int exitCode = 1;
@@ -121,6 +122,37 @@ app.OnActivate += async (_, _) =>
 };
 app.RunWithSynchronizationContext(["Atomic.Updater.Tests"]);
 return exitCode;
+
+static void CheckDnfHistory()
+{
+    // The newest transaction removes a package, so it is not an update; the
+    // upgrade before it is, and its replaced old version is not counted.
+    var selected = SystemUpdates.SelectDnfTransaction("""
+        [
+          {"id": 3, "status": "Ok", "start_time": 300, "end_time": 310, "actions": ["Erase"]},
+          {"id": 2, "status": "Ok", "start_time": 200, "end_time": 210, "actions": ["Upgrade"]},
+          {"id": 1, "status": "Ok", "start_time": 100, "end_time": 110, "actions": ["Upgrade"]}
+        ]
+        """);
+    Assert(selected is { Id: 2, Succeeded: true } && selected.Value.CompletedAt == DateTimeOffset.FromUnixTimeSeconds(210),
+        "The latest installing DNF transaction is selected, skipping removals.");
+    var packages = SystemUpdates.ParseDnfHistoryPackages("""
+        [{"packages": [
+          {"nevra": "atomic-desktop-0:202612282256.d83c857-1.fc45.x86_64", "action": "Upgrade", "repository": "atomic-desktop"},
+          {"nevra": "atomic-desktop-0:202612282239.d487e7c-1.fc45.x86_64", "action": "Replaced", "repository": "@System"},
+          {"nevra": "example-app-1.0-1.fc45.noarch", "action": "Install", "repository": "updates"}
+        ]}]
+        """);
+    Assert(packages.Length == 2 && packages[0].Name == "atomic-desktop" &&
+        packages[0].Version == "202612282256.d83c857-1.fc45" && packages[0].Architecture == "x86_64" &&
+        packages[1].Name == "example-app" && packages[1].Architecture == "noarch",
+        "Only installed package versions are listed, with any epoch stripped.");
+    var failed = SystemUpdates.SelectDnfTransaction("""
+        [{"id": 4, "status": "Error", "start_time": 400, "end_time": 410, "actions": ["Upgrade"]}]
+        """);
+    Assert(failed is { Id: 4, Succeeded: false } && failed.Value.Error.Contains("Error", StringComparison.Ordinal),
+        "A failed DNF update is reported as a failure.");
+}
 
 static void CheckModuleStatus()
 {

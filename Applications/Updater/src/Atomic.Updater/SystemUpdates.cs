@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Tmds.DBus.Protocol;
 
 namespace Atomic.Updater;
@@ -141,6 +142,18 @@ internal sealed class SystemUpdates : ISystemUpdates
 
     public async Task<OfflineUpdateResult?> GetLastUpdate()
     {
+        var offline = await GetOfflineUpdateResult();
+        var dnf = await GetDnfHistoryUpdate();
+        if (dnf is null) return offline;
+        // DNF history records live, offline and direct-DNF transactions alike,
+        // while PackageKit's offline result only covers offline installs, so
+        // prefer whichever update ran most recently.
+        return offline?.CompletedAt is { } completed && completed > (dnf.CompletedAt ?? DateTimeOffset.MinValue)
+            ? offline : dnf;
+    }
+
+    private async Task<OfflineUpdateResult?> GetOfflineUpdateResult()
+    {
         using var bus = SystemBus();
         try
         {
@@ -151,6 +164,131 @@ internal sealed class SystemUpdates : ISystemUpdates
             or "org.gtk.GDBus.UnmappedGError.Quark._pk_2dengine_2derror_2dquark.Code1")
         {
             // PackageKit has no readable saved result (for example on a fresh install).
+            return null;
+        }
+        catch (Exception error) when (error is IOException or DBusExceptionBase or TimeoutException)
+        {
+            // The DNF history fallback in GetLastUpdate can still answer.
+            return null;
+        }
+    }
+
+    private static async Task<OfflineUpdateResult?> GetDnfHistoryUpdate()
+    {
+        var list = await RunToolOutput("/usr/bin/dnf5", ["history", "list", "--json"]);
+        if (list is null || SelectDnfTransaction(list) is not { } transaction) return null;
+        var info = await RunToolOutput("/usr/bin/dnf5", ["history", "info", transaction.Id.ToString(), "--json"]);
+        return new(transaction.Succeeded, info is null ? [] : ParseDnfHistoryPackages(info),
+            transaction.CompletedAt, transaction.Error);
+    }
+
+    // The most recent DNF transaction that installed or upgraded packages.
+    // Removals and other package-altering transactions are not updates.
+    internal static (int Id, bool Succeeded, DateTimeOffset? CompletedAt, string Error)? SelectDnfTransaction(string listJson)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(listJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Array) return null;
+            (int Id, bool Succeeded, DateTimeOffset? CompletedAt, string Error, long Ended)? best = null;
+            foreach (var transaction in document.RootElement.EnumerateArray())
+            {
+                if (transaction.ValueKind != JsonValueKind.Object ||
+                    !transaction.TryGetProperty("actions", out var actions) || actions.ValueKind != JsonValueKind.Array ||
+                    !actions.EnumerateArray().Any(action => action.ValueKind == JsonValueKind.String &&
+                        action.GetString() is "Upgrade" or "Install" or "Downgrade") ||
+                    !transaction.TryGetProperty("id", out var idElement) || !idElement.TryGetInt32(out var id))
+                    continue;
+                var ended = transaction.TryGetProperty("end_time", out var endElement) && endElement.TryGetInt64(out var end) && end > 0 ? end
+                    : transaction.TryGetProperty("start_time", out var startElement) && startElement.TryGetInt64(out var start) ? start : 0;
+                var status = transaction.TryGetProperty("status", out var statusElement) &&
+                    statusElement.ValueKind == JsonValueKind.String ? statusElement.GetString() ?? "" : "";
+                var succeeded = status.Equals("Ok", StringComparison.OrdinalIgnoreCase);
+                var error = succeeded ? "" : status.Length > 0
+                    ? $"DNF recorded this transaction as “{status}”."
+                    : "DNF recorded this transaction as failed.";
+                var candidate = (id, succeeded, ended > 0 ? DateTimeOffset.FromUnixTimeSeconds(ended) : (DateTimeOffset?)null, error, ended);
+                if (best is null || candidate.ended > best.Value.Ended ||
+                    candidate.ended == best.Value.Ended && candidate.id > best.Value.Id)
+                    best = candidate;
+            }
+            return best is { } chosen ? (chosen.Id, chosen.Succeeded, chosen.CompletedAt, chosen.Error) : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    internal static SystemPackage[] ParseDnfHistoryPackages(string infoJson)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(infoJson);
+            var root = document.RootElement.ValueKind == JsonValueKind.Array && document.RootElement.GetArrayLength() > 0
+                ? document.RootElement[0] : document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("packages", out var packages) || packages.ValueKind != JsonValueKind.Array)
+                return [];
+            var parsed = new List<SystemPackage>();
+            foreach (var package in packages.EnumerateArray())
+            {
+                if (package.ValueKind != JsonValueKind.Object ||
+                    !package.TryGetProperty("action", out var actionElement) ||
+                    actionElement.ValueKind != JsonValueKind.String ||
+                    actionElement.GetString() is not ("Upgrade" or "Install" or "Downgrade") ||
+                    !package.TryGetProperty("nevra", out var nevraElement) ||
+                    nevraElement.ValueKind != JsonValueKind.String ||
+                    nevraElement.GetString() is not { } nevra)
+                    continue;
+                var repository = package.TryGetProperty("repository", out var repositoryElement) &&
+                    repositoryElement.ValueKind == JsonValueKind.String ? repositoryElement.GetString() ?? "installed" : "installed";
+                if (ParseNevra(nevra, repository) is { } systemPackage) parsed.Add(systemPackage);
+            }
+            return Sort(parsed);
+        }
+        catch (JsonException) { return []; }
+    }
+
+    private static SystemPackage? ParseNevra(string nevra, string repository)
+    {
+        var archDot = nevra.LastIndexOf('.');
+        var releaseDash = archDot > 0 ? nevra.LastIndexOf('-', archDot - 1) : -1;
+        var versionDash = releaseDash > 0 ? nevra.LastIndexOf('-', releaseDash - 1) : -1;
+        if (versionDash <= 0) return null;
+        var name = nevra[..versionDash];
+        var version = nevra[(versionDash + 1)..releaseDash];
+        var epoch = version.IndexOf(':');
+        if (epoch >= 0) version = version[(epoch + 1)..];
+        // Package IDs carry version-release together, as PackageKit reports it.
+        version = $"{version}-{nevra[(releaseDash + 1)..archDot]}";
+        var architecture = nevra[(archDot + 1)..];
+        if (name.Length == 0 || version.Length == 0 || architecture.Length == 0) return null;
+        return new($"{name};{version};{architecture};{repository}", name, version, architecture);
+    }
+
+    private static async Task<string?> RunToolOutput(string tool, string[] arguments)
+    {
+        try
+        {
+            var startInfo = new System.Diagnostics.ProcessStartInfo(tool)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+            using var process = System.Diagnostics.Process.Start(startInfo);
+            if (process is null) return null;
+            var output = process.StandardOutput.ReadToEndAsync();
+            try { await process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token); }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                return null;
+            }
+            var text = await output;
+            return process.ExitCode == 0 && text.Trim().Length > 0 ? text : null;
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException)
+        {
             return null;
         }
     }

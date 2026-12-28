@@ -332,6 +332,7 @@ internal sealed class SystemUpdatePage
             if (result is null)
             {
                 lastUpdate.Title = "No recorded update";
+                lastUpdate.Subtitle = "No package update has been recorded on this computer yet.";
                 return;
             }
             lastUpdate.Title = result.Succeeded ? "Last update installed" : "Last update failed";
@@ -355,7 +356,7 @@ internal sealed class SystemUpdatePage
             else
             {
                 AddLastUpdateDetail(DetailLabel(string.IsNullOrWhiteSpace(result.Error)
-                    ? "PackageKit did not provide a reason." : result.Error));
+                    ? "No failure details were provided." : result.Error));
                 lastUpdate.EnableExpansion = true;
             }
         }

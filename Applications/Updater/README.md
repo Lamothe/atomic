@@ -18,10 +18,11 @@ firmware or Fedora release upgrades.
   updates have already been downloaded for offline installation. It downloads
   the packages, then requests a restart to install them offline before
   sign-in. Save your work before choosing this action.
-- **Last update** shows the latest offline installation result recorded by
-  PackageKit. Expand it for the versions PackageKit reports installing, or for
-  the error it reported. This is not a history of updates installed directly
-  through DNF.
+- **Last update** shows the most recent package update recorded in DNF
+  history, however it was installed (by Updater live or offline, or directly
+  with DNF). Expand it for the versions installed, or for the recorded
+  failure. If DNF history is unavailable, it falls back to the latest
+  offline installation result recorded by PackageKit.
 
 ## Command line
 
