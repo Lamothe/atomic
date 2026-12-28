@@ -32,7 +32,8 @@ cp -v "$repo"/packaging/vendor/rpmfusion-*-release-*.noarch.rpm "$out_dir/"
 # shellcheck source=signing.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/signing.sh"
 
-atomic_sign_rpms "$out_dir"/atomic-fedora-dependencies-*.noarch.rpm "$out_dir"/rpmfusion-*-release-*.noarch.rpm
+atomic_sign_rpms "$out_dir"/atomic-fedora-dependencies-*.noarch.rpm
+atomic_resign_rpms "$out_dir"/rpmfusion-*-release-*.noarch.rpm
 
 printf 'Updating repository metadata in %s\n' "$out_dir"
 createrepo_c "$out_dir"

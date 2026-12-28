@@ -26,6 +26,17 @@ atomic_sign_rpms() {
     rpmsign --addsign --key-id "$ATOMIC_REPO_GPG_KEY_ID" "$@"
 }
 
+atomic_resign_rpms() {
+    # Replace all existing signatures with ours. Needed for vendored
+    # third-party packages (packaging/vendor/): rpmsign --addsign
+    # refuses packages that already carry a legacy signature, while
+    # --resign re-signs them cleanly. Payloads are unchanged.
+    [[ -n "${ATOMIC_REPO_GPG_KEY_ID:-}" ]] || { printf 'WARNING: packages are unsigned. Set ATOMIC_REPO_GPG_KEY_ID to sign them.\n' >&2; return 0; }
+    printf 'Re-signing packages with key %s\n' "$ATOMIC_REPO_GPG_KEY_ID"
+    atomic_preset_passphrase
+    rpmsign --resign --key-id "$ATOMIC_REPO_GPG_KEY_ID" "$@"
+}
+
 atomic_sign_metadata() {
     [[ -n "${ATOMIC_REPO_GPG_KEY_ID:-}" ]] || return 0
     local signing_args=()

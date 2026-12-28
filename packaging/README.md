@@ -31,45 +31,39 @@ sudo dnf install -y atomic-fedora-dependencies
 sudo dnf install -y atomic-desktop
 ```
 
-Copying the current `atomic.repo` matters: as well as the ATOMIC
-repositories it enables RPM Fusion Free and Nonfree, verified with the
-hosted RPM Fusion keys (`RPM-GPG-KEY-rpmfusion-*-fedora-$releasever`
-on the same GitHub Pages site, copied from the matching
-`rpmfusion-*-release` packages). `atomic-fedora-dependencies` requires
-`rpmfusion-free-release`, `rpmfusion-nonfree-release` and `ffmpeg`, and
-`atomic-desktop` declares the same requirements, so one
-`dnf install atomic-desktop` on a fresh system installs RPM Fusion
-Free and Nonfree and the RPM Fusion FFmpeg (with H.264). That only
-resolves in a single transaction because `atomic.repo` enables RPM
-Fusion before dnf starts; without them (and without the vendored
-fallbacks below) no enabled repository provides `rpmfusion-*-release`,
-and Fedora's `ffmpeg-free` does not provide `ffmpeg`. A machine that
-already has all three packages installed does not need a new
-`atomic.repo` to upgrade, because the requirements are already
-satisfied; a machine missing any of them does, so check rather than
-assume (see below). When targeting a new Fedora
-release, host the matching RPM Fusion key files alongside
-`atomic.repo`, and replace the vendored packages below.
+RPM Fusion is guaranteed in two parts, neither of which assumes the
+machine already has anything:
 
-The ATOMIC repository also publishes vendored copies of
-`rpmfusion-free-release` and `rpmfusion-nonfree-release` from
-[vendor](vendor/) (currently the 45-4 builds from
-`download1.rpmfusion.org`, SHA-256 `6f7f61e7…ab75` and `cb9f9b90…c0f6`
-respectively, verified 28 December 2026 with `rpm -K` against the
-hosted RPM Fusion keys; `build-repo.sh` re-signs the copies it
-publishes with the ATOMIC key, payloads unchanged). This is a
-fallback for machines whose `atomic.repo` predates the RPM Fusion
-sections above, or from which RPM Fusion was removed: dnf can still
-resolve the `*-release` packages from the ATOMIC repository. It does
-not cover `ffmpeg`, which is only in RPM Fusion itself — a machine
-without the RPM Fusion FFmpeg still needs the current `atomic.repo`
-copied first, as above. Do not assume an existing machine is already
-covered: check `rpm -q rpmfusion-free-release
-rpmfusion-nonfree-release ffmpeg` and refresh its `atomic.repo` if
-any are missing. If Fedora's `ffmpeg-free` is already installed (it is
-not on a fresh Fedora Server), the RPM Fusion `ffmpeg` conflicts with
-it, so add `--allowerasing` to the install command to swap it, as
-`install.sh` does.
+1. `rpmfusion-free-release` and `rpmfusion-nonfree-release` are hard
+   requirements of both packages above, and the ATOMIC repository
+   publishes vendored copies from [vendor](vendor/) (currently the
+   45-4 builds from `download1.rpmfusion.org`, SHA-256 `6f7f61e7…ab75`
+   and `cb9f9b90…c0f6`, verified 28 December 2026 with `rpm -K`
+   against the RPM Fusion keys; `build-repo.sh` re-signs its copies
+   with the ATOMIC key, payloads unchanged). dnf therefore resolves
+   them in the same transaction on a fresh machine, with an older
+   `atomic.repo`, or after RPM Fusion was removed. Installing them
+   enables the RPM Fusion repositories. `atomic.repo` also enables
+   those repositories directly, verified with the hosted RPM Fusion
+   keys (`RPM-GPG-KEY-rpmfusion-*-fedora-$releasever` on the same
+   GitHub Pages site); copying the current file is still the
+   documented setup, but ATOMIC no longer depends on a machine
+   already having it. When targeting a new Fedora release, host the
+   matching key files and replace the vendored packages.
+
+2. The RPM Fusion FFmpeg (with H.264) is guaranteed by
+   `atomic-rpmfusion-ffmpeg.service`, shipped and enabled by
+   `atomic-fedora-dependencies`. It cannot be a hard requirement: it
+   only resolves once RPM Fusion is enabled, and it conflicts with
+   Fedora's `ffmpeg-free`. The service runs after installation and at
+   every boot; when `ffmpeg` already provides `libx264` it exits
+   quietly, otherwise it performs the same swap `install.sh` does and
+   retries on failure (`journalctl -u atomic-rpmfusion-ffmpeg`).
+   Removing RPM Fusion or FFmpeg therefore self-heals at the next
+   boot or ATOMIC update — no machine state is assumed. Mask the
+   service (`systemctl mask atomic-rpmfusion-ffmpeg.service`) to opt
+   out deliberately. Until the service succeeds, ATOMIC Videos may
+   lack H.264 encoding.
 
 `install.sh` still installs the same packages directly and marks them
 `user` as a fallback for machines without the repository.

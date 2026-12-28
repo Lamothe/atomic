@@ -8,32 +8,43 @@
 # the repository enabled receive the new list via `dnf upgrade`.
 #
 # Keep this list in sync with fedora_packages in ../install.sh, except
-# for the RPM Fusion and ffmpeg requirements below: install.sh installs
-# those separately so it can swap Fedora's ffmpeg-free for the RPM
-# Fusion ffmpeg.
+# for the RPM Fusion requirements below: install.sh installs those
+# separately so it can swap Fedora's ffmpeg-free for the RPM Fusion
+# ffmpeg.
 #
-# RPM Fusion Free and Nonfree are required so that installing
-# atomic-desktop also installs them. packaging/atomic.repo enables the
-# RPM Fusion repositories, using the hosted keys in
-# RPM-GPG-KEY-rpmfusion-{free,nonfree}-fedora-$releasever, before dnf
-# starts the transaction. That ordering matters: without those repo
-# sections a fresh system cannot resolve rpmfusion-*-release in the
-# same transaction (no enabled repository provides it, and Fedora's
-# ffmpeg-free does not provide ffmpeg). When targeting a new Fedora
-# release, host the matching RPM-GPG-KEY-rpmfusion-*-fedora-<release>
-# files from that release's rpmfusion-*-release packages.
+# RPM Fusion is guaranteed in two parts, neither of which assumes
+# anything about the machine's prior state:
 #
-# The same repository also publishes vendored copies of
-# rpmfusion-*-release (packaging/vendor/, re-signed with the ATOMIC
-# key). Those cover machines whose atomic.repo is older than the RPM
-# Fusion sections, or from which RPM Fusion was removed: dnf can
-# always resolve the *-release packages from here. The ffmpeg
-# requirement still needs RPM Fusion enabled (current atomic.repo or
-# an existing RPM Fusion install) on a machine that does not already
-# have the RPM Fusion ffmpeg.
+# 1. rpmfusion-free-release and rpmfusion-nonfree-release are hard
+#    Requirements, and this repository publishes vendored copies of
+#    them (packaging/vendor/, re-signed with the ATOMIC key). dnf can
+#    therefore always resolve them from the ATOMIC repository in the
+#    same transaction as this package, on a fresh machine, an older
+#    atomic.repo, or a machine from which RPM Fusion was removed.
+#    Installing them enables the RPM Fusion repositories.
+#    packaging/atomic.repo also enables those repositories directly
+#    (with the hosted RPM-GPG-KEY-rpmfusion-*-fedora-$releasever keys)
+#    for machines set up from the documentation. When targeting a new
+#    Fedora release, host the matching key files and replace the
+#    vendored packages with that release's builds.
+#
+# 2. The RPM Fusion ffmpeg cannot be a hard Requirement: on a machine
+#    where RPM Fusion is not yet enabled at solver time it does not
+#    resolve in the same transaction, and where Fedora's ffmpeg-free
+#    is installed it needs an explicit swap. Instead this package
+#    ships atomic-rpmfusion-ffmpeg.service, enabled unconditionally.
+#    It runs after every atomic-fedora-dependencies transaction
+#    (%posttrans) and at every boot: if ffmpeg already provides the
+#    libx264 encoder it exits quietly, otherwise it installs/swaps in
+#    the RPM Fusion ffmpeg exactly as install.sh does, retrying on
+#    failure. Removing RPM Fusion or ffmpeg therefore self-heals at
+#    the next boot or ATOMIC update; `systemctl mask
+#    atomic-rpmfusion-ffmpeg.service` opts out. Until it succeeds,
+#    ATOMIC Videos may lack H.264 encoding; progress is in the journal
+#    (`journalctl -u atomic-rpmfusion-ffmpeg`).
 Name:           atomic-fedora-dependencies
 Version:        1.0
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        Fedora packages required by ATOMIC
 License:        Proprietary
 BuildArch:      noarch
@@ -90,7 +101,7 @@ Requires: CuraEngine
 Requires: desktop-file-utils
 Requires: rpmfusion-free-release
 Requires: rpmfusion-nonfree-release
-Requires: ffmpeg
+Requires: systemd
 
 %description
 Metapackage declaring the Fedora packages ATOMIC requires. Install it
@@ -110,13 +121,88 @@ xorg-x11-server-Xwayland xwayland-satellite
 pipewire pipewire-pulseaudio pipewire-utils wireplumber pulseaudio-utils
 xdg-desktop-portal-gtk gnome-keyring gnome-keyring-pam lxqt-policykit qt6-qtwayland zenity
 CuraEngine desktop-file-utils
-rpmfusion-free-release rpmfusion-nonfree-release ffmpeg
+rpmfusion-free-release rpmfusion-nonfree-release
 LIST
+
+# RPM Fusion FFmpeg setup service (see the header comment). The
+# script mirrors the RPM Fusion step in install.sh.
+mkdir -p %{buildroot}/usr/libexec/atomic %{buildroot}/usr/lib/systemd/system
+cat > %{buildroot}/usr/libexec/atomic/atomic-rpmfusion-ffmpeg <<'SCRIPT'
+#!/usr/bin/env bash
+if ffmpeg -hide_banner -h encoder=libx264 2>/dev/null | grep -q '^Encoder libx264 '; then
+    exit 0
+fi
+printf 'atomic-rpmfusion-ffmpeg: installing RPM Fusion packages and FFmpeg\n'
+for fusion in free nonfree; do
+    if ! rpm -q "rpmfusion-$fusion-release" >/dev/null; then
+        dnf install -y --setopt=install_weak_deps=False "rpmfusion-$fusion-release" || exit 1
+    fi
+done
+if rpm -q ffmpeg-free >/dev/null; then
+    dnf swap -y --setopt=install_weak_deps=False ffmpeg-free ffmpeg --allowerasing || exit 1
+else
+    dnf install -y --setopt=install_weak_deps=False ffmpeg --allowerasing || exit 1
+fi
+dnf -y mark user rpmfusion-free-release rpmfusion-nonfree-release ffmpeg || true
+if ffmpeg -hide_banner -h encoder=libx264 2>/dev/null | grep -q '^Encoder libx264 '; then
+    printf 'atomic-rpmfusion-ffmpeg: FFmpeg now provides libx264\n'
+    exit 0
+fi
+printf 'atomic-rpmfusion-ffmpeg: FFmpeg still lacks libx264\n' >&2
+exit 1
+SCRIPT
+chmod 755 %{buildroot}/usr/libexec/atomic/atomic-rpmfusion-ffmpeg
+cat > %{buildroot}/usr/lib/systemd/system/atomic-rpmfusion-ffmpeg.service <<'UNIT'
+[Unit]
+Description=Ensure RPM Fusion FFmpeg (libx264) for ATOMIC
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/atomic/atomic-rpmfusion-ffmpeg
+Restart=on-failure
+RestartSec=60
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+%post
+if command -v systemctl >/dev/null; then
+    systemctl enable atomic-rpmfusion-ffmpeg.service >/dev/null 2>&1 || true
+fi
+
+%posttrans
+# Satisfy the FFmpeg requirement immediately after live transactions;
+# --no-block because the service's own dnf run must wait for this
+# transaction to finish. In offline (PackageKit) transactions this
+# does nothing and the enabled unit runs at boot instead.
+if command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then
+    systemctl start --no-block atomic-rpmfusion-ffmpeg.service >/dev/null 2>&1 || true
+fi
+
+%postun
+if [ "$1" -eq 0 ] && command -v systemctl >/dev/null; then
+    systemctl disable atomic-rpmfusion-ffmpeg.service >/dev/null 2>&1 || true
+fi
 
 %files
 %{_datadir}/atomic-fedora-dependencies/dependencies.txt
+/usr/libexec/atomic/atomic-rpmfusion-ffmpeg
+/usr/lib/systemd/system/atomic-rpmfusion-ffmpeg.service
 
 %changelog
+* Mon Dec 28 2026 Michael Lamothe - 1.0-5
+- Guarantee the RPM Fusion FFmpeg with the atomic-rpmfusion-ffmpeg
+  service instead of a hard Requires. The service is enabled
+  unconditionally, runs after installation and at every boot, and
+  installs/swaps in the RPM Fusion FFmpeg whenever ffmpeg lacks
+  libx264, without assuming RPM Fusion or a current atomic.repo is
+  already present. rpmfusion-*-release remain hard Requirements,
+  resolved from the vendored copies published in this repository.
+
 * Mon Dec 28 2026 Michael Lamothe - 1.0-4
 - Publish vendored rpmfusion-free-release and rpmfusion-nonfree-release
   packages in the ATOMIC repository so the RPM Fusion requirements
