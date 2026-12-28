@@ -33,6 +33,14 @@
         >
           <span class="source-brand brand-crunchyroll">Crunchyroll</span>
         </button>
+        <button
+          type="button"
+          class="source-tab"
+          :aria-pressed="state.activeService === 'jellyfin'"
+          @click="openService('jellyfin')"
+        >
+          <span class="source-brand brand-jellyfin">Jellyfin</span>
+        </button>
       </nav>
       <div
         v-if="state.activeService"
@@ -74,7 +82,7 @@
         </button>
       </div>
       <p
-        v-if="state.activeService && state.widevine.state === 'unavailable'"
+        v-if="state.activeService && state.requiresWidevine && state.widevine.state === 'unavailable'"
         class="widevine-notice"
         role="status"
       >
@@ -83,7 +91,7 @@
         <code>launch-atomic</code>. Local playback is unaffected.
       </p>
       <p
-        v-else-if="state.activeService && state.widevine.state === 'failed'"
+        v-else-if="state.activeService && state.requiresWidevine && state.widevine.state === 'failed'"
         class="widevine-notice"
         role="alert"
       >
@@ -91,7 +99,7 @@
         connection and relaunch — local playback is unaffected.
       </p>
       <p
-        v-else-if="state.activeService && state.widevine.state === 'starting'"
+        v-else-if="state.activeService && state.requiresWidevine && state.widevine.state === 'starting'"
         class="widevine-notice"
         role="status"
       >
@@ -113,6 +121,7 @@ const streaming = streamingApi();
 const sourceBar = ref<HTMLElement | null>(null);
 const state = ref<StreamingState>({
   activeService: null,
+  requiresWidevine: false,
   widevine: { state: "starting" },
   canGoBack: false,
   canGoForward: false,
@@ -233,6 +242,10 @@ onBeforeUnmount(() => {
 
 .brand-crunchyroll {
   color: #f47521;
+}
+
+.brand-jellyfin {
+  color: #00a4dc;
 }
 
 .streaming-controls {

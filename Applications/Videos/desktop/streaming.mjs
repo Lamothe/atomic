@@ -4,7 +4,9 @@ import { join } from "node:path";
 // Streaming services hosted inside ATOMIC Videos. Each service gets its own
 // persistent session partition, so sign-ins never leak between services or
 // into the local library's profile. Top-level navigation is confined to the
-// service's own HTTPS domains; subresources (CDNs, images, video) are free.
+// service itself; subresources (CDNs, images, video) are free. The public
+// services are matched by HTTPS domain; a self-hosted service instead pins
+// one exact origin (scheme, host and port).
 export const SERVICES = Object.freeze({
   netflix: Object.freeze({
     id: "netflix",
@@ -12,6 +14,7 @@ export const SERVICES = Object.freeze({
     home: "https://www.netflix.com/browse",
     domain: "netflix.com",
     backgroundColor: "#141414",
+    requiresWidevine: true,
     // The retired ATOMIC Netflix app kept its sign-in in this profile. Its
     // web storage is copied into the Videos partition on first use.
     legacyProfileName: "ATOMIC Netflix",
@@ -22,6 +25,21 @@ export const SERVICES = Object.freeze({
     home: "https://www.crunchyroll.com/",
     domain: "crunchyroll.com",
     backgroundColor: "#000000",
+    requiresWidevine: true,
+    legacyProfileName: null,
+  }),
+  jellyfin: Object.freeze({
+    id: "jellyfin",
+    label: "Jellyfin",
+    // Michael's Jellyfin server on platinum (192.168.86.78): plain HTTP on
+    // the LAN, the default Jellyfin port. The hostname is pinned, not the
+    // IP, so the embedded sign-in stays on one origin (and one stored
+    // session) if the server's address ever changes. No Widevine is
+    // involved: Jellyfin serves Michael's own files without DRM.
+    home: "http://platinum:8096/",
+    origin: "http://platinum:8096",
+    backgroundColor: "#000000",
+    requiresWidevine: false,
     legacyProfileName: null,
   }),
 });
@@ -31,7 +49,13 @@ export function isServicePage(serviceId, address) {
   if (!service) return false;
   try {
     const url = new URL(address);
-    return url.protocol === "https:" && !url.username && !url.password && !url.port &&
+    if (url.username || url.password) return false;
+    if (service.origin) {
+      const allowed = new URL(service.origin);
+      return url.protocol === allowed.protocol && url.hostname === allowed.hostname &&
+        url.port === allowed.port;
+    }
+    return url.protocol === "https:" && !url.port &&
       (url.hostname === service.domain || url.hostname.endsWith(`.${service.domain}`));
   } catch {
     return false;
@@ -40,6 +64,7 @@ export function isServicePage(serviceId, address) {
 
 // Launchers (including the retired atomic-netflix entry point) may ask Videos
 // to open straight on a service: --streaming=netflix / --streaming crunchyroll
+// / --streaming=jellyfin
 export function parseStreamingArg(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];

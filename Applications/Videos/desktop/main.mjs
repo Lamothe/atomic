@@ -15,7 +15,15 @@ let backend;
 let window;
 let quitting = false;
 
-// --- Streaming (Netflix / Crunchyroll) -----------------------------------
+// Jellyfin is served over plain HTTP on the LAN, and its web client's
+// transcoded playback needs secure-context APIs (MSE) that Chromium withholds
+// from insecure origins. Treating only that one origin as secure restores
+// them without weakening anything else. Must run before the app is ready.
+for (const service of Object.values(SERVICES)) {
+  if (service.origin) app.commandLine.appendSwitch("unsafely-treat-insecure-origin-as-secure", service.origin);
+}
+
+// --- Streaming (Netflix / Crunchyroll / Jellyfin) ------------------------
 // Widevine is best-effort: the stock Electron runtime has no Widevine CDM
 // component registered, and that must never stop local playback. The suite
 // build and ./launch-atomic run Videos under the Castlabs runtime instead,
@@ -61,6 +69,7 @@ function sendStreamingState() {
   const contents = guest?.view.webContents;
   window.webContents.send("streaming:state", {
     activeService,
+    requiresWidevine: SERVICES[activeService]?.requiresWidevine ?? false,
     widevine: widevineStatus,
     canGoBack: contents?.navigationHistory.canGoBack() ?? false,
     canGoForward: contents?.navigationHistory.canGoForward() ?? false,
@@ -123,7 +132,9 @@ function createGuest(serviceId) {
 
 async function openService(serviceId) {
   if (!SERVICES[serviceId] || !window || window.isDestroyed()) return;
-  await widevinePromise; // settle first so a licence request is not raced
+  // Settle Widevine first so a licence request is not raced. Services that
+  // serve no DRM (Jellyfin) skip the wait entirely.
+  if (SERVICES[serviceId].requiresWidevine) await widevinePromise;
   if (!window || window.isDestroyed()) return;
   let guest = streamGuests.get(serviceId);
   if (!guest) {

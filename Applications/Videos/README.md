@@ -2,7 +2,7 @@
 
 ATOMIC Videos is the standalone desktop version of Atomic's Videos app. Browse movie posters and TV series, pick an episode by season, and resume playback where you left off. The app runs on Electron with a local .NET 10 backend that starts and stops with the window.
 
-One window hosts every source: the **Local** library, **Netflix**, and **Crunchyroll**. Use the source tabs at the top to switch. Local playback is unchanged; the streaming tabs are embedded views restricted to each service's own sites, each with its own sign-in session.
+One window hosts every source: the **Local** library, **Netflix**, **Crunchyroll**, and **Jellyfin**. Use the source tabs at the top to switch. Local playback is unchanged; the streaming tabs are embedded views restricted to each service's own sites, each with its own sign-in session.
 
 ## Run from source
 
@@ -23,16 +23,17 @@ After the first build, run `npm exec -- electron .` to open the app without rebu
 ./launch-atomic   # ATOMIC Videos on the Castlabs (Widevine-capable) runtime
 ```
 
-Add `--streaming=netflix` or `--streaming=crunchyroll` to open straight on a service. The suite installer stages Videos with this runtime already in place, so the installed ATOMIC Videos needs no extra step.
+Add `--streaming=netflix`, `--streaming=crunchyroll` or `--streaming=jellyfin` to open straight on a service. The suite installer stages Videos with this runtime already in place, so the installed ATOMIC Videos needs no extra step.
 
 Streaming notes:
 
-- Sign-in is per service (separate session partitions) and never touches ATOMIC Browser. On first use, an existing sign-in from the retired ATOMIC Netflix app is copied into Videos automatically; Crunchyroll needs a fresh sign-in.
-- Top-level navigation stays on each service's HTTPS pages; pop-ups and downloads are disabled. Subresources such as video CDNs are allowed. Fullscreen is allowed from the service pages.
+- Sign-in is per service (separate session partitions) and never touches ATOMIC Browser. On first use, an existing sign-in from the retired ATOMIC Netflix app is copied into Videos automatically; Crunchyroll and Jellyfin need a fresh sign-in.
+- Top-level navigation stays on each service's own pages (HTTPS for Netflix and Crunchyroll; the pinned `http://platinum:8096` origin for Jellyfin); pop-ups and downloads are disabled. Subresources such as video CDNs are allowed. Fullscreen is allowed from the service pages.
+- Jellyfin is Michael's own server on platinum, reached over plain HTTP on the LAN at `http://platinum:8096`. It serves no DRM, so the tab needs no Widevine runtime (and shows no Widevine notice); only that one origin is treated as a secure context (for the web client's transcoded playback), and top-level navigation cannot leave it.
 - **Alt+Home** returns to the service home, **Alt+Left** / **Alt+Right** navigate, and the source bar has back, forward, reload and home buttons. **Ctrl+R** / **F5** reload the active source.
 - Playback still needs normal sign-in and a licence from the service itself; Widevine being present does not guarantee a service accepts the player.
 
-The Castlabs build is a prerelease Electron (the older stable Castlabs build crashed at sandbox startup on Fedora 45). Keeping streaming inside Videos means Videos now runs on it in the suite build, while the other suite apps keep the shared stock runtime. Do not browse the web generally in the streaming views — they only navigate within the two services.
+The Castlabs build is a prerelease Electron (the older stable Castlabs build crashed at sandbox startup on Fedora 45). Keeping streaming inside Videos means Videos now runs on it in the suite build, while the other suite apps keep the shared stock runtime. Do not browse the web generally in the streaming views — they only navigate within the three services.
 
 ## Library and watch history
 

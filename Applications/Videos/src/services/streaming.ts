@@ -6,6 +6,7 @@ export type WidevineState =
 
 export interface StreamingState {
   activeService: string | null;
+  requiresWidevine: boolean;
   widevine: WidevineState;
   canGoBack: boolean;
   canGoForward: boolean;
