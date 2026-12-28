@@ -1,5 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { webUrl } = require('./urls.cjs');
 
@@ -143,11 +144,44 @@ async function writeReplica(file, contents) {
   }
 }
 
+function googleDriveDirectories(root, home) {
+  const drive = path.join(home, 'Google Drive');
+  const atomic = path.join(drive, 'ATOMIC');
+  if (![drive, atomic].includes(path.resolve(root))) return null;
+  return { legacy: path.join(drive, syncDirectory), preferred: path.join(atomic, syncDirectory) };
+}
+
+async function directoryExists(directory) {
+  try {
+    if (!(await fs.stat(directory)).isDirectory()) throw new Error('The bookmark sync path is not a folder.');
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+async function driveBookmarkDirectory({ legacy, preferred }) {
+  if (!await directoryExists(legacy)) return preferred;
+  if (await directoryExists(preferred)) {
+    throw new Error('Two Google Drive bookmark folders exist. Move one out of the sync locations before continuing.');
+  }
+  return legacy;
+}
+
+async function ensureDirectory(directory) {
+  await fs.mkdir(directory, { mode: 0o700 }).catch(error => {
+    if (error.code !== 'EEXIST') throw error;
+  });
+  if (!await directoryExists(directory)) throw new Error('The bookmark sync folder is unavailable.');
+}
+
 class BookmarkSync {
-  constructor(bookmarks, onChange = () => {}) {
+  constructor(bookmarks, onChange = () => {}, home = os.homedir()) {
     this.bookmarks = bookmarks;
     this.preferences = bookmarks.preferences;
     this.onChange = onChange;
+    this.home = home;
     this.status = '';
   }
 
@@ -172,14 +206,14 @@ class BookmarkSync {
       return;
     }
     if (!root) throw new Error('Choose a cloud folder first.');
-    const directory = path.join(root, syncDirectory);
-    await fs.mkdir(directory, { mode: 0o700, recursive: false }).catch(error => {
-      if (error.code !== 'EEXIST') throw error;
-    });
-    if (!(await fs.stat(directory)).isDirectory()) throw new Error('The bookmark sync path is not a folder.');
-    const state = previous?.directory === directory ? previous :
-      { directory, device: randomUUID(), clock: 0, known: [], outgoing: [] };
-    this.preferences.set('bookmarkSync', { ...state, enabled: true });
+    const drive = googleDriveDirectories(root, this.home);
+    const directory = drive ? await driveBookmarkDirectory(drive) : path.join(root, syncDirectory);
+    if (directory === drive?.preferred) await ensureDirectory(path.dirname(directory));
+    await ensureDirectory(directory);
+    const moved = drive && previous?.directory === drive.legacy && directory === drive.preferred;
+    const state = previous?.directory === directory || moved ? previous :
+      { device: randomUUID(), clock: 0, known: [], outgoing: [] };
+    this.preferences.set('bookmarkSync', { ...state, directory, enabled: true });
     await this.run();
   }
 
@@ -189,7 +223,10 @@ class BookmarkSync {
     const previous = this.status;
     this.pending = true;
     try {
-      await this.exchange(state);
+      const drive = googleDriveDirectories(path.dirname(state.directory), this.home);
+      const resolved = drive ? await driveBookmarkDirectory(drive) : state.directory;
+      // Follow a move into ATOMIC, but never switch an already migrated replica back.
+      await this.exchange(state, state.directory === drive?.legacy ? resolved : state.directory);
       if (!this.preferences.data.bookmarkSync?.enabled) return;
       this.status = 'Bookmark sync is up to date.';
       if (previous !== this.status) this.onChange();
@@ -204,8 +241,8 @@ class BookmarkSync {
     }
   }
 
-  async exchange(state) {
-    const { directory, device } = state;
+  async exchange(state, directory) {
+    const { device } = state;
     if (!devicePattern.test(device)) throw new Error('The bookmark sync device ID is invalid.');
     const available = await fs.readdir(directory);
     const known = new Map(state.known.map(entry => [entry.id, entry]));
@@ -242,7 +279,7 @@ class BookmarkSync {
     mergeInto(known, outgoing.values());
     if (known.size > recordLimit || outgoing.size > recordLimit) throw new Error('There are too many bookmarks to sync.');
 
-    const next = { ...state, clock, known: [...known.values()], outgoing: [...outgoing.values()] };
+    const next = { ...state, directory, clock, known: [...known.values()], outgoing: [...outgoing.values()] };
     const items = materialize(known);
     const changed = !same(this.bookmarks.items, items);
     const contents = JSON.stringify({ version: 1, records: next.outgoing });

@@ -38,7 +38,7 @@ implementation; nothing here is implemented yet.
 
 ## Vault
 
-- One encrypted vault file in the user's Google Drive folder
+- One encrypted vault file in the user's Google Drive `ATOMIC` folder
   (existing `atomic-vault.encrypted`), schema v2: typed entries
   (`login` for Browser records, `secret` for general encrypted
   values), each tagged with the application IDs allowed to read it.

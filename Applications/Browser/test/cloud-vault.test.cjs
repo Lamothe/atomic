@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
-const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -87,4 +87,46 @@ test('schema v2 vault stores secrets, defaults logins to Browser, and preserves 
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('Google Drive vault sync follows the move into ATOMIC and rejects two copies', t => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'atomic-drive-vault-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const core = path.resolve(__dirname, '../sdk/Atomic.Desktop/bin/Release/net10.0/Atomic.Desktop.dll');
+  const drive = path.join(home, 'Google Drive');
+  const atomic = path.join(drive, 'ATOMIC');
+  const legacy = path.join(drive, 'atomic-vault.encrypted');
+  const preferred = path.join(atomic, 'atomic-vault.encrypted');
+  const login = { origin: 'https://example.org', username: 'fixture-alice', password: 'fixture-password', updated: 10 };
+  function sync(directory, local = []) {
+    const result = spawnSync('dotnet', [core, 'cloud-vault'], {
+      env: { ...process.env, HOME: home },
+      input: JSON.stringify({ directory, passphrase: 'fixture-vault-passphrase-only', local }) + '\n',
+      encoding: 'utf8'
+    });
+    assert.equal(result.signal, null, result.stderr);
+    return { status: result.status, ...JSON.parse(result.stdout) };
+  }
+
+  mkdirSync(drive);
+  assert.deepEqual(sync(drive, [login]), { status: 0, local: [login] });
+  const encrypted = readFileSync(preferred);
+  assert.equal(existsSync(legacy), false);
+  renameSync(preferred, legacy);
+  assert.deepEqual(sync(atomic), { status: 0, local: [login] });
+  assert.equal(existsSync(preferred), false);
+
+  copyFileSync(legacy, preferred);
+  const updated = { ...login, password: 'new-fixture-password', updated: 20 };
+  const conflict = sync(drive, [updated]);
+  assert.equal(conflict.status, 1);
+  assert.match(conflict.error, /Two Google Drive vaults/);
+  assert.deepEqual(readFileSync(legacy), encrypted);
+  assert.deepEqual(readFileSync(preferred), encrypted);
+
+  rmSync(preferred);
+  renameSync(legacy, preferred);
+  assert.deepEqual(sync(drive, [updated]), { status: 0, local: [updated] });
+  assert.deepEqual(sync(atomic), { status: 0, local: [updated] });
+  assert.equal(existsSync(legacy), false);
 });

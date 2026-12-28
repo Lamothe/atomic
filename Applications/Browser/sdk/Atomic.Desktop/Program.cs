@@ -7,12 +7,10 @@ if (args is ["vault-rewrap-interactive"])
 {
     try
     {
-        var defaultDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Google Drive");
+        var defaultDirectory = VaultDirectory(CloudVaultStorage.GoogleDriveRoot(UserHome()));
         Console.Write($"Vault directory [{defaultDirectory}]: ");
         var directory = (await Console.In.ReadLineAsync())?.Trim();
-        if (string.IsNullOrWhiteSpace(directory))
-            directory = defaultDirectory;
+        directory = string.IsNullOrWhiteSpace(directory) ? defaultDirectory : VaultDirectory(directory);
         var current = ReadMasked("Current vault credential: ");
         var next = ReadMasked("New credential (your login password): ");
         var confirm = ReadMasked("Repeat new credential: ");
@@ -67,7 +65,7 @@ if (args is ["vault-rewrap"])
         var input = await Console.In.ReadLineAsync();
         var rewrap = JsonSerializer.Deserialize<RewrapRequest>(input ?? "null", CloudVault.Json)
             ?? throw new InvalidOperationException("A vault request is required.");
-        CloudVault.Rewrap(rewrap.Directory, rewrap.CurrentCredential, rewrap.NewCredential);
+        CloudVault.Rewrap(VaultDirectory(rewrap.Directory), rewrap.CurrentCredential, rewrap.NewCredential);
         Console.WriteLine(JsonSerializer.Serialize(new { ok = true }, CloudVault.Json));
     }
     catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -87,14 +85,17 @@ if (args is ["cloud-vault" or "vault-sync"])
         {
             var vaultRequest = JsonSerializer.Deserialize<VaultSyncRequest>(input ?? "null", CloudVault.Json)
                 ?? throw new InvalidOperationException("A vault request is required.");
-            var entries = CloudVault.SyncEntries(vaultRequest);
+            var entries = CloudVault.SyncEntries(vaultRequest with
+            {
+                Directory = VaultDirectory(vaultRequest.Directory, create: true),
+            });
             Console.WriteLine(JsonSerializer.Serialize(new { entries }, CloudVault.Json));
         }
         else
         {
             var request = JsonSerializer.Deserialize<CloudRequest>(input ?? "null", CloudVault.Json)
                 ?? throw new InvalidOperationException("A vault request is required.");
-            var local = CloudVault.Sync(request);
+            var local = CloudVault.Sync(request with { Directory = VaultDirectory(request.Directory, create: true) });
             Console.WriteLine(JsonSerializer.Serialize(new { local }, CloudVault.Json));
         }
     }
@@ -144,6 +145,11 @@ Console.CancelKeyPress += (_, eventArgs) =>
 };
 await electron.WaitForExitAsync();
 return electron.ExitCode;
+
+static string UserHome() => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+static string VaultDirectory(string directory, bool create = false) =>
+    CloudVaultStorage.ResolveDirectory(UserHome(), directory, create);
 
 static string? SharedElectron(string project)
 {

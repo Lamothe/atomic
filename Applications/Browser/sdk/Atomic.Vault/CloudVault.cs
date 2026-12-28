@@ -60,6 +60,7 @@ internal sealed record LoadedEnvelope(CloudEnvelope Envelope, byte[] Salt, byte[
 public static class CloudVault
 {
     public const string BrowserAppId = "atomic-browser";
+    internal const string FileName = "atomic-vault.encrypted";
 
     private const int SaltSize = 16;
     private const int NonceSize = 12;
@@ -90,7 +91,7 @@ public static class CloudVault
         if (request.Entries is null)
             throw new InvalidOperationException("The encrypted vault contains unsupported entries.");
 
-        var filename = Path.Combine(request.Directory, "atomic-vault.encrypted");
+        var filename = Path.Combine(request.Directory, FileName);
         var local = request.Entries.Select(Normalize).ToArray();
         Validate(local);
         var (remote, masterKey, version, slots) = ReadInternal(filename, request.Passphrase);
@@ -122,7 +123,7 @@ public static class CloudVault
             throw new InvalidOperationException("The vault master key is invalid.");
         if (entries is null)
             throw new InvalidOperationException("The encrypted vault contains unsupported entries.");
-        var filename = Path.Combine(directory, "atomic-vault.encrypted");
+        var filename = Path.Combine(directory, FileName);
         var local = entries.Select(Normalize).ToArray();
         Validate(local);
         var loaded = LoadEnvelopeFull(filename, allowMissing: true)
@@ -183,7 +184,7 @@ public static class CloudVault
     public static VaultEntry[] ReadEntries(string directory, string credential)
     {
         ValidateDirectory(directory);
-        var (entries, masterKey, _, _) = ReadInternal(Path.Combine(directory, "atomic-vault.encrypted"), credential);
+        var (entries, masterKey, _, _) = ReadInternal(Path.Combine(directory, FileName), credential);
         if (masterKey is not null)
             CryptographicOperations.ZeroMemory(masterKey);
         return entries;
@@ -197,7 +198,7 @@ public static class CloudVault
         ValidateDirectory(directory);
         if (masterKey is null || masterKey.Length != KeySize)
             throw new InvalidOperationException("The vault master key is invalid.");
-        var (envelope, _, _, _, _) = LoadEnvelope(Path.Combine(directory, "atomic-vault.encrypted"), allowMissing: true);
+        var (envelope, _, _, _, _) = LoadEnvelope(Path.Combine(directory, FileName), allowMissing: true);
         if (envelope is null)
             return [];
         if (envelope.Version != 3)
@@ -220,7 +221,7 @@ public static class CloudVault
         ValidateDirectory(directory);
         if (string.IsNullOrEmpty(credential) || credential.Length > 256)
             throw new InvalidOperationException("Use a vault credential of 1 to 256 characters.");
-        var (_, masterKey, _, _) = ReadInternal(Path.Combine(directory, "atomic-vault.encrypted"), credential);
+        var (_, masterKey, _, _) = ReadInternal(Path.Combine(directory, FileName), credential);
         return masterKey;
     }
 
@@ -232,7 +233,7 @@ public static class CloudVault
         ValidateDirectory(directory);
         if (string.IsNullOrEmpty(newCredential) || newCredential.Length > 256)
             throw new InvalidOperationException("Use a vault credential of 1 to 256 characters.");
-        var filename = Path.Combine(directory, "atomic-vault.encrypted");
+        var filename = Path.Combine(directory, FileName);
         var (entries, masterKey, _, slots) = ReadInternal(filename, currentCredential);
         try
         {
@@ -256,7 +257,7 @@ public static class CloudVault
             throw new InvalidOperationException("Use a vault slot label of 1 to 32 characters.");
         if (string.IsNullOrEmpty(slotCredential) || slotCredential.Length > 256)
             throw new InvalidOperationException("Use a vault credential of 1 to 256 characters.");
-        var filename = Path.Combine(directory, "atomic-vault.encrypted");
+        var filename = Path.Combine(directory, FileName);
         var (_, masterKey, version, slots) = ReadInternal(filename, currentCredential);
         if (masterKey is null || version != 3)
             throw new InvalidOperationException("The cloud vault could not be opened. Check the passphrase and file.");

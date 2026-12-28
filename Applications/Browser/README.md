@@ -89,7 +89,8 @@ To sync bookmarks, choose the same cloud folder on both devices under
 ATOMIC merges existing bookmarks on the first sync and checks for changes every
 30 seconds while the browser is open. Offline changes sync when the folder
 becomes available again. Bookmark titles, links, and folder structure are stored
-as JSON in `ATOMIC Bookmarks` inside the selected cloud folder.
+as JSON in `ATOMIC Bookmarks` inside the selected cloud folder. For Google Drive,
+see the folder layout below.
 
 ## Passwords
 
@@ -106,6 +107,26 @@ ATOMIC automatically fills a single saved login on a compatible sign-in page in 
 3. At the other device, wait for the folder to finish syncing, select the same folder in ATOMIC, and use the same passphrase.
 
 ATOMIC merges updates and deletions by site and account. For devices backed by a folder-sync service, let the provider finish uploading one device’s changes before syncing from another. Each password sync requires the passphrase. A cloud-provider copy cannot recover that passphrase.
+
+### Google Drive folder layout
+
+When the selected cloud folder is `~/Google Drive` or `~/Google Drive/ATOMIC`,
+new vault and bookmark data goes under `Google Drive/ATOMIC`:
+
+- `ATOMIC/atomic-vault.encrypted`
+- `ATOMIC/ATOMIC Bookmarks/`
+
+If you also sync site customisation, select `Google Drive/ATOMIC` as the
+trusted folder on each device. Other cloud folder selections are unchanged.
+
+Existing root-level vault and bookmark data stays in use until you move it.
+After updating **every device** that syncs these files, close ATOMIC Browser
+and sign out of ATOMIC Desktop on those devices. In Google Drive, **move** the
+root-level `atomic-vault.encrypted` and `ATOMIC Bookmarks` into `ATOMIC`;
+don't copy them or overwrite existing data. Sign back in after the move is
+visible on each device. Browser follows the new paths without needing you to
+reconfigure bookmark or vault sync. If both locations contain data, sync
+pauses rather than choosing a copy.
 
 ## MCP
 

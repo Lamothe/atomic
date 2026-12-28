@@ -19,11 +19,11 @@ async function setup(t) {
     const preferences = new Preferences(profile);
     if (items) preferences.set('bookmarks', items);
     const bookmarks = new Bookmarks(preferences);
-    const sync = new BookmarkSync(bookmarks);
+    const sync = new BookmarkSync(bookmarks, undefined, root);
     return { bookmarks, preferences, sync };
   }
 
-  return { cloud, device };
+  return { root, cloud, device };
 }
 
 function link(id) {
@@ -99,4 +99,51 @@ test('disabling sync keeps local changes until explicitly re-enabled', async t =
   await a.sync.configure(cloud, true);
   await b.sync.run();
   assert.deepEqual(b.bookmarks.items, []);
+});
+
+test('new Google Drive bookmark sync uses ATOMIC regardless of which Drive folder is selected', async t => {
+  const { root, device } = await setup(t);
+  const drive = path.join(root, 'Google Drive');
+  const atomic = path.join(drive, 'ATOMIC');
+  const preferred = path.join(atomic, 'ATOMIC Bookmarks');
+  await fs.mkdir(drive);
+  const a = await device('a', [link('one')]);
+  const b = await device('b', []);
+  await a.sync.configure(drive, true);
+  await b.sync.configure(atomic, true);
+  assert.equal(a.preferences.data.bookmarkSync.directory, preferred);
+  assert.equal(b.preferences.data.bookmarkSync.directory, preferred);
+  assert.deepEqual(b.bookmarks.items, [link('one')]);
+  assert.deepEqual(await fs.readdir(drive), ['ATOMIC']);
+});
+
+test('legacy bookmarks follow a folder move without losing pending changes or replica identity', async t => {
+  const { root, device } = await setup(t);
+  const drive = path.join(root, 'Google Drive');
+  const legacy = path.join(drive, 'ATOMIC Bookmarks');
+  const preferred = path.join(drive, 'ATOMIC', 'ATOMIC Bookmarks');
+  await fs.mkdir(legacy, { recursive: true });
+  const a = await device('a', [link('one'), link('two')]);
+  const b = await device('b', []);
+  await a.sync.configure(drive, true);
+  await b.sync.configure(drive, true);
+  const before = a.preferences.data.bookmarkSync;
+  assert.equal(before.directory, legacy);
+  assert.deepEqual(b.bookmarks.items, [link('one'), link('two')]);
+
+  await fs.mkdir(preferred, { recursive: true });
+  a.bookmarks.remove('one');
+  await a.sync.run();
+  assert.match(a.sync.status, /Two Google Drive bookmark folders/);
+  assert.equal(a.preferences.data.bookmarkSync, before);
+  assert.deepEqual(await fs.readdir(preferred), []);
+  await fs.rmdir(preferred);
+  await fs.rename(legacy, preferred);
+
+  await a.sync.run();
+  await b.sync.run();
+  assert.equal(a.preferences.data.bookmarkSync.directory, preferred);
+  assert.equal(a.preferences.data.bookmarkSync.device, before.device);
+  assert.deepEqual(b.bookmarks.items, [link('two')]);
+  assert.deepEqual(await fs.readdir(drive), ['ATOMIC']);
 });
