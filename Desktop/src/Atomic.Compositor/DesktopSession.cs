@@ -41,7 +41,7 @@ internal sealed class DesktopSession : IDisposable
         PinnedLauncher[] ResolvePinned() => PinnedApps.Resolve(Bar.IconSize * Scene.Scale, Display, secondary);
         _windows = new SceneWindowRegistry(Scene, Seat, Display);
         var dashboard = new Dashboard(weather: new DashboardWeather());
-        Shell = new Shell(new SystemActions(quit, Display, dashboard: dashboard), taskbarPath: taskbarPath,
+        Shell = new Shell(new SystemActions(quit), taskbarPath: taskbarPath,
             windowChromePath: WindowChromeModules.PublishedPath(AppContext.BaseDirectory))
         {
             SocketName = Display,

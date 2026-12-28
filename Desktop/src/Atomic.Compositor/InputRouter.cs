@@ -742,6 +742,16 @@ internal sealed partial class InputRouter
             return;
         }
 
+        if (_shell is { ConfirmDialog.IsOpen: true } confirmShell)
+        {
+            var (confirmWidth, confirmHeight) = _scene.OutputSize;
+            if (confirmShell.ConfirmDialog.PointerMoved(confirmWidth, confirmHeight, current))
+            {
+                _scene.MarkDirty(confirmShell.ConfirmDialog.PanelRect(confirmWidth, confirmHeight).ToDamage(scale));
+            }
+            return;
+        }
+
         if (dialogProcess == 0 && _shell is { Dashboard.IsOpen: true } dashboardShell)
         {
             MoveOverDashboard(dashboardShell, previous, current);
@@ -797,7 +807,7 @@ internal sealed partial class InputRouter
 
     private bool PointerOverShell()
     {
-        if (_shell?.Dashboard.IsOpen == true || KeyboardAtPointer() is not null)
+        if (_shell?.ConfirmDialog.IsOpen == true || _shell?.Dashboard.IsOpen == true || KeyboardAtPointer() is not null)
         {
             return true;
         }
@@ -966,6 +976,20 @@ internal sealed partial class InputRouter
         if (pressed && _shell?.TaskbarPress is not null)
         {
             _chromePressConsumedButtons.Add(code);
+            return;
+        }
+
+        // The in-compositor confirmation is modal over dashboard, settings
+        // panel and windows alike: a press on its buttons answers it, any
+        // other press is consumed without dismissing it.
+        if (pressed && _shell is { ConfirmDialog.IsOpen: true } confirmShell)
+        {
+            _chromePressConsumedButtons.Add(code);
+            if (code == InputConstants.ButtonLeft)
+            {
+                var (confirmWidth, confirmHeight) = _scene.OutputSize;
+                confirmShell.ConfirmDialog.Press(confirmWidth, confirmHeight, _cursorX, _cursorY);
+            }
             return;
         }
 
@@ -1311,6 +1335,10 @@ internal sealed partial class InputRouter
         // keys locally, without forwarding them to a client.
         if (e.Value == InputConstants.KeyRepeated)
         {
+            if (_shell?.ConfirmDialog.IsOpen == true)
+            {
+                return;
+            }
             if (e.Code == InputConstants.KeyTab
                 && AltDown
                 && _shell is { Switcher.IsOpen: true } repeatShell)
@@ -1349,6 +1377,36 @@ internal sealed partial class InputRouter
         if (_scene.DashboardDialogProcess is not 0 and var dialogProcess)
         {
             HandleDashboardDialogKey(e, pressed, dialogProcess);
+            return;
+        }
+
+        // The in-compositor confirmation is modal: Esc declines, other keys
+        // are consumed, and nothing reaches the dashboard, settings panel or
+        // clients underneath. Modifiers still track normally (so VT
+        // switching and Alt+mnemonic keep working), and Super never toggles
+        // the dashboard out from under it.
+        // Super+Esc keeps its emergency-quit meaning even under the modal.
+        if (_shell is { ConfirmDialog.IsOpen: true } confirmShell &&
+            !(pressed && e.Code == InputConstants.KeyEsc && SuperDown))
+        {
+            _superTap = false;
+            if (pressed && TrySwitchVt(e.Code))
+            {
+                _consumedKeys.Add(e.Code);
+                return;
+            }
+
+            if (isModifier)
+            {
+                ForwardKey(e, pressed, _seat.KeyboardFocus);
+                return;
+            }
+
+            if (pressed)
+            {
+                _consumedKeys.Add(e.Code);
+                confirmShell.ConfirmDialog.HandleKey(e.Code, AltDown);
+            }
             return;
         }
 
@@ -1923,6 +1981,11 @@ internal sealed partial class InputRouter
 
     private void SendAxis(int axis, int value, uint time)
     {
+        if (_shell?.ConfirmDialog.IsOpen == true)
+        {
+            return;
+        }
+
         var dialogProcess = _scene.DashboardDialogProcess;
         if (dialogProcess == 0 && _shell is { Dashboard.IsOpen: true, Screenshot.IsSelecting: false } shell)
         {

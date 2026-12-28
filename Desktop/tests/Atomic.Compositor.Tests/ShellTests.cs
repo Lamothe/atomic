@@ -905,6 +905,58 @@ public class ShellTests
     }
 
     [Fact]
+    public void Dashboard_PowerActionShowsTheInCompositorConfirmation()
+    {
+        var calls = new List<string>();
+        var actions = new SystemActions(() => calls.Add("logout"), powerCommand: calls.Add);
+        using var harness = new Harness(systemActions: actions);
+        harness.Press(InputConstants.KeyLeftMeta);
+        harness.Release(InputConstants.KeyLeftMeta);
+        var layout = DashboardLayout.Create(1920, 1080);
+        var restart = DashboardPower.Button(layout, 1080, 1);
+
+        harness.ClickAt(restart.X + restart.W / 2, restart.Y + restart.H / 2);
+
+        var dialog = harness.Shell.ConfirmDialog;
+        Assert.True(dialog.IsOpen);
+        Assert.Empty(calls);
+        Assert.True(harness.Shell.Dashboard.IsOpen);
+
+        // It is painted, not just pending: the confirm button carries its
+        // destructive fill at the button's left edge.
+        var panel = dialog.PanelRect(1920, 1080);
+        var confirm = ShellConfirmDialog.ConfirmButton(panel);
+        var frame = harness.RenderFrame();
+        Assert.Equal(0xFFB3261Eu, BitConverter.ToUInt32(frame, (((confirm.Y + 2) * 1920) + confirm.X + 20) * 4));
+
+        // A click outside does not dismiss it, and Esc declines it.
+        harness.ClickAt(2, 2);
+        Assert.True(dialog.IsOpen);
+        harness.Press(InputConstants.KeyEsc);
+        harness.Release(InputConstants.KeyEsc);
+        Assert.False(dialog.IsOpen);
+        Assert.Empty(calls);
+        Assert.True(harness.Shell.Dashboard.IsOpen);
+
+        // Asking again and pressing the confirm button runs the action.
+        // The cancelled ask's guard may still be resetting on a threadpool
+        // continuation, so click until the dialog actually opens.
+        CompositorSessionTests.WaitFor(() =>
+        {
+            if (!dialog.IsOpen)
+            {
+                harness.ClickAt(restart.X + restart.W / 2, restart.Y + restart.H / 2);
+            }
+            return dialog.IsOpen;
+        }, open => open);
+        harness.ClickAt(confirm.X + confirm.W / 2, confirm.Y + confirm.H / 2);
+        CompositorSessionTests.WaitFor(() => calls.Count, count => count == 1);
+        Assert.Equal(["reboot"], calls);
+        Assert.False(dialog.IsOpen);
+        Assert.True(harness.Shell.Dashboard.IsOpen);
+    }
+
+    [Fact]
     public void Dashboard_DialogIsDrawnAndReceivesInputAboveTheOpenDashboard()
     {
         using var harness = new Harness();
@@ -1302,13 +1354,14 @@ public class ShellTests
         public Harness(SeatState? seat = null, string? taskbarPath = null, Func<PinnedLauncher[]>? resolvePinned = null,
             Action<string>? savePinRemoval = null, Func<string, PinnedLauncher?>? resolvePin = null,
             Func<string, string?>? findPinDesktopId = null, Action<string>? savePinAddition = null,
-            Action<string, string, bool>? savePinMove = null, Func<DashboardApp[]>? installedApps = null, bool animateShell = false)
+            Action<string, string, bool>? savePinMove = null, Func<DashboardApp[]>? installedApps = null, bool animateShell = false,
+            ISystemActions? systemActions = null)
         {
             var socketPath = Path.Combine(Path.GetTempPath(), $"atomic-test-{Guid.NewGuid():N}");
             Scene = new Scene { AnimateShell = animateShell };
             Seat = seat ?? new SeatState { HasKeyboardDevice = true, HasPointerDevice = true };
-            Actions = new FakeSystemActions();
-            Shell = new Shell(Actions, taskbarPath: taskbarPath)
+            Actions = systemActions as FakeSystemActions ?? new FakeSystemActions();
+            Shell = new Shell(systemActions ?? Actions, taskbarPath: taskbarPath)
             {
                 SocketName = "wayland-test",
                 ResolvePinned = resolvePinned,

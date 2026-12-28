@@ -50,6 +50,10 @@ internal sealed class Shell
         LaunchSpinner? spinner = null, string? taskbarPath = null, string? windowChromePath = null)
     {
         _systemActions = systemActions ?? new SystemActions(() => { });
+        if (_systemActions is SystemActions actions)
+        {
+            actions.SetPresenter(ConfirmDialog.Ask);
+        }
         _volume = volumeControl ?? new WpctlVolumeControl();
         _taskbarPath = taskbarPath;
         _windowChrome = windowChromePath is null ? null : new WindowChromeModules(windowChromePath);
@@ -249,6 +253,12 @@ internal sealed class Shell
     internal OnScreenKeyboard Keyboard { get; } = new();
 
     internal ScreenshotSelection Screenshot { get; } = new();
+
+    /// <summary>
+    /// The in-compositor confirmation dialog for the power actions: drawn
+    /// over the dashboard or settings panel, answered by the input router.
+    /// </summary>
+    internal ShellConfirmDialog ConfirmDialog { get; } = new();
     internal NotificationStack Notifications { get; } = new();
     internal VolumePopup VolumePopup { get; } = new();
 
@@ -399,7 +409,7 @@ internal sealed class Shell
 
     internal DockLabel? HoverLabel(BarLayout layout, (int X, int Y)? pointer, int width) =>
         DockVisible && DockSlideOffset == 0 && DockMenu is null && TaskbarPress is null && !Switcher.IsOpen &&
-        pointer is { } point && layout.HoveredIcon(point) is { } icon
+        !ConfirmDialog.IsOpen && pointer is { } point && layout.HoveredIcon(point) is { } icon
             ? DockLabel.Create(icon.Anchor, icon.Name, width) : null;
 
     /// <summary>

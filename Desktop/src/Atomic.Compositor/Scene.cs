@@ -842,6 +842,7 @@ public sealed class Scene
                     MarkDirty(value.Taskbar.VolumePopupRenderer.Bounds(width, height).ToDamage(Scale));
                 };
                 value.Switcher.Dirty = MarkDirty;
+                value.ConfirmDialog.Dirty = MarkDirty;
                 // The spinner needs the scene's clock, its list of live app
                 // ids (a window appearing ends the spin), and the dirty
                 // callback so a rotation step re-composites.
@@ -1507,6 +1508,7 @@ public sealed class Scene
         {
             cost = DrawDashboardDialog(pixels, width, height, stride, scale, region, dialogProcess, cost);
         }
+        shell?.ConfirmDialog.Draw(pixels, width, height, stride, scale, region);
         if (shell is not null && taskbar is not null)
         {
             shell.VolumePopup.Draw(taskbar.VolumePopupRenderer, pixels, width, height, stride, scale, region);
@@ -1614,7 +1616,7 @@ public sealed class Scene
     // Use the existing software renderer while they are visible.
     internal bool AllowsGpuWindows => Overlay is null && _dashboardOpacity == 0 &&
         (Shell is not { } shell || (!shell.Dashboard.IsOpen && !shell.Settings.IsOpen &&
-         !shell.Screenshot.IsSelecting && !shell.Switcher.IsOpen && !shell.Keyboard.IsOpen && shell.DockMenu is null &&
+         !shell.Screenshot.IsSelecting && !shell.Switcher.IsOpen && !shell.Keyboard.IsOpen && !shell.ConfirmDialog.IsOpen && shell.DockMenu is null &&
          !shell.Notifications.HasVisible && shell.VolumePopup.UntilExpiry() is null));
 
     internal void CollectGpuWindows(int width, int height, List<GpuWindow> windows)
@@ -2195,7 +2197,7 @@ public sealed class Scene
     private (SurfaceHandler? Surface, TitleBarAction? Action, Rect Bounds) WindowControlAt((int X, int Y) point)
     {
         var shell = Shell;
-        if (!_desktopActive || shell is { Screenshot.IsSelecting: true } or { Settings.IsOpen: true } or { Switcher.IsOpen: true } ||
+        if (!_desktopActive || shell is { Screenshot.IsSelecting: true } or { Settings.IsOpen: true } or { Switcher.IsOpen: true } or { ConfirmDialog.IsOpen: true } ||
             shell?.DockMenu?.Bounds.Contains(point.X, point.Y) == true || shell is { Dashboard.IsOpen: true, Dashboard.DialogProcess: 0 })
         {
             return default;

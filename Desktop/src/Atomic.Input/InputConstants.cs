@@ -31,6 +31,10 @@ public static class InputConstants
     public const ushort KeyBackspace = 14;
     public const ushort KeyEnter = 28;
     public const ushort KeyA = 30;
+    public const ushort KeyC = 46;
+    public const ushort KeyL = 38;
+    public const ushort KeyR = 19;
+    public const ushort KeyS = 31;
     public const ushort KeyK = 37;
     public const ushort KeyLeftCtrl = 29;
     public const ushort KeyLeftShift = 42;

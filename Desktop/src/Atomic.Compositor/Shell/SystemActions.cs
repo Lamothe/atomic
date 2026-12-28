@@ -15,15 +15,50 @@ internal interface ISystemActions
     void ShutDown();
 }
 
-/// <summary>Runs session actions only after the shell confirmation is accepted.</summary>
-internal sealed class SystemActions(
-    Action logOut, string? display = null,
-    Func<string, string, string, Task<bool>>? confirm = null, Action<string>? powerCommand = null,
-    Dashboard? dashboard = null) : ISystemActions
+/// <summary>
+/// Runs session actions only after confirmation. The shell wires in its
+/// in-compositor confirmation dialog (<see cref="SetPresenter"/>), so the
+/// dialog appears on the next frame with no helper process to start — and
+/// none to lose when an RPM update removes the running session's install
+/// directory. The external shell-dialog process remains only as a fallback
+/// for an instance used without a shell presenter (see ConnectFallback).
+/// </summary>
+internal sealed class SystemActions : ISystemActions
 {
-    private static int _confirmationOpen;
+    private readonly Action _logOut;
+    private readonly string? _display;
+    private readonly Func<string, string, string, Task<bool>>? _explicitConfirm;
+    private readonly Action<string>? _powerCommand;
+    private readonly Dashboard? _dashboard;
+    private Func<string, string, string, Task<bool>>? _presenter;
+    private int _confirmationOpen;
 
-    public void LogOut() => _ = Request("Log Out?", "Your ATOMIC session will end.", "_Log Out", logOut);
+    internal SystemActions(
+        Action logOut, string? display = null,
+        Func<string, string, string, Task<bool>>? confirm = null, Action<string>? powerCommand = null,
+        Dashboard? dashboard = null)
+    {
+        _logOut = logOut;
+        _display = display;
+        _explicitConfirm = confirm;
+        _powerCommand = powerCommand;
+        _dashboard = dashboard;
+    }
+
+    /// <summary>
+    /// Connects the shell's in-compositor confirmation dialog. An explicit
+    /// confirm delegate passed to the constructor (the tests' fake) still
+    /// wins; the shell calls this for every production instance it owns.
+    /// </summary>
+    internal void SetPresenter(Func<string, string, string, Task<bool>> presenter)
+    {
+        if (_explicitConfirm is null)
+        {
+            _presenter = presenter;
+        }
+    }
+
+    public void LogOut() => _ = Request("Log Out?", "Your ATOMIC session will end.", "_Log Out", _logOut);
 
     public void Restart() => _ = Request("Restart?", "The computer will restart.", "_Restart", () => RunPowerCommand("reboot"));
 
@@ -38,7 +73,7 @@ internal sealed class SystemActions(
 
         try
         {
-            if (await (confirm ?? Confirm)(heading, body, label))
+            if (await (_explicitConfirm ?? _presenter ?? ConfirmExternal)(heading, body, label))
             {
                 action();
             }
@@ -53,23 +88,28 @@ internal sealed class SystemActions(
         }
     }
 
-    private async Task<bool> Confirm(string heading, string body, string label)
+    /// <summary>
+    /// The pre-compositor-dialog path: spawn the GTK helper process. Kept
+    /// only for an instance that never got a shell presenter and was given
+    /// a display; production sessions always have the presenter.
+    /// </summary>
+    private async Task<bool> ConfirmExternal(string heading, string body, string label)
     {
-        if (display is null)
+        if (_display is null)
         {
             return false;
         }
 
         InputDiagnostics.Record($"Shell requested a confirmation dialog for {label.TrimStart('_')}.");
-        var result = await ShellDialog.Run(display, [heading, body, label], dashboard);
+        var result = await ShellDialog.Run(_display, [heading, body, label], _dashboard);
         return result.ExitCode == 0;
     }
 
     private void RunPowerCommand(string verb)
     {
-        if (powerCommand is not null)
+        if (_powerCommand is not null)
         {
-            powerCommand(verb);
+            _powerCommand(verb);
             return;
         }
 
