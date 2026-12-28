@@ -89,6 +89,12 @@ class Browser {
   }
 
   configureSession(profile, ai = false) {
+    if (!ai) {
+      // Sites such as WhatsApp Web reject the app product token even with a supported Chromium version.
+      const userAgent = profile.getUserAgent();
+      const compatibleAgent = userAgent.replace(/ ATOMICBrowser\/[^ ]+(?= |$)/, '');
+      if (compatibleAgent !== userAgent) profile.setUserAgent(compatibleAgent);
+    }
     if (!ai && process.platform !== 'darwin') {
       const supported = new Set(profile.availableSpellCheckerLanguages);
       const language = app.getPreferredSystemLanguages().find(locale => supported.has(locale));
