@@ -159,6 +159,13 @@ internal sealed class Practice(Exercise exercise)
         return new Attempt(heardSorted, expected, correct);
     }
 
+    public (int Current, int Total) StepCounter(int? seekStep, int? playbackStep)
+    {
+        var total = Exercise.Steps.Count;
+        var step = seekStep ?? playbackStep ?? Completed;
+        return (Math.Min(step + 1, total), total);
+    }
+
     public void Restart() => Completed = 0;
 
     public void Seek(int step) => Completed = Math.Clamp(step, 0, Exercise.Steps.Count - 1);

@@ -12,6 +12,7 @@ internal sealed class PianoWindow
     private readonly Gtk.Label composer = Label("", "dim-label");
     private readonly Gtk.Label feedback = Label("", "dim-label");
     private readonly Gtk.Label stepLabel = Label("", "numeric");
+    private (int Current, int Total) displayedCounter;
     private readonly PianoKeyboard keyboard = new();
     private readonly Gtk.Button play = Gtk.Button.NewWithLabel("Play");
     private readonly Gtk.MenuButton speedMenu = Gtk.MenuButton.New();
@@ -95,6 +96,7 @@ internal sealed class PianoWindow
         feedbackLine.SetMeasureOverlay(feedback, false);
         feedbackLine.SetClipOverlay(feedback, true);
         footer.Append(feedbackLine);
+        stepLabel.TooltipText = "Current step / Total steps";
         footer.Append(stepLabel);
         content.Append(footer);
         pages.AddNamed(content, "piano");
@@ -280,6 +282,7 @@ internal sealed class PianoWindow
                 UpdatePractice();
             }
             keyboard.ShowPreview(frame);
+            UpdateStepCounter(frame.Step);
             return true;
         }
         previewTick = 0;
@@ -590,11 +593,19 @@ internal sealed class PianoWindow
         UpdatePractice(reset: true);
     }
 
+    private void UpdateStepCounter(int? playbackStep)
+    {
+        var position = practice.StepCounter(seekStep, playbackStep);
+        if (position == displayedCounter)
+            return;
+        displayedCounter = position;
+        stepLabel.Label_ = position.Total == 0 ? "" : $"{position.Current} / {position.Total}";
+    }
+
     private void UpdatePractice(bool reset = false)
     {
-        var total = practice.Exercise.Steps.Count;
         var expected = practice.ExpectedStep;
-        stepLabel.Label_ = !HasSong ? "" : seekStep is { } selected ? $"{selected + 1} / {total}" : $"{practice.Completed} / {total}";
+        UpdateStepCounter(preview?.Frame.Step);
         feedback.RemoveCssClass("piano-wrong");
         if (seekStep is { } destination)
             feedback.Label_ = $"Seeking · Step {destination + 1} · {Exercise.FormatStep(practice.Exercise.Steps[destination])}";

@@ -67,6 +67,25 @@ public sealed class PracticeTests
     }
 
     [Fact]
+    public void StepCounterFollowsTheVisiblePositionWithoutChangingPracticeProgress()
+    {
+        Assert.Equal((0, 0), new Practice(new Exercise("", [])).StepCounter(null, null));
+        Assert.True(Exercise.TryParse("C4 D4 E4 F4 G4", out var exercise, out _));
+        var practice = new Practice(exercise!);
+        var preview = new ExercisePreview(exercise!);
+        Assert.Equal((1, 5), practice.StepCounter(null, null));
+        preview.Advance(0.9, (_, _) => { });
+        Assert.Equal((3, 5), practice.StepCounter(null, preview.CurrentStep));
+        Assert.Equal((4, 5), practice.StepCounter(3, preview.CurrentStep));
+        Assert.Equal((1, 5), practice.StepCounter(null, null));
+        practice.Seek(3);
+        Assert.Equal((4, 5), practice.StepCounter(null, null));
+        while (practice.ExpectedStep is { } expected)
+            practice.Play(expected);
+        Assert.Equal((5, 5), practice.StepCounter(null, null));
+    }
+
+    [Fact]
     public void ChordsMustBeCompleteAndExactToAdvance()
     {
         Assert.True(Exercise.TryParse("[C4+E4+G4] D4", out var exercise, out _));
