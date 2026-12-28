@@ -17,6 +17,7 @@ const icons = {
   settings: '<path d="M4 8h3.5m5 0H20M4 16h8.5m5 0H20"/><circle cx="10" cy="8" r="2.5"/><circle cx="15" cy="16" r="2.5"/>',
   lock: '<rect x="6" y="10" width="12" height="10" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/>',
   star: '<path d="m12 3.5 2.7 5.45 6 .87-4.35 4.25 1.03 6L12 17.25l-5.38 2.82 1.03-6L3.3 9.82l6-.87L12 3.5Z"/>',
+  home: '<path d="m3 10 9-7 9 7m-2-1v11h-5v-6h-4v6H5V9"/>',
   globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16m-8-8c-4 4-4 12 0 16m0-16c4 4 4 12 0 16"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
   pencil: '<path d="m13.5 6.5 4 4M5 19l1-4L16 5a2.8 2.8 0 0 1 4 4L10 19l-5 1z"/>',
@@ -36,6 +37,7 @@ let section = 'privacy';
 let accountsRequest = 0;
 let toastTimer;
 let renderedTabs;
+let renderedHome;
 let renderedBookmarks;
 let bookmarkFolder = null;
 let bookmarkEdit;
@@ -95,7 +97,8 @@ function drawTabs(current) {
   const snapshot = JSON.stringify([current.active, current.tabs]);
   if (renderedTabs === snapshot) return;
   renderedTabs = snapshot;
-  $('tabs').replaceChildren(...current.tabs.map(tab => {
+  const [home, ...tabs] = current.tabs;
+  const drawTab = tab => {
     const tabName = tab.ai ? `AI · ${tab.title}` : tab.title;
     const item = document.createElement('div');
     item.className = `tab${tab.id === current.active ? ' selected' : ''}`;
@@ -104,17 +107,28 @@ function drawTabs(current) {
     select.title = tabName;
     const glyph = document.createElement('span');
     glyph.className = tab.ai ? 'tab-icon ai' : 'tab-icon';
-    glyph.innerHTML = icon(tab.loading ? 'refresh' : tab.ai ? 'spark' : 'globe');
+    glyph.innerHTML = icon(tab.home ? 'home' : tab.loading ? 'refresh' : tab.ai ? 'spark' : 'globe');
     const title = document.createElement('span');
     title.className = 'tab-label';
     title.textContent = tabName;
     select.append(glyph, title);
-    const close = button('', () => send('tab:close', tab.id), 'tab-close');
-    close.innerHTML = icon('close');
-    close.setAttribute('aria-label', `Close ${tabName}`);
-    item.append(select, close);
+    item.append(select);
+    if (!tab.home) {
+      const close = button('', () => send('tab:close', tab.id), 'tab-close');
+      close.innerHTML = icon('close');
+      close.setAttribute('aria-label', `Close ${tabName}`);
+      item.append(close);
+    }
     return item;
-  }));
+  };
+  if (home) {
+    const snapshot = JSON.stringify([home.id, home.id === current.active]);
+    if (renderedHome !== snapshot) {
+      $('pinned-home').replaceChildren(drawTab(home));
+      renderedHome = snapshot;
+    }
+  }
+  $('tabs').replaceChildren(...tabs.map(drawTab));
   if (!document.activeElement?.closest('#tabs')) $('tabs').querySelector('.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
@@ -544,15 +558,12 @@ function render(next) {
   if (next.panel === 'passwords' && (previous?.panel !== next.panel || previous?.active !== next.active)) void loadAccounts();
   if (next.panel === 'settings' && previous?.panel !== next.panel) setSection(section);
   drawTabs(next);
-  if (next.home) {
-    if (!previous?.tabs.some(tab => tab.id === next.active)) bookmarkFolder = null;
-    drawBookmarks(next);
-  }
+  if (next.home) drawBookmarks(next);
   drawSettings(next);
 }
 
 for (const [id, action] of Object.entries({
-  'new-tab': 'tab:new', back: 'back', forward: 'forward',
+  back: 'back', forward: 'forward',
   refresh: 'refresh', 'try-again': 'refresh', 'shield-toggle': 'shield:toggle',
   'google-passwords': 'password:google', 'site-appearance': 'appearance:toggle', zoom: 'zoom:menu'
 })) $(id).addEventListener('click', () => send(action));

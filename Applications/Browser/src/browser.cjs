@@ -13,7 +13,6 @@ const { findSiteStyle, globalSiteStyles, siteStyleEnabled, siteScripts } = requi
 
 const chromeOrigin = 'atomic://ui';
 const chromeUrl = chromeOrigin + '/index.html';
-const homeHistoryUrl = 'about:blank#atomic-home';
 const loadingBackground = '#151515';
 const suiteWindowChrome = path.join(__dirname, '..', '..', 'Shared', 'WindowChrome', 'window.mjs');
 const preparedWindowChrome = path.join(__dirname, '..', 'resources', 'WindowChrome', 'window.mjs');
@@ -66,7 +65,10 @@ class Browser {
     chrome.setWindowOpenHandler(() => ({ action: 'deny' }));
     chrome.on('will-navigate', event => event.preventDefault());
     chrome.on('will-frame-navigate', event => event.preventDefault());
-    chrome.on('did-finish-load', () => this.publish());
+    chrome.on('did-finish-load', () => {
+      if (this.active?.home && !this.panel) this.select(this.active.id);
+      else this.publish();
+    });
     this.attachShortcuts(chrome);
     this.window.on('resize', () => this.layout());
     this.window.on('focus', () => this.watchLogin(this.active));
@@ -143,6 +145,10 @@ class Browser {
 
   addTab(url, { aiOrigin = '', profile = this.profile, activate = true, reopened } = {}) {
     if (this.tabs.size >= 40) throw new Error('Close a tab before opening another.');
+    const home = url === undefined;
+    if (home ? this.tabs.size !== 0 : !this.tabs.size || !webUrl(url)) {
+      throw new Error('Home must be the first and only tab without a web address.');
+    }
     const view = new WebContentsView({
       webPreferences: {
         ...webPreferences, session: profile,
@@ -157,11 +163,12 @@ class Browser {
     const deferredUrl = !foreground && !aiOrigin ? url : undefined;
     const returnToId = !aiOrigin && url && !reopened ? this.active?.id ?? null : null;
     const tab = {
-      id: this.nextId++, view, contents, aiOrigin, home: !url,
+      id: this.nextId++, view, contents, aiOrigin, home,
       closeOnDownload: Boolean(!aiOrigin && url && !reopened), returnToId,
       deferredUrl, pending: reopened?.history ? url || '' : '', blocked: 0, error: '', title: ''
     };
-    if (this.tabs.has(reopened?.beforeId)) {
+    const before = this.tabs.get(reopened?.beforeId);
+    if (before && !before.home) {
       const tabs = [...this.tabs];
       tabs.splice(tabs.findIndex(([id]) => id === reopened.beforeId), 0, [tab.id, tab]);
       this.tabs = new Map(tabs);
@@ -182,7 +189,7 @@ class Browser {
 
     const mayNavigate = address => {
       const target = webUrl(address);
-      return target && (!aiOrigin || target.origin === aiOrigin);
+      return !tab.home && target && (!aiOrigin || target.origin === aiOrigin);
     };
     for (const name of ['will-navigate', 'will-redirect', 'will-frame-navigate']) {
       contents.on(name, event => {
@@ -200,7 +207,7 @@ class Browser {
     });
 
     contents.on('did-start-navigation', event => {
-      if (!event.isMainFrame || event.isSameDocument || tab.preparingHome) return;
+      if (!event.isMainFrame || event.isSameDocument) return;
       if (tab.attempt?.timer) this.clearAttempt(tab);
       this.clearFind(tab);
       tab.pending = event.url;
@@ -212,11 +219,9 @@ class Browser {
     contents.on('did-redirect-navigation', event => {
       if (event.isMainFrame) tab.pending = event.url;
     });
-    contents.on('did-navigate', (_, url) => {
-      if (tab.preparingHome) return;
+    contents.on('did-navigate', () => {
       this.clearAttempt(tab);
-      tab.home = url === homeHistoryUrl;
-      if (!tab.home) tab.closeOnDownload = false;
+      tab.closeOnDownload = false;
       tab.pending = '';
       tab.error = '';
       tab.title = '';
@@ -229,10 +234,6 @@ class Browser {
       view.setBackgroundColor(loadingBackground);
       this.applyZoom(tab);
       this.publish();
-      if (tab.home && this.active === tab && !this.panel) {
-        this.window.webContents.focus();
-        this.window.webContents.send('chrome:focus-address', 'start');
-      }
     });
     contents.on('did-navigate-in-page', (_, _url, isMainFrame) => {
       if (!isMainFrame) return;
@@ -279,12 +280,13 @@ class Browser {
       this.watchLogin(tab);
     });
     contents.on('did-fail-load', (_, errorCode, description, url, main) => {
-      if (main && errorCode !== -3 && !tab.preparingHome) {
+      if (main && errorCode !== -3) {
         if (tab.attempt) tab.attempt.failed = true;
         this.fail(tab, url, description);
       }
     });
     contents.on('render-process-gone', () => {
+      if (tab.home) return;
       this.clearFind(tab);
       if (this.fullscreenTab === tab) {
         this.fullscreenTab = null;
@@ -295,7 +297,7 @@ class Browser {
       this.publish();
     });
     contents.on('dom-ready', () => {
-      if (tab.home || tab.preparingHome) return;
+      if (tab.home) return;
       tab.ranSiteScripts = new Set();
       this.applyBlockingStyles(tab);
       this.applySiteScripts(tab);
@@ -361,48 +363,30 @@ class Browser {
 
   hasCommittedPage(tab) {
     const url = tab.contents.isDestroyed() ? '' : tab.contents.getURL();
-    return Boolean(url && url !== homeHistoryUrl);
+    return Boolean(webUrl(url));
   }
 
   handleDownload(webContents) {
     const tab = this.byContents.get(webContents?.id);
-    if (!tab || tab.contents.isDestroyed()) return;
-    const hadAttempt = Boolean(tab.attempt);
-    const hadPending = Boolean(tab.pending);
+    if (!tab || tab.home || tab.contents.isDestroyed()) return;
     const recoverError = tab.error === 'failed' && Boolean(tab.failedUrl);
+    if (!tab.closeOnDownload && !tab.attempt && !tab.pending && !recoverError) return;
     this.clearAttempt(tab);
-
-    // Match Chrome: close a blank tab opened solely for a download when other tabs exist.
-    if (tab.closeOnDownload && !this.hasCommittedPage(tab)) {
-      tab.pending = '';
-      if (recoverError) {
-        tab.error = '';
-        tab.failedUrl = '';
-      }
-      if (this.tabs.size > 1) {
-        const returnToId = tab === this.active ? tab.returnToId : null;
-        setImmediate(() => {
-          if (!this.tabs.has(tab.id) || this.hasCommittedPage(tab) || !tab.closeOnDownload) return;
-          if (this.tabs.size > 1) this.closeTab(tab.id, { remember: false, selectId: returnToId });
-          else this.restoreHomeAfterDownload(tab);
-        });
-        return;
-      }
-      this.restoreHomeAfterDownload(tab);
-      return;
-    }
-
-    if (!hadAttempt && !hadPending && !recoverError) return;
     tab.pending = '';
     if (recoverError) {
       tab.error = '';
       tab.failedUrl = '';
     }
+    // A download-only tab has nothing to show. Return to the tab that opened it.
     if (!this.hasCommittedPage(tab)) {
-      this.restoreHomeAfterDownload(tab);
+      const returnToId = tab === this.active ? tab.returnToId : null;
+      setImmediate(() => {
+        if (!this.tabs.has(tab.id) || tab.attempt || tab.pending || this.hasCommittedPage(tab)) return;
+        this.closeTab(tab.id, { remember: false, selectId: returnToId });
+      });
       return;
     }
-    if (!tab.home && !tab.appearanceLoad) tab.view.setBackgroundColor('#ffffff');
+    if (!tab.appearanceLoad) tab.view.setBackgroundColor('#ffffff');
     this.publish();
     if (tab === this.active && !this.panel && !tab.error) {
       tab.contents.focus();
@@ -410,51 +394,27 @@ class Browser {
     }
   }
 
-  restoreHomeAfterDownload(tab) {
-    tab.home = true;
-    tab.closeOnDownload = false;
-    tab.pending = '';
-    tab.error = '';
-    tab.failedUrl = '';
-    this.publish();
-    if (tab === this.active && !this.panel) {
-      this.window.webContents.focus();
-      this.window.webContents.send('chrome:focus-address', 'start');
-    }
-  }
-
   fail(tab, url, description) {
     this.clearAttempt(tab);
     this.clearFind(tab);
-    tab.home = false;
     tab.pending = '';
     tab.failedUrl = url;
     tab.error = description.startsWith('ERR_') ? description.slice(4).replaceAll('_', ' ').toLowerCase() : description;
     this.publish();
   }
 
-  async navigate(tab, input, { rememberHome = false } = {}) {
+  async navigate(tab, input) {
     const url = webUrl(input);
     if (!url || tab.aiOrigin && url.origin !== tab.aiOrigin) throw new Error('The address is outside the allowed HTTPS origin.');
-    const addHome = rememberHome && tab.home && tab.contents.getURL() !== homeHistoryUrl;
+    if (tab.home) return this.addTab(url.href).id;
     this.clearAttempt(tab);
     const attempt = { url: url.href, failed: false, timer: null };
     tab.attempt = attempt;
-    tab.home = false;
     tab.deferredUrl = undefined;
     tab.pending = url.href;
     tab.error = '';
-    if (addHome) {
-      // The chrome renders Home. This blank document gives it a native history entry.
-      tab.preparingHome = true;
-      tab.homeReady = tab.contents.loadURL(homeHistoryUrl).catch(() => {}).finally(() => {
-        tab.preparingHome = false;
-        tab.homeReady = null;
-      });
-    }
     this.publish();
     try {
-      if (tab.homeReady) await tab.homeReady;
       if (tab.contents.isDestroyed() || tab.attempt !== attempt) return;
       await tab.contents.loadURL(url.href);
     } catch (error) {
@@ -484,14 +444,16 @@ class Browser {
       if (previousId !== null && previousId !== tab.id) tab.returnToId = previousId;
       void this.navigate(tab, tab.deferredUrl);
     } else this.publish();
-    if (tab.home) this.window.webContents.send('chrome:focus-address', 'start');
-    else if (!tab.error) tab.contents.focus();
+    if (tab.home) {
+      this.window.webContents.focus();
+      this.window.webContents.send('chrome:focus-address', 'start');
+    } else if (!tab.error) tab.contents.focus();
     this.watchLogin(tab);
   }
 
   async closeTab(id, { remember = true, selectId = null } = {}) {
     const tab = this.tabs.get(id);
-    if (!tab) return;
+    if (!tab || tab.home) return;
     if (this.fullscreenTab === tab) {
       // Let Chromium exit fullscreen before destroying the player and its document.
       await Promise.race([this.exitPageFullscreen(tab), delay(1000, undefined, { ref: false })]);
@@ -513,8 +475,7 @@ class Browser {
     if (this.active !== tab) return this.publish();
     const adjacent = selectId !== null && this.tabs.has(selectId) ? selectId : ids[position + 1] ?? ids[position - 1];
     this.active = null;
-    if (adjacent === undefined) this.addTab();
-    else this.select(adjacent);
+    this.select(adjacent);
   }
 
   rememberClosedTab(tab, beforeId) {
@@ -523,10 +484,11 @@ class Browser {
     const index = navigation.getActiveIndex();
     const entries = navigation.getAllEntries();
     // Keep only the fields needed to restore navigation in this session.
-    const history = entries[index] && entries.every(({ url }) => url === homeHistoryUrl || webUrl(url))
+    const history = entries[index] && entries.every(({ url }) => webUrl(url))
       ? { index, entries: entries.map(({ url, title }) => ({ url, title })) }
       : null;
     const url = webUrl(history ? entries[index].url : this.addressOf(tab))?.href;
+    if (!url) return;
     this.recentlyClosed.push({ url, beforeId, history });
     if (this.recentlyClosed.length > recentlyClosedLimit) this.recentlyClosed.shift();
   }
@@ -552,7 +514,7 @@ class Browser {
     if (typeof input !== 'string' || input.length > 8192) return;
     const target = addressTarget(input);
     if (!target) return;
-    if (this.active.aiOrigin) return this.addTab(target);
+    if (this.active.aiOrigin) return this.addTab(target).id;
     this.active.closeOnDownload = false;
     return this.navigate(this.active, target);
   }
@@ -648,7 +610,8 @@ class Browser {
 
   summarize(tab) {
     return {
-      id: tab.id, url: this.addressOf(tab), title: tab.home ? 'New tab' : tab.title || webUrl(this.addressOf(tab))?.hostname || 'Page',
+      id: tab.id, url: this.addressOf(tab), home: tab.home,
+      title: tab.home ? 'Home' : tab.title || webUrl(this.addressOf(tab))?.hostname || 'Page',
       loading: tab.contents.isLoading(), error: tab.error || '', ai: Boolean(tab.aiOrigin)
     };
   }
@@ -732,7 +695,7 @@ class Browser {
           this.window.webContents.send('chrome:focus-address', 'address');
         },
         f: () => this.openFind(),
-        t: () => this.addTab(),
+        t: () => this.select(this.tabs.keys().next().value),
         w: () => this.closeTab(this.active.id),
         r: () => this.refresh(),
         ',': () => this.setPanel('settings')

@@ -42,7 +42,9 @@ p { line-height: 1.6; color: var(--muted); }
   padding-inline-end: var(--window-controls-end);
   app-region: drag; user-select: none;
 }
-.tabbar button, .tabs { app-region: no-drag; }
+.tabbar button, #pinned-home, .tabs { app-region: no-drag; }
+#pinned-home { flex: none; }
+#pinned-home .tab { width: auto; min-width: 0; }
 .tabbar > .atomic-window-controls { margin-inline-start: auto; }
 .tabs { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; align-self: stretch; align-items: center; gap: 3px; }
 .tab { display: flex; align-items: center; border-radius: 7px; color: var(--muted); height: 32px; width: 168px; min-width: 104px; padding: 0 4px; }
@@ -56,8 +58,6 @@ p { line-height: 1.6; color: var(--muted); }
 .tab-close { display: grid; place-items: center; flex: none; width: 22px; height: 22px; background: transparent; border-radius: 5px; padding: 0; color: var(--muted); }
 .tab-close svg { width: 12px; height: 12px; }
 .tab-close:hover { background: var(--hover); }
-#new-tab { flex: none; width: 28px; height: 28px; }
-#new-tab svg { width: 16px; height: 16px; }
 .toolbar { height: 56px; display: flex; align-items: center; gap: 11px; padding: 0 13px; background: var(--bar); border-top: 1px solid var(--low-border); border-bottom: 1px solid var(--border); }
 .nav-buttons, .tools { display: flex; align-items: center; gap: 3px; }
 .icon-button { display: inline-grid; place-items: center; width: 33px; height: 33px; background: transparent; border-radius: 7px; color: var(--muted); position: relative; }

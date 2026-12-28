@@ -135,8 +135,8 @@ async function start() {
   bookmarkIcons.retain(browser.bookmarks.origins());
   browser.profile = session.fromPartition('persist:atomic-web');
   browser.configureSession(browser.profile);
-  if (pendingLinks.length) openLaunchLinks();
-  else browser.addTab();
+  browser.addTab();
+  openLaunchLinks();
   browser.bookmarkSync = new BookmarkSync(browser.bookmarks, () => {
     bookmarkIcons.retain(browser.bookmarks.origins());
     browser.publish();
@@ -159,7 +159,6 @@ async function command(action, data) {
   const { active, preferences, vault } = browser;
   switch (action) {
     case 'state': return browser.state();
-    case 'tab:new': return browser.addTab().id;
     case 'tab:select': return browser.select(data);
     case 'tab:close': return browser.closeTab(data);
     case 'navigate': return browser.address(data);
@@ -213,9 +212,8 @@ async function command(action, data) {
     case 'bookmarks:open-tab': {
       const url = browser.bookmarks.get(data)?.url;
       if (!url) throw new Error('That bookmark could not be found.');
-      if (action === 'bookmarks:open-tab') return browser.addTab(url, { activate: false }).id;
-      if (active.home && !browser.panel) return browser.navigate(active, url, { rememberHome: true });
-      return;
+      if (!active.home || browser.panel) return;
+      return browser.addTab(url, { activate: action === 'bookmarks:open' }).id;
     }
     case 'bookmarks:folder': {
       const id = browser.bookmarks.createFolder(data?.parentId, data?.name);
