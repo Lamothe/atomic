@@ -39,6 +39,10 @@ Requires:       libsecret
 Requires:       aspnetcore-runtime-10.0
 Requires:       openssh-clients
 Requires:       sudo
+# Files uses the registered GStreamer thumbnailer, including on Fedora Server.
+Requires:       gnome-desktop4
+Requires:       gst-thumbnailers
+Requires:       gstreamer1-plugin-libav
 
 %description
 ATOMIC Desktop environment and application suite, installed system-wide
