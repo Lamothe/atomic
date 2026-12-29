@@ -42,12 +42,14 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
 - For manual actions, select one computer or use **Select remotes** to select
   all remote computers. Tick **this computer** separately to include it; it
   always goes last.
-- **Check status** shows the SSH connection and IP, passwordless access, Fedora
-  and installed ATOMIC Desktop versions, disk space and memory use. Expand a row
-  for details. Network reachability is measured through SSH, not by ping.
-- **Check updates** refreshes repository metadata without installing packages.
-  **Update** installs Fedora and ATOMIC RPMs live with DNF. Neither action
-  silently skips an unavailable repository. Use **This Computer** for local
+- The table shows **Updates**, **Connection**, the IP address, OS and installed
+  ATOMIC Desktop version separately. **Up to date** means DNF found no RPM
+  updates; a failed or skipped check never shows as up to date. Open **Details**
+  for passwordless SSH and sudo, disk space, memory use, package lists and errors.
+  Network reachability is measured through SSH, not by ping.
+- **Update** installs Fedora and ATOMIC RPMs live with DNF. Checks and updates
+  do not silently skip an unavailable repository. The table rechecks computers
+  automatically after successful operations. Use **This Computer** for local
   PackageKit offline updates or desktop module reloads. Fleet does not reload
   desktop modules.
 - **Restart** works independently. **Update then restart** restarts a computer

@@ -36,7 +36,11 @@ internal sealed class UpdaterWindow
         pages = new Stack();
         pages.AddTitled(system.Page, "system", "This Computer");
         pages.AddTitled(fleet.Page, "fleet", "Fleet");
-        if (fleet.HasRemotes) ShowFleet();
+        if (fleet.HasRemotes)
+        {
+            Window.SetDefaultSize(1080, 570);
+            ShowFleet();
+        }
         var header = new HeaderBar { TitleWidget = new StackSwitcher { Stack = pages, Halign = Align.Center } };
         header.PackEnd(system.CheckButton);
         var toolbar = new ToolbarView { Content = pages };

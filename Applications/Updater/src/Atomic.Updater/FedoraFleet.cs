@@ -88,8 +88,8 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         var response = await Shell(computer, "exec /usr/bin/dnf --quiet --assumeyes --refresh --setopt='*.skip_if_unavailable=False' check-upgrade", UpdateCheckTimeout);
         return response.ExitCode switch
         {
-            0 => new(FleetOutcome.Succeeded, "RPMs are up to date", response.Log),
-            100 => new(FleetOutcome.Succeeded, "RPM updates available", response.Log),
+            0 => new(FleetOutcome.Succeeded, "RPMs are up to date", response.Log, UpdatesAvailable: false),
+            100 => new(FleetOutcome.Succeeded, "RPM updates available", response.Log, UpdatesAvailable: true),
             _ => new(FleetOutcome.Failed, "Couldn’t check for updates", response.Log),
         };
     }

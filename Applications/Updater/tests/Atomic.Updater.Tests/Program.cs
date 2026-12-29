@@ -257,42 +257,59 @@ static async Task CheckFleetPage(Adw.Application app)
 {
     var slow = new TaskCompletionSource<FleetStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
     var backend = new FakeFleetBackend { InspectOverride = computer => computer.Host == "beta" ? slow.Task : null };
+    backend.NeedsUpdates.Add("alpha");
     var system = new FakeSystemUpdates();
     FleetTests.Inventory.Save("alpha\nbeta\n");
     var updater = new UpdaterWindow(app, system, new FakeDesktopModules(), backend, FleetTests.Inventory);
     var window = updater.Window;
     Assert(backend.Calls.Count == 0, "Fleet checks start when the window opens, not when it is constructed.");
     window.Present();
-    var local = Find<CheckButton>(window, b => b.TooltipText == $"Select {FleetComputer.Local.Host}");
-    var alpha = Find<CheckButton>(window, b => b.TooltipText == "Select alpha");
-    var beta = Find<CheckButton>(window, b => b.TooltipText == "Select beta");
-    var status = Find<Button>(window, b => b.Label == "Check status");
-    Assert(status.GetMapped() && !status.Sensitive && !local.Active && !alpha.Active && !beta.Active,
-        "With enrolled remotes Fleet opens first, with no computers selected for actions.");
+    var table = Find<ColumnView>(window, table => table.GetMapped());
+    var columns = table.GetColumns();
+    Assert(Enumerable.Range(0, (int)columns.GetNItems()).Select(i => ((ColumnViewColumn)columns.GetObject((uint)i)!).Title)
+        .SequenceEqual(["", "Computer", "Updates", "Connection", "IP address", "OS", "ATOMIC Desktop", "Details"]),
+        "Fleet information is in an actual table with update status in its own prominent column.");
+    Assert(!Walk(window).OfType<Button>().Any(button => button.Label is "Check status" or "Check updates"),
+        "Fleet has no manual check buttons.");
+    var local = Find<CheckButton>(table, b => b.TooltipText == $"Select {FleetComputer.Local.Host}");
+    var alpha = Find<CheckButton>(table, b => b.TooltipText == "Select alpha");
+    var beta = Find<CheckButton>(table, b => b.TooltipText == "Select beta");
+    var update = Find<Button>(window, b => b.Label == "Update" && b.GetMapped());
+    Assert(!update.Sensitive && !local.Active && !alpha.Active && !beta.Active,
+        "Fleet opens automatically but selects no computers for actions.");
     Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
         $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
-        "Opening checks status and RPM availability automatically, even while another computer is still connecting.");
-    Assert(system.Checks.Count == 0, "The Fleet start does not redundantly refresh the local PackageKit page.");
-    Find<Adw.ExpanderRow>(window, r => r.Title == "alpha" && r.Subtitle!.Contains("RPMs are up to date") &&
-        r.Subtitle.Contains("ATOMIC test-version"));
+        "Opening checks status and RPM availability even while another computer is still connecting.");
+    Assert(system.Checks.Count == 0, "The Fleet start does not redundantly refresh local PackageKit.");
+    Assert(Find<Label>(table, l => l.Label_ == "Updates available").HasCssClass("warning") &&
+        Find<Label>(table, l => l.Label_ == "Up to date").HasCssClass("success"),
+        "Updates available and up to date are distinct, labelled states.");
+    Find<Label>(table, l => l.Label_ == "Fedora 45");
+    Find<Label>(table, l => l.Label_ == "test-version");
     await Click(Find<Button>(window, b => b.Label == "Select remotes"));
-    Assert(alpha.Active && beta.Active && !local.Active && !status.Sensitive,
-        "Bulk selection excludes the management node, and selected computers still checking are protected from concurrent actions.");
+    Assert(alpha.Active && beta.Active && !local.Active && !update.Sensitive,
+        "Bulk selection excludes the management node and protects selected computers still checking against concurrent actions.");
     beta.Active = false;
-    Assert(status.Sensitive, "A slow unselected computer does not block actions for ready computers.");
+    Assert(update.Sensitive, "A slow unselected computer does not block actions for ready computers.");
     slow.SetResult(new FleetStatus("Connectivity not confirmed", ["192.0.2.27"], false, Detail: "Connection timed out"));
-    for (var tries = 0; !Find<Adw.ExpanderRow>(window, r => r.Title == "beta").Subtitle!.Contains("SSH not verified") && tries < 30; tries++)
+    for (var tries = 0; !Walk(table).OfType<Label>().Any(l => l.Label_ == "Unreachable") && tries < 30; tries++)
         await Task.Delay(20);
-    Find<Adw.ExpanderRow>(window, r => r.Title == "beta" && r.Subtitle!.Contains("Connectivity not confirmed"));
-    Assert(!backend.Calls.Contains("check:beta"), "Unreachable computers retain their status error without another SSH attempt for RPMs.");
-    beta.Active = true;
+    Find<Label>(table, l => l.Label_ == "Unreachable");
+    Find<Label>(table, l => l.Label_ == "Not checked");
+    Assert(!backend.Calls.Contains("check:beta"), "Unreachable hosts are not marked up to date and do not get another SSH attempt for RPMs.");
+    await Click(Find<Button>(table, b => b.TooltipText == "Details for beta"));
+    Assert(window.GetVisibleDialog() is Adw.Dialog { Title: "beta" }, "A separate details view preserves the connection failure.");
+    window.GetVisibleDialog()!.Close();
+    await Task.Delay(300);
     backend.Calls.Clear();
-    await Click(status);
-    Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta" }), "Manual bulk checks still target the selected remotes.");
-    alpha.Active = beta.Active = false;
-    local.Active = true;
-    await Click(status);
-    Assert(backend.Calls.Last() == $"status:{FleetComputer.Local.Host}", "The management node can be checked on its own.");
+    await Click(update);
+    var confirmation = window.GetVisibleDialog() as Adw.AlertDialog;
+    Assert(confirmation?.Heading == "Update?", "Fleet mutations still require explicit confirmation.");
+    await Click(Find<Button>(confirmation!, button => button.Label == "Update"));
+    for (var tries = 0; !backend.Calls.Contains("check:alpha") && tries < 30; tries++) await Task.Delay(20);
+    Assert(backend.Calls.SequenceEqual(["install:alpha", "status:alpha", "check:alpha"]) &&
+        Walk(table).OfType<Label>().Count(l => l.Label_ == "Up to date") == 2,
+        "Successful updates recheck automatically and change the update status without touching other computers.");
     window.Close();
 }
 

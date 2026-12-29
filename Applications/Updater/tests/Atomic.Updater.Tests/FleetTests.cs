@@ -98,6 +98,7 @@ internal static class FleetTests
 internal sealed class FakeFleetBackend : IFleetBackend
 {
     public List<string> Calls { get; } = [];
+    public HashSet<string> NeedsUpdates { get; } = [];
     public Func<FleetComputer, Task<FleetStatus>?>? InspectOverride { get; init; }
 
     public Task<FleetStatus> Inspect(FleetComputer computer)
@@ -110,12 +111,14 @@ internal sealed class FakeFleetBackend : IFleetBackend
     public Task<FleetResult> CheckUpdates(FleetComputer computer)
     {
         Calls.Add($"check:{computer.Host}");
-        return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, "RPMs are up to date"));
+        var pending = NeedsUpdates.Contains(computer.Host);
+        return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, pending ? "RPM updates available" : "RPMs are up to date", UpdatesAvailable: pending));
     }
 
     public Task<FleetResult> Install(FleetComputer computer)
     {
         Calls.Add($"install:{computer.Host}");
+        NeedsUpdates.Remove(computer.Host);
         return Task.FromResult(computer.Host switch
         {
             "failed" => new FleetResult(FleetOutcome.Failed, "Update failed"),
