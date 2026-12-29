@@ -2,11 +2,13 @@ namespace Atomic.Images.Tests;
 
 public sealed class ImageViewportTests
 {
-    [Fact]
-    public void FitCentresTheImageWithoutUpscaling()
+    [Theory]
+    [InlineData(2000, 1500, 12, 12, 0.4)]
+    [InlineData(100, 50, 362, 287, 1)]
+    public void FitCentresTheImageWithoutUpscaling(int imageWidth, int imageHeight, double x, double y, double scale)
     {
-        Assert.Equal(new ImageViewport(824, 624, 12, 12, 0.4), ImageViewport.Create(2000, 1500, 824, 624, null));
-        Assert.Equal(new ImageViewport(824, 624, 362, 287, 1), ImageViewport.Create(100, 50, 824, 624, null));
+        var fit = ImageViewport.FitScale(imageWidth, imageHeight, 824, 624);
+        Assert.Equal(new ImageViewport(x, y, scale), ImageViewport.Centred(imageWidth, imageHeight, 824, 624, fit));
     }
 
     [Fact]
@@ -20,26 +22,36 @@ public sealed class ImageViewportTests
         Assert.Equal(16, ImageViewport.WheelScale(fit, fit, -100));
     }
 
-    [Fact]
-    public void ZoomKeepsTheSameImagePointUnderThePointerWhenThereIsRoomToScroll()
+    [Theory]
+    [InlineData(0.405)] // Still fits; do not recenter on this step.
+    [InlineData(0.6)]  // Overflows; both axes can follow the pointer.
+    public void ZoomKeepsTheImagePointUnderThePointerOnEitherSideOfTheFitThreshold(double scale)
     {
-        var before = ImageViewport.Create(2000, 1500, 824, 624, null);
-        var after = ImageViewport.Create(2000, 1500, 824, 624, 0.63);
+        var before = ImageViewport.Centred(2000, 1500, 824, 624, 0.4);
         var focus = new Point(610, 180);
         var image = before.ToImage(focus);
-        var offset = after.ScrollOffset(image, focus, 824, 624);
-        Assert.Equal((1260, 945), (after.Width, after.Height));
-        var anchored = after.ToImage(new(focus.X + offset.X, focus.Y + offset.Y));
+        var after = before.ZoomAt(scale, focus).Clamp(2000, 1500, 824, 624);
+        var anchored = after.ToImage(focus);
         Assert.Equal(image.X, anchored.X, 10);
         Assert.Equal(image.Y, anchored.Y, 10);
     }
 
     [Fact]
-    public void ZoomClampsToTheImageEdgesAndKeepsSmallerAxesCentred()
+    public void RepeatedPanClampsToTheEdgesAndImmediatelyMovesBackWhenReversed()
     {
-        var view = ImageViewport.Create(2000, 300, 824, 624, 1);
-        Assert.Equal(new Point(1176, 0), view.ScrollOffset(new(1999, 299), new(30, 30), 824, 624));
-        Assert.Equal(new Point(0, 0), view.ScrollOffset(new(1, 1), new(700, 400), 824, 624));
-        Assert.Equal(162, view.Y);
+        var view = new ImageViewport(-200, -150, 1);
+        var atTopRight = view.Translate(-2000, 1000).Clamp(2000, 1500, 824, 624);
+        Assert.Equal(new ImageViewport(-1176, 0, 1), atTopRight);
+        Assert.Equal(new ImageViewport(-1156, -15, 1), atTopRight.Translate(20, -15).Clamp(2000, 1500, 824, 624));
+        var atBottomLeft = view.Translate(2000, -1000).Clamp(2000, 1500, 824, 624);
+        Assert.Equal(new ImageViewport(0, -876, 1), atBottomLeft);
+    }
+
+    [Fact]
+    public void SmallerAxisStaysFullyVisibleWithoutBeingForcedToCentre()
+    {
+        Assert.Equal(new ImageViewport(-200, 230, 1), new ImageViewport(-200, 230, 1).Clamp(2000, 300, 824, 624));
+        Assert.Equal(new ImageViewport(0, 324, 1), new ImageViewport(100, 500, 1).Clamp(2000, 300, 824, 624));
+        Assert.Equal(new ImageViewport(-1176, 0, 1), new ImageViewport(-2000, -40, 1).Clamp(2000, 300, 824, 624));
     }
 }

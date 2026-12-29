@@ -3,95 +3,122 @@ namespace Atomic.Images;
 internal sealed class ImageCanvas
 {
     private readonly Gtk.DrawingArea area = Gtk.DrawingArea.New();
-    private readonly Gtk.Viewport viewport = Gtk.Viewport.New(null, null);
-    public Gtk.ScrolledWindow Widget { get; } = Gtk.ScrolledWindow.New();
-    private readonly Gtk.Adjustment horizontal;
-    private readonly Gtk.Adjustment vertical;
+    private readonly Gtk.Adjustment horizontal = Gtk.Adjustment.New(0, 0, 0, 0, 0, 0);
+    private readonly Gtk.Adjustment vertical = Gtk.Adjustment.New(0, 0, 0, 0, 0, 0);
+    public Gtk.Grid Widget { get; } = Gtk.Grid.New();
+
     private ImageDocument? document;
+    private ImageViewport view;
+    private int width;
+    private int height;
+    private bool fitting = true;
+    private bool syncingScrollbars;
+    private Point? pointer;
+    private Tool tool;
+    private Point? panOffset;
     private Stroke? pending;
     private Point anchor;
     private ImageViewport dragViewport;
-    private double? zoom;
-    private (Point Image, Point Focus)? zoomAnchor;
-    private bool zoomAnchorQueued;
-    private Point? pointer;
-    private Tool tool;
 
     public ImageCanvas(Action edited)
     {
-        Widget.Vexpand = true;
-        Widget.Hexpand = true;
-        viewport.SetChild(area);
-        Widget.SetChild(viewport);
-        horizontal = Widget.GetHadjustment();
-        vertical = Widget.GetVadjustment();
-        horizontal.OnChanged += (_, _) => QueueZoomAnchor();
-        vertical.OnChanged += (_, _) => QueueZoomAnchor();
-
-        area.AddCssClass("image-canvas");
-        area.SetDrawFunc((_, context, width, height) =>
+        area.Vexpand = true;
+        area.Hexpand = true;
+        Widget.AddCssClass("image-canvas");
+        Widget.Attach(area, 0, 0, 1, 1);
+        AddScrollbar(horizontal, Gtk.Orientation.Horizontal);
+        AddScrollbar(vertical, Gtk.Orientation.Vertical);
+        area.OnResize += (_, args) =>
+        {
+            var dx = (args.Width - width) / 2d;
+            var dy = (args.Height - height) / 2d;
+            width = args.Width;
+            height = args.Height;
+            if (document is { } image)
+                SetView(fitting ? FitView(image) : view.Translate(dx, dy));
+        };
+        area.SetDrawFunc((_, context, _, _) =>
         {
             if (document is null)
                 return;
-            var view = GetViewport(width, height);
             context.Save();
             context.Translate(view.X, view.Y);
             context.Scale(view.Scale, view.Scale);
             document.Draw(context, pending);
             context.Restore();
         });
+
         var drag = Gtk.GestureDrag.New();
-        drag.SetButton(1);
+        drag.SetButton(0); // Left drag draws or pans; middle drag always pans.
         drag.OnDragBegin += (_, args) =>
         {
-            if (tool == Tool.View || document is null)
+            if (document is null)
                 return;
-            var view = GetViewport(area.GetWidth(), area.GetHeight());
-            var point = view.ToImage(new(args.StartX, args.StartY));
+            var button = drag.GetCurrentButton();
+            if (button == 2 || (button == 1 && tool == Tool.View))
+            {
+                if (CanPanX || CanPanY)
+                {
+                    drag.SetState(Gtk.EventSequenceState.Claimed);
+                    panOffset = new Point();
+                    UpdateCursor();
+                }
+                return;
+            }
+            if (button != 1)
+                return;
+            anchor = new(args.StartX, args.StartY);
+            var point = view.ToImage(anchor);
             if (point.X < 0 || point.Y < 0 || point.X >= document.Width || point.Y >= document.Height)
                 return;
             drag.SetState(Gtk.EventSequenceState.Claimed);
-            anchor = new(args.StartX, args.StartY);
             dragViewport = view;
             pending = new(tool, (tool == Tool.Redact ? 26 : 20) / view.Scale, [point]);
-            area.QueueDraw();
+            Refresh();
         };
-        drag.OnDragUpdate += (_, args) => Extend(args.OffsetX, args.OffsetY);
+        drag.OnDragUpdate += (_, args) => MoveDrag(args.OffsetX, args.OffsetY);
         drag.OnDragEnd += (_, args) =>
         {
-            if (pending is null || document is null)
-                return;
-            Extend(args.OffsetX, args.OffsetY);
-            document.Add(pending);
-            pending = null;
-            edited();
+            MoveDrag(args.OffsetX, args.OffsetY);
+            if (pending is { } stroke && document is not null)
+            {
+                document.Add(stroke);
+                CancelDrag();
+                edited();
+            }
+            else
+                CancelDrag();
         };
-        drag.OnCancel += (_, _) => CancelStroke();
+        drag.OnCancel += (_, _) => CancelDrag();
         area.AddController(drag);
 
         var motion = Gtk.EventControllerMotion.New();
         motion.OnEnter += (_, args) => pointer = new(args.X, args.Y);
         motion.OnMotion += (_, args) => pointer = new(args.X, args.Y);
         motion.OnLeave += (_, _) => pointer = null;
-        viewport.AddController(motion);
+        area.AddController(motion);
 
-        var wheel = Gtk.EventControllerScroll.New(Gtk.EventControllerScrollFlags.Vertical);
+        var wheel = Gtk.EventControllerScroll.New(Gtk.EventControllerScrollFlags.BothAxes);
         wheel.OnScroll += (_, args) =>
         {
-            if (document is not { } image || args.Dy == 0)
+            if (document is not { } image || width <= 0 || height <= 0 || (args.Dx == 0 && args.Dy == 0))
                 return false;
-            var width = viewport.GetWidth();
-            var height = viewport.GetHeight();
-            if (pending is null && width > 0 && height > 0)
+            if (pending is not null || panOffset is not null)
+                return true;
+            var smooth = wheel.GetUnit() == Gdk.ScrollUnit.Surface;
+            if (args.Dy != 0)
             {
-                var fit = ImageViewport.FitScale(image.Width, image.Height, width, height);
-                var steps = wheel.GetUnit() == Gdk.ScrollUnit.Surface ? args.Dy / 40 : args.Dy;
-                ZoomAt(ImageViewport.WheelScale(zoom ?? fit, fit, steps), pointer ?? Centre);
+                var steps = smooth ? args.Dy / 40 : args.Dy;
+                var scale = ImageViewport.WheelScale(view.Scale, FitScale(image), steps);
+                if (scale != view.Scale)
+                    ZoomAt(scale, pointer ?? Centre);
             }
+            else if (CanPanX)
+                SetView(view.Translate(-args.Dx * (smooth ? 1 : 40), 0));
             return true;
         };
-        viewport.AddController(wheel);
-        Resize();
+        area.AddController(wheel);
+        SetView(default);
     }
 
     public void SetImage(ImageDocument? image)
@@ -102,105 +129,114 @@ internal sealed class ImageCanvas
 
     public void Fit()
     {
-        CancelStroke();
-        zoom = null;
-        zoomAnchor = null;
-        Resize();
+        fitting = true;
+        CancelDrag();
+        SetView(document is { } image ? FitView(image) : default);
     }
 
     public void ActualSize()
     {
-        CancelStroke();
-        ZoomAt(1, Centre);
-    }
-
-    private Point Centre => new(viewport.GetWidth() / 2d, viewport.GetHeight() / 2d);
-
-    private void ZoomAt(double scale, Point focus)
-    {
-        var width = viewport.GetWidth();
-        var height = viewport.GetHeight();
-        if (document is null || scale == zoom || width <= 0 || height <= 0)
-            return;
-
-        var view = GetViewport(width, height);
-        // Consecutive wheel events can arrive before GTK has resized the canvas.
-        var offset = zoomAnchor is { } previous
-            ? view.ScrollOffset(previous.Image, previous.Focus, width, height)
-            : new Point(horizontal.Value, vertical.Value);
-        zoomAnchor = (view.ToImage(new(focus.X + offset.X, focus.Y + offset.Y)), focus);
-        zoom = scale;
-        Resize();
-        ApplyZoomAnchor();
-    }
-
-    private void QueueZoomAnchor()
-    {
-        if (zoomAnchor is null || zoomAnchorQueued)
-            return;
-        zoomAnchorQueued = true;
-        // Adjustments change during allocation; move the viewport once GTK returns to the main loop.
-        GLib.Functions.IdleAdd(200, () =>
-        {
-            zoomAnchorQueued = false;
-            ApplyZoomAnchor();
-            return false;
-        });
-    }
-
-    private void ApplyZoomAnchor()
-    {
-        if (zoomAnchor is not { } target)
-            return;
-
-        // Wait until GtkViewport has updated both scrollbar ranges for the new canvas size.
-        var width = (int)horizontal.PageSize;
-        var height = (int)vertical.PageSize;
-        var view = GetViewport(width, height);
-        if (horizontal.Upper != view.Width || vertical.Upper != view.Height)
-            return;
-
-        zoomAnchor = null;
-        var offset = view.ScrollOffset(target.Image, target.Focus, width, height);
-        horizontal.Value = offset.X;
-        vertical.Value = offset.Y;
+        CancelDrag();
+        if (document is not null)
+            ZoomAt(1, Centre);
     }
 
     public void SetTool(Tool selected)
     {
-        CancelStroke();
         tool = selected;
-        area.SetCursorFromName(tool == Tool.View ? null : "crosshair");
-    }
-
-    private void Resize()
-    {
-        var policy = zoom is null ? Gtk.PolicyType.Never : Gtk.PolicyType.Automatic;
-        Widget.SetPolicy(policy, policy);
-        var size = zoom is not null ? GetViewport(0, 0) : default;
-        area.SetContentWidth(size.Width);
-        area.SetContentHeight(size.Height);
-        Refresh();
+        CancelDrag();
     }
 
     public void Refresh() => area.QueueDraw();
 
-    private void CancelStroke()
+    private Point Centre => new(width / 2d, height / 2d);
+    private double ScaledWidth => (document?.Width ?? 0) * view.Scale;
+    private double ScaledHeight => (document?.Height ?? 0) * view.Scale;
+    private bool CanPanX => !fitting && ScaledWidth > width;
+    private bool CanPanY => !fitting && ScaledHeight > height;
+
+    private double FitScale(ImageDocument image) => ImageViewport.FitScale(image.Width, image.Height, width, height);
+
+    private ImageViewport FitView(ImageDocument image) =>
+        ImageViewport.Centred(image.Width, image.Height, width, height, FitScale(image));
+
+    private void ZoomAt(double scale, Point focus)
+    {
+        fitting = false;
+        SetView(view.ZoomAt(scale, focus));
+    }
+
+    private void SetView(ImageViewport next)
+    {
+        // The drawing area stays viewport-sized. Change position and scale together before queuing a draw.
+        view = !fitting && document is { } image ? next.Clamp(image.Width, image.Height, width, height) : next;
+        syncingScrollbars = true;
+        try
+        {
+            SyncScrollbar(horizontal, CanPanX ? -view.X : 0, CanPanX ? ScaledWidth : width, width);
+            SyncScrollbar(vertical, CanPanY ? -view.Y : 0, CanPanY ? ScaledHeight : height, height);
+        }
+        finally
+        {
+            syncingScrollbars = false;
+        }
+        UpdateCursor();
+        Refresh();
+    }
+
+    private static void SyncScrollbar(Gtk.Adjustment adjustment, double offset, double content, int page) =>
+        adjustment.Configure(offset, 0, content, page * 0.1, page * 0.9, page);
+
+    private void AddScrollbar(Gtk.Adjustment adjustment, Gtk.Orientation orientation)
+    {
+        var bar = Gtk.Scrollbar.New(orientation, adjustment);
+        var horizontalBar = orientation == Gtk.Orientation.Horizontal;
+        Widget.Attach(bar, horizontalBar ? 0 : 1, horizontalBar ? 1 : 0, 1, 1);
+        adjustment.OnChanged += (_, _) =>
+        {
+            var scrollable = adjustment.Upper > adjustment.PageSize;
+            // Keep the gutter in the layout so crossing a zoom threshold cannot resize the canvas.
+            bar.Opacity = scrollable ? 1 : 0;
+            bar.Sensitive = scrollable;
+        };
+        bar.Opacity = 0;
+        bar.Sensitive = false;
+        adjustment.OnValueChanged += (_, _) =>
+        {
+            if (syncingScrollbars)
+                return;
+            if (horizontalBar && CanPanX)
+                view = view with { X = -adjustment.Value };
+            else if (!horizontalBar && CanPanY)
+                view = view with { Y = -adjustment.Value };
+            Refresh();
+        };
+    }
+
+    private void UpdateCursor() => area.SetCursorFromName(panOffset is not null ? "grabbing" : tool != Tool.View
+        ? "crosshair" : CanPanX || CanPanY ? "grab" : null);
+
+    private void CancelDrag()
     {
         pending = null;
+        panOffset = null;
+        UpdateCursor();
         Refresh();
     }
 
-    private void Extend(double dx, double dy)
+    private void MoveDrag(double dx, double dy)
     {
-        if (pending is null)
-            return;
-        var point = dragViewport.ToImage(new(anchor.X + dx, anchor.Y + dy));
-        if (point != pending.Points[^1])
-            pending.Points.Add(point);
-        Refresh();
+        if (panOffset is { } previous)
+        {
+            panOffset = new(dx, dy);
+            SetView(view.Translate(CanPanX ? dx - previous.X : 0, CanPanY ? dy - previous.Y : 0));
+        }
+        else if (pending is { } stroke)
+        {
+            var point = dragViewport.ToImage(new(anchor.X + dx, anchor.Y + dy));
+            if (point != stroke.Points[^1])
+                stroke.Points.Add(point);
+            Refresh();
+        }
     }
-
-    private ImageViewport GetViewport(int width, int height) =>
-        ImageViewport.Create(document!.Width, document.Height, width, height, zoom);
 }
