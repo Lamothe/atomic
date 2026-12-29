@@ -1,8 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace Atomic.Drive;
 
 public sealed class GoogleDriveException(string message) : Exception(message);
 
-public sealed record GoogleDriveEntry(string Id, string Name, string MimeType, string? Version = null)
+public sealed record GoogleDriveEntry(string Id, string Name, string MimeType, string? Version = null,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] long? Size = null,
+    DateTimeOffset? ModifiedTime = null)
 {
     public const string FolderType = "application/vnd.google-apps.folder";
     public bool IsFolder => MimeType == FolderType;

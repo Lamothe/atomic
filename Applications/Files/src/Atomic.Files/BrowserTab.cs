@@ -24,7 +24,8 @@ internal sealed class BrowserTab
     private readonly Gtk.Spinner loading = Gtk.Spinner.New();
     private readonly Gtk.Label loadingMessage = Gtk.Label.New(null);
     private readonly List<BrowserLocation> history = [];
-    private GoogleDriveView? driveView;
+    private GoogleDriveBrowser? driveBrowser;
+    private Gtk.Button? connectDrive;
     private Gtk.DirectoryList? directory;
     private Gio.Cancellable? mountCancellation;
     private Gio.Cancellable? searchCancellation;
@@ -98,6 +99,7 @@ internal sealed class BrowserTab
     public BrowserLocation Current => historyIndex < 0 ? new BrowserLocation(FileSystem.Home) : history[historyIndex];
     public Gio.File Location => Current.File;
     public bool IsGoogleDrive => Current.IsGoogleDrive;
+    public GoogleDriveBrowser? Drive => driveBrowser;
     public bool CanBack => historyIndex > 0;
     public bool CanForward => historyIndex >= 0 && historyIndex + 1 < history.Count;
     public string Query { get; private set; } = "";
@@ -130,8 +132,8 @@ internal sealed class BrowserTab
 
     public void Refresh()
     {
-        if (driveView is not null)
-            driveView.Refresh();
+        if (driveBrowser is not null)
+            driveBrowser.Refresh();
         else
             OpenLocation(connect: false);
     }
@@ -173,12 +175,9 @@ internal sealed class BrowserTab
 
     public void Detach()
     {
-        if (driveView is { } previousDrive)
-        {
-            driveView = null;
-            previousDrive.Dispose();
-            view.Remove(previousDrive.Widget);
-        }
+        driveBrowser?.Dispose();
+        driveBrowser = null;
+        connectDrive = null;
         var previousMount = mountCancellation;
         var previousSearch = searchCancellation;
         mountCancellation = null;
@@ -242,9 +241,16 @@ internal sealed class BrowserTab
 
     public void OpenSelectedInNewTab()
     {
-        if (Selected().FirstOrDefault() is { } info && FileSystem.IsDirectory(info))
+        if (Selected().FirstOrDefault() is not { } info || !FileSystem.IsDirectory(info))
+            return;
+        if (IsGoogleDrive)
+            owner.NewTab(DriveFolder(info));
+        else
             owner.NewTab(FileSystem.DestinationOf(info));
     }
+
+    public BrowserLocation DriveFolder(Gio.FileInfo info) =>
+        Current with { DriveFolder = new DriveFolderLocation(GoogleDriveItems.Id(info), info.GetDisplayName(), Current.DriveFolder) };
 
     public void SetSort(SortMode mode, bool reverse = false)
     {
@@ -336,13 +342,15 @@ internal sealed class BrowserTab
         owner.LocationChanged(this);
         if (IsGoogleDrive)
         {
-            var root = Location;
-            driveView = new GoogleDriveView(owner.Window, Current.DriveFolder,
-                folder => Navigate(new BrowserLocation(root, folder)));
-            view.AddNamed(driveView.Widget, "drive");
-            view.VisibleChildName = "drive";
-            loading.Stop();
-            driveView.Refresh();
+            var browser = new GoogleDriveBrowser(owner, Current.DriveFolder?.Id ?? "root", UpdateView);
+            driveBrowser = browser;
+            var button = Gtk.Button.NewWithLabel("Connect…");
+            button.Halign = Gtk.Align.Center;
+            button.AddCssClass("suggested-action");
+            button.OnClicked += (_, _) => browser.ChangeAccount();
+            connectDrive = button;
+            filtered.Model = browser.Model;
+            browser.Start();
             return;
         }
         if (Location.GetUriScheme() == "atomic-starred")
@@ -464,19 +472,44 @@ internal sealed class BrowserTab
         view.VisibleChildName = "loading";
     }
 
-    private void SetStatus(string title, string? description, string icon)
+    private void SetStatus(string title, string? description, string icon, Gtk.Widget? child = null)
     {
         loading.Stop();
         status.Title = title;
         status.Description = description;
         status.IconName = icon;
+        status.Child = child;
         view.VisibleChildName = "status";
         owner.UpdateSelection(this);
     }
 
     private void UpdateView()
     {
-        if (IsGoogleDrive || mountCancellation is not null || searchCancellation is not null && Count == 0)
+        if (IsGoogleDrive)
+        {
+            if (driveBrowser is not { } remote)
+                return;
+            if (remote.Loading)
+            {
+                SetLoading("Loading Google Drive…");
+                owner.UpdateSelection(this);
+                return;
+            }
+            if (remote.Error is { } error)
+            {
+                SetStatus("Could not open Google Drive", error, "dialog-error-symbolic");
+                return;
+            }
+            if (remote.Connected == false)
+            {
+                if (connectDrive is not null)
+                    connectDrive.Sensitive = !remote.Busy;
+                SetStatus("Google Drive", "Connect to browse the files ATOMIC is authorised to access.",
+                    BrowserLocation.GoogleDriveIcon, connectDrive);
+                return;
+            }
+        }
+        if (mountCancellation is not null || searchCancellation is not null && Count == 0)
             return;
         if (directory is { } source && !HasSearch)
         {
@@ -587,7 +620,7 @@ internal sealed class BrowserTab
         widget.CanTarget = true;
         FileDragDrop.EnableDrag(widget, () =>
         {
-            if (Location.HasUriScheme("trash") || item.Item is not Gio.FileInfo)
+            if (IsGoogleDrive || Location.HasUriScheme("trash") || item.Item is not Gio.FileInfo)
                 return null;
             if (!selection.IsSelected(item.Position))
                 SelectOnly(item.Position);
@@ -656,7 +689,7 @@ internal sealed class BrowserTab
             thumbnail.Bind(entry);
 
             label.SetText(entry.GetDisplayName());
-            var match = HasSearch ? FileSystem.FileOf(entry) : null;
+            var match = HasSearch ? entry.GetAttributeObject(FileSystem.FileAttribute) as Gio.File : null;
             widget.TooltipText = match?.GetParseName() ?? entry.GetDisplayName();
             if (text?.GetLastChild() is Gtk.Label folder)
             {

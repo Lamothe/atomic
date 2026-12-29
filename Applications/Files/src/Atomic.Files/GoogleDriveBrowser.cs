@@ -1,0 +1,240 @@
+using Atomic.Drive;
+
+namespace Atomic.Files;
+
+// A provider for the regular Files view. Drive IDs never become local paths or GIO files.
+internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Action changed) : IDisposable
+{
+    private static event Action<GoogleDriveBrowser>? AccountChanged;
+    private readonly DesktopDriveClient client = new();
+    private readonly CancellationTokenSource lifetime = new();
+    private bool closed;
+    private bool reloadPending;
+
+    public Gio.ListStore Model { get; } = Gio.ListStore.New(Gio.FileInfo.GetGType());
+    public bool? Connected { get; private set; }
+    public bool Busy { get; private set; }
+    public bool Loading { get; private set; }
+    public string? Error { get; private set; }
+    public bool Ready => Connected == true && Error is null && !Busy && !closed;
+
+    public void Start()
+    {
+        AccountChanged += OnAccountChanged;
+        Refresh();
+    }
+
+    public void Refresh() => _ = RunAsync(async () =>
+    {
+        Connected = await client.IsConnectedAsync(lifetime.Token);
+        if (Connected == true)
+            await ReadFolderAsync();
+        else if (!closed)
+            Model.RemoveAll();
+    }, listing: true);
+
+    public void ChangeAccount() => _ = RunAsync(async () =>
+    {
+        if (Connected == true)
+        {
+            if (!await owner.Confirm("Disconnect Google Drive?", "This removes ATOMIC’s saved Google Drive connection on this device.", "Disconnect"))
+                return;
+            await client.DisconnectAsync(lifetime.Token);
+            Connected = false;
+            Error = null;
+            Model.RemoveAll();
+            AccountChanged?.Invoke(this);
+            return;
+        }
+        using var picker = Gtk.FileDialog.New();
+        picker.Title = "Choose Google Desktop OAuth Client JSON";
+        using var file = await PickAsync(() => picker.OpenAsync(owner.Window));
+        if (file is null)
+            return;
+        var path = file.GetPath() ?? throw new GoogleDriveException("Choose a local client JSON file.");
+        await client.ConnectAsync(path, async uri =>
+        {
+            owner.Notify("Finish signing in in your web browser. Close the tab to cancel.");
+            using var target = Gio.FileHelper.NewForUri(uri.AbsoluteUri);
+            using var launch = owner.Window.GetDisplay().GetAppLaunchContext();
+            if (!await FileApps.LaunchDefault(target, launch))
+                throw new GoogleDriveException("Could not open the default web browser for Google sign-in.");
+        }, lifetime.Token);
+        AccountChanged?.Invoke(this);
+        reloadPending = true;
+    });
+
+    public void TestConnection() => _ = RunAsync(async () =>
+    {
+        if (!await owner.Confirm("Test Google Drive Connection?",
+            "ATOMIC will upload one dummy file, download it to verify the contents, and move it to Trash.", "Run Test"))
+            return;
+        await client.ProbeAsync(lifetime.Token);
+        owner.Notify("Google Drive connection test passed.");
+    });
+
+    public void CreateFolder(string name) => RunWhenReady(async () =>
+    {
+        var validName = FileSystem.ValidateName(name);
+        reloadPending = true;
+        await client.CreateFolderAsync(folderId, validName, lifetime.Token);
+    });
+
+    public void UploadFromPicker(Gio.FileInfo? target = null) => RunWhenReady(async () =>
+    {
+        if (target is not null && !await owner.Confirm("Replace Google Drive File?",
+            $"This replaces the contents of “{target.GetDisplayName()}”.", "Replace"))
+            return;
+        using var picker = Gtk.FileDialog.New();
+        picker.Title = target is null ? "Choose a File to Upload" : "Choose the Replacement File";
+        using var file = await PickAsync(() => picker.OpenAsync(owner.Window));
+        if (file is not null)
+            await UploadAsync([file], target is null ? null : GoogleDriveItems.Id(target));
+    });
+
+    public void Upload(Gio.File[] files) => RunWhenReady(() => UploadAsync(files, null));
+
+    private async Task UploadAsync(Gio.File[] files, string? replace)
+    {
+        // Check every source first; do not silently skip folders or move the originals.
+        var paths = await Task.Run(() => files.Select(file => file.GetPath() is { } path &&
+            file.QueryFileType(Gio.FileQueryInfoFlags.NofollowSymlinks, null) == Gio.FileType.Regular ? path :
+            throw new GoogleDriveException("Choose regular files on this computer to upload.")).ToArray(), lifetime.Token);
+        reloadPending = true;
+        foreach (var path in paths)
+            await client.UploadAsync(folderId, path, replace, lifetime.Token);
+        owner.Notify(replace is not null ? "File replaced." : paths.Length == 1 ? "File uploaded." : $"{paths.Length} files uploaded.");
+    }
+
+    public void Download(Gio.FileInfo entry) => _ = RunAsync(async () =>
+    {
+        using var picker = Gtk.FileDialog.New();
+        picker.Title = "Download Google Drive File";
+        picker.InitialName = GoogleDriveItems.DownloadName(entry.GetDisplayName());
+        using var destination = await PickAsync(() => picker.SaveAsync(owner.Window));
+        if (destination is null)
+            return;
+        var path = destination.GetPath() ?? throw new GoogleDriveException("Choose a local download destination.");
+        await client.DownloadAsync(GoogleDriveItems.Id(entry), path, lifetime.Token);
+        owner.Notify("Download complete.");
+    });
+
+    public void Open(Gio.FileInfo entry, bool alwaysAsk) => _ = RunAsync(async () =>
+    {
+        var runtime = Path.GetDirectoryName(DriveProtocol.SocketPath()) ??
+            throw new GoogleDriveException("The ATOMIC Desktop session is not available.");
+        var directory = Path.Combine(runtime, $"atomic-drive-open-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var path = Path.Combine(directory, GoogleDriveItems.DownloadName(entry.GetDisplayName()));
+        try
+        {
+            await client.DownloadAsync(GoogleDriveItems.Id(entry), path, lifetime.Token);
+            lifetime.Token.ThrowIfCancellationRequested();
+            owner.Notify("Opening a downloaded copy. Changes won’t sync to Drive.");
+            owner.OpenFile(Gio.FileHelper.NewForPath(path), alwaysAsk, allowExecution: false);
+        }
+        catch
+        {
+            Directory.Delete(directory, recursive: true);
+            throw;
+        }
+    });
+
+    private void RunWhenReady(Func<Task> operation)
+    {
+        if (Ready)
+            _ = RunAsync(operation);
+    }
+
+    private async Task ReadFolderAsync()
+    {
+        var entries = await client.ListAsync(folderId, lifetime.Token);
+        if (closed)
+            return;
+        var rows = entries.Select(GoogleDriveItems.ToFileInfo).ToArray();
+        Model.Splice(0, Model.GetNItems(), rows, (uint)rows.Length);
+    }
+
+    private void OnAccountChanged(GoogleDriveBrowser source)
+    {
+        if (ReferenceEquals(source, this) || closed)
+            return;
+        Connected = null;
+        Model.RemoveAll();
+        if (Busy)
+            reloadPending = true;
+        else
+            Refresh();
+    }
+
+    private async Task RunAsync(Func<Task> action, bool listing = false)
+    {
+        if (Busy || closed)
+            return;
+        Busy = true;
+        Loading = listing;
+        if (listing)
+            Error = null;
+        changed();
+        try { await action(); }
+        catch (Exception error) when (error is GoogleDriveException or IOException or UnauthorizedAccessException or ArgumentException or
+            OperationCanceledException or HttpRequestException or System.Text.Json.JsonException or GLib.GException)
+        {
+            var message = error switch
+            {
+                GoogleDriveException or IOException or UnauthorizedAccessException or ArgumentException => error.Message,
+                OperationCanceledException => "The operation timed out or was cancelled.",
+                _ => "Google Drive could not complete the operation. Try again shortly."
+            };
+            if (error is GLib.GException glib)
+                glib.Dispose();
+            if (!closed)
+            {
+                if (listing)
+                    Error = message;
+                else
+                    owner.Notify(message);
+            }
+        }
+        finally
+        {
+            Busy = Loading = false;
+            if (closed)
+                DisposeClient();
+            else if (reloadPending)
+            {
+                reloadPending = false;
+                Refresh();
+            }
+            else
+                changed();
+        }
+    }
+
+    private static async Task<Gio.File?> PickAsync(Func<Task<Gio.File?>> pick)
+    {
+        try { return await pick(); }
+        catch (GLib.GException error)
+        {
+            error.Dispose();
+            return null;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (closed)
+            return;
+        closed = true;
+        AccountChanged -= OnAccountChanged;
+        lifetime.Cancel();
+        if (!Busy)
+            DisposeClient();
+    }
+
+    private void DisposeClient()
+    {
+        client.Dispose();
+        lifetime.Dispose();
+    }
+}

@@ -8,6 +8,7 @@ internal sealed class FindFiltersPopover
     private readonly Gtk.Label customDates = Widgets.EllipsizedLabel();
     private readonly Gtk.Button clearType;
     private readonly Gtk.Button clearDate;
+    private readonly Gtk.Box matching = Gtk.Box.New(Gtk.Orientation.Vertical, 6);
     private readonly Gtk.ToggleButton contents = Gtk.ToggleButton.NewWithLabel("Content & Filename");
     private readonly Gtk.ToggleButton filenames = Gtk.ToggleButton.NewWithLabel("Only Filename");
     private readonly Action<SearchFilters> changed;
@@ -65,14 +66,15 @@ internal sealed class FindFiltersPopover
                 Change(current with { From = from, Through = through }));
         }));
 
-        panel.Append(Heading("Text Matching"));
+        matching.Append(Heading("Text Matching"));
         var modes = Gtk.Box.New(Gtk.Orientation.Horizontal, 4);
         modes.Homogeneous = true;
         modes.Append(contents);
         modes.Append(filenames);
         contents.OnToggled += (_, _) => SetMatchingMode(false);
         filenames.OnToggled += (_, _) => SetMatchingMode(true);
-        panel.Append(modes);
+        matching.Append(modes);
+        panel.Append(matching);
 
         var clear = Gtk.Button.NewWithLabel("Clear Filters");
         clear.Halign = Gtk.Align.Start;
@@ -83,6 +85,7 @@ internal sealed class FindFiltersPopover
 
     public Gtk.MenuButton Button { get; }
     public bool IsOpen => Button.Popover?.GetMapped() == true;
+    public bool ContentMatching { set => matching.Visible = value; }
 
     public void SetFilters(SearchFilters filters)
     {

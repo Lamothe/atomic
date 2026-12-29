@@ -27,11 +27,8 @@ internal sealed class FolderSizeCell
         }
 
         label.SetText("—");
-        if (info.GetFileType() != Gio.FileType.Directory)
-            return;
-
-        var location = FileSystem.FileOf(info);
-        if (!location.IsNative())
+        if (info.GetFileType() != Gio.FileType.Directory ||
+            info.GetAttributeObject(FileSystem.FileAttribute) is not Gio.File location || !location.IsNative())
             return;
 
         folder = location;

@@ -148,7 +148,7 @@ internal sealed class FileWindow
 
     private void NewTabHere() => NewTab(Active?.Current ?? new BrowserLocation(FileSystem.Home));
 
-    private void NewTab(BrowserLocation location)
+    public void NewTab(BrowserLocation location)
     {
         var tab = new BrowserTab(this, preferences);
         var page = tabs.Append(tab.Widget);
@@ -192,9 +192,7 @@ internal sealed class FileWindow
         back.Sensitive = tab.CanBack;
         forward.Sensitive = tab.CanForward;
         networkBar.Visible = location.HasUriScheme("network");
-        findButton.Visible = viewButton.Visible = viewOptions.Visible = selectionStatus.Visible = !tab.IsGoogleDrive;
-        search.SetKeyCaptureWidget(tab.IsGoogleDrive ? null : split);
-        Enable("search", !tab.IsGoogleDrive);
+        findFilters.ContentMatching = !tab.IsGoogleDrive;
         tree.Follow(location);
         UpdateCurrentFolderBookmark();
         UpdateSelection(tab);
@@ -208,9 +206,13 @@ internal sealed class FileWindow
         var count = entries.Length;
         var inTrash = tab.Location.HasUriScheme("trash");
         var editable = !tab.IsVirtual;
+        var drive = tab.Drive;
+        var ready = drive?.Ready == true;
+        var downloadable = tab.IsGoogleDrive && count == 1 && GoogleDriveItems.IsDownloadable(entries[0]);
         var archive = ArchiveOperation(tab, entries);
         var label = count switch
         {
+            _ when drive is { Busy: true, Loading: false } => "Working with Google Drive…",
             0 when tab.SearchInProgress => tab.Count == 0 ? "Searching…" : $"{tab.Count:N0} matches · Searching…",
             0 => tab.Count == 1 ? "1 item" : $"{tab.Count:N0} items",
             1 => $"“{entries[0].GetDisplayName()}” selected",
@@ -218,23 +220,29 @@ internal sealed class FileWindow
         };
 
         selectionStatus.SetText(label);
-        Enable("open", count > 0);
-        Enable("open-with", count == 1 && !FileSystem.IsDirectory(entries[0]));
-        Enable("open-tab", count == 1 && FileSystem.IsDirectory(entries[0]));
+        var canOpen = count > 0 && (!tab.IsGoogleDrive || ready &&
+            (FileSystem.IsDirectory(entries[0]) || GoogleDriveItems.IsDownloadable(entries[0])));
+        Enable("open", canOpen);
+        Enable("open-with", count == 1 && (tab.IsGoogleDrive ? ready && downloadable : !FileSystem.IsDirectory(entries[0])));
+        Enable("open-tab", count == 1 && FileSystem.IsDirectory(entries[0]) && (!tab.IsGoogleDrive || ready));
+        Enable("drive-account", drive is { Busy: false } && drive.Connected is not null);
+        Enable("drive-test", drive is { Connected: true, Busy: false });
+        Enable("drive-upload", ready);
+        Enable("drive-download", ready && downloadable);
+        Enable("drive-replace", ready && downloadable);
         Enable("extract", archive == ZipOperation.Extract && !mutating);
         Enable("compress", archive == ZipOperation.Compress && !mutating);
-        Enable("copy", count > 0 && !inTrash);
-        Enable("copy-path", count > 0);
+        Enable("copy", count > 0 && !inTrash && !tab.IsGoogleDrive);
+        Enable("copy-path", count > 0 && !tab.IsGoogleDrive);
         Enable("cut", count > 0 && editable);
-        Enable("paste", editable && !mutating);
+        Enable("paste", (editable || ready) && !mutating);
         Enable("rename", count == 1 && editable);
-        Enable("new-folder", editable);
+        Enable("new-folder", editable || ready);
         Enable("trash", count > 0 && editable);
         Enable("delete", count > 0 && (editable || inTrash));
-        Enable("select-all", !tab.IsGoogleDrive);
         Enable("restore", count > 0 && inTrash);
         Enable("star", count > 0 && (editable || tab.Location.HasUriScheme("atomic-starred")));
-        Enable("properties", count == 1 || (count == 0 && editable));
+        Enable("properties", !tab.IsGoogleDrive && (count == 1 || count == 0 && editable));
         Enable("new-document", editable);
         Enable("new-from-template", editable);
         Enable("folder-open-with", editable);
@@ -245,6 +253,24 @@ internal sealed class FileWindow
 
     public void OpenEntry(BrowserTab tab, Gio.FileInfo entry)
     {
+        if (tab.IsGoogleDrive)
+        {
+            if (tab.Drive is not { Ready: true } drive)
+                return;
+            if (FileSystem.IsDirectory(entry))
+            {
+                var folder = tab.DriveFolder(entry);
+                if (tab == Active)
+                    Navigate(folder);
+                else
+                    tab.Navigate(folder);
+            }
+            else if (GoogleDriveItems.IsDownloadable(entry))
+                drive.Open(entry, alwaysAsk: false);
+            else
+                Notify("Open this Google Workspace item in your web browser.");
+            return;
+        }
         var destination = FileSystem.DestinationOf(entry);
         if (FileSystem.IsDirectory(entry))
         {
@@ -268,6 +294,15 @@ internal sealed class FileWindow
         if (Active is not { } tab)
             return;
         var entries = tab.Selected();
+        if (tab.IsGoogleDrive)
+        {
+            var driveMenu = entries.Length == 0 ? DriveLocationMenu(tab)
+                : FileSystem.IsDirectory(entries[0]) ? Widgets.Menu([("Open", "open"), ("Open in New Tab", "open-tab")])
+                : Widgets.Menu([("Open Downloaded Copy", "open"), ("Open With…", "open-with")],
+                    [("Download…", "drive-download"), ("Replace…", "drive-replace")]);
+            ShowContext(relativeTo, x, y, driveMenu);
+            return;
+        }
         var inTrash = tab.Location.HasUriScheme("trash");
         var model = entries.Length == 0
             ? Widgets.Menu([("New Folder", "new-folder"), ("Paste", "paste")], [("Reload", "refresh")])
@@ -319,6 +354,8 @@ internal sealed class FileWindow
         {
             Add(model, "Open", "open", () => Navigate(file));
             Add(model, "Open in New Tab", "open-tab", () => NewTab(file));
+            if (tab.IsGoogleDrive)
+                model.AppendSection(null, DriveConnectionMenu(tab));
         }
         else if (mount?.UnmountedVolume is { } volume)
             Add(model, "Mount", "mount", () => OpenVolume(volume));
@@ -494,7 +531,7 @@ internal sealed class FileWindow
         path.AddNamed(address, "address");
         search.OnSearchStarted += (_, _) =>
         {
-            if (path.VisibleChildName == "path" && Active is { IsGoogleDrive: false } tab)
+            if (path.VisibleChildName == "path" && Active is { } tab)
             {
                 findFilters.SetFilters(tab.Filters);
                 path.VisibleChildName = "search";
@@ -510,6 +547,7 @@ internal sealed class FileWindow
         findBar.Append(search);
         findBar.Append(findFilters.Button);
         path.AddNamed(findBar, "search");
+        search.SetKeyCaptureWidget(split);
         var escape = Gdk.Functions.KeyvalFromName("Escape");
         var findKeys = Gtk.EventControllerKey.New();
         findKeys.PropagationPhase = Gtk.PropagationPhase.Capture;
@@ -677,10 +715,19 @@ internal sealed class FileWindow
         Action("open", () => Active?.OpenSelected());
         Action("open-with", () =>
         {
-            if (Active?.Selected().FirstOrDefault() is { } entry)
+            if (Active is not { } tab || tab.Selected().FirstOrDefault() is not { } entry)
+                return;
+            if (tab.IsGoogleDrive)
+                tab.Drive?.Open(entry, alwaysAsk: true);
+            else
                 OpenFile(FileSystem.DestinationOf(entry), alwaysAsk: true);
         });
         Action("open-tab", () => Active?.OpenSelectedInNewTab());
+        Action("drive-account", () => Active?.Drive?.ChangeAccount());
+        Action("drive-test", () => Active?.Drive?.TestConnection());
+        Action("drive-upload", () => Active?.Drive?.UploadFromPicker());
+        Action("drive-download", () => ActOnDriveFile((drive, entry) => drive.Download(entry)));
+        Action("drive-replace", () => ActOnDriveFile((drive, entry) => drive.UploadFromPicker(entry)));
         Action("select-all", () => Active?.SelectAll(), "<Control>a");
         Action("copy", () => Copy(false), "<Control>c");
         Action("cut", () => Copy(true), "<Control>x");
@@ -815,8 +862,8 @@ internal sealed class FileWindow
 
     private Gio.Menu BuildLocationMenu()
     {
-        if (Active?.IsGoogleDrive == true)
-            return Widgets.Menu([("Reload", "refresh")]);
+        if (Active is { IsGoogleDrive: true } tab)
+            return DriveLocationMenu(tab);
         var uri = Active?.Location.GetUri();
         var starred = preferences.Starred.Any(bookmark => bookmark.Uri == uri);
         var menu = Widgets.Menu(
@@ -832,6 +879,33 @@ internal sealed class FileWindow
         menu.InsertSection(0, null, creation);
         menu.InsertSection(2, null, currentFolderBookmark);
         return menu;
+    }
+
+    private static Gio.Menu DriveLocationMenu(BrowserTab tab)
+    {
+        var menu = Widgets.Menu([("New Folder…", "new-folder"), ("Upload…", "drive-upload")],
+            [("Reload", "refresh"), ("Paste", "paste"), ("Select All", "select-all")]);
+        menu.AppendSection(null, DriveConnectionMenu(tab));
+        return menu;
+    }
+
+    private static Gio.Menu DriveConnectionMenu(BrowserTab tab)
+    {
+        var menu = Gio.Menu.New();
+        if (tab.Drive?.Connected is { } connected)
+        {
+            menu.Append(connected ? "Disconnect Google Drive…" : "Connect Google Drive…", "win.drive-account");
+            if (connected)
+                menu.Append("Test Connection…", "win.drive-test");
+        }
+        return menu;
+    }
+
+    private void ActOnDriveFile(Action<GoogleDriveBrowser, Gio.FileInfo> action)
+    {
+        if (Active is { Drive: { Ready: true } drive } tab &&
+            tab.Selected() is [var entry] && GoogleDriveItems.IsDownloadable(entry))
+            action(drive, entry);
     }
 
     private static void AddLocation(Gio.Menu menu, string label, string uri)
@@ -1053,7 +1127,7 @@ internal sealed class FileWindow
 
     private void ShowSearch()
     {
-        if (Active is not { IsGoogleDrive: false } tab)
+        if (Active is not { } tab)
             return;
         if (path.VisibleChildName != "search")
         {
@@ -1254,7 +1328,7 @@ internal sealed class FileWindow
         preferences.Save();
     }
 
-    private void Notify(string message)
+    internal void Notify(string message)
     {
         if (closed)
             return;
@@ -1263,7 +1337,7 @@ internal sealed class FileWindow
         toasts.AddToast(toast);
     }
 
-    private async void OpenFile(Gio.File location, bool alwaysAsk)
+    internal async void OpenFile(Gio.File location, bool alwaysAsk, bool allowExecution = true)
     {
         try
         {
@@ -1279,7 +1353,7 @@ internal sealed class FileWindow
             // so the default-application launch below would find nothing to
             // run them with. "Open With..." (alwaysAsk) is unaffected: it
             // still asks, and never runs the file directly.
-            if (!alwaysAsk && location.IsNative() && FileApps.IsExecutableBinary(info))
+            if (allowExecution && !alwaysAsk && location.IsNative() && FileApps.IsExecutableBinary(info))
             {
                 FileApps.LaunchExecutable(location, context);
                 return;
@@ -1362,8 +1436,9 @@ internal sealed class FileWindow
 
     private async void Paste()
     {
-        if (mutating || Active is not { IsVirtual: false } tab)
+        if (mutating || Active is not { } tab || tab.IsVirtual && tab.Drive?.Ready != true)
             return;
+        var drive = tab.Drive;
         var destination = tab.Location;
         try
         {
@@ -1373,6 +1448,14 @@ internal sealed class FileWindow
             if (locations.Length == 0)
             {
                 Notify("The clipboard does not contain files.");
+                return;
+            }
+            if (drive is not null)
+            {
+                if (move)
+                    Notify("Copy the files instead of cutting them to upload to Google Drive.");
+                else
+                    drive.Upload(locations);
                 return;
             }
             await RunFileOperation(tab, () => transfers.Run(locations, destination, move,
@@ -1393,11 +1476,16 @@ internal sealed class FileWindow
 
     private async void NewFolder()
     {
-        if (Active is not { IsVirtual: false } tab)
+        if (Active is not { } tab || tab.IsVirtual && tab.Drive?.Ready != true)
             return;
+        var drive = tab.Drive;
         var parent = tab.Location;
         var name = await Prompt("New Folder", null, "Folder name", "Create");
-        if (name is not null)
+        if (name is null)
+            return;
+        if (drive is not null)
+            drive.CreateFolder(name);
+        else
             await RunFileOperation(tab, () => parent.GetChildForDisplayName(FileSystem.ValidateName(name)).MakeDirectory(null));
     }
 
@@ -1791,7 +1879,7 @@ internal sealed class FileWindow
         return result.Task;
     }
 
-    private Task<bool> Confirm(string title, string body, string action)
+    internal Task<bool> Confirm(string title, string body, string action)
     {
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var dialog = Adw.AlertDialog.New(title, body);

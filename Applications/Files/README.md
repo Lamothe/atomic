@@ -44,10 +44,17 @@ The available server protocols and remote file operations depend on the installe
    using your normal web browser. If Google rejects the default
    browser for sign-in, switch to a supported browser such as Firefox or Chrome
    and try again.
-3. Optional: choose **Test Connection…** to upload, download and trash one
-   dummy file. Then use **New Folder…**, **Upload…**, **Download…** or **Replace…**. Downloads don't overwrite local files. The Drive view works
-   with ordinary files and folders, not native Google Docs, Sheets or Slides.
-   Use the location bar and Back and Forward buttons to browse Drive folders.
+3. Browse Drive folders in the same grid or list view as other locations. Use
+   the location bar, Back and Forward, and the usual view and hidden-file
+   settings. Find filters filenames in the current Drive folder only.
+4. Use **New Folder…**, or use **Upload…** or **Paste** to copy local files into
+   Drive. Right-click a file for **Download…** or **Replace…**. Opening a file
+   opens a downloaded copy; edits to that copy are not synced back. Downloads
+   don't overwrite local files. These operations work with ordinary files and
+   folders, not native Google Docs, Sheets or Slides.
+5. To manage the saved connection, open **Folder Actions** or right-click the
+   **Google Drive** shortcut while browsing Drive. **Test Connection…** uses
+   one dummy file. No connection buttons take up space in a connected folder.
 
 ATOMIC Desktop’s Drive service requests Google’s `drive.file` permission, not
 whole-Drive access. Files uses that single connection without holding the token. You
