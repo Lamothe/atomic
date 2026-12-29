@@ -8,7 +8,6 @@ internal sealed class BrowserTab
     private readonly Preferences preferences;
     private readonly Gtk.Stack view = Gtk.Stack.New();
     private readonly Gtk.CustomFilter visibility;
-    private readonly Gtk.CustomSorter ordering;
     private readonly Gtk.FilterListModel filtered;
     private readonly Gio.ListStore empty = Gio.ListStore.New(Gio.FileInfo.GetGType());
     private readonly Gtk.SortListModel sorted;
@@ -18,6 +17,7 @@ internal sealed class BrowserTab
     private readonly Gtk.ColumnViewColumn nameColumn;
     private readonly Gtk.ColumnViewColumn modifiedColumn;
     private readonly Gtk.ColumnViewColumn sizeColumn;
+    private readonly Gtk.ColumnViewColumn typeColumn;
     private readonly ConditionalWeakTable<Gtk.Widget, Gtk.ListItem> itemWidgets = new();
     private readonly ConditionalWeakTable<Gtk.Widget, FileThumbnailCell> thumbnailCells = new();
     private readonly Adw.StatusPage status = Adw.StatusPage.New();
@@ -28,8 +28,6 @@ internal sealed class BrowserTab
     private Gio.Cancellable? mountCancellation;
     private Gio.Cancellable? searchCancellation;
     private Gio.ListStore? searchResults;
-    private SortMode sort = SortMode.Name;
-    private bool descending;
     private int historyIndex = -1;
     private int gridIconSize;
     private int listIconSize;
@@ -41,9 +39,8 @@ internal sealed class BrowserTab
         this.owner = owner;
         this.preferences = preferences;
         visibility = Gtk.CustomFilter.New(item => preferences.ShowHidden || !FileSystem.IsHidden((Gio.FileInfo)item));
-        ordering = Gtk.CustomSorter.New<Gio.FileInfo>(Compare);
         filtered = Gtk.FilterListModel.New(empty, visibility);
-        sorted = Gtk.SortListModel.New(filtered, ordering);
+        sorted = Gtk.SortListModel.New(filtered, null);
         selection = Gtk.MultiSelection.New(sorted);
 
         gridIconSize = preferences.GetIconSize(listView: false);
@@ -63,9 +60,16 @@ internal sealed class BrowserTab
         EnableItemDrop(list);
         nameColumn = AddColumn("Name", EntryFactory(gridMode: false, listIconSize), SortMode.Name, expand: true);
         sizeColumn = AddColumn("Size", SizeFactory(), SortMode.Size);
-        AddColumn("Type", TextFactory(info => info.GetContentType() is { } type
+        typeColumn = AddColumn("Type", TextFactory(info => info.GetContentType() is { } type
             ? Gio.Functions.ContentTypeGetDescription(type) : "—"), SortMode.Type);
         modifiedColumn = AddColumn("Modified", ModifiedFactory(), SortMode.Modified);
+        // Keep folders first even when GTK reverses the selected column's sort order.
+        var ordering = Gtk.MultiSorter.New();
+        ordering.Append(Gtk.CustomSorter.New<Gio.FileInfo>((left, right) =>
+            FileSystem.IsDirectory(right).CompareTo(FileSystem.IsDirectory(left))));
+        ordering.Append(list.GetSorter()!);
+        SetSort(SortMode.Name);
+        sorted.Sorter = ordering;
         list.AddCssClass("files-list");
 
         view.AddNamed(ScrollWithSelection(grid, enabled => grid.EnableRubberband = enabled), "grid");
@@ -227,9 +231,14 @@ internal sealed class BrowserTab
 
     public void SetSort(SortMode mode, bool reverse = false)
     {
-        sort = mode;
-        descending = reverse;
-        ordering.Changed(Gtk.SorterChange.Different);
+        var column = mode switch
+        {
+            SortMode.Size => sizeColumn,
+            SortMode.Type => typeColumn,
+            SortMode.Modified => modifiedColumn,
+            _ => nameColumn
+        };
+        list.SortByColumn(column, reverse ? Gtk.SortType.Descending : Gtk.SortType.Ascending);
     }
 
     public async void Search(string query, SearchFilters filters)
@@ -480,6 +489,7 @@ internal sealed class BrowserTab
         var column = Gtk.ColumnViewColumn.New(label, factory);
         column.Expand = expand;
         column.Resizable = true;
+        column.Sorter = Gtk.CustomSorter.New<Gio.FileInfo>((left, right) => Compare(left, right, mode));
         var sortMenu = Widgets.Menu([("Sort Ascending", $"sort-{mode.ToString().ToLowerInvariant()}"),
             ("Sort Descending", $"sort-{mode.ToString().ToLowerInvariant()}-reverse")]);
         column.HeaderMenu = sortMenu;
@@ -487,21 +497,16 @@ internal sealed class BrowserTab
         return column;
     }
 
-    private int Compare(Gio.FileInfo left, Gio.FileInfo right)
+    private static int Compare(Gio.FileInfo left, Gio.FileInfo right, SortMode mode)
     {
-        var directories = FileSystem.IsDirectory(right).CompareTo(FileSystem.IsDirectory(left));
-        if (directories != 0)
-            return directories;
-        var order = sort switch
+        var order = mode switch
         {
             SortMode.Size => FileSystem.Size(left).CompareTo(FileSystem.Size(right)),
             SortMode.Type => string.Compare(left.GetContentType(), right.GetContentType(), StringComparison.Ordinal),
             SortMode.Modified => left.GetAttributeUint64("time::modified").CompareTo(right.GetAttributeUint64("time::modified")),
             _ => 0
         };
-        if (order == 0)
-            order = FileSystem.CompareNames(left, right);
-        return descending ? -Math.Sign(order) : order;
+        return order == 0 ? FileSystem.CompareNames(left, right) : order;
     }
 
     private void EnableItemDrop(Gtk.Widget widget)
