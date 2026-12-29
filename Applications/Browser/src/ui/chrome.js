@@ -46,6 +46,8 @@ let bookmarkDrag;
 let bookmarkDrop;
 let siteRuleEdit;
 let renderedExceptions;
+let renderedPermissionId;
+let renderedBlockedPermissions;
 let renderedSiteRules;
 
 function notify(message, error = false) {
@@ -332,7 +334,43 @@ function endBookmarkDrag() {
   showBookmarkDrop(null);
 }
 
+function drawPermissionNotice(notice) {
+  $('permission-bar').hidden = !notice;
+  if (renderedPermissionId === notice?.id) return;
+  renderedPermissionId = notice?.id;
+  $('permission-label').textContent = notice ? notice.label + ' blocked' : '';
+  $('permission-site').textContent = notice?.origin || '';
+  $('permission-site').title = notice?.origin || '';
+  const actions = $('permission-actions');
+  if (!notice) return actions.replaceChildren();
+  const decide = async decision => {
+    if (await send('permission:decide', { id: notice.id, decision }) && decision === 'allow') {
+      notify('Allowed for this session. Try again on the site or reload the page.');
+    }
+  };
+  actions.replaceChildren(
+    button('Not now', () => decide('dismiss')),
+    button('Don’t ask again', () => decide('block')),
+    button('Allow for this session', () => decide('allow'), 'primary')
+  );
+}
+
+function drawBlockedPermissions(blocks) {
+  const snapshot = JSON.stringify(blocks);
+  if (renderedBlockedPermissions === snapshot) return;
+  renderedBlockedPermissions = snapshot;
+  $('no-blocked-permissions').hidden = Boolean(blocks.length);
+  $('blocked-permissions').replaceChildren(...blocks.map(({ origin, permission, label }) => {
+    const item = row(origin, label);
+    const reset = button('Ask again', () => send('permission:reset', { origin, permission }));
+    reset.setAttribute('aria-label', `Ask again for ${label.toLowerCase()} on ${origin}`);
+    item.append(reset);
+    return item;
+  }));
+}
+
 function drawSettings(current) {
+  if (current.panel === 'settings') drawBlockedPermissions(current.blockedSitePermissions);
   $('filter-mode').value = current.filterMode;
   $('filter-date').textContent = current.filterDate || '';
   const playback = current.protectedPlayback;
@@ -523,6 +561,7 @@ function render(next) {
   const previous = state;
   state = next;
   drawFind(next.find);
+  drawPermissionNotice(next.permissionNotice);
   document.body.classList.toggle('page-fullscreen', next.pageFullscreen);
   const active = next.tabs.find(tab => tab.id === next.active);
   const address = $('address');

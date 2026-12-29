@@ -171,6 +171,8 @@ async function command(action, data) {
     case 'find:step': return browser.stepFind(data);
     case 'find:close': return browser.closeFind();
     case 'zoom:menu': return browser.zoomMenu();
+    case 'permission:decide': return browser.decidePermission(data);
+    case 'permission:reset': return browser.resetPermission(data);
     case 'panel':
       if (['', 'shield', 'settings', 'passwords'].includes(data)) browser.setPanel(data);
       return;

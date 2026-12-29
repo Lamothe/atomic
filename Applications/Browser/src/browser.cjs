@@ -6,7 +6,7 @@ const path = require('node:path');
 const { homedir } = require('node:os');
 const { accessSync, constants, existsSync } = require('node:fs');
 const { addressTarget, siteKey, webUrl } = require('./urls.cjs');
-const { clipboardWriteAllowed } = require('./permissions.cjs');
+const { clipboardWriteAllowed, permissionOrigin, SitePermissions } = require('./permissions.cjs');
 const { Bookmarks } = require('./bookmarks.cjs');
 const { loadFavicon } = require('./favicons.cjs');
 const { runPasswordFill } = require('./password-fill.cjs');
@@ -20,19 +20,16 @@ const preparedWindowChrome = path.join(__dirname, '..', 'resources', 'WindowChro
 const { createInlineControlsWindow } = require(existsSync(suiteWindowChrome) ? suiteWindowChrome : preparedWindowChrome);
 const toolbarHeight = 102;
 const findBarHeight = 46;
+const permissionBarHeight = 46;
 const recentlyClosedLimit = 20;
 const downloadGraceMs = 150;
 const zoomPercents = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false };
-const knownPermissions = new Map([
-  ['media', 'your microphone or camera'],
-  ['geolocation', 'your location'],
-  ['notifications', 'notifications']
-]);
 
 class Browser {
   constructor(preferences, blocker, vault, bookmarkIcons, siteRuleSync, widevine) {
     this.preferences = preferences;
+    this.sitePermissions = new SitePermissions(preferences);
     this.bookmarks = new Bookmarks(preferences);
     this.bookmarkFolder = null;
     this.bookmarkIcons = bookmarkIcons;
@@ -100,34 +97,29 @@ class Browser {
       const language = app.getPreferredSystemLanguages().find(locale => supported.has(locale));
       if (language) profile.setSpellCheckerLanguages([language]);
     }
-    const grants = new Set();
-    profile.setPermissionCheckHandler((contents, permission, origin) => {
+    profile.setPermissionCheckHandler((contents, permission, origin, details) => {
       const tab = this.byContents.get(contents?.id);
       if (ai || !tab) return false;
       if (permission === 'fullscreen') return tab === this.active && !this.panel;
       if (clipboardWriteAllowed(permission, origin,
         { ai, tabIsActive: tab === this.active, panelOpen: Boolean(this.panel) })) return true;
-      return grants.has(JSON.stringify([origin, permission]));
+      const site = permissionOrigin(details?.securityOrigin || origin);
+      return Boolean(details?.isMainFrame && site && this.sitePermissions.allowed(site, permission) &&
+        site === this.permissionPage(tab));
     });
     profile.setPermissionRequestHandler((contents, permission, callback, details) => {
       const url = webUrl(details.requestingUrl);
       const tab = this.byContents.get(contents?.id);
-      if (ai || tab !== this.active || !url) return callback(false);
+      if (ai || !tab || tab !== this.active || !url) return callback(false);
       if (permission === 'fullscreen') return callback(!this.panel);
       if (clipboardWriteAllowed(permission, url,
         { ai, tabIsActive: tab === this.active, panelOpen: Boolean(this.panel) })) return callback(true);
-      if (!details.isMainFrame || !knownPermissions.has(permission) || url.protocol !== 'https:') return callback(false);
-      const key = JSON.stringify([url.origin, permission]);
-      if (grants.has(key)) return callback(true);
-      dialog.showMessageBox(this.window, {
-        type: 'question',
-        message: `Allow ${url.hostname} to use ${knownPermissions.get(permission)}?`,
-        buttons: ['Block', 'Allow for this session'], defaultId: 0, cancelId: 0
-      }).then(({ response }) => {
-        const allowed = response === 1 && this.active === tab && webUrl(tab.contents.getURL())?.origin === url.origin;
-        if (allowed) grants.add(key);
-        callback(allowed);
-      }, () => callback(false));
+      const origin = details.isMainFrame ? this.permissionPage(tab) : null;
+      if (!origin || origin !== url.origin) return callback(false);
+      if (this.sitePermissions.allowed(origin, permission)) return callback(true);
+      // Never leave a website waiting for a decision. The notice applies to future requests.
+      callback(false);
+      if (!this.panel && this.sitePermissions.offer(tab, origin, permission)) this.schedulePublish();
     });
 
     if (ai) profile.on('will-download', event => event.preventDefault());
@@ -223,6 +215,7 @@ class Browser {
       if (!event.isMainFrame || event.isSameDocument) return;
       if (tab.attempt?.timer) this.clearAttempt(tab);
       this.clearFind(tab);
+      this.sitePermissions.forget(tab);
       tab.pending = event.url;
       tab.passwordForm = null;
       tab.error = '';
@@ -301,6 +294,7 @@ class Browser {
     contents.on('render-process-gone', () => {
       if (tab.home) return;
       this.clearFind(tab);
+      this.sitePermissions.forget(tab);
       if (this.fullscreenTab === tab) {
         this.fullscreenTab = null;
         this.window.setFullScreen(false);
@@ -423,6 +417,7 @@ class Browser {
   fail(tab, url, description) {
     this.clearAttempt(tab);
     this.clearFind(tab);
+    this.sitePermissions.forget(tab);
     tab.pending = '';
     tab.failedUrl = url;
     tab.error = description.startsWith('ERR_') ? description.slice(4).replaceAll('_', ' ').toLowerCase() : description;
@@ -645,6 +640,29 @@ class Browser {
     return url && { id: tab.id, url: url.href };
   }
 
+  permissionPage(tab) {
+    if (this.closed || !tab || tab.home || tab.aiOrigin || tab.pending || tab.error || tab.contents.isDestroyed()) return null;
+    return permissionOrigin(tab.contents.getURL());
+  }
+
+  permissionNotice() {
+    if (this.panel || this.fullscreenTab) return null;
+    return this.sitePermissions.notice(this.active, this.permissionPage(this.active));
+  }
+
+  decidePermission(data) {
+    if (this.panel || this.fullscreenTab ||
+        !this.sitePermissions.decide(this.active, this.permissionPage(this.active), data?.id, data?.decision)) return false;
+    this.publish();
+    return true;
+  }
+
+  resetPermission(data) {
+    if (this.panel !== 'settings' || !this.sitePermissions.reset(data?.origin, data?.permission)) return false;
+    this.publish();
+    return true;
+  }
+
   summarize(tab) {
     return {
       id: tab.id, url: this.addressOf(tab), home: tab.home,
@@ -671,6 +689,8 @@ class Browser {
       home: tab?.home, error: tab?.error, panel: this.panel,
       pageFullscreen: Boolean(tab && tab === this.fullscreenTab && !this.panel),
       find: find && { query: find.query, matches: find.matches, ordinal: find.ordinal },
+      permissionNotice: this.permissionNotice(),
+      blockedSitePermissions: this.panel === 'settings' ? this.sitePermissions.blocked() : [],
       back: tab?.home ? trail.length > 0 : history?.canGoBack(),
       forward: !tab?.home && history?.canGoForward(),
       site: siteKey(url), blocking: this.blocker.enabled(url), blocked: tab?.blocked || 0,
@@ -694,13 +714,14 @@ class Browser {
     };
   }
 
-  layout() {
+  layout(permissionNotice = this.permissionNotice()) {
     if (this.closed) return;
     const [width, height] = this.window.getContentSize();
     for (const tab of this.tabs.values()) {
       const show = tab === this.active && !tab.home && !tab.error && !tab.appearanceLoad && !this.panel;
       if (show) {
-        const y = (tab === this.fullscreenTab ? 0 : toolbarHeight) + (this.pageFind?.tab === tab ? findBarHeight : 0);
+        const y = (tab === this.fullscreenTab ? 0 : toolbarHeight) + (permissionNotice ? permissionBarHeight : 0) +
+          (this.pageFind?.tab === tab ? findBarHeight : 0);
         tab.view.setBounds({ x: 0, y, width, height: Math.max(0, height - y) });
       }
       tab.view.setVisible(show);
@@ -711,8 +732,9 @@ class Browser {
     if (this.closed) return;
     clearTimeout(this.updateTimer);
     this.updateTimer = null;
-    this.layout();
-    this.window.webContents.send('chrome:state', this.state());
+    const state = this.state();
+    this.layout(state.permissionNotice);
+    this.window.webContents.send('chrome:state', state);
   }
 
   schedulePublish() {

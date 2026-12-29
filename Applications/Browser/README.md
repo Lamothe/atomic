@@ -20,6 +20,8 @@ Open **ATOMIC Browser** from the application menu after installing the suite or 
 
 Searches from the start page and address bar use DuckDuckGo. ATOMIC ships with EasyList and EasyPrivacy and uses filter-list exceptions to preserve site features where possible. The shield reports blocked requests and can pause protection for the current registrable domain, including its subdomains. **Settings → Privacy** provides an ads-only mode, paused sites, and a manual filter update. Filter updates contact EasyList when selected.
 
+Requests for notifications, location, or camera and microphone access are denied immediately unless you’ve already allowed them. The browser shows a notice below the address bar without interrupting the page. Choose **Not now** to dismiss it for the current page, **Don’t ask again** to save a block for that site and permission, or **Allow for this session** and then retry on the site or reload the page. To remove a saved block, open **Settings → Privacy → Blocked site permissions** and select **Ask again**.
+
 Links opened in background tabs start loading when you first select the tab, so media cannot autoplay in an unseen tab.
 
 On Linux, clicking a magnet link opens ATOMIC Downloader directly if it is installed. The link is shown for review before starting a transfer.

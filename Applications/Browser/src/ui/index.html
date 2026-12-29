@@ -33,6 +33,14 @@
       </div>
     </div>
   </header>
+  <section id="permission-bar" class="permission-bar" aria-label="Site permission request" hidden>
+    <span data-icon="lock" aria-hidden="true"></span>
+    <div class="permission-message" role="status">
+      <strong id="permission-label"></strong>
+      <span id="permission-site"></span>
+    </div>
+    <div id="permission-actions" class="permission-actions"></div>
+  </section>
   <div id="find-bar" class="find-bar" role="search" aria-label="Find in page" hidden>
     <div class="find-field">
       <input id="find-query" type="text" aria-label="Find in page" placeholder="Find in page" maxlength="2048" autocomplete="off" spellcheck="false">
@@ -126,6 +134,12 @@
             <h3>Paused sites</h3>
             <div id="exceptions" class="rows"></div>
           </div>
+        </article>
+        <article class="card settings-card permissions-card" data-card="privacy">
+          <div class="card-title"><span class="panel-icon" data-icon="lock" aria-hidden="true"></span><h2>Blocked site permissions</h2></div>
+          <p>Sites on this list won’t ask again for the blocked permission. Select <strong>Ask again</strong> to let a site ask the next time it requests access.</p>
+          <p id="no-blocked-permissions" class="fine-print">No saved blocks.</p>
+          <div id="blocked-permissions" class="rows"></div>
         </article>
         <article class="card settings-card" data-card="playback" hidden>
           <div class="card-title"><span class="panel-icon" data-icon="lock" aria-hidden="true"></span><h2>Protected playback</h2></div>
