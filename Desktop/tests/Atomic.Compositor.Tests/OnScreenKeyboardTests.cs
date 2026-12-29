@@ -8,7 +8,7 @@ public class OnScreenKeyboardTests
     [Fact]
     public void TouchOnlySeat_TypesIntoTheFocusedWindowWithoutClickThrough()
     {
-        var shell = new Shell();
+        var shell = new Shell { Pinned = [ResolveKeyboardPin()] };
         using var harness = new InputTests.Harness(shell: shell, physicalKeyboard: false);
         harness.Scene.Shell = shell;
         var client = harness.Client;
@@ -22,7 +22,7 @@ public class OnScreenKeyboardTests
         harness.Router.MoveTouchscreenPointer(0.5, 1, 100);
         Paint(harness.Scene);
         var bar = Assert.IsType<BarLayout>(shell.LastBarLayout);
-        Tap(harness, bar.Keyboard);
+        Tap(harness, Assert.Single(bar.Pinned).Rect);
         Assert.True(shell.Keyboard.IsOpen);
         Assert.True(shell.DockVisible);
         Assert.False(harness.Scene.AllowsGpuWindows);
@@ -57,6 +57,78 @@ public class OnScreenKeyboardTests
         var afterDismiss = harness.CollectUntilRoundTrip();
         Assert.DoesNotContain((21u, "leave"), afterDismiss);
         Assert.DoesNotContain((22u, "button"), afterDismiss);
+    }
+
+    [Fact]
+    public void KeyboardPin_IsOptionalAndPersistsWhenAddedAndRemoved()
+    {
+        var config = Directory.CreateTempSubdirectory("atomic-keyboard-");
+        try
+        {
+            const string machine = "test";
+            var shell = new Shell
+            {
+                Dashboard = new Dashboard(() => DashboardApp.Installed([])),
+                ResolvePin = id => PinnedApps.Resolve(Bar.IconSize, [], [], [[id]]).SingleOrDefault(),
+                SavePinAddition = id => PinnedConfiguration.Add(config.FullName, config.FullName, machine, id),
+                SavePinRemoval = id => PinnedConfiguration.Remove(config.FullName, config.FullName, machine, id),
+                LaunchPreferences = new AppLaunchPreferences(Path.Combine(config.FullName, "startup"),
+                    Path.Combine(config.FullName, "fullscreen")),
+            };
+            using var harness = new InputTests.Harness(shell: shell, physicalKeyboard: false);
+            harness.Scene.Shell = shell;
+            var (width, height) = harness.Scene.OutputSize;
+            harness.Router.MoveTouchscreenPointer(0.5, 1, 100);
+            Paint(harness.Scene);
+            Assert.Empty(shell.LastBarLayout!.Pinned);
+            Tap(harness, shell.LastBarLayout.Clock);
+            Assert.True(shell.Dashboard.IsOpen);
+
+            var layout = shell.Dashboard.Layout(width, height);
+            var tile = layout.Tile(0);
+            var (x, y) = Centre(tile);
+            var app = CompositorSessionTests.WaitFor(() => shell.Dashboard.AppAt(layout, x, y), item => item is { IsKeyboard: true });
+            Assert.Equal(OnScreenKeyboard.DesktopId, app?.Id);
+            Tap(harness, tile, InputConstants.ButtonRight);
+            var appMenu = Assert.IsType<DashboardAppMenu>(shell.Dashboard.Menu);
+            Assert.Equal("Add to taskbar", appMenu.Items[0].Label);
+            Tap(harness, appMenu.Row(0));
+            Assert.True(Assert.Single(shell.Pinned).IsKeyboard);
+
+            var path = PinnedConfiguration.SelectPath(config.FullName, config.FullName, machine);
+            Assert.NotNull(path);
+            var saved = PinnedConfiguration.Load(path);
+            Assert.NotNull(saved);
+            var restored = PinnedApps.Resolve(Bar.IconSize, [], [], saved);
+            Assert.Single(restored, launcher => launcher.IsKeyboard);
+
+            Paint(harness.Scene);
+            var pin = Assert.Single(shell.LastBarLayout!.Pinned);
+            Assert.False(pin.Running);
+            Tap(harness, pin.Rect);
+            Assert.False(shell.Dashboard.IsOpen);
+            Assert.True(shell.Keyboard.IsOpen);
+            Paint(harness.Scene);
+            pin = Assert.Single(shell.LastBarLayout!.Pinned);
+            Assert.True(pin.Running);
+            Tap(harness, pin.Rect);
+            Assert.False(shell.Keyboard.IsOpen);
+
+            Tap(harness, pin.Rect, InputConstants.ButtonRight);
+            var pinMenu = Assert.IsType<DockMenu>(shell.DockMenu);
+            Assert.Equal(OnScreenKeyboard.DesktopId, pinMenu.RemovePinId);
+            Assert.Null(pinMenu.StartupId);
+            Tap(harness, pinMenu.Bounds);
+            Assert.Empty(shell.Pinned);
+            Assert.DoesNotContain(PinnedConfiguration.Load(path)!, ids => ids.Contains(OnScreenKeyboard.DesktopId));
+            harness.Router.MoveTouchscreenPointer(0.5, 1, 100);
+            Paint(harness.Scene);
+            Assert.Empty(shell.LastBarLayout!.Pinned);
+        }
+        finally
+        {
+            config.Delete(recursive: true);
+        }
     }
 
     [Theory]
@@ -260,15 +332,18 @@ public class OnScreenKeyboardTests
         Key(harness, InputConstants.KeyLeftMeta, pressed: false);
     }
 
+    private static PinnedLauncher ResolveKeyboardPin() =>
+        PinnedApps.Resolve(Bar.IconSize, [], [], [[OnScreenKeyboard.DesktopId]]).Single();
+
     private static Rect KeyBounds(KeyboardLayout layout, ushort code) => layout.Keys.Single(cell => cell.Key.Code == code).Bounds;
 
     private static (int X, int Y) Centre(Rect rect) => (rect.X + rect.W / 2, rect.Y + rect.H / 2);
 
-    private static void Tap(InputTests.Harness harness, Rect rect)
+    private static void Tap(InputTests.Harness harness, Rect rect, ushort button = InputConstants.ButtonLeft)
     {
         MoveTouch(harness, rect);
-        Key(harness, InputConstants.ButtonLeft, pressed: true);
-        Key(harness, InputConstants.ButtonLeft, pressed: false);
+        Key(harness, button, pressed: true);
+        Key(harness, button, pressed: false);
     }
 
     private static void MoveTouch(InputTests.Harness harness, Rect rect)

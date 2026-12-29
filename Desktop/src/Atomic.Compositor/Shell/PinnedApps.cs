@@ -2,7 +2,7 @@ namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// The pinned taskbar launchers: defaults or a machine-specific ordered list,
-/// resolved against real XDG desktop files at startup.
+/// resolved against built-in apps and XDG desktop files at startup.
 /// </summary>
 internal static class PinnedApps
 {
@@ -104,10 +104,18 @@ internal static class PinnedApps
         foreach (var desktopIds in groups)
         {
             var fallbackName = Table.FirstOrDefault(entry => entry.DesktopIds.SequenceEqual(desktopIds)).Name ?? desktopIds[0];
-            var currentIds = desktopIds.Select(id => DesktopLocator.PreferCurrentId(id, searchDirs)).Distinct().ToArray();
+            // The compositor-owned keyboard is always available without a desktop file.
+            var keyboardIndex = Array.IndexOf(desktopIds, OnScreenKeyboard.DesktopId);
+            var candidates = keyboardIndex < 0 ? desktopIds : desktopIds[..keyboardIndex];
+            var currentIds = candidates.Select(id => DesktopLocator.PreferCurrentId(id, searchDirs)).Distinct().ToArray();
             var path = DesktopLocator.FindDesktopFile(currentIds, searchDirs);
             if (path is null)
             {
+                if (keyboardIndex >= 0)
+                {
+                    launchers.Add(new PinnedLauncher(OnScreenKeyboard.Name, OnScreenKeyboard.DesktopId, [], [], null, null));
+                    continue;
+                }
                 Console.WriteLine($"pinned: {fallbackName}: no desktop file among [{string.Join(", ", desktopIds)}]; skipped");
                 continue;
             }
@@ -268,6 +276,7 @@ internal sealed record PinnedLauncher(string Name, string DesktopId, string[] Ma
     internal char TileLetter => Name.Length == 0 ? '?' : char.ToUpperInvariant(Name[0]);
 
     internal bool IsChatGpt => DesktopId.Equals("chatgpt.desktop", StringComparison.OrdinalIgnoreCase);
+    internal bool IsKeyboard => DesktopId == OnScreenKeyboard.DesktopId;
 
     /// <summary>
     /// Focus-or-launch: matching windows win over spawning. Returns the

@@ -4,7 +4,7 @@ namespace Atomic.Desktop.Compositor;
 
 internal sealed record DashboardApp(string Id, string Name, string Icon, string? LauncherPath = null)
 {
-    private static readonly DashboardApp Keyboard = new("org.atomic.Keyboard.desktop", OnScreenKeyboard.Name, "");
+    private static readonly DashboardApp Keyboard = new(OnScreenKeyboard.DesktopId, OnScreenKeyboard.Name, "");
 
     internal bool IsKeyboard => Id == Keyboard.Id;
 

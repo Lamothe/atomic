@@ -198,11 +198,12 @@ Alt+F4 closes a window, Alt+Tab switches windows and Super+Esc quits.
 ### ATOMIC Keyboard
 
 Open **ATOMIC Keyboard** from the Dashboard’s Applications grid or search for
-**keyboard** and press **Enter**. You can also reveal the taskbar from the
-bottom edge and select the keyboard icon next to the clock, or press
-**Super+K** to toggle it. Select a field in the app you want to type into; tapping ATOMIC
-Keyboard's keys leaves that field focused. **Shift**, **Ctrl** and **Alt** apply
-to the next key you tap. Select **×** or the taskbar icon to hide the keyboard.
+**keyboard** and press **Enter**. To keep a shortcut on the taskbar, right-click
+**Keyboard** in the Dashboard and choose **Add to taskbar**. Click the pin or
+press **Super+K** to toggle the keyboard; you can also select **×** to hide it.
+Select a field in the app you want to type into; tapping ATOMIC Keyboard's keys
+leaves that field focused. **Shift**, **Ctrl** and **Alt** apply to the next key
+you tap.
 The layout is US QWERTY, matching the desktop's physical keymap.
 
 ### Touchscreen
@@ -245,8 +246,9 @@ if `XDG_CONFIG_HOME` is absolute) with an ordered JSON array of desktop-file IDs
 An inner array lists alternatives for one launcher. ATOMIC searches user and
 system application directories in priority order, choosing the first existing
 candidate within each directory; missing or unusable apps are skipped. IDs are
-`.desktop` basenames, not commands or paths. Chrome retains its display and
-profile handling. An empty array removes all pins. Without a file, ATOMIC uses
+`.desktop` basenames, not commands or paths. `org.atomic.Keyboard.desktop`
+identifies the built-in Keyboard and does not require a file. Chrome retains its
+display and profile handling. An empty array removes all pins. Without a file, ATOMIC uses
 its built-in launchers; an invalid file is logged and also falls back to those
 defaults. At most 32 launchers and 16 alternatives per launcher are accepted.
 Pins that do not fit on the taskbar are not shown; keep the list short enough

@@ -182,7 +182,7 @@ internal sealed partial class AppsWidget
         var current = dashboard.AppSections.FirstOrDefault(section => section.AppIds.Contains(app.Id));
         var items = new List<DashboardMenuItem>
         {
-            app.IsKeyboard || pinned ? new("On taskbar", null) : new("Add to taskbar", () => input.AddPin(app.Id)),
+            pinned ? new("On taskbar", null) : new("Add to taskbar", () => input.AddPin(app.Id)),
             new(current is null ? "Add to section" : "Move to section",
                 () => dashboard.Menu = SectionPicker(input, x, y, app, current?.Name)),
         };

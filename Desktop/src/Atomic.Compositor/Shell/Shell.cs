@@ -404,6 +404,14 @@ internal sealed class Shell
     internal BarLayout ComputeBarLayout(ITaskbarModule module, int width, int height, string clock, IReadOnlyList<BarTask> tasks)
     {
         var layout = module.ComputeLayout(width, height, clock, OrderTasks(tasks), Pinned);
+        if (Keyboard.IsOpen)
+        {
+            var index = Array.FindIndex(layout.Pinned, button => button.Launcher.IsKeyboard);
+            if (index >= 0)
+            {
+                layout.Pinned[index] = layout.Pinned[index] with { Running = true };
+            }
+        }
         return (layout with { Battery = Bar.BatteryHover(layout.Clock, clock) }).SlideDown(DockSlideOffset);
     }
 
@@ -425,18 +433,6 @@ internal sealed class Shell
         {
             var press = TaskbarPress;
             taskbar.Module.Draw(pixels, width, height, stride, scale, layout, clock, focused, pointer, press?.PinIndex(layout) ?? -1, dockGlass);
-            var button = layout.Keyboard;
-            if (damage.Intersects(button.ToDamage(scale)))
-            {
-                var hovered = pointer is { } p && button.Contains(p.X, p.Y);
-                if (Keyboard.IsOpen || hovered)
-                {
-                    Chrome.BlendRoundedRect(pixels, stride, button, 10,
-                        Keyboard.IsOpen ? 0x9C3584E4u : 0x29FFFFFFu, scale, damage);
-                }
-                PowerIcons.Draw(pixels, stride / 4, pixels.Length / stride, stride, PowerGlyph.Keyboard,
-                    button.X + button.W / 2, button.Y + button.H / 2, Chrome.PanelText, scale);
-            }
             if (press is { Dragging: true } && pointer is { } point && press.DropAt(layout, point) is { } drop)
             {
                 Chrome.FillRoundedRect(pixels, stride / 4, pixels.Length / stride, stride, drop.Marker, 1, Chrome.AccentBlue, scale);

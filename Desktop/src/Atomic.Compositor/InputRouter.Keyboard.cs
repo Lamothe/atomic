@@ -30,17 +30,6 @@ internal sealed partial class InputRouter
             return true;
         }
 
-        var (width, height) = _scene.OutputSize;
-        if (button == InputConstants.ButtonLeft && shell.DockOnScreen && !shell.Switcher.IsOpen)
-        {
-            var bar = shell.LastBarLayout ?? shell.ComputeBarLayout(width, height, _scene.TaskWindows());
-            if (bar.Keyboard.Contains(_cursorX, _cursorY))
-            {
-                ToggleKeyboard(shell);
-                return true;
-            }
-        }
-
         shell.Keyboard.Latched = OnScreenModifiers.None;
         return false;
     }

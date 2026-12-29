@@ -184,10 +184,6 @@ internal static class Bar
             ShellText.Measure(face, ShellText.BarEm).Width + batterySpace + (2 * Pad));
         var buttonWidth = IconBoxSize + PinGap;
         var available = maxWidth - (2 * padding) - clockWidth;
-        // If only one slot fits, keep a running window or pinned launcher visible.
-        var appSpace = tasks.Count > 0 || pinned is { Count: > 0 } ? buttonWidth : 0;
-        var keyboardWidth = available >= buttonWidth + appSpace ? buttonWidth : 0;
-        available -= keyboardWidth;
         var occupied = 0;
         var pins = new List<PinnedButton>();
         var taskButtons = new List<(Rect Rect, BarTask Task)>();
@@ -224,16 +220,13 @@ internal static class Bar
             occupied += buttonWidth;
         }
 
-        var barWidth = occupied + keyboardWidth + clockWidth + (2 * padding);
+        var barWidth = occupied + clockWidth + (2 * padding);
         var bounds = new Rect((width - barWidth) / 2, height - Shell.BarHeight, barWidth, Shell.BarHeight - BottomGap);
         var contentX = bounds.X + padding;
-        var clockRect = new Rect(contentX + occupied + keyboardWidth, innerY, clockWidth, IconBoxSize);
+        var clockRect = new Rect(contentX + occupied, innerY, clockWidth, IconBoxSize);
         return new BarLayout(bounds, clockRect,
             pins.Select(pin => pin with { Rect = pin.Rect with { X = pin.Rect.X + contentX } }).ToArray(),
-            taskButtons.Select(button => (button.Rect with { X = button.Rect.X + contentX }, button.Task)).ToArray())
-        {
-            Keyboard = keyboardWidth == 0 ? default : new Rect(contentX + occupied, innerY, IconBoxSize, IconBoxSize),
-        };
+            taskButtons.Select(button => (button.Rect with { X = button.Rect.X + contentX }, button.Task)).ToArray());
     }
 
     internal static void Draw(Span<byte> pixels, int width, int height, int stride, int scale, BarLayout layout, string clock,
@@ -365,6 +358,13 @@ internal static class Bar
     {
         var resting = IconRect(button.Rect).Scaled(scale);
         var box = ZoomedIconRect(resting, scale, zoom);
+        if (button.Launcher.IsKeyboard)
+        {
+            PowerIcons.Draw(pixels, clipW, clipH, stride, PowerGlyph.Keyboard,
+                resting.X + resting.W / 2, resting.Y + resting.H / 2, TextColour, 1,
+                PowerIcons.GlyphSize * scale + box.W - resting.W);
+            return;
+        }
         var zoomed = box.W != resting.W;
         var hoverIcon = (hovered || zoom > 0) && button.Launcher.IconPath is { } path
             ? icons?.GetPinned(path, resting.W + HoverGrowth * scale)

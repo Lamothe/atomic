@@ -1815,10 +1815,10 @@ internal sealed partial class InputRouter
             var remote = remoteTasks.LastOrDefault(task =>
                 PinnedMatch.Matches(task.AppId, pin.Launcher.MatchKeys))?.Surface;
             var preferences = shell.LaunchPreferences;
-            var startupId = preferences is null ? null : pin.Launcher.DesktopId;
+            var startupId = preferences is null || pin.Launcher.IsKeyboard ? null : pin.Launcher.DesktopId;
             shell.DockMenu = DockMenu.Create(pin.Rect, outputWidth, windows, remote, startupId,
                 startupId is not null && preferences!.StartsAtLogin(startupId), removePinId: pin.Launcher.DesktopId,
-                quitArgv: QuitActionFor(pin.Launcher.DesktopId), canQuit: windows.Length > 0,
+                quitArgv: pin.Launcher.IsKeyboard ? null : QuitActionFor(pin.Launcher.DesktopId), canQuit: windows.Length > 0,
                 tileWindow: windows.LastOrDefault(CanTileFromDock),
                 startsFullscreen: startupId is not null && preferences!.StartsFullscreen(startupId),
                 fullscreenWindow: windows.LastOrDefault(IsFullscreenFromDock));
@@ -1992,10 +1992,21 @@ internal sealed partial class InputRouter
             // A minimized window comes back before it takes keyboard focus.
             _scene.RaiseAndFocus(target, _seat, _pressedKeys);
         }
-        else if (released.DesktopId is { } id && shell.Windows is { } windows &&
-            shell.Pinned.FirstOrDefault(pin => pin.DesktopId == id) is { } launcher &&
-            !(shell.Spinner.IsSpinning(launcher) && (launcher.IsChatGpt || ChromeProfile.IsKnownChrome(launcher.Argv))))
+        else if (released.DesktopId is { } id && shell.Pinned.FirstOrDefault(pin => pin.DesktopId == id) is { } launcher)
         {
+            if (launcher.IsKeyboard)
+            {
+                if (!shell.Switcher.IsOpen)
+                {
+                    ToggleKeyboard(shell);
+                }
+                return;
+            }
+            if (shell.Windows is not { } windows ||
+                (shell.Spinner.IsSpinning(launcher) && (launcher.IsChatGpt || ChromeProfile.IsKnownChrome(launcher.Argv))))
+            {
+                return;
+            }
             shell.Spinner.Start(launcher, launcher.Click(windows, [.. _pressedKeys],
                 recovered: pid => shell.Spinner.Start(launcher, pid),
                 recoveryFailed: () => shell.Notifications.Show(default, "ATOMIC",
