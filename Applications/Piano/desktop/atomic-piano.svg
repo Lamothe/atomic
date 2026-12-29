@@ -4,5 +4,5 @@
     <rect x="28" y="35" width="72" height="58" rx="7"/>
     <path d="M52 66v27m24-27v27"/>
   </g>
-  <path d="M47 35h10v31a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3zm24 0h10v31a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3z" fill="#a8b4fa"/>
+  <path d="M46 35h12v31a3 3 0 0 1-3 3h-6a3 3 0 0 1-3-3zm24 0h12v31a3 3 0 0 1-3 3h-6a3 3 0 0 1-3-3z" fill="#a8b4fa"/>
 </svg>
