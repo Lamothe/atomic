@@ -251,6 +251,8 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
             }
 
             case "show_window_menu":
+                ShowWindowMenu(session, request.Arguments[0].AsObject(), request.Arguments[1].AsUInt32(),
+                    request.Arguments[2].AsInt32(), request.Arguments[3].AsInt32());
                 break;
 
             case "move":
@@ -320,7 +322,9 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
         {
             _capabilitiesSent = true;
             _session!.SendEvent(_self, "wm_capabilities",
-                WireArgument.Array([.. BitConverter.GetBytes(3u), .. BitConverter.GetBytes(4u)]));
+                WireArgument.Array(_surface.Scene.Shell is not null
+                    ? [.. BitConverter.GetBytes(1u), .. BitConverter.GetBytes(3u), .. BitConverter.GetBytes(4u)]
+                    : [.. BitConverter.GetBytes(3u), .. BitConverter.GetBytes(4u)]));
         }
 
         _decoration?.Configure();
@@ -389,6 +393,20 @@ internal sealed class XdgToplevelHandler : IRequestHandler, IXdgRoleObject
     private bool CanDragDialog => UsesNaturalSize && !_fullscreen && Surface.IsInputVisible && Surface.XdgRole?.Toplevel == this;
 
     private bool CanStartDialogDrag => CanDragDialog && _move is null && _resize is not { Active: true };
+
+    private void ShowWindowMenu(ClientSession session, uint seatId, uint serial, int x, int y)
+    {
+        if (!session.TryGetObject(seatId, out var bound) || bound.Handler is not SeatHandler seat)
+            return;
+
+        Surface.WithScene(scene =>
+        {
+            if (HasTitleBar || scene.Seat != seat.State || !seat.State.CanShowWindowMenu(Surface, session, serial))
+                return;
+
+            scene.OpenWindowMenu(Surface, Surface.ScenePoint(x, y));
+        });
+    }
 
     private void StartClientDialogDrag(ClientSession session, uint seatId, uint serial, uint? resizeEdge)
     {

@@ -17,7 +17,4 @@
     <Compile Include="../Atomic.Compositor/Shell/WindowTitleBar.cs" Link="WindowTitleBar.cs" />
     <Compile Include="../Atomic.Compositor/Shell/TextRenderer.cs" Link="TextRenderer.cs" />
   </ItemGroup>
-  <ItemGroup>
-    <EmbeddedResource Include="../../docs/licences/MaterialSymbols-Apache-2.0.txt" LogicalName="MaterialSymbols-Apache-2.0.txt" />
-  </ItemGroup>
 </Project>

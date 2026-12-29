@@ -84,6 +84,7 @@ internal sealed partial class SeatState
                     var id = unchecked(++_nextTouchId);
                     var serial = sequence.Session.NextSerial();
                     RememberInputSerial(sequence.Session, serial);
+                    RememberActivationInput(sequence.Session, sequence.Surface, serial);
                     Send(sequence, "down", WireArgument.UInt32(serial), WireArgument.UInt32(time),
                         WireArgument.Object(sequence.Surface.Id), WireArgument.Int32(id), x, y);
                     sequence.Contacts.Add(point.Slot, new(id, point));

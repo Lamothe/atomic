@@ -2296,17 +2296,41 @@ public sealed partial class Scene
             {
                 case TitleBarAction.Close: surface.XdgRole?.Close(); break;
                 case TitleBarAction.Minimize: Minimize(surface); break;
-                case TitleBarAction.Maximize: DockWindow(surface, WindowDock.None); break;
-                case TitleBarAction.Tile:
-                    if (Shell is { } shell && surface.XdgRole?.Toplevel is { CanDock: true })
-                    {
-                        var bar = WindowChrome.Bounds(surface);
-                        var menu = DockMenu.CreateTilePicker(new Rect(x, bar.Y, 0, bar.H), OutputSize, surface);
-                        shell.DockMenu = menu;
-                        MarkDirty(menu.Bounds.ToDamage(Scale));
-                    }
-                    break;
             }
+        }
+    }
+
+    internal void OpenWindowMenu(SurfaceHandler surface, (int X, int Y) point)
+    {
+        lock (_gate)
+        {
+            if (!_desktopActive || Shell is not { DockMenu: null, TaskbarPress: null, Dashboard.IsOpen: false,
+                    Settings.IsOpen: false, ConfirmDialog.IsOpen: false, Screenshot.IsSelecting: false, Switcher.IsOpen: false } shell ||
+                _popupGrabs.Count > 0 || surface.Scene != this || !surface.IsInputVisible ||
+                surface.XdgRole?.Toplevel is not { } toplevel ||
+                DockMenu.CreateWindowMenu(point, OutputSize, toplevel) is not { } menu)
+            {
+                return;
+            }
+
+            shell.DockMenu = menu;
+            MarkDirty();
+        }
+    }
+
+    internal bool EnterFullscreen(SurfaceHandler surface)
+    {
+        lock (_gate)
+        {
+            if (surface.Scene != this || !surface.IsInputVisible ||
+                surface.XdgRole?.Toplevel is not { CanToggleFullscreen: true, IsFullscreen: false } toplevel)
+            {
+                return false;
+            }
+
+            toplevel.SetFullscreen(true);
+            DismissDescendantPopups(surface);
+            return true;
         }
     }
 

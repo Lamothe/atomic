@@ -727,10 +727,12 @@ public class XdgShellTests
         Assert.Equal(SurfaceErrors.DefunctRoleObject, error.Arguments[1].AsUInt32());
     }
 
-    [Fact]
-    public void WmCapabilities_ArrivesBeforeTheFirstConfigure()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WmCapabilities_ArrivesBeforeTheFirstConfigure(bool windowChrome)
     {
-        using var harness = new Harness();
+        using var harness = new Harness(windowChrome: windowChrome);
         harness.CreateToplevel(8, 11, 12);
 
         harness.Client.SendRequest(8, "wl_surface", "commit");
@@ -739,7 +741,9 @@ public class XdgShellTests
         var capabilities = harness.NextEventOn(12);
         Assert.Equal("wm_capabilities", harness.Client.EventName(capabilities));
 
-        byte[] supported = [.. BitConverter.GetBytes(3u), .. BitConverter.GetBytes(4u)];
+        byte[] supported = windowChrome
+            ? [.. BitConverter.GetBytes(1u), .. BitConverter.GetBytes(3u), .. BitConverter.GetBytes(4u)]
+            : [.. BitConverter.GetBytes(3u), .. BitConverter.GetBytes(4u)];
         Assert.Equal(supported, capabilities.Arguments[0].AsArray().ToArray());
 
         var roleConfigure = harness.NextEventOn(12);

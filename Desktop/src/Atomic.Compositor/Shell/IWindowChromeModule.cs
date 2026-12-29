@@ -1,15 +1,14 @@
 namespace Atomic.Desktop.Compositor;
 
-internal enum TitleBarAction { Close, Maximize, Minimize, Tile }
+internal enum TitleBarAction { Close, Minimize }
 
-internal readonly record struct WindowChromeFrame(Rect Content, string Title, bool HasTitleBar, bool CanDock, WindowDock Dock);
+internal readonly record struct WindowChromeFrame(Rect Content, string Title, bool HasTitleBar);
 
 internal interface IWindowChromeModule
 {
     Rect Bounds(in WindowChromeFrame window);
     TitleBarAction? Hit(in WindowChromeFrame window, int x, int y);
     void Draw(Span<byte> pixels, int stride, in WindowChromeFrame window, int scale, in DamageRect damage);
-    void DrawTileIcon(Span<byte> pixels, int stride, int x, int y, WindowDock dock, uint background, int scale, in DamageRect damage);
 
     // Older live modules remain usable without hover support.
     Rect ButtonBounds(in WindowChromeFrame window, TitleBarAction action) => Bounds(window);
@@ -48,6 +47,6 @@ internal static class WindowChrome
     private static WindowChromeFrame Frame(SurfaceHandler surface, XdgToplevelHandler toplevel)
     {
         var (x, y, width, height) = surface.Visible;
-        return new WindowChromeFrame(new Rect(x, y, width, height), toplevel.Title, toplevel.HasTitleBar, toplevel.CanDock, toplevel.Dock);
+        return new WindowChromeFrame(new Rect(x, y, width, height), toplevel.Title, toplevel.HasTitleBar);
     }
 }

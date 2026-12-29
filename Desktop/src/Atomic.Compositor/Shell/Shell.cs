@@ -444,7 +444,7 @@ internal sealed class Shell
             Settings.Draw(pixels, stride, scale, panel, pointer, SettingsGlass);
         }
 
-        DockMenu?.Draw(pixels, stride, scale, pointer, WindowChromeModule);
+        DockMenu?.Draw(pixels, stride, scale, pointer);
         HoverLabel(layout, pointer, width)?.Draw(pixels, stride, scale, damage);
 
         if (Switcher.IsOpen)
@@ -459,16 +459,17 @@ internal sealed class Shell
     }
 }
 
-/// <summary>The actions available for an app icon, anchored above the dock.</summary>
+/// <summary>A shell context menu for a title bar or taskbar item.</summary>
 internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, SurfaceHandler? MoveWindow, string? StartupId,
     bool StartsAtLogin, string? RemovePinId, string? AddPinId)
 {
     private const int RowHeight = 36;
     private const int SeparatorHeight = 9;
-    private enum Item { Move, TileLeft, TileRight, Restore, Pin, Startup, StartFullscreen, ExitFullscreen, Close, Quit, Reload, Separator }
+    private enum Item { Move, TileLeft, TileRight, Restore, Pin, Startup, StartFullscreen, EnterFullscreen, ExitFullscreen, Close, Quit, Reload, Separator }
 
     internal bool ReloadTaskbar { get; init; }
     internal bool StartsFullscreen { get; init; }
+    internal SurfaceHandler? EnterFullscreenWindow { get; init; }
     internal SurfaceHandler? FullscreenWindow { get; init; }
     internal string[]? QuitArgv { get; init; }
     internal SurfaceHandler? TileWindow { get; init; }
@@ -524,18 +525,26 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
     internal bool HitMove(int x, int y) => Row(Item.Move).Contains(x, y);
     internal bool HitClose(int x, int y) => Row(Item.Close).Contains(x, y);
 
-    internal static DockMenu CreateTilePicker(Rect anchor, (int Width, int Height) output, SurfaceHandler window)
+    internal static DockMenu? CreateWindowMenu((int X, int Y) point, (int Width, int Height) output,
+        XdgToplevelHandler toplevel)
     {
-        const int gap = 4;
         var items = new List<Item>();
-        AddTileChoices(items, window);
+        var window = toplevel.Surface;
+        var tileWindow = toplevel.CanDock ? window : null;
+        var fullscreenWindow = toplevel.CanToggleFullscreen && !toplevel.IsFullscreen ? window : null;
+        AddTileChoices(items, tileWindow);
+        if (fullscreenWindow is not null) items.Add(Item.EnterFullscreen);
+        if (items.Count == 0) return null;
+
         var width = Math.Min(180, output.Width);
         var height = items.Sum(HeightOf);
-        var x = Math.Clamp(anchor.X + (anchor.W - width) / 2, 0, output.Width - width);
-        var y = Math.Clamp(anchor.Y + anchor.H + gap, 0, Math.Max(0, output.Height - height));
+        var x = Math.Clamp(point.X, 0, output.Width - width);
+        var anchorY = Math.Clamp(point.Y, 0, output.Height);
+        var y = anchorY < output.Height - height ? anchorY + 1 : Math.Max(0, anchorY - height);
         return new DockMenu(new Rect(x, y, width, height), [], null, null, false, null, null)
         {
-            TileWindow = window,
+            TileWindow = tileWindow,
+            EnterFullscreenWindow = fullscreenWindow,
             KeepsDockVisible = false,
             Items = items,
         };
@@ -566,6 +575,7 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
 
     internal bool HitStartup(int x, int y) => Row(Item.Startup).Contains(x, y);
     internal bool HitStartFullscreen(int x, int y) => Row(Item.StartFullscreen).Contains(x, y);
+    internal Rect EnterFullscreenChoice => Row(Item.EnterFullscreen);
     internal bool HitExitFullscreen(int x, int y) => Row(Item.ExitFullscreen).Contains(x, y);
     internal bool HitRemovePin(int x, int y) => RemovePinId is not null && Row(Item.Pin).Contains(x, y);
     internal bool HitAddPin(int x, int y) => AddPinId is not null && Row(Item.Pin).Contains(x, y);
@@ -589,7 +599,7 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
         }
     }
 
-    internal void Draw(Span<byte> pixels, int stride, int scale, (int X, int Y)? pointer, IWindowChromeModule? chrome = null)
+    internal void Draw(Span<byte> pixels, int stride, int scale, (int X, int Y)? pointer)
     {
         var clipW = stride / 4;
         var clipH = pixels.Length / stride;
@@ -604,13 +614,6 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
                 Chrome.FillRoundedRect(pixels, clipW, clipH, stride, line, 0, 0xFF4B4D56, scale);
                 continue;
             }
-            if (item is Item.TileLeft or Item.TileRight)
-            {
-                var side = item == Item.TileLeft ? WindowDock.Left : WindowDock.Right;
-                DrawTileRow(pixels, stride, scale, row, Label(item), side, pointer, chrome ?? WindowChrome.BuiltIn);
-                continue;
-            }
-
             DrawRow(pixels, stride, scale, row, Label(item), pointer);
             if ((item == Item.Startup && StartsAtLogin) || (item == Item.StartFullscreen && StartsFullscreen))
             {
@@ -629,6 +632,7 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
         Item.Pin => RemovePinId is not null ? "Remove from Taskbar" : "Pin to taskbar",
         Item.Startup => "Start at Login",
         Item.StartFullscreen => "Start in Fullscreen",
+        Item.EnterFullscreen => "Enter Fullscreen",
         Item.ExitFullscreen => "Exit Fullscreen",
         Item.Close => CloseWindows.Length == 1 ? "Close Window" : "Close All Windows",
         Item.Quit => "Quit",
@@ -636,14 +640,7 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
         _ => throw new ArgumentOutOfRangeException(nameof(item)),
     };
 
-    private static void DrawTileRow(Span<byte> pixels, int stride, int scale, Rect row, string label, WindowDock side,
-        (int X, int Y)? pointer, IWindowChromeModule chrome)
-    {
-        var background = DrawRow(pixels, stride, scale, row, label, pointer);
-        chrome.DrawTileIcon(pixels, stride, row.X + row.W - 18, row.Y + row.H / 2, side, background, scale, row.ToDamage(scale));
-    }
-
-    private static uint DrawRow(Span<byte> pixels, int stride, int scale, Rect row, string label, (int X, int Y)? pointer)
+    private static void DrawRow(Span<byte> pixels, int stride, int scale, Rect row, string label, (int X, int Y)? pointer)
     {
         var clipW = stride / 4;
         var clipH = pixels.Length / stride;
@@ -656,6 +653,5 @@ internal sealed record DockMenu(Rect Bounds, SurfaceHandler[] CloseWindows, Surf
         }
         var y = ShellText.InkCenteredY(label, ShellText.BarEm, row, scale);
         ShellText.DrawText(pixels, clipW, clipH, stride, label, (row.X + 12) * scale, y, 0xFFF4F4F5, ShellText.BarEm, scale);
-        return hovered ? hoverColor : 0xFF23242A;
     }
 }

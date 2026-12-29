@@ -23,7 +23,6 @@ internal sealed class WindowTitleBar : IWindowChromeModule
     internal const uint ButtonBackground = 0xFF2E2E2E;
     internal const uint HoverButtonBackground = 0xFF575757;
     internal const uint HoverCloseBackground = 0xFFC01C28;
-    internal const uint ActiveTileColor = 0xFF8CBDFF;
 
 #if ATOMIC_WINDOW_CHROME
     // The running compositor owns placement. Read its value rather than
@@ -40,16 +39,8 @@ internal sealed class WindowTitleBar : IWindowChromeModule
         : default;
 
     internal static Rect Button(Rect bar, TitleBarAction action) => new(
-        bar.X + bar.W - ButtonInset - ButtonDiameter - ButtonSlot(action) * (ButtonDiameter + ButtonGap),
+        bar.X + bar.W - ButtonInset - ButtonDiameter - (int)action * (ButtonDiameter + ButtonGap),
         bar.Y + (bar.H - ButtonDiameter) / 2, ButtonDiameter, ButtonDiameter);
-
-    private static int ButtonSlot(TitleBarAction action) => action switch
-    {
-        TitleBarAction.Close => 0,
-        TitleBarAction.Minimize => 1,
-        TitleBarAction.Tile => 2,
-        _ => throw new ArgumentOutOfRangeException(nameof(action)),
-    };
 
     public TitleBarAction? Hit(in WindowChromeFrame window, int x, int y)
     {
@@ -59,9 +50,9 @@ internal sealed class WindowTitleBar : IWindowChromeModule
             return null;
         }
 
-        for (var action = TitleBarAction.Close; action <= TitleBarAction.Tile; action++)
+        for (var action = TitleBarAction.Close; action <= TitleBarAction.Minimize; action++)
         {
-            if (ShowButton(window, action) && Button(bar, action).Contains(x, y))
+            if (Button(bar, action).Contains(x, y))
             {
                 return action;
             }
@@ -88,12 +79,9 @@ internal sealed class WindowTitleBar : IWindowChromeModule
         Chrome.BlendRoundedRect(pixels, stride, bar, 0, Background, scale, clip);
         DrawTitle(pixels, stride, bar, window, scale, clip);
 
-        for (var action = TitleBarAction.Close; action <= TitleBarAction.Tile; action++)
+        for (var action = TitleBarAction.Close; action <= TitleBarAction.Minimize; action++)
         {
-            if (ShowButton(window, action))
-            {
-                DrawButton(pixels, stride, Button(bar, action), action, window.Dock, hovered == action, scale, clip);
-            }
+            DrawButton(pixels, stride, Button(bar, action), action, hovered == action, scale, clip);
         }
     }
 
@@ -104,7 +92,7 @@ internal sealed class WindowTitleBar : IWindowChromeModule
             return;
 
         // Mirror the end controls’ footprint on the left, so the title is centred in the window.
-        var firstButtonX = Button(bar, window.CanDock ? TitleBarAction.Tile : TitleBarAction.Minimize).X;
+        var firstButtonX = Button(bar, TitleBarAction.Minimize).X;
         var inset = bar.X + bar.W - firstButtonX + TitleInset;
         var area = new Rect(bar.X + inset, bar.Y, Math.Max(0, bar.W - 2 * inset), bar.H);
         var titleClip = area.ToDamage(scale).Intersect(clip);
@@ -134,11 +122,7 @@ internal sealed class WindowTitleBar : IWindowChromeModule
         }
     }
 
-    private static bool ShowButton(in WindowChromeFrame window, TitleBarAction action) =>
-        action is TitleBarAction.Close or TitleBarAction.Minimize ||
-        (action == TitleBarAction.Tile && window.CanDock);
-
-    private void DrawButton(Span<byte> pixels, int stride, Rect button, TitleBarAction action, WindowDock dock,
+    private static void DrawButton(Span<byte> pixels, int stride, Rect button, TitleBarAction action,
         bool hovered, int scale, in DamageRect damage)
     {
         var x = button.X + button.W / 2;
@@ -159,27 +143,6 @@ internal sealed class WindowTitleBar : IWindowChromeModule
             case TitleBarAction.Minimize:
                 Chrome.BlendRoundedRect(pixels, stride, new Rect(x - 4, y + 2, 8, 2), 0, Chrome.PanelText, scale, damage);
                 break;
-
-            case TitleBarAction.Tile:
-                DrawTileIcon(pixels, stride, x, y, dock, background, scale, damage);
-                break;
         }
-    }
-
-    public void DrawTileIcon(Span<byte> pixels, int stride, int x, int y, WindowDock dock, uint background,
-        int scale, in DamageRect damage)
-    {
-        // Adapted from Google LLC’s Material Symbols “Splitscreen Landscape” (Apache-2.0).
-        // Snap the outline and panes to logical pixels so the gaps stay crisp at 1×.
-        var frame = new Rect(x - 9, y - 7, 18, 14);
-        var interior = new Rect(frame.X + 1, frame.Y + 1, frame.W - 2, frame.H - 2);
-        Chrome.BlendRoundedRect(pixels, stride, frame, 2, Chrome.PanelText, scale, damage);
-        Chrome.BlendRoundedRect(pixels, stride, interior, 1, background, scale, damage);
-
-        var left = new Rect(x - 6, y - 4, 5, 8);
-        var right = left with { X = x + 1 };
-        var pane = dock == WindowDock.None ? Chrome.PanelText : Chrome.PanelSecondaryText;
-        Chrome.BlendRoundedRect(pixels, stride, left, 0, dock == WindowDock.Left ? ActiveTileColor : pane, scale, damage);
-        Chrome.BlendRoundedRect(pixels, stride, right, 0, dock == WindowDock.Right ? ActiveTileColor : pane, scale, damage);
     }
 }

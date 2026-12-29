@@ -14,7 +14,7 @@ stage="$(mktemp -d "$publish/.window-chrome-XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 "${DOTNET:-dotnet}" build "$root/src/Atomic.WindowChrome/Atomic.WindowChrome.csproj" \
     -c Release -o "$stage" -p:AtomicHostDirectory="$publish" --nologo
-module_dir="$publish/modules/window-chrome/v1"
+module_dir="$publish/modules/window-chrome/v2"
 mkdir -p "$module_dir"
 mv -f "$stage/Atomic.WindowChrome.dll" "$module_dir/Atomic.WindowChrome.dll"
 echo "Published the window chrome module to $module_dir"

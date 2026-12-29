@@ -1125,6 +1125,11 @@ internal sealed partial class InputRouter
                 _scene.Raise(windowToTile);
                 FocusNewWindow(windowToTile);
             }
+            else if (code == InputConstants.ButtonLeft && menu.EnterFullscreenChoice.Contains(_cursorX, _cursorY) &&
+                menu.EnterFullscreenWindow is { } windowToFullscreen && _scene.EnterFullscreen(windowToFullscreen))
+            {
+                FocusNewWindow(windowToFullscreen);
+            }
             else if (code == InputConstants.ButtonLeft && menu.HitStartup(_cursorX, _cursorY) &&
                 menu.StartupId is { } startupId)
             {
@@ -1250,6 +1255,10 @@ internal sealed partial class InputRouter
                 {
                     return;
                 }
+            }
+            else if (code == InputConstants.ButtonRight)
+            {
+                _scene.OpenWindowMenu(titleBarOwner, (_cursorX, _cursorY));
             }
 
             _chromePressConsumedButtons.Add(code);

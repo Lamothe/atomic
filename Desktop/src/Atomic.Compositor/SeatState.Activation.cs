@@ -7,22 +7,39 @@ internal sealed partial class SeatState
 {
     private const int ActivationLifetimeMs = 5000;
     private const int MaxActivationEntries = 64;
-    private readonly Queue<(ClientSession Session, uint Serial, long Time)> _activationInput = new();
+    private readonly Queue<(ClientSession Session, uint Serial, long Time, SurfaceHandler Window)> _activationInput = new();
     private readonly Dictionary<string, long> _activationTokens = new(StringComparer.Ordinal);
 
     // Called under the seat gate. A pointer event over an unfocused window
     // must not let that client redirect keyboard focus.
     private void RememberActivationInput(ClientSession session, SurfaceHandler surface, uint serial)
     {
-        if (_keyboardFocus is not { } focus || RootWindow(focus) != RootWindow(surface.MainSurface))
+        var window = RootWindow(surface.MainSurface);
+        if (_keyboardFocus is not { } focus || RootWindow(focus) != window)
         {
             return;
         }
 
-        _activationInput.Enqueue((session, serial, Environment.TickCount64));
+        _activationInput.Enqueue((session, serial, Environment.TickCount64, window));
         if (_activationInput.Count > MaxActivationEntries)
         {
             _activationInput.Dequeue();
+        }
+    }
+
+    internal bool CanShowWindowMenu(SurfaceHandler window, ClientSession session, uint serial)
+    {
+        lock (_gate)
+        {
+            if (_dragButton is not null || _dialogDrag is not null || _activeConstraint is not null ||
+                _keyboardFocus is not { } focus || RootWindow(focus) != window)
+            {
+                return false;
+            }
+
+            var now = Environment.TickCount64;
+            return _activationInput.Any(input => input.Session == session && input.Serial == serial &&
+                input.Window == window && now - input.Time < ActivationLifetimeMs);
         }
     }
 

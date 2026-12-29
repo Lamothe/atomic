@@ -454,6 +454,19 @@ internal sealed class SurfaceHandler : IRequestHandler, IDisposable
         }
     }
 
+    /// <summary>Maps a surface-local menu anchor into scene coordinates.</summary>
+    internal (int X, int Y) ScenePoint(int x, int y)
+    {
+        lock (_state)
+        {
+            var (originX, originY) = Position;
+            var width = Math.Max(1, ContentWidth);
+            var height = Math.Max(1, ContentHeight);
+            return (originX + (int)((long)Math.Clamp(x, 0, width - 1) * Width / width),
+                originY + (int)((long)Math.Clamp(y, 0, height - 1) * Height / height));
+        }
+    }
+
     /// <summary>Maps touch to surface-local coordinates without dropping fractional motion.</summary>
     internal (double X, double Y) LocalTouchCoordinates(double sceneX, double sceneY)
     {

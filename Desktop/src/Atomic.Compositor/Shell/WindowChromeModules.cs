@@ -11,7 +11,7 @@ internal sealed class WindowChromeModules(string path)
     private readonly object _gate = new();
     private volatile Generation _active = new(WindowChrome.BuiltIn, null, null, null);
 
-    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", Id, "v1", AssemblyFile);
+    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", Id, "v2", AssemblyFile);
 
     internal IWindowChromeModule Module => _active.Module;
 

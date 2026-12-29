@@ -146,10 +146,11 @@ taskbar. Use `reload dashboard` for all dashboard widgets, or use a widget ID
 such as `reload dashboard-weather` to reload just that widget.
 
 Use `scripts/deploy.sh --window-chrome` to publish title-bar drawing, button
-placement, hit targets, and the tile icon. Choose **Reload modules** in
+placement and hit targets. Choose **Reload modules** in
 ATOMIC Updater, or run `dotnet run --project tools/Atomic.Driver -- reload window-chrome`.
 The current windows keep their geometry and focus. Wayland decoration
-negotiation and changes to the tiling layout still require a compositor update.
+negotiation, title-bar menu behaviour and the tiling layout still require a
+compositor update.
 
 Use `scripts/deploy.sh --taskbar` for taskbar changes and
 `scripts/deploy.sh --dashboard` for dashboard widget changes. Reload the changed
@@ -279,11 +280,12 @@ None of these changes the launch setting.
 App-drawn controls depend on the app; ATOMIC Piano hides its own header too.
 This is fullscreen, not a restricted kiosk session.
 
-Use **Super+Left** or **Super+Right** to tile the focused app window to either
-half of the screen. Press the same shortcut again to restore full width. You
-can also choose **Tile Left** or **Tile Right** from the app's dock menu or
-from the tile button on an ATOMIC title bar. Both menus offer **Restore Full Width**
-when the window is tiled.
+Right-click a window's title bar and choose **Tile Left** or **Tile Right** to
+tile it, or **Enter Fullscreen** to hide the title bar and use the whole screen.
+When the window is tiled, the menu also offers **Restore Full Width**. If an
+app draws its own title bar and does not open the window menu, use the app's
+dock menu for tiling, or **Super+Left** / **Super+Right**. Press the same
+shortcut again to restore full width. **Super+F11** toggles fullscreen.
 
 On two screens, right-click a dock icon on the destination screen and choose
 **Move to This Screen**. ATOMIC moves the most recently raised matching window
