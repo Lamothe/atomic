@@ -26,10 +26,44 @@ firmware or Fedora release upgrades.
   failure. If DNF history is unavailable, it falls back to the latest
   offline installation result recorded by PackageKit.
 
+## Fleet
+
+Open **Fleet** to check or manage other Fedora computers. Under **Manage computers…**,
+enter one hostname, SSH alias or IP address per line. Use `user@host` to specify
+a login, or configure an alias in `~/.ssh/config`. The list is saved in
+`$XDG_CONFIG_HOME/atomic-updater/computers` (by default
+`~/.config/atomic-updater/computers`). The management computer appears automatically.
+
+- Select one computer or use **Select remotes** to select all remote computers.
+  Tick **this computer** separately to include it; it always goes last.
+- **Check status** shows the SSH connection and IP, passwordless access, Fedora
+  and installed ATOMIC Desktop versions, disk space and memory use. Expand a row
+  for details. Network reachability is measured through SSH, not by ping.
+- **Check updates** refreshes repository metadata without installing packages.
+  **Update** installs Fedora and ATOMIC RPMs live with DNF. Neither action
+  silently skips an unavailable repository. Use **This Computer** for local
+  PackageKit offline updates or desktop module reloads. Fleet does not reload
+  desktop modules.
+- **Restart** works independently. **Update then restart** restarts a computer
+  only if DNF succeeds (including when there was nothing to install). Save open
+  work first. Changes run one computer at a time; one failure does not stop the
+  rest of the batch. Fleet verifies remote restarts by waiting for SSH and a
+  new boot ID. An interrupted or unconfirmed operation is never retried
+  automatically. Expand the row for its result or error.
+
+Fleet uses the existing OpenSSH configuration and only connects to trusted
+SSH host keys. Establish trust interactively before adding a new computer;
+Fleet never accepts an unknown or changed key. Remote updates and restarts
+require non-interactive sudo for `/usr/bin/dnf` and `/usr/bin/systemctl`
+respectively. No remote ATOMIC installation or agent is required. On the
+management computer, Fleet uses local passwordless `/usr/bin/dnf` for updates
+and the desktop session’s normal authorisation for restart.
+
 ## Command line
 
 ```sh
 atomic-updater check
+atomic-updater fleet
 atomic-updater check --json --refresh
 ```
 
@@ -45,4 +79,10 @@ To check the real PackageKit service without installing anything:
 
 ```sh
 dotnet run --project Applications/Updater/tests/Atomic.Updater.Tests -- --check-fedora --refresh
+```
+
+To check actual Fleet endpoints without installing or restarting anything:
+
+```sh
+dotnet run --project Applications/Updater/tests/Atomic.Updater.Tests -- --check-fleet host1 user@host2
 ```

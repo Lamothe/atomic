@@ -37,6 +37,8 @@ Requires:       plymouth-scripts
 Requires:       fontconfig
 Requires:       libsecret
 Requires:       aspnetcore-runtime-10.0
+Requires:       openssh-clients
+Requires:       sudo
 
 %description
 ATOMIC Desktop environment and application suite, installed system-wide

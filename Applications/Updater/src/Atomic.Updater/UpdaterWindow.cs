@@ -6,38 +6,54 @@ using HeaderBar = Adw.HeaderBar;
 
 namespace Atomic.Updater;
 
-/// <summary>
-/// Reviews and installs Fedora/RPM updates through PackageKit and
-/// refreshes reloadable ATOMIC Desktop modules in the running session.
-/// </summary>
 internal sealed class UpdaterWindow
 {
     private readonly SystemUpdatePage system;
+    private readonly Stack pages;
 
     public UpdaterWindow(Application app)
-        : this(app, new SystemUpdates(), new DesktopModules()) { }
+        : this(app, new SystemUpdates(), new DesktopModules(),
+            new FedoraFleet(FleetProcess.Run, SystemUpdates.RestartComputer), FleetInventory.Default()) { }
 
-    internal UpdaterWindow(Application app, ISystemUpdates systemUpdates, IDesktopModules desktopModules)
+    internal UpdaterWindow(Application app, ISystemUpdates systemUpdates, IDesktopModules desktopModules,
+        IFleetBackend fleetBackend, FleetInventory inventory)
     {
         Window = ApplicationWindow.New(app);
         Window.Title = "ATOMIC Updater";
-        Window.SetDefaultSize(640, 640);
+        Window.SetDefaultSize(680, 690);
         Window.SetSizeRequest(440, 420);
-        system = new SystemUpdatePage(Window, systemUpdates, desktopModules, static () => true);
+        FleetPage? fleet = null;
+        system = new SystemUpdatePage(Window, systemUpdates, desktopModules,
+            () => fleet is not { HoldsLocal: true } and not { LocalRestartRequested: true });
+        fleet = new FleetPage(Window, fleetBackend, inventory, () => !system.Busy && !system.IsChanging);
         Window.OnMap += (_, _) => system.RefreshSpinner();
-        Window.OnCloseRequest += (_, _) => system.Busy;
+        Window.OnCloseRequest += (_, _) => system.Busy || fleet.Busy;
 
-        var header = new HeaderBar();
+        pages = new Stack();
+        pages.AddTitled(system.Page, "system", "This Computer");
+        pages.AddTitled(fleet.Page, "fleet", "Fleet");
+        var header = new HeaderBar { TitleWidget = new StackSwitcher { Stack = pages, Halign = Align.Center } };
         header.PackEnd(system.CheckButton);
-        var toolbar = new ToolbarView { Content = system.Page };
+        var toolbar = new ToolbarView { Content = pages };
         toolbar.AddTopBar(header);
         Window.Content = toolbar;
-        system.EnsureLoaded();
+        void RefreshSystemPage()
+        {
+            system.CheckButton.Visible = pages.VisibleChildName == "system";
+            if (system.CheckButton.Visible) system.EnsureLoaded();
+        }
+        pages.OnNotify += (_, args) =>
+        {
+            if (args.Pspec.GetName() == "visible-child-name") RefreshSystemPage();
+        };
+        fleet.LocalUpdatesAttempted += system.Invalidate;
+        fleet.StateChanged += () => { system.UpdateActions(); RefreshSystemPage(); };
+        system.BusyChanged += fleet.UpdateActions;
+        RefreshSystemPage();
     }
 
     public ApplicationWindow Window { get; }
 
-    /// <summary>Compatibility for launchers that pass the legacy
-    /// "system" argument: the system page is now the only page.</summary>
-    public void ShowSystem() => system.EnsureLoaded();
+    public void ShowSystem() => pages.VisibleChildName = "system";
+    public void ShowFleet() => pages.VisibleChildName = "fleet";
 }

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Atomic.Updater;
 
-// Arguments: [assets-dir] [system|check [--json] [--refresh]]
+// Arguments: [assets-dir] [system|fleet|check [--json] [--refresh]]
 // The assets directory is accepted for compatibility with older launchers
 // (the staged bin/atomic-updater passes it first); it is no longer used.
 var rest = args.ToList();
@@ -32,9 +32,9 @@ if (rest.Count > 0 && rest[0] == "check")
     }
 }
 
-if (rest.Count > 0 && rest[0] != "system")
+if (rest.Count > 0 && rest[0] is not ("system" or "fleet"))
 {
-    Console.Error.WriteLine("Usage: atomic-updater [system] | check [--json] [--refresh]");
+    Console.Error.WriteLine("Usage: atomic-updater [system|fleet] | check [--json] [--refresh]");
     return 2;
 }
 
@@ -43,9 +43,12 @@ GLib.Functions.SetApplicationName("ATOMIC Updater");
 const string applicationId = "atomic.updater";
 var app = Adw.Application.New(applicationId, Gio.ApplicationFlags.HandlesCommandLine);
 UpdaterWindow? updater = null;
-app.OnCommandLine += (_, _) =>
+app.OnCommandLine += (sender, command) =>
 {
     updater ??= new UpdaterWindow(app);
+    var launch = command.CommandLine.GetArguments(out _).Skip(1).FirstOrDefault();
+    if (launch == "system") updater.ShowSystem();
+    if (launch == "fleet") updater.ShowFleet();
     updater.Window.Present();
     return 0;
 };

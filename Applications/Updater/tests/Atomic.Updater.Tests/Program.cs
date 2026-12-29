@@ -28,6 +28,10 @@ if (args.Contains("--check-modules"))
     return 0;
 }
 
+if (args.Length > 0 && args[0] == "--check-fleet")
+    return await FleetTests.CheckReal(args[1..]);
+
+await FleetTests.CheckBackend();
 CheckModuleStatus();
 CheckDnfHistory();
 Adw.Module.Initialize();
@@ -38,7 +42,7 @@ app.OnActivate += async (_, _) =>
     try
     {
         var system = new FakeSystemUpdates();
-        var updater = new UpdaterWindow(app, system, new FakeDesktopModules());
+        var updater = new UpdaterWindow(app, system, new FakeDesktopModules(), new FakeFleetBackend(), FleetTests.Inventory);
         var window = updater.Window;
         window.Present();
 
@@ -114,7 +118,8 @@ app.OnActivate += async (_, _) =>
         Assert(system.Restarts == 3 && !update.Visible, "Successful restart request hides the action.");
         window.Close();
         await CheckDesktopReload(app);
-        Console.WriteLine("Passed: Package notes, last update, live and offline updates, and desktop module reloads.");
+        await CheckFleetPage(app);
+        Console.WriteLine("Passed: Package notes, last update, live and offline updates, desktop module reloads, and Fleet selection.");
         exitCode = 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); }
@@ -198,7 +203,7 @@ static async Task CheckDesktopReload(Adw.Application app)
 {
     var system = new FakeSystemUpdates { UpdatesAvailable = false, RestartRequiredOnCheck = false };
     var modules = new FakeDesktopModules();
-    var window = new UpdaterWindow(app, system, modules).Window;
+    var window = new UpdaterWindow(app, system, modules, new FakeFleetBackend(), FleetTests.Inventory).Window;
     window.Present();
     var check = Find<Button>(window, b => b.TooltipText == "Check for System Updates");
     var reload = Find<Button>(window, b => b.Label == "Reload modules");
@@ -247,6 +252,30 @@ static async Task CheckDesktopReload(Adw.Application app)
     window.Close();
 }
 
+static async Task CheckFleetPage(Adw.Application app)
+{
+    var backend = new FakeFleetBackend();
+    FleetTests.Inventory.Save("alpha\nbeta\n");
+    var updater = new UpdaterWindow(app, new FakeSystemUpdates(), new FakeDesktopModules(), backend, FleetTests.Inventory);
+    var window = updater.Window;
+    updater.ShowFleet();
+    window.Present();
+    var local = Find<CheckButton>(window, b => b.TooltipText == $"Select {FleetComputer.Local.Host}");
+    var alpha = Find<CheckButton>(window, b => b.TooltipText == "Select alpha");
+    var beta = Find<CheckButton>(window, b => b.TooltipText == "Select beta");
+    var status = Find<Button>(window, b => b.Label == "Check status");
+    Assert(!status.Sensitive, "A selection is required before running fleet actions.");
+    await Click(Find<Button>(window, b => b.Label == "Select remotes"));
+    Assert(alpha.Active && beta.Active && !local.Active, "Bulk selection never includes the management node.");
+    await Click(status);
+    Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta" }), "Bulk action targets only the selected remotes.");
+    Find<Adw.ExpanderRow>(window, r => r.Title == "alpha" && r.Subtitle!.Contains("ATOMIC test-version"));
+    alpha.Active = beta.Active = false;
+    local.Active = true;
+    await Click(status);
+    Assert(backend.Calls.Last() == $"status:{FleetComputer.Local.Host}", "The management node can be checked on its own.");
+    window.Close();
+}
 static void Assert(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);

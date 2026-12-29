@@ -32,7 +32,7 @@ cat > "$tree/system/applications/atomic-updater.desktop" <<'ENTRY'
 [Desktop Entry]
 Type=Application
 Name=Updater
-Comment=Update Fedora and ATOMIC packages
+Comment=Update Fedora and ATOMIC packages on this computer or a fleet
 Exec=/usr/local/lib/atomic-suite/current/bin/atomic-updater %u
 TryExec=/usr/local/lib/atomic-suite/current/bin/atomic-updater
 Icon=/usr/local/lib/atomic-suite/current/Applications/Updater/desktop/atomic-updater.png

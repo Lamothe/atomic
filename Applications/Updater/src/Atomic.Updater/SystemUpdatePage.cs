@@ -82,9 +82,19 @@ internal sealed class SystemUpdatePage
         if (!loaded) Check(refresh: true);
     }
 
+    public void Invalidate()
+    {
+        loaded = false;
+        state = null;
+        moduleState = null;
+        notes.Clear();
+        historyRequest++;
+        Render();
+    }
+
     public void UpdateActions()
     {
-        check.Sensitive = !Busy && !restartRequested;
+        check.Sensitive = !Busy && !restartRequested && canChange();
         updateButton.Visible = !restartRequested && state is { OtherOfflineUpdate: false, RestartRequired: false, Prepared: false, Scheduled: false } &&
             state.Packages.Any(p => !p.Blocked);
         updateButton.Sensitive = !Busy && canChange();
@@ -99,7 +109,7 @@ internal sealed class SystemUpdatePage
 
     private void Check(bool refresh, Action<SystemUpdateState>? completed = null)
     {
-        if (Busy || restartRequested) return;
+        if (Busy || restartRequested || !canChange()) return;
         loaded = true;
         state = null;
         notes.Clear();

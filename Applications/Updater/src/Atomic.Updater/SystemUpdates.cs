@@ -328,20 +328,35 @@ internal sealed class SystemUpdates : ISystemUpdates
     public async Task RestartToInstall()
     {
         using var bus = SystemBus();
-        var canReboot = await bus.CallMethodAsync(Message(bus, Logind, LogindPath, LogindManager, "CanReboot"),
-            static (m, _) => m.GetBodyReader().ReadString()).WaitAsync(ReplyTimeout);
-        if (canReboot is not ("yes" or "challenge"))
-            throw new IOException("This session is not allowed to restart the computer.");
+        await EnsureCanReboot(bus);
         await SchedulePrepared(bus);
         try
         {
-            await Call(bus, Logind, LogindPath, LogindManager, "Reboot", "b", static (ref w) => w.WriteBool(true), interactive: true);
+            await Reboot(bus);
         }
         catch (Exception error) when (error is DBusExceptionBase or TimeoutException)
         {
             throw new IOException($"Updates are scheduled for the next restart, but the restart could not be requested. {error.Message}", error);
         }
     }
+
+    internal static async Task RestartComputer()
+    {
+        using var bus = SystemBus();
+        await EnsureCanReboot(bus);
+        await Reboot(bus);
+    }
+
+    private static async Task EnsureCanReboot(DBusConnection bus)
+    {
+        var canReboot = await bus.CallMethodAsync(Message(bus, Logind, LogindPath, LogindManager, "CanReboot"),
+            static (m, _) => m.GetBodyReader().ReadString()).WaitAsync(ReplyTimeout);
+        if (canReboot is not ("yes" or "challenge"))
+            throw new IOException("This session is not allowed to restart the computer.");
+    }
+
+    private static Task Reboot(DBusConnection bus) =>
+        Call(bus, Logind, LogindPath, LogindManager, "Reboot", "b", static (ref w) => w.WriteBool(true), interactive: true);
 
     private static async Task<SystemUpdateState> SchedulePrepared(DBusConnection bus)
     {

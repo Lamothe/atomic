@@ -1,0 +1,132 @@
+using Atomic.Updater;
+
+internal static class FleetTests
+{
+    public static FleetInventory Inventory { get; } = new(Path.Combine(Path.GetTempPath(), $"atomic-fleet-test-{Guid.NewGuid():N}"));
+
+    public static async Task CheckBackend()
+    {
+        var computers = FleetInventory.Parse("# Home\nalpha\nmichael@beta\n192.0.2.15\n2001:db8::5\n");
+        Assert(computers.Length == 4 && computers[1].User == "michael", "Inventory accepts SSH aliases, usernames and IP addresses.");
+        foreach (var invalid in new[] { "-oFake=yes", "alpha;command", "alpha\nALPHA.", "localhost", "127.0.0.1", FleetComputer.Local.Host })
+        {
+            try { _ = FleetInventory.Parse(invalid); throw new InvalidOperationException($"Expected rejection: {invalid}"); }
+            catch (FormatException) { }
+        }
+        Inventory.Save("alpha\n# Comment\nmichael@beta\n");
+        Assert(FleetInventory.Parse(Inventory.Read()).Select(computer => computer.Endpoint).SequenceEqual(["alpha", "michael@beta"]),
+            "Inventory round-trips through disk.");
+
+        var backend = new FakeFleetBackend();
+        var batch = new FleetBatch(backend);
+        var results = new Dictionary<string, FleetResult>();
+        await batch.Run(FleetAction.UpdateAndRestart,
+            [FleetComputer.Local, new("failed"), new("unconfirmed"), new("alpha"), new("restart-failed")],
+            (_, _) => { }, (computer, result) => results.Add(computer.Host, result));
+        Assert(backend.Calls.SequenceEqual(["install:failed", "install:unconfirmed", "install:alpha", "restart:alpha", "status:alpha",
+            "install:restart-failed", "restart:restart-failed", $"install:{FleetComputer.Local.Host}", $"restart:{FleetComputer.Local.Host}"]),
+            "A batch skips restarts after failed or unconfirmed updates, continues to other hosts, and changes the management node last.");
+        Assert(results["failed"].Outcome == FleetOutcome.Failed && results["unconfirmed"].Outcome == FleetOutcome.Unconfirmed &&
+            results["restart-failed"].Summary == "Updates completed · Restart failed", "Update and restart outcomes stay distinct per host.");
+
+        const string snapshot = """
+            BOOT	6344e2d5-1111-4555-9555-555555555555
+            CONNECTION	192.0.2.1 1145 192.0.2.15 22
+            OS	Fedora Linux 45 (Workstation Edition)
+            ATOMIC	202612300309.6846906-1.fc45
+            DISK	/	2048	1024	50%
+            MEM	8000	2300
+            SUDO_DNF	yes
+            SUDO_RESTART	no
+            """;
+        var parsed = FedoraFleet.ParseStatus(new(0, snapshot, ""), false);
+        Assert(parsed.SshVerified && parsed.Addresses.SequenceEqual(["192.0.2.15"]) &&
+            parsed is { SudoUpdate: true, SudoRestart: false, Memory.AvailableKiB: 2300 } && parsed.Disks?.Single().AvailableKiB == 1024,
+            "Status separates DNF and reboot sudo and shows resources and the connected address.");
+        var unreachable = FedoraFleet.ParseStatus(new(255, "", "debug1: Connecting to alpha [192.0.2.15] port 22.\nssh: connect to host alpha port 22: Connection refused"), false);
+        Assert(!unreachable.SshVerified && unreachable.Network.Contains("refused") && unreachable.Addresses.SequenceEqual(["192.0.2.15"]),
+            "An SSH refusal retains the IP without claiming SSH was authenticated.");
+        var denied = FedoraFleet.ParseStatus(new(255, "", "debug1: Connection established.\nHost key verification failed."), false);
+        Assert(!denied.SshVerified && denied.Network == "SSH reachable" && denied.Detail == "Host key verification failed.",
+            "Transport reachability is reported separately from host authentication.");
+
+        IReadOnlyList<string> arguments = [];
+        var response = new FleetProcessResult(100, "sample package", "");
+        var fedora = new FedoraFleet((path, args, _) =>
+        {
+            Assert(path == "/usr/bin/ssh", "Remote operations use SSH without a local shell.");
+            arguments = args;
+            return Task.FromResult(response);
+        }, () => Task.CompletedTask);
+        var offered = await fedora.CheckUpdates(computers[1]);
+        Assert(offered is { Outcome: FleetOutcome.Succeeded, Summary: "RPM updates available" } &&
+            arguments.Contains("BatchMode=yes") && arguments.Contains("StrictHostKeyChecking=yes") && arguments.Contains("UpdateHostKeys=no") &&
+            arguments.Contains("michael") && arguments.Contains("beta"), "DNF exit 100 reports available updates via non-interactive, trusted SSH.");
+        response = new(1, "", "Repository unavailable");
+        Assert((await fedora.CheckUpdates(computers[1])).Outcome == FleetOutcome.Failed, "DNF errors never look up to date.");
+        response = new(255, "", "SSH connection lost");
+        Assert((await fedora.Install(computers[1])).Outcome == FleetOutcome.Unconfirmed && arguments[^1].Contains("/system-update") &&
+            arguments[^1].Contains(File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim()),
+            "An interrupted SSH update is unconfirmed, and the command guards against offline updates and management aliases.");
+        Console.WriteLine("Passed: Fleet inventory, command handling, status parsing and batch safeguards.");
+    }
+
+    public static async Task<int> CheckReal(string[] hosts)
+    {
+        var fedora = new FedoraFleet(FleetProcess.Run, () => throw new InvalidOperationException("This test must not restart anything."));
+        var computers = FleetInventory.Parse(string.Join('\n', hosts)).Prepend(FleetComputer.Local);
+        var passed = await Task.WhenAll(computers.Select(async computer =>
+        {
+            var report = await fedora.Inspect(computer);
+            var updates = await fedora.CheckUpdates(computer);
+            Console.WriteLine($"{computer.Endpoint}: {report.Network}, {string.Join(", ", report.Addresses)}; SSH: {(computer.IsLocal ? "n/a" : report.SshVerified)}; " +
+                $"sudo DNF/restart: {report.SudoUpdate}/{report.SudoRestart}; {report.OperatingSystem}; ATOMIC {report.AtomicVersion}; " +
+                $"memory available {report.Memory?.AvailableKiB / 1024} MiB; {report.Disks?.Length} filesystems; {updates.Summary}.");
+            if (updates.Outcome == FleetOutcome.Failed) Console.Error.WriteLine(updates.Detail);
+            return (computer.IsLocal || report.SshVerified) && report.SudoUpdate == true && (computer.IsLocal || report.SudoRestart == true) &&
+                report.OperatingSystem is not null && report.Memory is not null && report.Disks is { Length: > 0 } && updates.Outcome == FleetOutcome.Succeeded;
+        }));
+        return passed.All(ok => ok) ? 0 : 1;
+    }
+
+    private static void Assert(bool predicate, string message)
+    {
+        if (!predicate) throw new InvalidOperationException(message);
+    }
+}
+
+internal sealed class FakeFleetBackend : IFleetBackend
+{
+    public List<string> Calls { get; } = [];
+
+    public Task<FleetStatus> Inspect(FleetComputer computer)
+    {
+        Calls.Add($"status:{computer.Host}");
+        return Task.FromResult(new FleetStatus("SSH reachable", ["192.0.2.15"], !computer.IsLocal, true, !computer.IsLocal,
+            "Fedora Linux 45", "test-version", [new("/", 4000, 2000, "50%")], new(8000, 3000)));
+    }
+
+    public Task<FleetResult> CheckUpdates(FleetComputer computer)
+    {
+        Calls.Add($"check:{computer.Host}");
+        return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, "RPMs are up to date"));
+    }
+
+    public Task<FleetResult> Install(FleetComputer computer)
+    {
+        Calls.Add($"install:{computer.Host}");
+        return Task.FromResult(computer.Host switch
+        {
+            "failed" => new FleetResult(FleetOutcome.Failed, "Update failed"),
+            "unconfirmed" => new(FleetOutcome.Unconfirmed, "Update not confirmed"),
+            _ => new(FleetOutcome.Succeeded, "Update completed"),
+        });
+    }
+
+    public Task<FleetResult> Restart(FleetComputer computer, Action<string> progress)
+    {
+        Calls.Add($"restart:{computer.Host}");
+        return Task.FromResult(computer.Host == "restart-failed" ? new FleetResult(FleetOutcome.Failed, "Restart failed")
+            : new(FleetOutcome.Succeeded, "Restart requested"));
+    }
+}
