@@ -43,6 +43,37 @@ public sealed class VirtualTerminal : IDisposable
         Number = number;
     }
 
+    /// <summary>Checks for a controlling Linux virtual console without claiming it.</summary>
+    public static bool HasControllingConsole()
+    {
+        var fd = OpenConsole(out _);
+        if (fd < 0)
+        {
+            return false;
+        }
+        Libc.close(fd);
+        return true;
+    }
+
+    private static unsafe int OpenConsole(out VtStat state)
+    {
+        state = default;
+        var fd = Libc.open("/dev/tty", OpenReadWrite | ONoTty);
+        if (fd < 0)
+        {
+            return -1;
+        }
+
+        var read = new VtStat();
+        if (Libc.ioctl(fd, IoctlGetState, (nint)(&read)) < 0)
+        {
+            Libc.close(fd);
+            return -1;
+        }
+        state = read;
+        return fd;
+    }
+
     /// <summary>
     /// Opens the controlling terminal and claims it in VT_PROCESS mode.
     /// Null when there is no controlling tty (e.g. a plain SSH run) — the
@@ -50,16 +81,9 @@ public sealed class VirtualTerminal : IDisposable
     /// </summary>
     public static unsafe VirtualTerminal? TryOpen()
     {
-        var fd = Libc.open("/dev/tty", OpenReadWrite | ONoTty);
+        var fd = OpenConsole(out var state);
         if (fd < 0)
         {
-            return null;
-        }
-
-        var state = new VtStat();
-        if (Libc.ioctl(fd, IoctlGetState, (nint)(&state)) < 0)
-        {
-            Libc.close(fd);
             return null;
         }
 

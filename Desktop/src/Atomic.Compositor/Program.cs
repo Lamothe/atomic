@@ -73,23 +73,6 @@ internal static class Program
             return 1;
         }
 
-        var detection = Scanout.DetectDesktops();
-        if (detection is not { } displays)
-        {
-            Console.Error.WriteLine("atomic: no usable connected output found");
-            return 1;
-        }
-
-        using var device = displays.Device;
-        using var sessionSwitch = new SessionSwitch();
-        if (sessionSwitch.VtState is null)
-        {
-            Console.Error.WriteLine("atomic: refusing to start — no controlling VT (run from a console login, not ssh)");
-            return 1;
-        }
-
-        ApplyBrowserDefaults();
-
         using var cancellation = new CancellationTokenSource();
         using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
         {
@@ -106,6 +89,38 @@ internal static class Program
             eventArgs.Cancel = true;
             cancellation.Cancel();
         };
+
+        var detection = DisplayStartup.WaitForOutput(
+            refresh =>
+            {
+                var output = Scanout.DetectDesktops(out var allDisconnected, refresh);
+                return (output, allDisconnected && VirtualTerminal.HasControllingConsole());
+            },
+            waiting: () => Console.Error.WriteLine("atomic: waiting for a display to connect"),
+            retryInterval: TimeSpan.FromSeconds(2), cancellation.Token);
+        if (detection is not { } displays)
+        {
+            if (cancellation.IsCancellationRequested)
+            {
+                return 0;
+            }
+            Console.Error.WriteLine("atomic: no usable connected output found");
+            return 1;
+        }
+
+        using var device = displays.Device;
+        if (cancellation.IsCancellationRequested)
+        {
+            return 0;
+        }
+        using var sessionSwitch = new SessionSwitch();
+        if (sessionSwitch.VtState is null)
+        {
+            Console.Error.WriteLine("atomic: refusing to start — no controlling VT (run from a console login, not ssh)");
+            return 1;
+        }
+
+        ApplyBrowserDefaults();
 
         var xWaylandHelper = XWaylandSession.FindHelper();
         var gpuWindows = Environment.GetEnvironmentVariable("ATOMIC_GPU_COMPOSITING") switch

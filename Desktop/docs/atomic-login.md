@@ -42,6 +42,8 @@ sudo systemctl enable --force greetd.service
 
 Reboot after the command succeeds. Logging out alone returns to the currently running display manager.
 
+If greetd is configured to start `atomic-session` automatically and all detected display connectors are disconnected (for example, because a screen is powered off), the desktop waits for a display without ending the login session. Once the screen is turned on and detected, ATOMIC starts without a second login or reboot. The graphical greeter still falls back to a text login if it cannot start.
+
 At the ATOMIC login screen, **Ctrl+Alt+Esc** switches to a text login through the same service. If the graphical greeter cannot start, the wrapper also opens the text login. If the machine needs to return to GDM, run the following from a text console or SSH and then reboot.
 
 ```sh

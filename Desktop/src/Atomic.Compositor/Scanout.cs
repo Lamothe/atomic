@@ -194,14 +194,21 @@ internal sealed class Scanout : IDisposable
     /// </summary>
     internal static (DrmDevice Device, DrmOutput Output)? DetectGreeter()
     {
-        var result = DetectDisplays(independentDesktops: false);
+        var result = DetectDisplays(independentDesktops: false, out _);
         return result is { } detection ? (detection.Device, detection.Outputs[0]) : null;
     }
 
-    internal static (DrmDevice Device, DrmOutput[] Outputs)? DetectDesktops() => DetectDisplays(independentDesktops: true);
+    internal static (DrmDevice Device, DrmOutput[] Outputs)? DetectDesktops() => DetectDesktops(out _);
 
-    private static (DrmDevice Device, DrmOutput[] Outputs)? DetectDisplays(bool independentDesktops)
+    internal static (DrmDevice Device, DrmOutput[] Outputs)? DetectDesktops(out bool allDisconnected, bool refreshDisconnected = false) =>
+        DetectDisplays(independentDesktops: true, out allDisconnected, refreshDisconnected);
+
+    private static (DrmDevice Device, DrmOutput[] Outputs)? DetectDisplays(
+        bool independentDesktops, out bool allDisconnected, bool refreshDisconnected = false)
     {
+        allDisconnected = false;
+        var sawDisconnected = false;
+        var sawOtherStatus = false;
         var devices = new List<DrmDevice>();
         var connected = new Dictionary<string, (DrmDevice Device, DrmOutput? Output)>(StringComparer.Ordinal);
         (DrmDevice Device, DrmOutput Output)? fallback = null;
@@ -222,6 +229,13 @@ internal sealed class Scanout : IDisposable
                         try
                         {
                             var connector = device.GetConnector(connectorId);
+                            if (refreshDisconnected && connector.Status == DrmConstants.ConnectorDisconnected &&
+                                device.GetConnectorStatus(connectorId, forceProbe: true) != DrmConstants.ConnectorDisconnected)
+                            {
+                                connector = device.GetConnector(connectorId);
+                            }
+                            sawDisconnected |= connector.Status == DrmConstants.ConnectorDisconnected;
+                            sawOtherStatus |= connector.Status != DrmConstants.ConnectorDisconnected;
                             if (!connector.IsConnected)
                             {
                                 continue;
@@ -274,6 +288,9 @@ internal sealed class Scanout : IDisposable
                 var modeSource = independentDesktops ? "no matching GNOME primary; using" : "greeter automatic mode for";
                 Console.Error.WriteLine($"atomic: {modeSource} {GnomeConnectorName(result.Output.Connector)}, mode {result.Output.Mode.HDisplay}x{result.Output.Mode.VDisplay}@{result.Output.Mode.RefreshHz:F3}");
             }
+            // A missing or unusable device, an unknown status, or a connected
+            // output with no usable mode is not the same as a powered-off screen.
+            allDisconnected = !ambiguous && sawDisconnected && !sawOtherStatus;
             return fallback is { } single ? (single.Device, [single.Output]) : null;
         }
         finally
