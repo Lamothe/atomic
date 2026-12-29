@@ -25,6 +25,7 @@ internal sealed class ViewerWindow
     public static void Configure(Adw.Application app)
     {
         app.SetAccelsForAction("win.open", ["<Control>o"]);
+        app.SetAccelsForAction("win.copy", ["<Control>c"]);
         app.SetAccelsForAction("win.save", ["<Control>s", "<Control><Shift>s"]);
         app.SetAccelsForAction("win.undo", ["<Control>z"]);
         app.SetAccelsForAction("win.close", ["<Control>w"]);
@@ -44,6 +45,7 @@ internal sealed class ViewerWindow
         canvas = new(Refresh);
 
         Action("open", () => Run(Open));
+        Action("copy", () => Run(Copy));
         Action("save", () => Run(Save));
         Action("region", () => Run(() => Capture(region: true)));
         Action("screen", () => Run(() => Capture(region: false)));
@@ -80,6 +82,7 @@ internal sealed class ViewerWindow
         capture.SetMenuModel(menu);
         header.PackStart(capture);
         header.PackEnd(Button("Save PNG…", "win.save", "Save a flattened PNG copy (Ctrl+S)"));
+        header.PackEnd(Button("Copy", "win.copy", "Copy the image with its edits (Ctrl+C)"));
 
         empty.Title = "Open an image or take a screenshot";
         empty.Description = "Use Capture to grab a region or the whole screen.";
@@ -201,6 +204,18 @@ internal sealed class ViewerWindow
         SetImage(await Task.Run(() => ImageDocument.Open(path)));
     }
 
+    private async Task Copy()
+    {
+        if (image is not { } current)
+            return;
+        using var png = await current.ExportPng();
+        using var provider = Gdk.ContentProvider.NewForBytes("image/png", png);
+        using var clipboard = window.GetClipboard();
+        if (!clipboard.SetContent(provider))
+            throw new IOException("Could not copy the PNG to the clipboard.");
+        toasts.AddToast(Adw.Toast.New("Image copied to clipboard"));
+    }
+
     private async Task Save()
     {
         if (image is not { } current)
@@ -303,6 +318,11 @@ internal sealed class ViewerWindow
         tools.Visible = image is not null;
         tools.Sensitive = !busy;
         foreach (var (name, action) in actions)
-            action.SetEnabled(!busy && (name switch { "save" => image is not null, "undo" => image?.CanUndo == true, _ => true }));
+            action.SetEnabled(!busy && (name switch
+            {
+                "copy" or "save" => image is not null,
+                "undo" => image?.CanUndo == true,
+                _ => true,
+            }));
     }
 }

@@ -102,28 +102,54 @@ internal sealed class ImageDocument : IDisposable
         context.Stroke();
     }
 
+    public async Task<GLib.Bytes> ExportPng()
+    {
+        using var flattened = RenderFlattened();
+        return await Task.Run(() =>
+        {
+            using var pixels = GetRenderedPixels(flattened);
+            using var texture = Gdk.Texture.NewForPixbuf(pixels);
+            return texture.SaveToPngBytes() ?? throw new IOException("Could not encode the PNG.");
+        });
+    }
+
     public async Task SavePng(string path, bool overwrite)
     {
         path = Path.GetFullPath(path);
         if (path == SourcePath)
             throw new IOException("Choose a different filename to keep the original image unchanged.");
 
-        using var flattened = new Cairo.ImageSurface(Cairo.Format.Argb32, Width, Height);
-        using (var context = new Cairo.Context(flattened))
-        {
-            Draw(context);
-            if (context.Status != Cairo.Status.Success)
-                throw new IOException($"Could not render the PNG: {context.Status}.");
-        }
+        using var flattened = RenderFlattened();
         await Task.Run(() => WritePng(flattened, path, overwrite));
         saved = [.. strokes];
     }
 
+    private Cairo.ImageSurface RenderFlattened()
+    {
+        var flattened = new Cairo.ImageSurface(Cairo.Format.Argb32, Width, Height);
+        try
+        {
+            using var context = new Cairo.Context(flattened);
+            Draw(context);
+            if (context.Status != Cairo.Status.Success)
+                throw new IOException($"Could not render the PNG: {context.Status}.");
+            return flattened;
+        }
+        catch
+        {
+            flattened.Dispose();
+            throw;
+        }
+    }
+
+    // Export freshly rendered pixels, never the original metadata or an editable layer.
+    private static GdkPixbuf.Pixbuf GetRenderedPixels(Cairo.ImageSurface flattened) =>
+        Gdk.Functions.PixbufGetFromSurface(flattened, 0, 0, flattened.Width, flattened.Height) ??
+        throw new IOException("Could not render the PNG.");
+
     private static void WritePng(Cairo.ImageSurface flattened, string path, bool overwrite)
     {
-        // Export freshly rendered pixels, never the original file's metadata or an editable layer.
-        using var pixels = Gdk.Functions.PixbufGetFromSurface(flattened, 0, 0, flattened.Width, flattened.Height) ??
-            throw new IOException("Could not render the PNG.");
+        using var pixels = GetRenderedPixels(flattened);
         var temporary = Path.Combine(Path.GetDirectoryName(path)!, $".atomic-image-{Guid.NewGuid():N}.tmp");
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows())

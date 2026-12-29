@@ -51,6 +51,34 @@ public sealed class ImageDocumentTests : IDisposable
     }
 
     [Fact]
+    public async Task ClipboardPngIncludesEditsWithoutSavingOrChangingTheDocument()
+    {
+        var original = Path.Combine(directory, "original.png");
+        using (var pixels = GdkPixbuf.Pixbuf.New(GdkPixbuf.Colorspace.Rgb, true, 8, 64, 48)!)
+        {
+            pixels.Fill(0x3366cc80);
+            Assert.True(pixels.Savev(original, "png", ["tEXt::Comment"], ["sensitive metadata"]));
+        }
+        var originalBytes = File.ReadAllBytes(original);
+        using var document = ImageDocument.Open(original);
+        document.Add(new(Tool.Redact, 11, [new(6, 10), new(48, 10)]));
+        document.Add(new(Tool.Highlight, 8, [new(24, 29)]));
+
+        using var png = await document.ExportPng();
+        using var stream = Gio.MemoryInputStream.NewFromBytes(png);
+        using var copied = GdkPixbuf.Pixbuf.NewFromStream(stream, null)!;
+        Assert.Equal((64, 48), (copied.Width, copied.Height));
+        Assert.Null(copied.GetOption("tEXt::Comment"));
+        Assert.Equal((0, 0, 0, 255), Read(copied, 25, 10));
+        Assert.Equal(128, Read(copied, 63, 47).A);
+        Assert.InRange(Read(copied, 24, 29).A, 129, 254);
+        Assert.True(document.Dirty);
+        Assert.True(document.CanUndo);
+        Assert.Equal(originalBytes, File.ReadAllBytes(original));
+        Assert.Single(Directory.EnumerateFiles(directory));
+    }
+
+    [Fact]
     public async Task NewCaptureIsUnsavedAndDoesNotNeedAnOriginalFile()
     {
         var original = Path.Combine(directory, "capture.png");
