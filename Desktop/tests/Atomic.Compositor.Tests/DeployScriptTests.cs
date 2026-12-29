@@ -46,7 +46,7 @@ public sealed class DeployScriptTests : IDisposable
             Convert.ToHexString(SHA256.HashData(dashboardBytes)));
         WriteExecutable(Path.Combine(scripts, "publish-dashboard.sh"), System.Text.Encoding.UTF8.GetString(dashboardBytes));
         var chromeBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "publish-window-chrome.sh"));
-        Assert.Equal("F1C66EB48DD262CF61FCE84AE6513E903555B4888727DECB171533478A85AC65",
+        Assert.Equal("1C8C13B04E0FE7496087B18AF4A2C14D921191B74387AE16EBE600B953066CF3",
             Convert.ToHexString(SHA256.HashData(chromeBytes)));
         WriteExecutable(Path.Combine(scripts, "publish-window-chrome.sh"), System.Text.Encoding.UTF8.GetString(chromeBytes));
         File.WriteAllText(Path.Combine(scripts, "atomic-dev.sh"), string.Empty);
