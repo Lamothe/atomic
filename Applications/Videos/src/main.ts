@@ -11,6 +11,7 @@ const router = createRouter({
   routes: [
     { path: "/", redirect: "/video" },
     { path: "/video/:pathMatch(.*)*", component: VideoPage },
+    { path: "/open/:fileId", name: "opened-file", component: VideoPage },
   ],
 });
 
@@ -20,3 +21,4 @@ try {
   console.error("Could not import Atomic watch history", error);
 }
 createApp(App).use(router).mount("#app");
+window.atomicVideos?.onOpenFile(id => void router.push({ name: "opened-file", params: { fileId: id } }));

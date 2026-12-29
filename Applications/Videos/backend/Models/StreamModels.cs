@@ -7,6 +7,7 @@ public record ProbeResponse(
     List<ProbeAudioStream> Audio,
     List<ProbeSubtitleStream> Subtitles)
 {
+    public string? FileName { get; init; }
     public IReadOnlyList<string> ExternalSubtitles { get; init; } = [];
 
     internal double StartTimeSeconds { get; init; }

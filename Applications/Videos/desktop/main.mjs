@@ -1,11 +1,13 @@
 import { BrowserWindow, WebContentsView, app, components, dialog, ipcMain, protocol, session } from "electron";
 import { SERVICES, isServicePage, migrateLegacyProfile, parseStreamingArg } from "./streaming.mjs";
+import { parseOpenFileArg } from "./open-file.mjs";
 import { keepAppProfile } from '../../Shared/profile.mjs';
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 const scheme = "atomic-videos";
 const origin = `${scheme}://app`;
@@ -14,6 +16,9 @@ const chromeBackground = "#101620";
 let backend;
 let window;
 let quitting = false;
+let openFileId = null;
+let launchVersion = 0;
+let handleLaunch;
 
 // --- Streaming (Netflix / Crunchyroll / Jellyfin) ------------------------
 // Widevine is best-effort: the stock Electron runtime has no Widevine CDM
@@ -28,6 +33,7 @@ let activeService = null;
 let streamingTop = 52; // matches the source bar; renderer reports the real value
 let guestFullscreen = false;
 let streamError = null;
+let serviceVersion = 0;
 
 function startWidevine() {
   if (!components?.WIDEVINE_CDM_ID) {
@@ -124,10 +130,11 @@ function createGuest(serviceId) {
 
 async function openService(serviceId) {
   if (!SERVICES[serviceId] || !window || window.isDestroyed()) return;
+  const version = ++serviceVersion;
   // Settle Widevine first so a licence request is not raced. Services that
   // serve no DRM (Jellyfin) skip the wait entirely.
   if (SERVICES[serviceId].requiresWidevine) await widevinePromise;
-  if (!window || window.isDestroyed()) return;
+  if (version !== serviceVersion || !window || window.isDestroyed()) return;
   let guest = streamGuests.get(serviceId);
   if (!guest) {
     guest = createGuest(serviceId);
@@ -149,21 +156,66 @@ async function openService(serviceId) {
     try {
       await guest.view.webContents.loadURL(SERVICES[serviceId].home);
     } catch (error) {
-      if (error.code !== "ERR_ABORTED") {
+      if (version === serviceVersion && error.code !== "ERR_ABORTED") {
         streamError = `${SERVICES[serviceId].label} could not open: ${error.message}`;
       }
     }
     sendStreamingState();
   }
-  guest.view.webContents.focus();
+  if (version === serviceVersion && !guest.view.webContents.isDestroyed()) guest.view.webContents.focus();
 }
 
 function hideService() {
+  serviceVersion += 1;
   const guest = activeGuest();
   if (guest && window && !window.isDestroyed()) window.contentView.removeChildView(guest.view);
   activeService = null;
   guestFullscreen = false;
   sendStreamingState();
+}
+
+function launchRequest(argv) {
+  const file = parseOpenFileArg(argv, process.cwd());
+  if (file) return { file };
+  const service = parseStreamingArg(argv);
+  return service ? { service } : null;
+}
+
+async function openRequestedSource({ file, service }, address, token) {
+  const version = ++launchVersion;
+  if (service) return openService(service);
+  if (!file) return;
+
+  try {
+    if (file.error) throw new Error(file.error);
+    if (!(await stat(file.path)).isFile()) throw new Error("Choose a regular video file.");
+    // Only the main process can register a path. The protocol bridge never
+    // forwards the open token, even when a renderer requests this endpoint.
+    const response = await fetch(`${address}/internal/open-file`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Atomic-Videos-Token": token,
+        "X-Atomic-Videos-Open-Token": token,
+      },
+      body: JSON.stringify({ path: file.path }),
+    });
+    if (!response.ok) throw new Error("The video file could not be opened.");
+    const { id } = await response.json();
+    if (version !== launchVersion || !window || window.isDestroyed()) return;
+    hideService();
+    openFileId = id;
+    window.webContents.send("playback:open-file-available");
+    window.webContents.focus();
+  } catch (error) {
+    if (version !== launchVersion || !window || window.isDestroyed()) return;
+    const name = file.path ? `“${basename(file.path)}”` : "the video file";
+    void dialog.showMessageBox(window, {
+      type: "error",
+      message: `Could not open ${name}`,
+      detail: error.code === "ENOENT" ? "The file was not found." : error.message,
+    });
+  }
 }
 
 function registerStreamingIpc() {
@@ -285,7 +337,11 @@ async function launch() {
     minHeight: 480,
     backgroundColor: chromeBackground,
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(root, "desktop/preload.cjs") },
+    webPreferences: {
+      contextIsolation: true, sandbox: true, nodeIntegration: false,
+      autoplayPolicy: "no-user-gesture-required",
+      preload: join(root, "desktop/preload.cjs"),
+    },
   });
   window.removeMenu();
   window.webContents.on("before-input-event", (event, input) => {
@@ -311,18 +367,21 @@ async function launch() {
   });
   await window.loadURL(origin + "/");
   sendStreamingState();
-  const requested = parseStreamingArg(process.argv);
-  if (requested) await openService(requested);
+  handleLaunch = request => { void openRequestedSource(request, address, token); };
+  if (pendingLaunch) handleLaunch(pendingLaunch);
+  pendingLaunch = null;
 }
 
-if (!app.requestSingleInstanceLock()) {
+let pendingLaunch = launchRequest(process.argv);
+if (!app.requestSingleInstanceLock({ request: pendingLaunch })) {
   app.quit();
 } else {
-  app.on("second-instance", (_event, argv) => {
+  app.on("second-instance", (_event, _argv, _cwd, { request } = {}) => {
     if (window?.isMinimized()) window.restore();
     window?.focus();
-    const requested = parseStreamingArg(argv);
-    if (requested) void openService(requested);
+    if (!request) return;
+    if (handleLaunch) handleLaunch(request);
+    else pendingLaunch = request;
   });
   app.on("window-all-closed", () => app.quit());
   app.on("will-quit", () => {
@@ -330,6 +389,12 @@ if (!app.requestSingleInstanceLock()) {
     backend?.stdin.end();
   });
   registerStreamingIpc();
+  ipcMain.handle("playback:take-open-file", event => {
+    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame) return null;
+    const id = openFileId;
+    openFileId = null;
+    return id;
+  });
   app.whenReady().then(launch).catch(error => {
     dialog.showErrorBox("ATOMIC Videos could not start", error.message);
     app.quit();

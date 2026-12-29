@@ -29,7 +29,10 @@ interface StreamingApi {
 
 declare global {
   interface Window {
-    atomicVideos?: { streaming: StreamingApi };
+    atomicVideos?: {
+      streaming: StreamingApi;
+      onOpenFile: (callback: (id: string) => void) => void;
+    };
   }
 }
 

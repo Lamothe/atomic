@@ -28,6 +28,7 @@ internal static class Program
         builder.Services.AddControllers();
         builder.Services.AddHttpClient<ITmdbService, TmdbService>().RemoveAllLoggers();
         builder.Services.AddSingleton<IVideoPathResolver, VideoPathResolver>();
+        builder.Services.AddSingleton<OpenedVideoFiles>();
         builder.Services.AddSingleton<IProbeService, ProbeService>();
         builder.Services.AddSingleton<IStreamSessionStore, StreamSessionStore>();
         builder.Services.AddSingleton<IStreamService, StreamService>();
@@ -52,6 +53,17 @@ internal static class Program
         app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = renderer });
         app.UseStaticFiles(new StaticFileOptions { FileProvider = renderer });
         app.MapControllers();
+        app.MapPost("/internal/open-file", (OpenFileRequest request, OpenedVideoFiles files, HttpContext context) =>
+        {
+            // This header is set only on direct requests from Electron's main
+            // process, not on requests proxied from the sandboxed renderer.
+            var presented = Encoding.UTF8.GetBytes(context.Request.Headers["X-Atomic-Videos-Open-Token"].ToString());
+            if (!CryptographicOperations.FixedTimeEquals(presented, tokenBytes))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (string.IsNullOrEmpty(request.Path) || !Path.IsPathFullyQualified(request.Path) || !File.Exists(request.Path))
+                return Results.NotFound();
+            return Results.Ok(new { id = files.Register(request.Path) });
+        });
         app.MapGet("/api/history/atomic", () => ReadHistory("history.local.json"));
         app.MapGet("/api/history/atomic-mercury", () => ReadHistory("history.mercury.local.json"));
 
@@ -75,4 +87,6 @@ internal static class Program
             app.Lifetime.StopApplication();
         await shutdown;
     }
+
+    private sealed record OpenFileRequest(string Path);
 }

@@ -157,6 +157,9 @@ LAUNCH
 
     if [[ "$id" == atomic-downloader ]]; then
         register_launcher "$id" "$launcher_label" "$app/$icon" '%U' 'application/x-bittorrent;x-scheme-handler/magnet;' "$window_class"
+    elif [[ "$id" == atomic-videos ]]; then
+        register_launcher "$id" "$launcher_label" "$app/$icon" '--open-file %f' \
+            'video/mp4;video/matroska;video/x-matroska;video/webm;video/quicktime;video/vnd.avi;video/x-msvideo;video/mpeg;video/mp2t;video/ogg;video/x-ogm+ogg;video/x-ms-wmv;video/x-flv;video/3gpp;video/3gpp2;video/dv;' "$window_class"
     else
         register_launcher "$id" "$launcher_label" "$app/$icon" '' '' "$window_class"
     fi

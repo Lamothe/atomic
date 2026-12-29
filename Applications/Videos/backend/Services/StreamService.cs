@@ -26,14 +26,15 @@ public class StreamService(
     IOptions<VideoOptions> options,
     ILogger<StreamService> logger) : IStreamService
 {
-    private static readonly HashSet<string> BrowserVideoCodecs = new(StringComparer.OrdinalIgnoreCase)
+    // Copy only codecs the MPEG-TS/HLS pipeline can deliver to the player.
+    private static readonly HashSet<string> MpegTsVideoCodecs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "h264", "av1", "vp9", "vp8"
+        "h264"
     };
 
-    private static readonly HashSet<string> BrowserAudioCodecs = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> MpegTsAudioCodecs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "aac", "opus", "vorbis", "mp3"
+        "aac", "mp3"
     };
 
     // Whether hardware H.264 encoders are usable on this host, each lazily
@@ -87,8 +88,8 @@ public class StreamService(
             ? info.Subtitles.FirstOrDefault(s => s.Index == subtitleStreamIndex)
             : null;
 
-        var videoCompatible = BrowserVideoCodecs.Contains(videoStream.Codec);
-        var audioCompatible = audioStream != null && BrowserAudioCodecs.Contains(audioStream.Codec);
+        var videoCompatible = MpegTsVideoCodecs.Contains(videoStream.Codec);
+        var audioCompatible = audioStream != null && MpegTsAudioCodecs.Contains(audioStream.Codec);
         var needsBurnIn = subStream != null && !subStream.CanDeliverAsVtt;
         var softSubSidecar = subStream != null && subStream.CanDeliverAsVtt;
 
@@ -643,7 +644,7 @@ public class StreamService(
                 "-select_streams", "v:0",
                 "-show_entries", "packet=pts_time,duration_time,flags",
                 "-of", "csv=p=0",
-                input,
+                "-protocol_whitelist", "file", input,
             };
             var psi = NewProcessStartInfo(options.Value.FfprobePath, args);
             using var proc = Process.Start(psi);
@@ -777,8 +778,9 @@ public class StreamService(
         var pendingPath = Path.Combine(tempDir, "sub.pending");
         var args = new List<string> { "-y" };
         if (streamIndex is null)
-            args.AddRange(["-protocol_whitelist", "file", "-f", "srt"]);
-        args.AddRange(["-i", input, "-map", streamIndex is int index ? $"0:{index}" : "0:s:0",
+            args.AddRange(["-f", "srt"]);
+        AppendLocalInput(args, input);
+        args.AddRange(["-map", streamIndex is int index ? $"0:{index}" : "0:s:0",
             "-c:s", "webvtt", "-f", "webvtt", pendingPath]);
         var psi = NewProcessStartInfo(ffmpeg, args);
         try
@@ -825,7 +827,9 @@ public class StreamService(
     {
         var ffmpeg = options.Value.FfmpegPath;
         var outPath = Path.Combine(tempDir, "burn.ass");
-        var args = new List<string> { "-y", "-i", input, "-map", $"0:{sub.Index}", "-c:s", "ass", "-f", "ass", outPath };
+        var args = new List<string> { "-y" };
+        AppendLocalInput(args, input);
+        args.AddRange(["-map", $"0:{sub.Index}", "-c:s", "ass", "-f", "ass", outPath]);
         var psi = NewProcessStartInfo(ffmpeg, args);
         try
         {
@@ -861,7 +865,8 @@ public class StreamService(
             args.Add("-ss");
             args.Add(startTime.Value.ToString(CultureInfo.InvariantCulture));
         }
-        args.AddRange(["-fflags", "+genpts", "-i", input]);
+        args.AddRange(["-fflags", "+genpts"]);
+        AppendLocalInput(args, input);
     }
 
     private Process StartRemux(
@@ -998,7 +1003,7 @@ public class StreamService(
         {
             args.Add("-ss"); args.Add(startTime.Value.ToString(CultureInfo.InvariantCulture));
         }
-        args.Add("-i"); args.Add(input);
+        AppendLocalInput(args, input);
         AppendVideoPipeline(args, video, audio, burnSub, tailFilter: "format=nv12,hwupload");
 
         args.Add("-c:v"); args.Add("h264_vaapi");
@@ -1163,7 +1168,7 @@ public class StreamService(
         {
             args.Add("-ss"); args.Add(startTime.Value.ToString(CultureInfo.InvariantCulture));
         }
-        args.Add("-i"); args.Add(input);
+        AppendLocalInput(args, input);
 
         // NVENC H.264 only accepts 8-bit yuv420p in system memory. Downconvert
         // explicitly (handles 10-bit HEVC/x265 sources) after any subtitle burn-in.
@@ -1217,7 +1222,7 @@ public class StreamService(
         {
             args.Add("-ss"); args.Add(startTime.Value.ToString(CultureInfo.InvariantCulture));
         }
-        args.Add("-i"); args.Add(input);
+        AppendLocalInput(args, input);
 
         // Purely software pipeline. format=yuv420p keeps 10-bit HEVC/x265
         // sources compatible with libx264 and MPEG-TS, after any burn-in.
@@ -1247,6 +1252,10 @@ public class StreamService(
         ct.Register(() => TryKill(proc));
         return proc;
     }
+
+    // These inputs are local files, not URLs or nested network streams.
+    private static void AppendLocalInput(List<string> args, string input) =>
+        args.AddRange(["-protocol_whitelist", "file", "-i", input]);
 
     private static void AppendHlsArgs(List<string> args, string playlist, string segPattern)
     {

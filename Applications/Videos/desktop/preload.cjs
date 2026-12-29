@@ -1,8 +1,16 @@
-// Sandboxed preload: the renderer may only ask the main process to show,
-// hide and steer the embedded streaming views. It gets no other bridge.
+// Sandboxed preload: steer the embedded streaming views and receive opaque
+// IDs for files opened by the desktop. The renderer cannot select paths.
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('atomicVideos', {
+  onOpenFile: callback => {
+    const take = async () => {
+      const id = await ipcRenderer.invoke('playback:take-open-file');
+      if (id) callback(id);
+    };
+    ipcRenderer.on('playback:open-file-available', take);
+    void take(); // Also deliver an open request made before the renderer was ready.
+  },
   streaming: {
     open: serviceId => ipcRenderer.invoke('streaming:open', serviceId),
     hide: () => ipcRenderer.invoke('streaming:hide'),

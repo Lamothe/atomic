@@ -377,6 +377,7 @@ interface ProbeSubtitleStream {
   isHearingImpaired?: boolean;
 }
 interface ProbeResponse {
+  fileName?: string;
   container: string;
   durationSeconds: number;
   video: ProbeVideoStream[];
@@ -743,7 +744,7 @@ function watchStatus(paths: string[], showUnwatched = true): string {
 
 function saveProgress() {
   const v = videoRef.value;
-  if (!v || !currentPath.value || v.currentTime < 1) return;
+  if (!v || !currentPath.value || currentPath.value.startsWith("file:") || v.currentTime < 1) return;
   // The HLS timeline is the absolute source timeline (the server pads the
   // head with placeholders when the pipeline was input-seeked), so the
   // browser's currentTime is already the position in the source file.
@@ -770,7 +771,7 @@ function loadProgress(): number {
 }
 function onVideoEnded() {
   playbackPaused.value = true;
-  setWatched(currentPath.value, true);
+  if (!currentPath.value.startsWith("file:")) setWatched(currentPath.value, true);
 }
 function onVideoPlay() {
   playbackPaused.value = false;
@@ -792,6 +793,7 @@ function stopSaveTimer() {
 }
 
 const encodedPath = computed<string>(() => {
+  if (route.name === "opened-file") return `file:${route.params.fileId}`;
   const m = route.params.pathMatch;
   if (!m) return "";
   return Array.isArray(m) ? (m as string[]).filter(Boolean).join("/") : String(m);
@@ -1036,11 +1038,12 @@ async function loadProbe() {
   beginLoading("Probing media…");
   error.value = null;
   // Restore saved position (if any)
-  resumeTime = loadProgress();
+  resumeTime = path.startsWith("file:") ? 0 : loadProgress();
   try {
     const info = await apiGet<ProbeResponse>(`stream/probe/${path}`);
     if (version !== playbackVersion) return;
     probeInfo.value = info;
+    if (info.fileName) currentVideoName.value = info.fileName;
     const defaultAudio = info.audio.find((a) => a.isDefault) ?? info.audio[0];
     audioChoice.value = defaultAudio?.index ?? -1;
     const defaultSub = info.subtitles.find((s) => s.isDefault);
@@ -1351,6 +1354,11 @@ function isVideoFileName(name: string): boolean {
 }
 
 function syncModeFromRoute() {
+  if (route.name === "opened-file") {
+    mode.value = "play";
+    currentVideoName.value = "Opened video";
+    return;
+  }
   if (!encodedPath.value) {
     mode.value = "browse";
     return;
@@ -1389,7 +1397,6 @@ function onPlayerKeydown(e: KeyboardEvent) {
 watch(
   encodedPath,
   async () => {
-    if (!route.path.startsWith("/video")) return;
     // Save against the old path before switching episodes or leaving the player.
     if (mode.value === "play") stopPlayback();
     syncModeFromRoute();

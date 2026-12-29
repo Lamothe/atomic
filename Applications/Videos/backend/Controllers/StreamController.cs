@@ -8,6 +8,7 @@ namespace Atomic.Videos.Controllers;
 [Route("api/stream")]
 public class StreamController(
     IVideoPathResolver pathResolver,
+    OpenedVideoFiles openedFiles,
     IProbeService probe,
     IStreamService streamService,
     IStreamSessionStore store,
@@ -238,21 +239,35 @@ public class StreamController(
     [HttpGet("probe/{**encodedPath}")]
     public async Task<IActionResult> Probe(string? encodedPath, CancellationToken cancellationToken)
     {
-        if (!pathResolver.TryResolve(encodedPath, out var full, out _))
-            return BadRequest(new { error = "Invalid path" });
+        if (!TryResolvePlaybackPath(encodedPath, out var full, out var openedFile))
+            return NotFound(new { error = "Video not found" });
         if (!System.IO.File.Exists(full))
             return NotFound(new { error = "File not found" });
 
         try
         {
             var info = await probe.ProbeAsync(full, cancellationToken);
-            return Ok(info with { ExternalSubtitles = FindExternalSubtitles(full).Keys.ToArray() });
+            if (info.Video.Count == 0)
+                return BadRequest(new { error = "The file has no video stream." });
+            return Ok(openedFile
+                ? info with { FileName = Path.GetFileName(full) }
+                : info with { ExternalSubtitles = FindExternalSubtitles(full).Keys.ToArray() });
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Probe failed for {path}", full);
-            return StatusCode(500, new { error = "Probe failed" });
+            return StatusCode(500, new { error = "The file could not be read as a supported video." });
         }
+    }
+
+    private bool TryResolvePlaybackPath(string? encodedPath, out string full, out bool openedFile)
+    {
+        // ':' cannot occur in a base64url-encoded library path segment.
+        const string prefix = "file:";
+        openedFile = encodedPath?.StartsWith(prefix, StringComparison.Ordinal) == true;
+        return openedFile
+            ? openedFiles.TryGetPath(encodedPath![prefix.Length..], out full)
+            : pathResolver.TryResolve(encodedPath, out full, out _);
     }
 
     private static SortedDictionary<string, string> FindExternalSubtitles(string video)
@@ -303,8 +318,8 @@ public class StreamController(
     [HttpPost("start")]
     public async Task<IActionResult> Start([FromBody] StartStreamRequest req, CancellationToken cancellationToken)
     {
-        if (!pathResolver.TryResolve(req.EncodedPath, out var full, out _))
-            return BadRequest(new { error = "Invalid path" });
+        if (!TryResolvePlaybackPath(req.EncodedPath, out var full, out var openedFile))
+            return NotFound(new { error = "Video not found" });
         if (!System.IO.File.Exists(full))
             return NotFound(new { error = "File not found" });
 
@@ -312,7 +327,7 @@ public class StreamController(
         {
             string? externalPath = null;
             if (req.ExternalSubtitle is not null
-                && !FindExternalSubtitles(full).TryGetValue(req.ExternalSubtitle, out externalPath))
+                && (openedFile || !FindExternalSubtitles(full).TryGetValue(req.ExternalSubtitle, out externalPath)))
                 return NotFound(new { error = "Subtitle file not found for this video" });
 
             var resp = await streamService.StartAsync(

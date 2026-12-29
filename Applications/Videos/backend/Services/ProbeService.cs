@@ -37,6 +37,8 @@ public class ProbeService(IOptions<VideoOptions> options, ILogger<ProbeService> 
         psi.ArgumentList.Add("json");
         psi.ArgumentList.Add("-show_streams");
         psi.ArgumentList.Add("-show_format");
+        psi.ArgumentList.Add("-protocol_whitelist");
+        psi.ArgumentList.Add("file");
         psi.ArgumentList.Add(fullPath);
 
         using var proc = Process.Start(psi)

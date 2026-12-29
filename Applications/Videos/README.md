@@ -2,7 +2,18 @@
 
 ATOMIC Videos is the standalone desktop version of Atomic's Videos app. Browse movie posters and TV series, pick an episode by season, and resume playback where you left off. The app runs on Electron with a local .NET 10 backend that starts and stops with the window.
 
-One window hosts every source: the **Local** library, **Netflix**, **Crunchyroll**, and **Jellyfin**. Use the source tabs at the top to switch. Local playback is unchanged; the streaming tabs are embedded views restricted to each service's own sites, each with its own sign-in session.
+One window hosts every source: the **Local** library, **Netflix**, **Crunchyroll**, and **Jellyfin**. Use the source tabs at the top to switch. The streaming tabs are embedded views restricted to each service's own sites, each with its own sign-in session.
+
+## Open a video file
+
+In ATOMIC Files, right-click a video and choose **Open With… → Videos**. Use
+**Set as Default** if you want double-clicking files of that type to open them
+in Videos. Installing the suite doesn't change your existing default player.
+
+Files don't need to be in the Videos library: Videos plays local files and
+files on mounted storage without importing them. Opening another file uses the
+same window, even if a streaming tab is showing. The source launcher also
+accepts `./launch-atomic --open-file '/path/to/video.mp4'`.
 
 ## Run from source
 
