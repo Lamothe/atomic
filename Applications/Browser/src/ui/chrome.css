@@ -58,6 +58,16 @@ p { line-height: 1.6; color: var(--muted); }
 .tab-icon img { display: block; width: 16px; height: 16px; object-fit: contain; }
 .tab-icon svg { width: 13px; height: 13px; }
 .tab-icon.ai { color: var(--accent); }
+.tab-loading .tab-icon svg { width: 16px; height: 16px; color: var(--accent); stroke-width: 2.5; }
+.tab-load-label { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .tab-loading .tab-icon svg { animation: tab-spin .8s linear infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-loading .tab-label:not(.tab-load-label) { display: none; }
+  .tab-load-label { display: block; }
+}
+@keyframes tab-spin { to { transform: rotate(1turn); } }
 .tab-close { display: grid; place-items: center; flex: none; width: 22px; height: 22px; background: transparent; border-radius: 5px; padding: 0; color: var(--muted); }
 .tab-close svg { width: 12px; height: 12px; }
 .tab-close:hover { background: var(--hover); }

@@ -9,6 +9,7 @@ const icons = {
   up: '<path d="m6 15 6-6 6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2 6m2-12v6h-6"/>',
+  spinner: '<circle cx="12" cy="12" r="9" opacity=".25"/><path d="M12 3a9 9 0 0 1 9 9"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>',
   zoom: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5M8 10.5h5m-2.5-2.5v5"/>',
   shield: '<path d="m12 3 7.5 3v5c0 4.5-3 7.8-7.5 10-4.5-2.2-7.5-5.5-7.5-10V6L12 3Z"/><path d="m8.75 11.75 2.25 2.25 4.25-4.25"/>',
@@ -100,24 +101,27 @@ function drawTabs(current) {
   const [home, ...tabs] = current.tabs;
   const drawTab = tab => {
     const tabName = tab.ai ? `AI · ${tab.title}` : tab.title;
+    const loading = !tab.home && tab.loading;
     const item = document.createElement('div');
-    item.className = `tab${tab.id === current.active ? ' selected' : ''}`;
+    item.className = `tab${tab.id === current.active ? ' selected' : ''}${loading ? ' tab-loading' : ''}`;
     const select = button('', () => send('tab:select', tab.id), 'tab-main');
     select.setAttribute('aria-pressed', String(tab.id === current.active));
-    select.title = tabName;
+    select.title = loading ? `${tabName} — Loading…` : tabName;
+    if (tab.home || loading) select.setAttribute('aria-label', select.title);
     item.append(select);
     const glyph = document.createElement('span');
     glyph.className = tab.ai ? 'tab-icon ai' : 'tab-icon';
     select.append(glyph);
     if (tab.home) {
-      select.setAttribute('aria-label', tabName);
       const image = document.createElement('img');
       image.src = 'atomic-tab.png';
       image.alt = '';
       glyph.append(image);
     } else {
-      const fallback = () => { glyph.innerHTML = icon(tab.loading ? 'refresh' : tab.ai ? 'spark' : 'globe'); };
-      if (tab.icon) {
+      const fallback = () => { glyph.innerHTML = icon(tab.ai ? 'spark' : 'globe'); };
+      if (loading) {
+        glyph.innerHTML = icon('spinner');
+      } else if (tab.icon) {
         const image = document.createElement('img');
         image.alt = '';
         image.addEventListener('error', fallback, { once: true });
@@ -128,6 +132,13 @@ function drawTabs(current) {
       title.className = 'tab-label';
       title.textContent = tabName;
       select.append(title);
+      if (loading) {
+        const status = document.createElement('span');
+        status.className = 'tab-label tab-load-label';
+        status.textContent = 'Loading…';
+        status.setAttribute('aria-hidden', 'true');
+        select.append(status);
+      }
       const close = button('', () => send('tab:close', tab.id), 'tab-close');
       close.innerHTML = icon('close');
       close.setAttribute('aria-label', `Close ${tabName}`);
@@ -519,9 +530,12 @@ function render(next) {
   $('address-icon').innerHTML = icon(active?.url?.startsWith('https:') ? 'lock' : active?.url ? 'globe' : 'search');
   $('back').disabled = !next.back;
   $('forward').disabled = !next.forward;
-  $('refresh').disabled = Boolean(next.home);
-  $('refresh').innerHTML = icon(active?.loading ? 'close' : 'refresh');
-  $('refresh').title = active?.loading ? 'Stop loading' : 'Reload';
+  const refresh = $('refresh');
+  const loading = !next.home && active?.loading;
+  refresh.disabled = Boolean(next.home);
+  refresh.innerHTML = icon(loading ? 'close' : 'refresh');
+  refresh.title = loading ? 'Stop loading' : 'Reload';
+  refresh.setAttribute('aria-label', refresh.title);
   $('bookmark').disabled = !next.site || active?.ai;
   $('bookmark').classList.toggle('active', next.bookmarked);
   $('bookmark').setAttribute('aria-pressed', String(next.bookmarked));
