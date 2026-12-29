@@ -40,16 +40,12 @@ internal static class VideoThumbnailer
             return null;
 
         // Let libgnome-desktop run the registered helper in its sandbox, not in Files.
-        var handle = Generate(factory, uri, mimeType, cancellation.Handle, out var error);
-        FreeError(error);
+        var handle = Generate(factory, uri, mimeType, cancellation.Handle, error: 0);
         if (handle == 0)
         {
             // Don't record failures caused by scrolling away from a row or closing the view.
             if (!cancellation.IsCancelled())
-            {
-                CreateFailedThumbnail(factory, uri, modified, cancellation.Handle, out error);
-                FreeError(error);
-            }
+                CreateFailedThumbnail(factory, uri, modified, cancellation.Handle, error: 0);
             return null;
         }
 
@@ -58,8 +54,7 @@ internal static class VideoThumbnailer
             return null;
 
         // A read-only or unavailable cache shouldn't prevent showing the generated preview.
-        Save(factory, pixbuf.Handle, uri, modified, cancellation.Handle, out error);
-        FreeError(error);
+        Save(factory, pixbuf.Handle, uri, modified, cancellation.Handle, error: 0);
         var scale = (double)size / Math.Max(pixbuf.Width, pixbuf.Height);
         return pixbuf.ScaleSimple(Math.Max(1, (int)Math.Round(pixbuf.Width * scale)),
             Math.Max(1, (int)Math.Round(pixbuf.Height * scale)), GdkPixbuf.InterpType.Bilinear);
@@ -75,12 +70,6 @@ internal static class VideoThumbnailer
         {
             return null;
         }
-    }
-
-    private static void FreeError(nint error)
-    {
-        if (error != 0)
-            ErrorFree(error);
     }
 
     private sealed class FactoryHandle() : SafeHandleZeroOrMinusOneIsInvalid(ownsHandle: true)
@@ -104,16 +93,13 @@ internal static class VideoThumbnailer
 
     [DllImport(Library, EntryPoint = "gnome_desktop_thumbnail_factory_generate_thumbnail")]
     private static extern nint Generate(FactoryHandle factory, [MarshalAs(UnmanagedType.LPUTF8Str)] string uri,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string mimeType, SafeHandle cancellation, out nint error);
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string mimeType, SafeHandle cancellation, nint error);
 
     [DllImport(Library, EntryPoint = "gnome_desktop_thumbnail_factory_save_thumbnail")]
     private static extern int Save(FactoryHandle factory, SafeHandle pixbuf, [MarshalAs(UnmanagedType.LPUTF8Str)] string uri,
-        long modified, SafeHandle cancellation, out nint error);
+        long modified, SafeHandle cancellation, nint error);
 
     [DllImport(Library, EntryPoint = "gnome_desktop_thumbnail_factory_create_failed_thumbnail")]
     private static extern int CreateFailedThumbnail(FactoryHandle factory, [MarshalAs(UnmanagedType.LPUTF8Str)] string uri,
-        long modified, SafeHandle cancellation, out nint error);
-
-    [DllImport("libglib-2.0.so.0", EntryPoint = "g_error_free")]
-    private static extern void ErrorFree(nint error);
+        long modified, SafeHandle cancellation, nint error);
 }
