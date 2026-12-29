@@ -15,7 +15,6 @@ internal sealed class ViewerWindow
     private readonly Gtk.Stack content = Gtk.Stack.New();
     private readonly Gtk.Box tools = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
     private readonly Gtk.ToggleButton view = Gtk.ToggleButton.NewWithLabel("View");
-    private readonly Gtk.ToggleButton actual = Gtk.ToggleButton.NewWithLabel("100%");
     private readonly ImageCanvas canvas;
     private readonly Dictionary<string, Gio.SimpleAction> actions = [];
     private ImageDocument? image;
@@ -116,9 +115,17 @@ internal sealed class ViewerWindow
         var spacer = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
         spacer.Hexpand = true;
         tools.Append(spacer);
-        actual.SetTooltipText("Show at original size instead of fitting the window");
-        actual.OnToggled += (_, _) => canvas.SetFit(!actual.Active);
-        tools.Append(actual);
+        var zoom = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+        zoom.AddCssClass("linked");
+        var fit = Gtk.Button.NewWithLabel("Fit");
+        fit.SetTooltipText("Fit the image to the window");
+        fit.OnClicked += (_, _) => canvas.Fit();
+        zoom.Append(fit);
+        var actual = Gtk.Button.NewWithLabel("100%");
+        actual.SetTooltipText("Show the image at original size");
+        actual.OnClicked += (_, _) => canvas.ActualSize();
+        zoom.Append(actual);
+        tools.Append(zoom);
 
         var toolbar = Adw.ToolbarView.New();
         toolbar.AddTopBar(header);
@@ -304,7 +311,6 @@ internal sealed class ViewerWindow
         canvas.SetImage(replacement);
         previous?.Dispose();
         view.SetActive(true);
-        actual.SetActive(false);
         Refresh();
     }
 
