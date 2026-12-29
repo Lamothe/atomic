@@ -43,6 +43,9 @@ public sealed class MountedStorageTests
             new("/run/media/user/Backup Disk", true, false, "Work Backup"),
             new("/run/media/user/CD", true, false),
         }, snapshot.Filesystems);
+        Assert.Contains("/home/user/Google Drive", snapshot.RcloneMounts);
+        Assert.Contains("/mnt/fuse-test", snapshot.RcloneMounts);
+        Assert.DoesNotContain("/mnt/network", snapshot.RcloneMounts);
         Assert.Contains("/dev/nvme0n1p3", snapshot.MountedDevices);
         Assert.Contains("/dev/nvme0n1", snapshot.SystemDisks);
         Assert.Equal(new[] { "data", "Work Backup", "CD" }, snapshot.Filesystems.Select(x => x.DisplayName));

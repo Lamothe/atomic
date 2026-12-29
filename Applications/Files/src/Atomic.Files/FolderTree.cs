@@ -37,6 +37,8 @@ internal sealed class FolderTree
         roots.Append(FileSystem.MakeEntry(FileSystem.Home, "Home", "user-home-symbolic", Gio.FileType.Directory));
         roots.Append(FileSystem.MakeEntry(Gio.FileHelper.NewForPath("/"), "File System",
             "drive-harddisk-symbolic", Gio.FileType.Directory));
+        roots.Append(FileSystem.MakeEntry(BrowserLocation.GoogleDriveRoot, BrowserLocation.GoogleDriveName,
+            BrowserLocation.GoogleDriveIcon, Gio.FileType.Directory));
         roots.Append(FileSystem.MakeEntry(trashLocation, "Trash", "user-trash-symbolic", Gio.FileType.Directory));
         folders = Gtk.CustomFilter.New(item => item is Gio.FileInfo entry &&
             entry.GetFileType() == Gio.FileType.Directory && (preferences.ShowHidden || !FileSystem.IsHidden(entry)));
@@ -45,7 +47,7 @@ internal sealed class FolderTree
         {
             var entry = (Gio.FileInfo)item;
             var location = LocationOf(entry);
-            if (location is null || location.Equal(trashLocation) || IsBookmark(entry))
+            if (!HasChildren(location) || IsBookmark(entry))
                 return null;
 
             var model = visibleChildren.TryGetValue(location.GetUri(), out var children) ? children.Model : LoadChildren(location);
@@ -90,7 +92,7 @@ internal sealed class FolderTree
                     if (item.Item is not Gtk.TreeListRow treeRow || treeRow.GetItem() is not Gio.FileInfo entry)
                         return null;
                     var location = LocationOf(entry);
-                    return location is null || location.Equal(trashLocation) ? null : new FileDragDrop.Destination(location, expander);
+                    return HasChildren(location) ? new FileDragDrop.Destination(location, expander) : null;
                 }, transfer);
                 return expander;
             },
@@ -145,6 +147,9 @@ internal sealed class FolderTree
 
     public Gtk.Widget Widget { get; }
 
+    private bool HasChildren([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Gio.File? location) =>
+        location is not null && !location.Equal(trashLocation) && !BrowserLocation.IsGoogleDriveRoot(location);
+
     private Gio.ListModel LoadChildren(Gio.File location)
     {
         var directory = Gtk.DirectoryList.New(FolderAttributes, location);
@@ -154,7 +159,7 @@ internal sealed class FolderTree
 
     private void BindChildren(Gtk.TreeExpander expander, Gtk.TreeListRow row, Gio.File? location)
     {
-        if (location is null || location.Equal(trashLocation))
+        if (!HasChildren(location))
         {
             expander.HideExpander = true;
             expander.ListRow = row;

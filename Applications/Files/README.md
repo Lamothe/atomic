@@ -38,14 +38,16 @@ The available server protocols and remote file operations depend on the installe
    **Google Drive API** for a project. Set up the OAuth consent screen, and add
    your Google account as a test user if the app is in testing. Create and
    download a **Desktop app** OAuth client JSON file. Don't commit or share it.
-2. Open **Google Drive** from the ATOMIC app launcher (or **Files → Main Menu
-   → Google Drive…**). Choose **Connect…**, select the JSON file and sign in
+2. Open **Google Drive** from the sidebar in Files, under **Go To → Network**,
+   or from the ATOMIC app launcher. The saved connection opens in a Files tab.
+   For a first connection, choose **Connect…**, select the JSON file and sign in
    using your normal web browser. If Google rejects the default
    browser for sign-in, switch to a supported browser such as Firefox or Chrome
    and try again.
 3. Optional: choose **Test Connection…** to upload, download and trash one
    dummy file. Then use **New Folder…**, **Upload…**, **Download…** or **Replace…**. Downloads don't overwrite local files. The Drive view works
    with ordinary files and folders, not native Google Docs, Sheets or Slides.
+   Use the location bar and Back and Forward buttons to browse Drive folders.
 
 ATOMIC Desktop’s Drive service requests Google’s `drive.file` permission, not
 whole-Drive access. Files uses that single connection without holding the token. You
@@ -57,6 +59,8 @@ folder with the same name. The saved sign-in stays in the system keyring;
 Account to remove Google's grant. For external OAuth apps in Google's testing
 mode, expect to reconnect when Google expires the testing grant.
 
-This view is not a filesystem mount. Existing Browser vault/bookmark sync and
-RPM signing workflows that use `~/Google Drive` still need that folder until
-those workflows are migrated separately.
+Files talks directly to the Drive service, not to `~/Google Drive`. Existing
+Browser sync configured to use that folder still needs the mount. When the
+legacy rclone mount is present at `~/Google Drive`, Files shows the native
+Google Drive shortcut instead of adding a second top-level volume. You can
+still browse the legacy folder via **Home** or its path.

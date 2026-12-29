@@ -23,7 +23,8 @@ internal sealed class BrowserTab
     private readonly Adw.StatusPage status = Adw.StatusPage.New();
     private readonly Gtk.Spinner loading = Gtk.Spinner.New();
     private readonly Gtk.Label loadingMessage = Gtk.Label.New(null);
-    private readonly List<Gio.File> history = [];
+    private readonly List<BrowserLocation> history = [];
+    private GoogleDriveView? driveView;
     private Gtk.DirectoryList? directory;
     private Gio.Cancellable? mountCancellation;
     private Gio.Cancellable? searchCancellation;
@@ -94,19 +95,23 @@ internal sealed class BrowserTab
     }
 
     public Gtk.Widget Widget => view;
-    public Gio.File Location => historyIndex < 0 ? FileSystem.Home : history[historyIndex];
+    public BrowserLocation Current => historyIndex < 0 ? new BrowserLocation(FileSystem.Home) : history[historyIndex];
+    public Gio.File Location => Current.File;
+    public bool IsGoogleDrive => Current.IsGoogleDrive;
     public bool CanBack => historyIndex > 0;
     public bool CanForward => historyIndex >= 0 && historyIndex + 1 < history.Count;
     public string Query { get; private set; } = "";
     public SearchFilters Filters { get; private set; }
     public bool HasSearch => Query.Length > 0 || Filters.HasRestrictions;
     public bool SearchInProgress => searchCancellation is not null;
-    public bool IsVirtual => Location.GetUriScheme() is "recent" or "network" or "trash" or "atomic-starred";
+    public bool IsVirtual => IsGoogleDrive || Location.GetUriScheme() is "recent" or "network" or "trash" or "atomic-starred";
     public uint Count => sorted.GetNItems();
 
-    public void Navigate(Gio.File target, bool connect = false)
+    public void Navigate(Gio.File target, bool connect = false) => Navigate(new BrowserLocation(target), connect);
+
+    public void Navigate(BrowserLocation target, bool connect = false)
     {
-        if (historyIndex < 0 || !Location.Equal(target))
+        if (historyIndex < 0 || !Current.SameAs(target))
         {
             history.RemoveRange(historyIndex + 1, history.Count - historyIndex - 1);
             history.Add(target);
@@ -123,7 +128,13 @@ internal sealed class BrowserTab
         OpenLocation(connect: false);
     }
 
-    public void Refresh() => OpenLocation(connect: false);
+    public void Refresh()
+    {
+        if (driveView is not null)
+            driveView.Refresh();
+        else
+            OpenLocation(connect: false);
+    }
 
     // Navigate to the file's parent folder and select the file there.
     public void NavigateSelecting(Gio.File file)
@@ -162,6 +173,12 @@ internal sealed class BrowserTab
 
     public void Detach()
     {
+        if (driveView is { } previousDrive)
+        {
+            driveView = null;
+            previousDrive.Dispose();
+            view.Remove(previousDrive.Widget);
+        }
         var previousMount = mountCancellation;
         var previousSearch = searchCancellation;
         mountCancellation = null;
@@ -317,6 +334,17 @@ internal sealed class BrowserTab
         pendingSelection = null;
         selection.UnselectAll();
         owner.LocationChanged(this);
+        if (IsGoogleDrive)
+        {
+            var root = Location;
+            driveView = new GoogleDriveView(owner.Window, Current.DriveFolder,
+                folder => Navigate(new BrowserLocation(root, folder)));
+            view.AddNamed(driveView.Widget, "drive");
+            view.VisibleChildName = "drive";
+            loading.Stop();
+            driveView.Refresh();
+            return;
+        }
         if (Location.GetUriScheme() == "atomic-starred")
         {
             ShowStarred();
@@ -448,7 +476,7 @@ internal sealed class BrowserTab
 
     private void UpdateView()
     {
-        if (mountCancellation is not null || searchCancellation is not null && Count == 0)
+        if (IsGoogleDrive || mountCancellation is not null || searchCancellation is not null && Count == 0)
             return;
         if (directory is { } source && !HasSearch)
         {

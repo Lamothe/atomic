@@ -20,6 +20,27 @@ public sealed class FileSystemTests : IDisposable
     }
 
     [Fact]
+    public void GoogleDriveFoldersKeepApiIdentityAndParentsWithoutFilesystemPaths()
+    {
+        var address = FileSystem.FromAddress(BrowserLocation.GoogleDriveUri);
+        var root = new BrowserLocation(address);
+        var first = root with { DriveFolder = new("folder1", "Work / projects", null) };
+        var second = root with { DriveFolder = new("folder2", "Work / projects", null) };
+        var child = root with { DriveFolder = new("folder3", "Reports", first.DriveFolder) };
+
+        Assert.True(root.IsGoogleDrive);
+        Assert.True(address.Equal(BrowserLocation.GoogleDriveRoot));
+        Assert.Null(address.GetPath());
+        Assert.False(FileSystem.IsServer(address));
+        Assert.Equal("Google Drive", root.Label);
+        Assert.Null(root.Parent);
+        Assert.Equal("Work / projects", first.Label);
+        Assert.False(first.SameAs(second));
+        Assert.True(root.SameAs(first.Parent!.Value));
+        Assert.True(first.SameAs(child.Parent!.Value));
+    }
+
+    [Fact]
     public void FullPathIsTheLocalPathOrTheUriForRemoteLocations()
     {
         var local = Path.Combine(root, "a folder", "notes.txt");

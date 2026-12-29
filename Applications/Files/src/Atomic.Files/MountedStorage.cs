@@ -13,7 +13,7 @@ internal static partial class MountedStorage
     }
 
     internal sealed record Snapshot(IReadOnlyList<Filesystem> Filesystems, IReadOnlySet<string> MountedDevices,
-        IReadOnlySet<string> SystemDisks);
+        IReadOnlySet<string> SystemDisks, IReadOnlySet<string> RcloneMounts);
     private sealed record Mount(string Path, string Root, string Device, string Type, string Source, string Options);
 
     public static Snapshot Read() => Discover(
@@ -27,9 +27,9 @@ internal static partial class MountedStorage
     internal static Snapshot Discover(IEnumerable<string> lines,
         Func<string, string, BlockDevice?> findDevice, Func<string, bool> isDirectory)
     {
-        var mounted = lines.Select(Parse).OfType<Mount>().GroupBy(mount => mount.Path)
-            .Select(overlays => overlays.Last())
-            .Select(mount => (Mount: mount, Device: DeviceFor(mount))).Where(entry => entry.Device is not null)
+        var mounts = lines.Select(Parse).OfType<Mount>().GroupBy(mount => mount.Path)
+            .Select(overlays => overlays.Last()).ToArray();
+        var mounted = mounts.Select(mount => (Mount: mount, Device: DeviceFor(mount))).Where(entry => entry.Device is not null)
             .Select(entry => (entry.Mount, Device: entry.Device!)).ToArray();
         var systemDisks = mounted.Where(entry => HideTopLevelPath(entry.Mount.Path) ||
                 entry.Mount.Path is "/usr" or "/var")
@@ -47,7 +47,10 @@ internal static partial class MountedStorage
                 continue;
             results.Add(new Filesystem(mount.Path, device.Removable, systemDisks.Contains(device.DiskId), device.Label));
         }
-        return new Snapshot(results, mounted.Select(entry => entry.Device.Id).ToHashSet(StringComparer.Ordinal), systemDisks);
+        var rcloneMounts = mounts.Where(mount => mount.Type == "fuse.rclone").Select(mount => mount.Path)
+            .ToHashSet(StringComparer.Ordinal);
+        return new Snapshot(results, mounted.Select(entry => entry.Device.Id).ToHashSet(StringComparer.Ordinal),
+            systemDisks, rcloneMounts);
 
         BlockDevice? DeviceFor(Mount mount)
         {

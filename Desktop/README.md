@@ -403,7 +403,8 @@ cc -O2 -o /tmp/cursor-check tools/Atomic.CursorLab/check.c -ldl
 
 ## Google Drive
 
-Open **Google Drive** from the app launcher to connect ATOMIC Desktop. Use
+Open **Google Drive** from the Files sidebar or the app launcher to connect
+ATOMIC Desktop. Use
 **Test Connection…** to verify upload and download without touching existing
 files. The Desktop session runs the Drive service; the sign-in grant stays
 in the system keyring. The service opens no filesystem mount and only accepts

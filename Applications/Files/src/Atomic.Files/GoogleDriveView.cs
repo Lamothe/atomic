@@ -1,22 +1,20 @@
 using Atomic.Drive;
-using Atomic.Shared.WindowChrome;
 
 namespace Atomic.Files;
 
-internal sealed class GoogleDriveWindow
+internal sealed class GoogleDriveView : IDisposable
 {
-    private static GoogleDriveWindow? active;
-    private readonly Adw.Window window = Adw.Window.New();
+    private static event Action<GoogleDriveView>? AccountChanged;
+    private readonly Adw.ApplicationWindow window;
+    private readonly Gtk.Box body = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
+    private readonly DriveFolderLocation? folder;
+    private readonly Action<DriveFolderLocation?> browse;
     private readonly Gtk.ListBox list = Gtk.ListBox.New();
     private readonly Gtk.Label status = Gtk.Label.New("");
-    private readonly Gtk.Label location = Gtk.Label.New("");
     private readonly DesktopDriveClient drive = new();
     private readonly CancellationTokenSource lifetime = new();
-    private readonly List<GoogleDriveEntry> folders = [new("root", "My Drive", GoogleDriveEntry.FolderType)];
     private GoogleDriveEntry[] entries = [];
     private readonly Gtk.Button account;
-    private readonly Gtk.Button up;
-    private readonly Gtk.Button reload;
     private readonly Gtk.Button create;
     private readonly Gtk.Button probe;
     private readonly Gtk.Button upload;
@@ -25,54 +23,41 @@ internal sealed class GoogleDriveWindow
     private bool connected;
     private bool busy;
     private bool closed;
+    private bool accountChanged;
 
-    private GoogleDriveWindow(Adw.Application app, Gtk.Window? parent)
+    public GoogleDriveView(Adw.ApplicationWindow window, DriveFolderLocation? folder, Action<DriveFolderLocation?> browse)
     {
-        window.Application = app;
-        window.Title = "Google Drive — ATOMIC Desktop";
-        window.TransientFor = parent;
-        window.DestroyWithParent = true;
-        window.SetDefaultSize(640, 500);
-        var toolbar = Adw.ToolbarView.New();
-        var header = Adw.HeaderBar.New();
-        if (GtkWindowChrome.DecorationLayout is { } decoration)
-            header.DecorationLayout = decoration;
-        toolbar.AddTopBar(header);
-        window.Content = toolbar;
-
-        account = Button("Connect…", ChangeAccountAsync);
-        header.PackStart(account);
-        probe = Button("Test Connection…", ProbeAsync);
-        header.PackEnd(probe);
-        var body = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
+        this.window = window;
+        this.folder = folder;
+        this.browse = browse;
         Widgets.Margins(body, 14, 14);
-        toolbar.Content = body;
+
+        var connection = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        account = Button("Connect…", ChangeAccountAsync);
+        probe = Button("Test Connection…", ProbeAsync);
+        connection.Append(account);
+        connection.Append(probe);
+        body.Append(connection);
 
         var controls = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
-        up = Widgets.IconButton("go-up-symbolic", "Parent folder", () => _ = RunAsync(GoUpAsync));
-        reload = Widgets.IconButton("view-refresh-symbolic", "Reload folder", () => _ = RunAsync(RefreshAsync));
         create = Button("New Folder…", CreateFolderAsync);
         upload = Button("Upload…", () => UploadAsync(null));
+        controls.Append(create);
+        controls.Append(upload);
+        body.Append(controls);
+
         var actions = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
         actions.Halign = Gtk.Align.End;
         download = Button("Download…", DownloadAsync);
         replace = Button("Replace…", () => UploadAsync(Selected));
-        location.Halign = Gtk.Align.Start;
-        location.Hexpand = true;
-        location.Ellipsize = Pango.EllipsizeMode.Middle;
-        location.AddCssClass("heading");
-        foreach (var widget in new Gtk.Widget[] { up, reload, location, create, upload })
-            controls.Append(widget);
-        body.Append(controls);
-
         list.AddCssClass("boxed-list");
         list.SelectionMode = Gtk.SelectionMode.Single;
         list.ActivateOnSingleClick = false;
         list.OnRowSelected += (_, _) => UpdateControls();
-        list.OnRowActivated += (sender, args) =>
+        list.OnRowActivated += (_, args) =>
         {
-            if (EntryAt(args.Row.GetIndex()) is { IsFolder: true } folder)
-                _ = RunAsync(() => OpenFolderAsync(folder));
+            if (!busy && connected && EntryAt(args.Row.GetIndex()) is { IsFolder: true } child)
+                browse(new DriveFolderLocation(child.Id, child.Name, folder));
         };
         var scroll = Widgets.Scroll(list);
         scroll.Vexpand = true;
@@ -85,37 +70,47 @@ internal sealed class GoogleDriveWindow
         actions.Append(replace);
         body.Append(actions);
 
-        window.OnCloseRequest += (_, _) =>
-        {
-            closed = true;
-            lifetime.Cancel();
-            if (!busy)
-                DisposeConnection();
-            if (ReferenceEquals(active, this))
-                active = null;
-            return false;
-        };
+        AccountChanged += OnAccountChanged;
         UpdateControls();
     }
 
-    public static void Show(Adw.Application app, Gtk.Window? parent = null)
+    public Gtk.Widget Widget => body;
+    private string FolderId => folder?.Id ?? "root";
+
+    public void Refresh() => _ = RunAsync(LoadAsync);
+
+    private async Task LoadAsync()
     {
-        if (active is { } existing)
+        connected = await drive.IsConnectedAsync(lifetime.Token);
+        if (connected)
+            await RefreshFolderAsync();
+        else
         {
-            existing.window.Present();
-            return;
+            ShowEntries([]);
+            SetStatus("Connect using a Desktop OAuth client from Google Cloud. Only files authorised for this app will appear.");
         }
-        var view = new GoogleDriveWindow(app, parent);
-        active = view;
-        view.window.Present();
-        _ = view.RunAsync(async () =>
-        {
-            view.connected = await view.drive.IsConnectedAsync(view.lifetime.Token);
-            if (view.connected)
-                await view.RefreshAsync();
-            else
-                view.SetStatus("Connect using a Desktop OAuth client from Google Cloud. Only files authorised for this app will appear.");
-        });
+    }
+
+    private void OnAccountChanged(GoogleDriveView source)
+    {
+        if (source == this)
+            return;
+        ShowEntries([]);
+        if (busy)
+            accountChanged = true;
+        else
+            Refresh();
+    }
+
+    public void Dispose()
+    {
+        if (closed)
+            return;
+        closed = true;
+        AccountChanged -= OnAccountChanged;
+        lifetime.Cancel();
+        if (!busy)
+            DisposeConnection();
     }
 
     private async Task RunAsync(Func<Task> action)
@@ -146,6 +141,11 @@ internal sealed class GoogleDriveWindow
             busy = false;
             if (closed)
                 DisposeConnection();
+            else if (accountChanged)
+            {
+                accountChanged = false;
+                Refresh();
+            }
             else
                 UpdateControls();
         }
@@ -157,9 +157,14 @@ internal sealed class GoogleDriveWindow
         {
             await drive.DisconnectAsync(lifetime.Token);
             connected = false;
-            folders.RemoveRange(1, folders.Count - 1);
-            ShowEntries([]);
-            SetStatus("Disconnected on this device.");
+            AccountChanged?.Invoke(this);
+            if (folder is not null)
+                browse(null);
+            else
+            {
+                ShowEntries([]);
+                SetStatus("Disconnected on this device.");
+            }
             return;
         }
         using var picker = Gtk.FileDialog.New();
@@ -170,14 +175,18 @@ internal sealed class GoogleDriveWindow
         var path = file.GetPath() ?? throw new GoogleDriveException("Choose a local client JSON file.");
         await drive.ConnectAsync(path, async uri =>
         {
-            SetStatus("Finish signing in in your web browser. Close this window to cancel.");
+            SetStatus("Finish signing in in your web browser. Close this tab to cancel.");
             using var target = Gio.FileHelper.NewForUri(uri.AbsoluteUri);
             using var launch = window.GetDisplay().GetAppLaunchContext();
             if (!await FileApps.LaunchDefault(target, launch))
                 throw new GoogleDriveException("Could not open the default web browser for Google sign-in.");
         }, lifetime.Token);
         connected = true;
-        await RefreshAsync();
+        AccountChanged?.Invoke(this);
+        if (folder is not null)
+            browse(null);
+        else
+            await RefreshFolderAsync();
     }
 
     private async Task ProbeAsync()
@@ -196,23 +205,7 @@ internal sealed class GoogleDriveWindow
         lifetime.Dispose();
     }
 
-    private async Task OpenFolderAsync(GoogleDriveEntry folder)
-    {
-        var children = await drive.ListAsync(folder.Id, lifetime.Token);
-        folders.Add(folder);
-        ShowEntries(children);
-    }
-
-    private async Task GoUpAsync()
-    {
-        if (folders.Count <= 1)
-            return;
-        var children = await drive.ListAsync(folders[^2].Id, lifetime.Token);
-        folders.RemoveAt(folders.Count - 1);
-        ShowEntries(children);
-    }
-
-    private async Task RefreshAsync() => ShowEntries(await drive.ListAsync(folders[^1].Id, lifetime.Token));
+    private async Task RefreshFolderAsync() => ShowEntries(await drive.ListAsync(FolderId, lifetime.Token));
 
     private async Task CreateFolderAsync()
     {
@@ -226,8 +219,8 @@ internal sealed class GoogleDriveWindow
         var name = input.GetText().Trim();
         if (name.Length == 0)
             throw new GoogleDriveException("Enter a folder name.");
-        await drive.CreateFolderAsync(folders[^1].Id, name, lifetime.Token);
-        await RefreshAsync();
+        await drive.CreateFolderAsync(FolderId, name, lifetime.Token);
+        await RefreshFolderAsync();
     }
 
     private async Task UploadAsync(GoogleDriveEntry? target)
@@ -242,8 +235,8 @@ internal sealed class GoogleDriveWindow
             return;
         var path = file.GetPath() ?? throw new GoogleDriveException("Choose a local file to upload.");
         SetStatus("Uploading…");
-        await drive.UploadAsync(folders[^1].Id, path, target?.Id, lifetime.Token);
-        await RefreshAsync();
+        await drive.UploadAsync(FolderId, path, target?.Id, lifetime.Token);
+        await RefreshFolderAsync();
         SetStatus(target is null ? "Upload complete." : "File replaced.");
     }
 
@@ -332,9 +325,7 @@ internal sealed class GoogleDriveWindow
         account.Label = connected ? "Disconnect" : "Connect…";
         account.Sensitive = !busy;
         probe.Sensitive = connected && !busy;
-        location.SetText(connected ? string.Join(" / ", folders.Select(folder => folder.Name)) : "Google Drive");
-        up.Sensitive = connected && !busy && folders.Count > 1;
-        list.Sensitive = reload.Sensitive = create.Sensitive = upload.Sensitive = connected && !busy;
+        list.Sensitive = create.Sensitive = upload.Sensitive = connected && !busy;
         download.Sensitive = replace.Sensitive = connected && !busy && Selected is { IsBinary: true };
     }
 }

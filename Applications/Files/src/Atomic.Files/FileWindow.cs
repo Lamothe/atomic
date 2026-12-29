@@ -33,6 +33,8 @@ internal sealed class FileWindow
     private readonly Gtk.Button back;
     private readonly Gtk.Button forward;
     private readonly Gtk.Button viewButton;
+    private readonly Gtk.MenuButton viewOptions = Gtk.MenuButton.New();
+    private readonly Gtk.Button findButton;
     private readonly Gtk.Button sidebarButton;
     private readonly Gtk.MenuButton mainMenu = Gtk.MenuButton.New();
     private readonly Gio.Menu iconSizeMenu = Gio.Menu.New();
@@ -70,6 +72,13 @@ internal sealed class FileWindow
         back = Widgets.IconButton("go-previous-symbolic", "Back", () => Active?.Step(-1));
         forward = Widgets.IconButton("go-next-symbolic", "Forward", () => Active?.Step(1));
         viewButton = Widgets.IconButton("view-list-symbolic", "List View", ToggleView);
+        findButton = Widgets.IconButton("edit-find-symbolic", "Find Files (Ctrl+F)", () =>
+        {
+            if (path.VisibleChildName == "search")
+                StopSearch();
+            else
+                ShowSearch();
+        });
         sidebarButton = Widgets.IconButton("sidebar-show-symbolic", "Show or Hide Sidebar",
             () => split.ShowSidebar = !split.ShowSidebar);
         sidebarButton.Visible = false;
@@ -135,7 +144,11 @@ internal sealed class FileWindow
 
     private BrowserTab? Active => tabs.SelectedPage is { } page ? browsers.GetValueOrDefault(page) : null;
 
-    public void NewTab(Gio.File location)
+    public void NewTab(Gio.File location) => NewTab(new BrowserLocation(location));
+
+    private void NewTabHere() => NewTab(Active?.Current ?? new BrowserLocation(FileSystem.Home));
+
+    private void NewTab(BrowserLocation location)
     {
         var tab = new BrowserTab(this, preferences);
         var page = tabs.Append(tab.Widget);
@@ -164,13 +177,13 @@ internal sealed class FileWindow
 
     public void LocationChanged(BrowserTab tab)
     {
+        var name = tab.Current.Label;
         if (tabs.GetPage(tab.Widget) is { } page)
-            page.Title = FileSystem.Label(tab.Location);
+            page.Title = name;
         if (tab != Active)
             return;
 
         var location = tab.Location;
-        var name = FileSystem.Label(location);
         Window.Title = $"{name} — ATOMIC Files";
         path.VisibleChildName = "path";
         search.SetText("");
@@ -179,6 +192,9 @@ internal sealed class FileWindow
         back.Sensitive = tab.CanBack;
         forward.Sensitive = tab.CanForward;
         networkBar.Visible = location.HasUriScheme("network");
+        findButton.Visible = viewButton.Visible = viewOptions.Visible = selectionStatus.Visible = !tab.IsGoogleDrive;
+        search.SetKeyCaptureWidget(tab.IsGoogleDrive ? null : split);
+        Enable("search", !tab.IsGoogleDrive);
         tree.Follow(location);
         UpdateCurrentFolderBookmark();
         UpdateSelection(tab);
@@ -215,6 +231,7 @@ internal sealed class FileWindow
         Enable("new-folder", editable);
         Enable("trash", count > 0 && editable);
         Enable("delete", count > 0 && (editable || inTrash));
+        Enable("select-all", !tab.IsGoogleDrive);
         Enable("restore", count > 0 && inTrash);
         Enable("star", count > 0 && (editable || tab.Location.HasUriScheme("atomic-starred")));
         Enable("properties", count == 1 || (count == 0 && editable));
@@ -298,7 +315,12 @@ internal sealed class FileWindow
 
         var actions = Gio.SimpleActionGroup.New();
         var model = Gio.Menu.New();
-        if (mount?.UnmountedVolume is { } volume)
+        if (file is not null && BrowserLocation.IsGoogleDriveRoot(file))
+        {
+            Add(model, "Open", "open", () => Navigate(file));
+            Add(model, "Open in New Tab", "open-tab", () => NewTab(file));
+        }
+        else if (mount?.UnmountedVolume is { } volume)
             Add(model, "Mount", "mount", () => OpenVolume(volume));
         else if (file is not null)
         {
@@ -403,13 +425,14 @@ internal sealed class FileWindow
         mainMenu.TooltipText = "Main Menu";
         var menu = Widgets.Menu(
             [("New Window", "new-window"), ("New Tab", "new-tab"), ("New Folder", "new-folder")],
-            [("Connect to Server…", "connect"), ("Google Drive…", "google-drive")],
+            [("Connect to Server…", "connect")],
             [("Show Hidden Files", "hidden"), ("Sidebar", "sidebar"), ("Parent Folder", "up"), ("Reload", "refresh")],
             [("Close Tab", "close-tab")]);
         var locations = Gio.Menu.New();
         AddLocation(locations, "Recent", "recent:///");
         AddLocation(locations, "Starred", "atomic-starred:///");
         AddLocation(locations, "Network", "network:///");
+        AddLocation(locations, BrowserLocation.GoogleDriveName, BrowserLocation.GoogleDriveUri);
         AddLocation(locations, "Trash", FileSystem.TrashUri);
         locations.AppendSection(null, savedLocations);
         menu.InsertSubmenu(1, "Go To", locations);
@@ -467,10 +490,11 @@ internal sealed class FileWindow
             if (!string.IsNullOrWhiteSpace(text))
                 OpenAddress(text, serverOnly: false);
         };
+        address.PlaceholderText = "Enter a path or address";
         path.AddNamed(address, "address");
         search.OnSearchStarted += (_, _) =>
         {
-            if (path.VisibleChildName == "path" && Active is { } tab)
+            if (path.VisibleChildName == "path" && Active is { IsGoogleDrive: false } tab)
             {
                 findFilters.SetFilters(tab.Filters);
                 path.VisibleChildName = "search";
@@ -486,7 +510,6 @@ internal sealed class FileWindow
         findBar.Append(search);
         findBar.Append(findFilters.Button);
         path.AddNamed(findBar, "search");
-        search.SetKeyCaptureWidget(split);
         var escape = Gdk.Functions.KeyvalFromName("Escape");
         var findKeys = Gtk.EventControllerKey.New();
         findKeys.PropagationPhase = Gtk.PropagationPhase.Capture;
@@ -531,13 +554,7 @@ internal sealed class FileWindow
         path.Hexpand = true;
         var locationControls = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
         locationControls.Append(path);
-        locationControls.Append(Widgets.IconButton("edit-find-symbolic", "Find Files (Ctrl+F)", () =>
-        {
-            if (path.VisibleChildName == "search")
-                StopSearch();
-            else
-                ShowSearch();
-        }));
+        locationControls.Append(findButton);
         var locationWidth = Adw.Clamp.New();
         locationWidth.MaximumSize = 900;
         locationWidth.TighteningThreshold = 700;
@@ -545,18 +562,17 @@ internal sealed class FileWindow
         locationWidth.Child = locationControls;
         header.TitleWidget = locationWidth;
 
-        var menu = Gtk.MenuButton.New();
-        menu.IconName = "pan-down-symbolic";
-        menu.TooltipText = "View Options";
+        viewOptions.IconName = "pan-down-symbolic";
+        viewOptions.TooltipText = "View Options";
         var options = Widgets.Menu([("Grid View", "grid"), ("List View", "list")],
             [("Sort by Name", "sort-name"), ("Sort by Size", "sort-size"), ("Sort by Type", "sort-type"),
              ("Sort by Modified", "sort-modified"), ("Name, Descending", "sort-name-reverse")],
             [("Show Hidden Files", "hidden")]);
         options.InsertSubmenu(1, "Icon Size", iconSizeMenu);
-        menu.MenuModel = options;
-        header.PackEnd(menu);
+        viewOptions.MenuModel = options;
+        header.PackEnd(viewOptions);
         header.PackEnd(viewButton);
-        header.PackEnd(Widgets.IconButton("tab-new-symbolic", "New Tab", () => NewTab(Active?.Location ?? FileSystem.Home)));
+        header.PackEnd(Widgets.IconButton("tab-new-symbolic", "New Tab", NewTabHere));
         toolbar.AddTopBar(header);
 
         var tabBar = Adw.TabBar.New();
@@ -586,6 +602,9 @@ internal sealed class FileWindow
         networkBar.Append(Gtk.Label.New("Connect to Server"));
         networkBar.Append(server);
         networkBar.Append(connect);
+        var googleDrive = Gtk.Button.NewWithLabel(BrowserLocation.GoogleDriveName);
+        googleDrive.OnClicked += (_, _) => Navigate(BrowserLocation.GoogleDriveRoot);
+        networkBar.Append(googleDrive);
         Widgets.Margins(networkBar, 12, 8);
         networkBar.Visible = false;
         toolbar.AddBottomBar(networkBar);
@@ -601,10 +620,10 @@ internal sealed class FileWindow
         Action("new-window", () =>
         {
             var window = new FileWindow(application, preferences, transfers);
-            window.NewTab(Active?.Location ?? FileSystem.Home);
+            window.NewTab(Active?.Current ?? new BrowserLocation(FileSystem.Home));
             window.Window.Present();
         }, "<Control>n");
-        Action("new-tab", () => NewTab(Active?.Location ?? FileSystem.Home), "<Control>t");
+        Action("new-tab", NewTabHere, "<Control>t");
         Action("close-tab", () =>
         {
             if (tabs.NPages <= 1)
@@ -628,7 +647,6 @@ internal sealed class FileWindow
         Action("search", ShowSearch, "<Control>f");
         Action("refresh", () => Active?.Refresh(), "F5", "<Control>r");
         Action("connect", ConnectToServer, "<Control>k");
-        Action("google-drive", () => GoogleDriveWindow.Show(application, Window));
         Action("grid", () => SetView(false), "<Control>1");
         Action("list", () => SetView(true), "<Control>2");
         var iconSize = Gio.SimpleAction.NewStateful("icon-size", GLib.VariantType.New("i"),
@@ -797,6 +815,8 @@ internal sealed class FileWindow
 
     private Gio.Menu BuildLocationMenu()
     {
+        if (Active?.IsGoogleDrive == true)
+            return Widgets.Menu([("Reload", "refresh")]);
         var uri = Active?.Location.GetUri();
         var starred = preferences.Starred.Any(bookmark => bookmark.Uri == uri);
         var menu = Widgets.Menu(
@@ -823,12 +843,18 @@ internal sealed class FileWindow
 
     private void RefreshMounts()
     {
+        var snapshot = MountedStorage.Read();
+        var legacyDrive = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            BrowserLocation.GoogleDriveName);
+        // Keep the legacy folder accessible by path for Browser sync, but do not
+        // duplicate the native Google Drive shortcut in the mounted-volume list.
+        var hideLegacyDrive = snapshot.RcloneMounts.Contains(legacyDrive);
         var gioMounts = VolumeAccess.GetMounts(volumes).Where(mount => !mount.IsShadowed())
             .Select(mount => (Mount: mount, Root: mount.GetRoot()))
-            .Where(entry => entry.Root.GetPath() is not { } path || !MountedStorage.HideTopLevelPath(path))
+            .Where(entry => entry.Root.GetPath() is not { } path || !MountedStorage.HideTopLevelPath(path) &&
+                !(hideLegacyDrive && path == legacyDrive))
             .GroupBy(entry => entry.Root.GetUri(), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        var snapshot = MountedStorage.Read();
         var storage = new List<SidebarMount>();
         foreach (var filesystem in snapshot.Filesystems)
         {
@@ -920,7 +946,9 @@ internal sealed class FileWindow
         catch (Exception error) { Notify(error.Message); }
     }
 
-    private void Navigate(Gio.File location, bool connect = false)
+    private void Navigate(Gio.File location, bool connect = false) => Navigate(new BrowserLocation(location), connect);
+
+    private void Navigate(BrowserLocation location, bool connect = false)
     {
         Active?.Navigate(location, connect);
         if (split.Collapsed)
@@ -929,21 +957,21 @@ internal sealed class FileWindow
 
     private void GoUp()
     {
-        if (Active?.Location.GetParent() is { } parent)
+        if (Active?.Current.Parent is { } parent)
             Navigate(parent);
     }
 
     private void UpdateBreadcrumbs(BrowserTab tab)
     {
         Widgets.Clear(breadcrumbs);
-        var ancestors = new Stack<Gio.File>();
-        for (Gio.File? folder = tab.Location; folder is not null && ancestors.Count < 4; folder = folder.GetParent())
+        var ancestors = new Stack<BrowserLocation>();
+        for (BrowserLocation? current = tab.Current; current is { } folder && ancestors.Count < 4; current = folder.Parent)
         {
             ancestors.Push(folder);
-            if (folder.Equal(FileSystem.Home))
+            if (folder.File.Equal(FileSystem.Home))
                 break;
         }
-        if (ancestors.TryPeek(out var top) && !top.Equal(FileSystem.Home) && top.GetParent() is { } parent)
+        if (ancestors.TryPeek(out var top) && !top.File.Equal(FileSystem.Home) && top.Parent is { } parent)
         {
             var more = Widgets.IconButton("view-more-symbolic", "Show Parent Location", () => Navigate(parent));
             more.AddCssClass("flat");
@@ -952,13 +980,13 @@ internal sealed class FileWindow
 
         while (ancestors.TryPop(out var folder))
         {
-            var name = FileSystem.Label(folder);
+            var name = folder.Label;
             var crumb = Gtk.Button.New();
             var caption = Widgets.EllipsizedLabel(name);
             caption.MaxWidthChars = ancestors.Count == 0 ? 22 : 11;
             if (ancestors.Count == 0)
                 caption.WidthChars = Math.Min(name.Length, 14);
-            var iconName = BreadcrumbIcon(folder);
+            var iconName = folder.DriveFolder is null ? BreadcrumbIcon(folder.File) : null;
             if (iconName is not null)
             {
                 var content = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
@@ -984,7 +1012,7 @@ internal sealed class FileWindow
             }
             if (!tab.IsVirtual)
             {
-                var destination = new FileDragDrop.Destination(folder, crumb);
+                var destination = new FileDragDrop.Destination(folder.File, crumb);
                 FileDragDrop.EnableDrop(crumb, (_, _) => destination, TransferDropped);
             }
             breadcrumbs.Append(crumb);
@@ -1008,7 +1036,7 @@ internal sealed class FileWindow
             "recent:///" => "document-open-recent-symbolic",
             "atomic-starred:///" => "starred-symbolic",
             FileSystem.TrashUri => "user-trash-symbolic",
-            "network:///" => "folder-remote-symbolic",
+            "network:///" or BrowserLocation.GoogleDriveUri => BrowserLocation.GoogleDriveIcon,
             _ => null
         };
     }
@@ -1017,7 +1045,7 @@ internal sealed class FileWindow
     {
         if (Active is not { } tab)
             return;
-        address.SetText(tab.Location.GetParseName());
+        address.SetText(tab.Current.DriveFolder is null ? tab.Location.GetParseName() : "");
         path.VisibleChildName = "address";
         address.GrabFocus();
         address.SelectRegion(0, -1);
@@ -1025,7 +1053,7 @@ internal sealed class FileWindow
 
     private void ShowSearch()
     {
-        if (Active is not { } tab)
+        if (Active is not { IsGoogleDrive: false } tab)
             return;
         if (path.VisibleChildName != "search")
         {
@@ -1174,7 +1202,7 @@ internal sealed class FileWindow
     // Locations that are always opened as folders or views, without asking what
     // sits at the address first.
     private static bool IsDirectLocation(Gio.File location) =>
-        FileSystem.IsServer(location) ||
+        FileSystem.IsServer(location) || BrowserLocation.IsGoogleDriveRoot(location) ||
         location.GetUriScheme() is "recent" or "network" or "trash" or "atomic-starred";
 
     private void NavigateResolved(Gio.File target, Gio.FileType? type, bool connect)
@@ -1651,6 +1679,7 @@ internal sealed class FileWindow
     }
 
     private static bool CanBookmark(Gio.File folder) =>
+        !BrowserLocation.IsGoogleDriveRoot(folder) &&
         Uri.TryCreate(folder.GetUri(), UriKind.Absolute, out var uri) && !uri.UserInfo.Contains(':') &&
         uri.Scheme is not ("network" or "recent" or "trash" or "atomic-starred");
 

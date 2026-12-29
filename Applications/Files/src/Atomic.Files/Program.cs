@@ -71,7 +71,9 @@ app.OnCommandLine += (sender, args) =>
     var locations = command.GetArguments(out _).Skip(1).Where(argument => argument != "--").ToArray();
     if (locations is ["--google-drive"])
     {
-        GoogleDriveWindow.Show(app);
+        var drive = new FileWindow(app, preferences, transfers);
+        drive.NewTab(BrowserLocation.GoogleDriveRoot);
+        drive.Window.Present();
         return 0;
     }
     if (locations.Length == 0)
