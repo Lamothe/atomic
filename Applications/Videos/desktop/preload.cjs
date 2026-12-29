@@ -1,5 +1,5 @@
-// Sandboxed preload: steer the embedded streaming views and receive opaque
-// IDs for files opened by the desktop. The renderer cannot select paths.
+// Sandboxed preload: manage player fullscreen, steer streaming views and
+// receive opaque IDs for desktop file opens. The renderer cannot select paths.
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('atomicVideos', {
@@ -10,6 +10,14 @@ contextBridge.exposeInMainWorld('atomicVideos', {
     };
     ipcRenderer.on('playback:open-file-available', take);
     void take(); // Also deliver an open request made before the renderer was ready.
+  },
+  playback: {
+    setFullscreen: fullscreen => ipcRenderer.invoke('playback:set-fullscreen', fullscreen),
+    onFullscreen: callback => {
+      const listener = (_event, fullscreen) => callback(fullscreen);
+      ipcRenderer.on('playback:fullscreen-changed', listener);
+      return () => ipcRenderer.removeListener('playback:fullscreen-changed', listener);
+    },
   },
   streaming: {
     open: serviceId => ipcRenderer.invoke('streaming:open', serviceId),

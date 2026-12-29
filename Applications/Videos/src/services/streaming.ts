@@ -31,6 +31,10 @@ declare global {
   interface Window {
     atomicVideos?: {
       streaming: StreamingApi;
+      playback: {
+        setFullscreen: (fullscreen: boolean) => Promise<void>;
+        onFullscreen: (callback: (fullscreen: boolean) => void) => () => void;
+      };
       onOpenFile: (callback: (id: string) => void) => void;
     };
   }

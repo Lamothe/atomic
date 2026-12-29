@@ -19,6 +19,7 @@ let quitting = false;
 let openFileId = null;
 let launchVersion = 0;
 let handleLaunch;
+let playbackFullscreenRequested = false;
 
 // --- Streaming (Netflix / Crunchyroll / Jellyfin) ------------------------
 // Widevine is best-effort: the stock Electron runtime has no Widevine CDM
@@ -135,6 +136,7 @@ async function openService(serviceId) {
   // serve no DRM (Jellyfin) skip the wait entirely.
   if (SERVICES[serviceId].requiresWidevine) await widevinePromise;
   if (version !== serviceVersion || !window || window.isDestroyed()) return;
+  setPlaybackFullscreen(false);
   let guest = streamGuests.get(serviceId);
   if (!guest) {
     guest = createGuest(serviceId);
@@ -172,6 +174,18 @@ function hideService() {
   activeService = null;
   guestFullscreen = false;
   sendStreamingState();
+}
+
+function isPlayerFrame(event) {
+  return window && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame;
+}
+
+function setPlaybackFullscreen(fullscreen) {
+  if (!window || window.isDestroyed()) return;
+  if (fullscreen ? activeService : !playbackFullscreenRequested) return;
+  playbackFullscreenRequested = fullscreen;
+  window.setFullScreen(fullscreen);
+  window.webContents.send("playback:fullscreen-changed", fullscreen && window.isFullScreen());
 }
 
 function launchRequest(argv) {
@@ -358,6 +372,14 @@ async function launch() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.on("resize", applyStreamingBounds);
+  window.on("enter-full-screen", () => {
+    if (playbackFullscreenRequested) window.webContents.send("playback:fullscreen-changed", true);
+  });
+  window.on("leave-full-screen", () => {
+    if (!playbackFullscreenRequested) return;
+    playbackFullscreenRequested = false;
+    window.webContents.send("playback:fullscreen-changed", false);
+  });
   window.webContents.on("will-navigate", event => event.preventDefault());
   window.webContents.on("will-frame-navigate", event => event.preventDefault());
   window.on("closed", () => {
@@ -390,10 +412,13 @@ if (!app.requestSingleInstanceLock({ request: pendingLaunch })) {
   });
   registerStreamingIpc();
   ipcMain.handle("playback:take-open-file", event => {
-    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame) return null;
+    if (!isPlayerFrame(event)) return null;
     const id = openFileId;
     openFileId = null;
     return id;
+  });
+  ipcMain.handle("playback:set-fullscreen", (event, fullscreen) => {
+    if (isPlayerFrame(event) && typeof fullscreen === "boolean") setPlaybackFullscreen(fullscreen);
   });
   app.whenReady().then(launch).catch(error => {
     dialog.showErrorBox("ATOMIC Videos could not start", error.message);

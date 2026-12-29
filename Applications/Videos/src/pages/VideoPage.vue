@@ -313,7 +313,11 @@ import { useRoute, useRouter } from "vue-router";
 import { apiGet, apiPost } from "../services/api";
 import Hls from "hls.js";
 
-const emit = defineEmits<{ libraryAvailability: [hasVideos: boolean] }>();
+const emit = defineEmits<{
+  libraryAvailability: [hasVideos: boolean];
+  playbackMode: [playing: boolean];
+}>();
+const playback = window.atomicVideos?.playback;
 
 // --- Types ---
 interface LibraryMovie {
@@ -462,6 +466,7 @@ const episodesError = ref<string | null>(null);
 const videoRef = ref<HTMLVideoElement | null>(null);
 const videoContainer = ref<HTMLDivElement | null>(null);
 const playerFullscreen = ref(false);
+let unsubscribeFullscreen: (() => void) | undefined;
 const playbackReady = ref(false);
 const playbackPaused = ref(true);
 const controlsActive = ref(false);
@@ -555,16 +560,24 @@ function hidePlayerControls() {
   controlsActive.value = false;
 }
 
-function onFullscreenChange() {
-  playerFullscreen.value = !!videoContainer.value && document.fullscreenElement === videoContainer.value;
-  showPlayerControls();
+function updateFullscreen(fullscreen: boolean) {
+  playerFullscreen.value = fullscreen;
+  if (mode.value === "play") showPlayerControls();
+}
+
+function onDocumentFullscreenChange() {
+  updateFullscreen(!!videoContainer.value && document.fullscreenElement === videoContainer.value);
 }
 
 async function setPlayerFullscreen(fullscreen: boolean) {
-  const container = videoContainer.value;
-  if (!container || fullscreen === (document.fullscreenElement === container)) return;
   try {
-    // Request fullscreen for the whole player so overlay buttons can receive input.
+    // Desktop launches don't have a renderer click that can grant HTML fullscreen.
+    if (playback) {
+      await playback.setFullscreen(fullscreen);
+      return;
+    }
+    const container = videoContainer.value;
+    if (!container || fullscreen === (document.fullscreenElement === container)) return;
     if (fullscreen) await container.requestFullscreen();
     else await document.exitFullscreen();
   } catch (error) {
@@ -573,7 +586,7 @@ async function setPlayerFullscreen(fullscreen: boolean) {
 }
 
 function toggleFullscreen() {
-  if (playbackReady.value) void setPlayerFullscreen(document.fullscreenElement !== videoContainer.value);
+  if (playbackReady.value) void setPlayerFullscreen(!playerFullscreen.value);
 }
 
 function togglePlayback() {
@@ -818,7 +831,7 @@ async function loadLibrary() {
 async function playFromLibrary(path: string) {
   const openingFromLibrary = mode.value === "browse";
   const failure = await router.push(`/video/${path}`);
-  if (!openingFromLibrary || failure) return;
+  if (playback || !openingFromLibrary || failure) return;
   // Use the selection's user activation as soon as Vue has mounted the player.
   await nextTick();
   if (encodedPath.value === path) await setPlayerFullscreen(true);
@@ -1026,9 +1039,7 @@ function stopPlayback() {
 }
 
 function exitPlayer() {
-  mode.value = "browse";
-  stopPlayback();
-  router.push("/video");
+  void router.push("/video");
 }
 
 async function loadProbe() {
@@ -1377,6 +1388,11 @@ function syncModeFromRoute() {
 function onPlayerKeydown(e: KeyboardEvent) {
   const video = videoRef.value;
   if (!video || mode.value !== "play" || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (playback && e.key === "Escape" && playerFullscreen.value && !subtitlePickerOpen.value) {
+    e.preventDefault();
+    void setPlayerFullscreen(false);
+    return;
+  }
   if (e.target !== video && e.target !== document.body) return;
 
   // Keep play/pause available after an arrow-key seek moves focus off the video.
@@ -1398,27 +1414,40 @@ watch(
   encodedPath,
   async () => {
     // Save against the old path before switching episodes or leaving the player.
-    if (mode.value === "play") stopPlayback();
+    const wasPlaying = mode.value === "play";
+    if (wasPlaying) stopPlayback();
     syncModeFromRoute();
     if (mode.value === "browse") {
+      if (wasPlaying) void setPlayerFullscreen(false);
       await loadLibrary();
     } else {
+      // Keep the viewer's chosen window state between library episodes, but
+      // start fullscreen on a new playback session or file open from Files.
+      if (playback && (!wasPlaying || route.name === "opened-file")) void setPlayerFullscreen(true);
       await loadProbe();
     }
   },
 );
 
+watch(mode, value => emit("playbackMode", value === "play"));
+
 onMounted(() => {
-  document.addEventListener("fullscreenchange", onFullscreenChange);
+  if (playback) unsubscribeFullscreen = playback.onFullscreen(updateFullscreen);
+  else document.addEventListener("fullscreenchange", onDocumentFullscreenChange);
   window.addEventListener("keydown", onPlayerKeydown, true);
   window.addEventListener("pagehide", saveProgress);
   syncModeFromRoute();
   void loadLibrary();
-  if (mode.value === "play") void loadProbe();
+  if (mode.value === "play") {
+    if (playback) void setPlayerFullscreen(true);
+    void loadProbe();
+  }
 });
 
 onBeforeUnmount(() => {
-  document.removeEventListener("fullscreenchange", onFullscreenChange);
+  unsubscribeFullscreen?.();
+  document.removeEventListener("fullscreenchange", onDocumentFullscreenChange);
+  if (mode.value === "play") void setPlayerFullscreen(false);
   window.removeEventListener("keydown", onPlayerKeydown, true);
   window.removeEventListener("pagehide", saveProgress);
   stopHeartbeat();

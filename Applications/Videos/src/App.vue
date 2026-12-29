@@ -1,6 +1,7 @@
 <template>
   <div class="app-shell">
     <header
+      v-show="!playingVideo || state.activeService"
       ref="sourceBar"
       class="source-bar"
     >
@@ -109,7 +110,11 @@
     </header>
     <div class="router-view">
       <RouterView v-slot="{ Component }">
-        <component :is="Component" @library-availability="hasLocalVideos = $event" />
+        <component
+          :is="Component"
+          @library-availability="hasLocalVideos = $event"
+          @playback-mode="playingVideo = $event"
+        />
       </RouterView>
     </div>
   </div>
@@ -123,6 +128,7 @@ import { streamingApi, type StreamingState } from "./services/streaming";
 const streaming = streamingApi();
 const sourceBar = ref<HTMLElement | null>(null);
 const hasLocalVideos = ref(false);
+const playingVideo = ref(false);
 const state = ref<StreamingState>({
   activeService: null,
   requiresWidevine: false,
@@ -140,9 +146,8 @@ let resizeObserver: ResizeObserver | undefined;
 
 function sendBounds() {
   if (!streaming || !sourceBar.value) return;
-  // In fullscreen the bar is not displayed, so the hosted page gets the
-  // whole window; otherwise the guest view starts below the bar.
-  const top = document.fullscreenElement ? 0 : sourceBar.value.getBoundingClientRect().bottom;
+  // A hidden bar has zero height. Guest fullscreen is handled by Electron.
+  const top = sourceBar.value.getBoundingClientRect().bottom;
   streaming.setBounds({ top });
 }
 
@@ -154,10 +159,6 @@ function openService(serviceId: string) {
   void streaming?.open(serviceId);
 }
 
-function onFullscreenChange() {
-  sendBounds();
-}
-
 onMounted(() => {
   if (!streaming) return;
   unsubscribe = streaming.onState(next => {
@@ -167,14 +168,12 @@ onMounted(() => {
   resizeObserver = new ResizeObserver(sendBounds);
   if (sourceBar.value) resizeObserver.observe(sourceBar.value);
   window.addEventListener("resize", sendBounds);
-  document.addEventListener("fullscreenchange", onFullscreenChange);
 });
 
 onBeforeUnmount(() => {
   unsubscribe?.();
   resizeObserver?.disconnect();
   window.removeEventListener("resize", sendBounds);
-  document.removeEventListener("fullscreenchange", onFullscreenChange);
 });
 </script>
 
