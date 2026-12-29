@@ -86,13 +86,22 @@ Click a bookmark, search, or enter an address on Home to open the result in a ne
 
 Drag a bookmark or folder between tiles to reorder it. Drop it onto the center of a folder tile to move it inside, or onto a folder in the path above the grid to move it back up. Choose **New folder** to create a folder. Use the pencil next to a tile's title to rename or delete it, or to change a bookmark's web address.
 
-To sync bookmarks, choose the same cloud folder on both devices under
-**Settings → Passwords**, then enable **Sync bookmarks through the cloud folder**.
-ATOMIC merges existing bookmarks on the first sync and checks for changes every
-30 seconds while the browser is open. Offline changes sync when the folder
-becomes available again. Bookmark titles, links, and folder structure are stored
-as JSON in `ATOMIC Bookmarks` inside the selected cloud folder. For Google Drive,
-see the folder layout below.
+To sync bookmarks using Google Drive, connect the same account with the same
+OAuth client in the [ATOMIC Desktop Google Drive app](../Files/README.md#google-drive-without-a-mount) on each device.
+In Browser, open **Settings → Passwords → Bookmark sync**, select
+**ATOMIC Desktop’s Google Drive** and enable **Sync bookmarks**. Browser stores
+bookmark titles, links and folder structure as JSON in **My Drive → ATOMIC Browser Bookmarks**.
+It does not use the rclone mount. For another provider, choose the same cloud
+folder on each device and select **Other cloud folder** to use its `ATOMIC Bookmarks` subfolder.
+
+Browser merges existing bookmarks and checks for changes every 30 seconds while
+open. Edits are saved locally while offline and sync when the connection returns.
+If you previously synced through `~/Google Drive`, Browser automatically switches
+to the Desktop connection and carries over the bookmarks and sync history saved
+in its profile. Update and open Browser on each device to sync edits made there.
+The old bookmark folders are not changed: keep them as backups until you’ve
+checked your bookmarks. The Desktop Drive connection cannot see files that were
+written through the mount unless access to those files was explicitly granted.
 
 ## Passwords
 
@@ -110,25 +119,19 @@ ATOMIC automatically fills a single saved login on a compatible sign-in page in 
 
 ATOMIC merges updates and deletions by site and account. For devices backed by a folder-sync service, let the provider finish uploading one device’s changes before syncing from another. Each password sync requires the passphrase. A cloud-provider copy cannot recover that passphrase.
 
-### Google Drive folder layout
+### Mounted Google Drive vault layout
 
-When the selected cloud folder is `~/Google Drive` or `~/Google Drive/ATOMIC`,
-new vault and bookmark data goes under `Google Drive/ATOMIC`:
+When the selected vault folder is `~/Google Drive` or `~/Google Drive/ATOMIC`,
+new vault data goes under `Google Drive/ATOMIC/atomic-vault.encrypted`. Vault
+and site customisation sync still use a filesystem folder. To sync site
+customisation there, select `Google Drive/ATOMIC` as the trusted folder.
 
-- `ATOMIC/atomic-vault.encrypted`
-- `ATOMIC/ATOMIC Bookmarks/`
-
-If you also sync site customisation, select `Google Drive/ATOMIC` as the
-trusted folder on each device. Other cloud folder selections are unchanged.
-
-Existing root-level vault and bookmark data stays in use until you move it.
-After updating **every device** that syncs these files, close ATOMIC Browser
-and sign out of ATOMIC Desktop on those devices. In Google Drive, **move** the
-root-level `atomic-vault.encrypted` and `ATOMIC Bookmarks` into `ATOMIC`;
-don't copy them or overwrite existing data. Sign back in after the move is
-visible on each device. Browser follows the new paths without needing you to
-reconfigure bookmark or vault sync. If both locations contain data, sync
-pauses rather than choosing a copy.
+An existing root-level vault stays in use until you move it. After updating
+**every device** that syncs the vault, close Browser and sign out of ATOMIC
+Desktop on those devices. In Google Drive, **move** the root-level
+`atomic-vault.encrypted` into `ATOMIC`; don't copy it or overwrite existing
+data. Sign back in after the move is visible on each device. If both locations
+contain a vault, sync pauses rather than choosing a copy.
 
 ## MCP
 

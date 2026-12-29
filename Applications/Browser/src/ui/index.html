@@ -199,8 +199,13 @@
           </article>
           <article class="card settings-card">
             <div class="card-title"><span class="panel-icon" data-icon="cloud"></span><h2>Bookmark sync</h2></div>
-            <label class="autofill-option"><input id="bookmark-sync" type="checkbox"> Sync bookmarks through the cloud folder</label>
-            <p class="fine-print">Bookmark titles, links, and folders are stored separately in Drive or your selected provider.</p>
+            <label class="autofill-option"><input id="bookmark-sync" type="checkbox"> Sync bookmarks</label>
+            <label for="bookmark-sync-source">Sync source</label>
+            <select id="bookmark-sync-source">
+              <option value="drive">ATOMIC Desktop’s Google Drive</option>
+              <option value="folder">Other cloud folder</option>
+            </select>
+            <p class="fine-print">To use Google Drive, connect your account in ATOMIC Desktop’s Google Drive app. To use another provider, choose its cloud folder above.</p>
             <p id="bookmark-sync-path" class="path"></p>
             <p id="bookmark-sync-status" class="fine-print" role="status"></p>
           </article>

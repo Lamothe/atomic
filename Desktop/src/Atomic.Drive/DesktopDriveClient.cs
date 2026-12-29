@@ -72,6 +72,36 @@ public sealed class DesktopDriveClient : IDisposable
     public Task<GoogleDriveEntry[]> ListAsync(string folder, CancellationToken cancellation) =>
         ReadAsync<GoogleDriveEntry[]>(HttpMethod.Get, $"/files?parent={Escape(folder)}", cancellation);
 
+    public Task<DriveBookmarkSet> OpenBookmarksAsync(string? folder, CancellationToken cancellation) =>
+        ReadAsync<DriveBookmarkSet>(HttpMethod.Post, folder is null ? "/bookmarks/open" : $"/bookmarks/open?folder={Escape(folder)}", cancellation);
+
+    public async Task<byte[]?> ReadBookmarkAsync(string folder, string name, CancellationToken cancellation)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, BookmarkPath(folder, name));
+        using var response = await SendAsync(request, cancellation, allowNotFound: true);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+        await using var input = await response.Content.ReadAsStreamAsync(cancellation);
+        using var contents = new MemoryStream();
+        var buffer = new byte[65536];
+        int length;
+        while ((length = await input.ReadAsync(buffer, cancellation)) != 0)
+        {
+            if (contents.Length + length > DriveProtocol.MaxBookmarkBytes)
+                throw new GoogleDriveException("A bookmark sync file is too large.");
+            contents.Write(buffer, 0, length);
+        }
+        return contents.ToArray();
+    }
+
+    public async Task WriteBookmarkAsync(string folder, string name, byte[] contents, CancellationToken cancellation)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, BookmarkPath(folder, name)) { Content = new ByteArrayContent(contents) };
+        using var response = await SendAsync(request, cancellation);
+    }
+
+    private static string BookmarkPath(string folder, string name) => $"/bookmarks/{Escape(name)}?folder={Escape(folder)}";
+
     public async Task CreateFolderAsync(string parent, string name, CancellationToken cancellation)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/folders") { Content = JsonContent.Create(new DriveFolder(parent, name)) };
@@ -135,7 +165,7 @@ public sealed class DesktopDriveClient : IDisposable
             ?? throw new GoogleDriveException("The Desktop Drive service returned an empty response.");
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation, bool allowNotFound = false)
     {
         HttpResponseMessage response;
         try { response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation); }
@@ -143,7 +173,7 @@ public sealed class DesktopDriveClient : IDisposable
         {
             throw new GoogleDriveException("The Desktop Drive service is unavailable to this app. Sign out and back in to ATOMIC Desktop after updating.");
         }
-        if (response.IsSuccessStatusCode)
+        if (response.IsSuccessStatusCode || (allowNotFound && response.StatusCode == System.Net.HttpStatusCode.NotFound))
             return response;
         using (response)
         {

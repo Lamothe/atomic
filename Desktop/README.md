@@ -407,6 +407,7 @@ Open **Google Drive** from the Files sidebar or the app launcher to connect
 ATOMIC Desktop. Use
 **Test Connection…** to verify upload and download without touching existing
 files. The Desktop session runs the Drive service; the sign-in grant stays
-in the system keyring. The service opens no filesystem mount and only accepts
-its matching ATOMIC Files front end. See the [Google Cloud setup and file
-operations](../Applications/Files/README.md#google-drive-without-a-mount).
+in the system keyring. The service opens no filesystem mount. The matching
+ATOMIC Files app can browse and manage accessible files; the matching ATOMIC
+Browser app can only [sync bookmark replicas](../Applications/Browser/README.md#bookmarks).
+See the [Google Cloud setup and file operations](../Applications/Files/README.md#google-drive-without-a-mount).

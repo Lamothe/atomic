@@ -5,9 +5,10 @@ const path = require('node:path');
 const test = require('node:test');
 const { Bookmarks } = require('../src/bookmarks.cjs');
 const { BookmarkSync } = require('../src/bookmark-sync.cjs');
+const { BookmarkDrive, drivePath } = require('../src/bookmark-drive.cjs');
 const { Preferences } = require('../src/profile.cjs');
 
-async function setup(t) {
+async function setup(t, drive) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'atomic-bookmark-sync-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const cloud = path.join(root, 'cloud');
@@ -19,7 +20,7 @@ async function setup(t) {
     const preferences = new Preferences(profile);
     if (items) preferences.set('bookmarks', items);
     const bookmarks = new Bookmarks(preferences);
-    const sync = new BookmarkSync(bookmarks, undefined, root);
+    const sync = new BookmarkSync(bookmarks, undefined, root, drive);
     return { bookmarks, preferences, sync };
   }
 
@@ -101,49 +102,121 @@ test('disabling sync keeps local changes until explicitly re-enabled', async t =
   assert.deepEqual(b.bookmarks.items, []);
 });
 
-test('new Google Drive bookmark sync uses ATOMIC regardless of which Drive folder is selected', async t => {
-  const { root, device } = await setup(t);
-  const drive = path.join(root, 'Google Drive');
-  const atomic = path.join(drive, 'ATOMIC');
-  const preferred = path.join(atomic, 'ATOMIC Bookmarks');
-  await fs.mkdir(drive);
-  const a = await device('a', [link('one')]);
-  const b = await device('b', []);
-  await a.sync.configure(drive, true);
-  await b.sync.configure(atomic, true);
-  assert.equal(a.preferences.data.bookmarkSync.directory, preferred);
-  assert.equal(b.preferences.data.bookmarkSync.directory, preferred);
-  assert.deepEqual(b.bookmarks.items, [link('one')]);
-  assert.deepEqual(await fs.readdir(drive), ['ATOMIC']);
-});
+function mockDrive() {
+  const replicas = new Map();
+  const connection = { folder: 'test-folder', offline: false, failWrite: false, writes: 0, reads: 0 };
+  const drive = new BookmarkDrive(async ({ operation, folder, name, contents }) => {
+    if (connection.offline) throw new Error('Connect your Google account first.');
+    if (folder && folder !== connection.folder) throw new Error('The original bookmark folder is unavailable.');
+    if (operation === 'open') return { folder: connection.folder, replicas: [...replicas].map(([name, file]) =>
+      ({ id: name, name, version: file.version })) };
+    assert.equal(folder, connection.folder);
+    if (operation === 'read') {
+      connection.reads++;
+      return { contents: replicas.get(name)?.contents ?? null };
+    }
+    assert.equal(operation, 'write');
+    if (connection.failWrite) throw new Error('Could not reach Google Drive.');
+    connection.writes++;
+    replicas.set(name, { contents, version: String(connection.writes) });
+    return { ok: true };
+  });
+  return { connection, drive, replicas };
+}
 
-test('legacy bookmarks follow a folder move without losing pending changes or replica identity', async t => {
-  const { root, device } = await setup(t);
-  const drive = path.join(root, 'Google Drive');
-  const legacy = path.join(drive, 'ATOMIC Bookmarks');
-  const preferred = path.join(drive, 'ATOMIC', 'ATOMIC Bookmarks');
-  await fs.mkdir(legacy, { recursive: true });
-  const a = await device('a', [link('one'), link('two')]);
+test('Drive exchanges replicas without a mount, retries failed uploads and stays with the original folder', async t => {
+  const { connection, drive } = mockDrive();
+  const { root, device } = await setup(t, drive);
+  const a = await device('a', [link('one'), { ...link('two'), title: 'São Paulo 🌏' }]);
   const b = await device('b', []);
-  await a.sync.configure(drive, true);
-  await b.sync.configure(drive, true);
-  const before = a.preferences.data.bookmarkSync;
-  assert.equal(before.directory, legacy);
-  assert.deepEqual(b.bookmarks.items, [link('one'), link('two')]);
+  await a.sync.configure(undefined, true);
+  await b.sync.configure(undefined, true);
+  assert.equal(a.sync.details().path, drivePath);
+  assert.equal(a.preferences.data.bookmarkSync.folder, 'test-folder');
+  assert.deepEqual(b.bookmarks.items, a.bookmarks.items);
+  assert.equal(connection.writes, 1);
+  await a.sync.run();
+  const reads = connection.reads;
+  await a.sync.run();
+  assert.equal(connection.reads, reads);
+  assert.equal(connection.writes, 1);
+  await assert.rejects(fs.stat(path.join(root, 'Google Drive')), { code: 'ENOENT' });
 
-  await fs.mkdir(preferred, { recursive: true });
+  connection.offline = true;
   a.bookmarks.remove('one');
   await a.sync.run();
-  assert.match(a.sync.status, /Two Google Drive bookmark folders/);
-  assert.equal(a.preferences.data.bookmarkSync, before);
-  assert.deepEqual(await fs.readdir(preferred), []);
-  await fs.rmdir(preferred);
-  await fs.rename(legacy, preferred);
-
+  assert.match(a.sync.status, /Connect your Google account/);
+  assert.equal(a.bookmarks.get('one'), undefined);
+  connection.offline = false;
+  connection.failWrite = true;
   await a.sync.run();
+  assert.match(a.sync.status, /Could not reach Google Drive/);
+  assert.ok(a.preferences.data.bookmarkSync.outgoing.some(entry => entry.id === 'one' && entry.deleted));
+  connection.failWrite = false;
+  const reopened = await device('a');
+  await reopened.sync.run();
   await b.sync.run();
-  assert.equal(a.preferences.data.bookmarkSync.directory, preferred);
-  assert.equal(a.preferences.data.bookmarkSync.device, before.device);
-  assert.deepEqual(b.bookmarks.items, [link('two')]);
-  assert.deepEqual(await fs.readdir(drive), ['ATOMIC']);
+  assert.equal(connection.writes, 2);
+  assert.deepEqual(b.bookmarks.items, reopened.bookmarks.items);
+  assert.equal(b.bookmarks.get('one'), undefined);
+
+  connection.folder = 'different-account-folder';
+  reopened.bookmarks.edit('two', 'Saved locally');
+  await reopened.sync.run();
+  assert.match(reopened.sync.status, /original bookmark folder/);
+  assert.equal(connection.writes, 2);
+  assert.equal(reopened.bookmarks.get('two').title, 'Saved locally');
+});
+
+for (const layout of ['root', 'ATOMIC']) {
+  test(`migrates the old ${layout} Drive profile without reading the mount or losing other replicas' history`, async t => {
+    const { drive, replicas } = mockDrive();
+    const { cloud, root, device } = await setup(t, drive);
+    const oldDevice = await device('old', [link('remote-only'), link('deleted')]);
+    const migrating = await device('migrating', [link('kept')]);
+    await oldDevice.sync.configure(cloud, true);
+    await migrating.sync.configure(cloud, true);
+    migrating.bookmarks.remove('deleted');
+    await migrating.sync.run();
+    const { source, ...oldState } = migrating.preferences.data.bookmarkSync;
+    const mount = path.join(root, 'Google Drive');
+    const oldDirectory = path.join(mount, layout === 'ATOMIC' ? 'ATOMIC' : '', 'ATOMIC Bookmarks');
+    migrating.preferences.set('bookmarkSync', { ...oldState, directory: oldDirectory });
+    migrating.bookmarks.edit('kept', 'Pending edit');
+    // Only the browser profile remains; the old filesystem is not mounted.
+    const reopened = await device('migrating');
+    await reopened.sync.run();
+    const next = reopened.preferences.data.bookmarkSync;
+    assert.equal(next.source, 'drive');
+    assert.equal(next.directory, undefined);
+    assert.equal(next.device, oldState.device);
+    assert.ok(next.clock > oldState.clock);
+    const uploaded = JSON.parse(Buffer.from(replicas.get(next.device + '.json').contents, 'base64'));
+    assert.equal(uploaded.seed.find(entry => entry.id === 'remote-only').content.device, oldDevice.preferences.data.bookmarkSync.device);
+    assert.ok(uploaded.seed.find(entry => entry.id === 'deleted').deleted);
+    await assert.rejects(fs.stat(mount), { code: 'ENOENT' });
+
+    const newDevice = await device('new');
+    await newDevice.sync.configure(undefined, true);
+    assert.deepEqual(newDevice.bookmarks.items, reopened.bookmarks.items);
+    assert.equal(newDevice.bookmarks.get('kept').title, 'Pending edit');
+    assert.deepEqual(newDevice.bookmarks.get('remote-only'), link('remote-only'));
+    assert.equal(newDevice.bookmarks.get('deleted'), undefined);
+  });
+}
+
+test('disabled legacy Drive sync stays off until enabled', async t => {
+  const { connection, drive } = mockDrive();
+  const { root, device } = await setup(t, drive);
+  const a = await device('a', [link('one')]);
+  const mount = path.join(root, 'Google Drive');
+  const state = { device: '87654321-4321-4321-4321-123456789abc', clock: 0, known: [], outgoing: [],
+    directory: path.join(mount, 'ATOMIC Bookmarks'), enabled: false };
+  a.preferences.set('bookmarkSync', state);
+  await a.sync.run();
+  assert.equal(connection.writes, 0);
+  assert.equal(a.preferences.data.bookmarkSync, state);
+  await a.sync.configure(mount, true);
+  assert.equal(connection.writes, 1);
+  assert.equal(a.preferences.data.bookmarkSync.device, state.device);
 });

@@ -59,8 +59,9 @@ folder with the same name. The saved sign-in stays in the system keyring;
 Account to remove Google's grant. For external OAuth apps in Google's testing
 mode, expect to reconnect when Google expires the testing grant.
 
-Files talks directly to the Drive service, not to `~/Google Drive`. Existing
-Browser sync configured to use that folder still needs the mount. When the
+Files and [Browser bookmark sync](../Browser/README.md#bookmarks) talk directly
+to the Drive service. Browser vault and site customisation sync still use their
+selected filesystem folders. When the
 legacy rclone mount is present at `~/Google Drive`, Files shows the native
 Google Drive shortcut instead of adding a second top-level volume. You can
 still browse the legacy folder via **Home** or its path.

@@ -3,6 +3,9 @@ using System.Text.Json;
 using System.Reflection;
 using Atomic.Vault;
 
+if (args is ["bookmark-drive"])
+    return await BookmarkDriveWorker.RunAsync();
+
 if (args is ["vault-rewrap-interactive"])
 {
     try

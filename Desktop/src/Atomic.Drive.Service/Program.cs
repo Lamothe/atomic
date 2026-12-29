@@ -18,9 +18,11 @@ try { ownership.Lock(0, 1); }
 catch (IOException) { return 1; }
 File.Delete(socket);
 
-// The service is launched from <release>/session/drive. Trust the matching Files apphost only.
+// The service is launched from <release>/session/drive. Match apphosts from that release.
 var executable = File.ResolveLinkTarget("/proc/self/exe", returnFinalTarget: true)!.FullName;
-var files = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(executable)!, "..", "..", "Applications", "Files", "Atomic.Files"));
+var applications = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(executable)!, "..", "..", "Applications"));
+var files = Path.Combine(applications, "Files", "Atomic.Files");
+var browser = Path.Combine(applications, "Browser", "sdk", "Atomic.Desktop", "bin", "Release", "net10.0", "Atomic.Desktop");
 var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
 builder.Logging.ClearProviders(); // No local HTTP paths or auth data in the session log.
 builder.WebHost.ConfigureKestrel(options =>
@@ -29,11 +31,14 @@ builder.WebHost.ConfigureKestrel(options =>
     options.Configure(new ConfigurationBuilder().Build(), reloadOnChange: false);
     options.ListenUnixSocket(socket, listener => listener.Use(next => async connection =>
     {
-        if (connection.Features.Get<IConnectionSocketFeature>()?.Socket is not { } peer || !DrivePeer.IsFiles(peer, files))
+        var access = connection.Features.Get<IConnectionSocketFeature>()?.Socket is { } peer
+            ? DrivePeer.Classify(peer, files, browser) : null;
+        if (access is null)
         {
             connection.Abort();
             return;
         }
+        connection.Features.Set(access);
         await next(connection);
     }));
 });
@@ -45,7 +50,10 @@ using var http = new HttpClient(new SocketsHttpHandler
 }) { Timeout = TimeSpan.FromHours(1) };
 var session = new GoogleDriveSession(http, new GoogleDriveKeyring());
 await using var app = builder.Build();
-DriveEndpoints.Map(app, session, new GoogleDriveApi(http, session.GetAccessTokenAsync));
+var google = new GoogleDriveApi(http, session.GetAccessTokenAsync);
+app.Use(DrivePeer.RestrictAsync);
+DriveEndpoints.Map(app, session, google);
+new BookmarkDrive(google).Map(app);
 await app.StartAsync();
 File.SetUnixFileMode(socket, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 _ = Task.Run(async () =>
@@ -61,21 +69,37 @@ return 0;
 
 internal static class DrivePeer
 {
-    internal static bool IsFiles(Socket socket, string expected)
+    internal sealed record Access(bool BookmarksOnly);
+
+    internal static Task RestrictAsync(HttpContext context, RequestDelegate next)
+    {
+        if (context.Features.Get<Access>() is not { } access ||
+            access.BookmarksOnly != context.Request.Path.StartsWithSegments("/bookmarks"))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        }
+        return next(context);
+    }
+
+    internal static Access? Classify(Socket socket, string files, string browser)
     {
         var credentials = new byte[12];
         var length = credentials.Length;
         if (getsockopt(socket.Handle.ToInt32(), 1 /* SOL_SOCKET */, 17 /* SO_PEERCRED */, credentials, ref length) != 0 ||
             length != credentials.Length || BitConverter.ToUInt32(credentials, 4) != geteuid())
-            return false;
+            return null;
         var pid = BitConverter.ToInt32(credentials, 0);
         if (pid <= 0)
-            return false;
+            return null;
         try
         {
-            return File.ResolveLinkTarget($"/proc/{pid}/exe", returnFinalTarget: true)?.FullName == expected;
+            var path = File.ResolveLinkTarget($"/proc/{pid}/exe", returnFinalTarget: true)?.FullName;
+            if (path == files) return new Access(BookmarksOnly: false);
+            if (path == browser) return new Access(BookmarksOnly: true);
+            return null;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
     [DllImport("libc", SetLastError = true)]

@@ -241,7 +241,7 @@ async function command(action, data) {
       browser.publish();
       return true;
     case 'bookmarks:sync':
-      await browser.bookmarkSync.configure(preferences.data.cloudFolder, data === true);
+      await browser.bookmarkSync.configure(preferences.data.cloudFolder, data?.enabled === true, data?.source);
       return true;
     case 'shield:toggle':
       browser.blocker.toggle(browser.addressOf(active));
@@ -265,8 +265,7 @@ async function command(action, data) {
         available,
         automatic: preferences.data.passwordAutofill !== false,
         cloudFolder: preferences.data.cloudFolder || '',
-        bookmarkSync: preferences.data.bookmarkSync?.enabled === true,
-        bookmarkSyncPath: preferences.data.bookmarkSync?.directory || '',
+        bookmarkSync: browser.bookmarkSync.details(preferences.data.cloudFolder),
         accounts: available && !active.error && !active.pending ? await vault.accounts(url) : [],
         origin: webUrl(url)?.origin || ''
       };

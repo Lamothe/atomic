@@ -77,14 +77,19 @@ public sealed class DriveServiceTests
         var expected = File.ResolveLinkTarget("/proc/self/exe", returnFinalTarget: true)!.FullName;
         builder.WebHost.ConfigureKestrel(options => options.ListenUnixSocket(path, listener => listener.Use(next => connection =>
         {
-            if (connection.Features.Get<IConnectionSocketFeature>()?.Socket is { } peer && DrivePeer.IsFiles(peer, expected))
+            if (connection.Features.Get<IConnectionSocketFeature>()?.Socket is { } peer &&
+                DrivePeer.Classify(peer, expected, "/not-browser") is { } access)
+            {
+                connection.Features.Set(access);
                 return next(connection);
+            }
             connection.Abort();
             return Task.CompletedTask;
         })));
         try
         {
             await using var app = builder.Build();
+            app.Use(DrivePeer.RestrictAsync);
             DriveEndpoints.Map(app, session, new GoogleDriveApi(http, session.GetAccessTokenAsync));
             await app.StartAsync(cancellation);
             using var first = new DesktopDriveClient(path);
@@ -139,8 +144,10 @@ public sealed class DriveServiceTests
             System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Unspecified);
         await client.ConnectAsync(endpoint, timeout.Token);
         using var peer = await listener.AcceptAsync(timeout.Token);
-        Assert.False(DrivePeer.IsFiles(peer, "/not-the-installed-executable"));
-        Assert.True(DrivePeer.IsFiles(peer, File.ResolveLinkTarget("/proc/self/exe", returnFinalTarget: true)!.FullName));
+        var expected = File.ResolveLinkTarget("/proc/self/exe", returnFinalTarget: true)!.FullName;
+        Assert.Null(DrivePeer.Classify(peer, "/not-files", "/not-browser"));
+        Assert.Equal(new DrivePeer.Access(false), DrivePeer.Classify(peer, expected, "/not-browser"));
+        Assert.Equal(new DrivePeer.Access(true), DrivePeer.Classify(peer, "/not-files", expected));
     }
 
     private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };

@@ -9,12 +9,14 @@ internal sealed class GoogleDriveApi(HttpClient http, Func<CancellationToken, Ta
 {
     private const string Drive = "https://www.googleapis.com/drive/v3/files";
     private const string Upload = "https://www.googleapis.com/upload/drive/v3/files";
-    private const string EntryFields = "id,name,mimeType";
+    private const string EntryFields = "id,name,mimeType,version";
 
-    public async Task<GoogleDriveEntry[]> ListAsync(string folder, CancellationToken cancellation)
+    public async Task<GoogleDriveEntry[]> ListAsync(string folder, CancellationToken cancellation, string? name = null)
     {
-        var parent = folder.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal);
-        var query = Uri.EscapeDataString($"'{parent}' in parents and trashed = false");
+        var filter = $"'{EscapeQuery(folder)}' in parents and trashed = false";
+        if (name is not null)
+            filter += $" and name = '{EscapeQuery(name)}'";
+        var query = Uri.EscapeDataString(filter);
         var url = $"{Drive}?q={query}&pageSize=1000&fields=nextPageToken,files({EntryFields})";
         var files = new List<GoogleDriveEntry>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -34,6 +36,9 @@ internal sealed class GoogleDriveApi(HttpClient http, Func<CancellationToken, Ta
         } while (!string.IsNullOrEmpty(pageToken));
         return files.OrderBy(file => !file.IsFolder).ThenBy(file => file.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
+
+    private static string EscapeQuery(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace("'", "\\'", StringComparison.Ordinal);
 
     public async Task CreateFolderAsync(string parent, string name, CancellationToken cancellation)
     {
