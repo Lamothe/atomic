@@ -8,7 +8,7 @@ const { accessSync, constants, existsSync } = require('node:fs');
 const { addressTarget, siteKey, webUrl } = require('./urls.cjs');
 const { clipboardWriteAllowed } = require('./permissions.cjs');
 const { Bookmarks } = require('./bookmarks.cjs');
-const { faviconCandidates, loadFavicon } = require('./favicons.cjs');
+const { loadFavicon } = require('./favicons.cjs');
 const { runPasswordFill } = require('./password-fill.cjs');
 const { findSiteStyle, globalSiteStyles, siteStyleEnabled, siteScripts } = require('./site-styles.cjs');
 
@@ -285,11 +285,11 @@ class Browser {
       tab.title = title;
       this.publish();
     });
-    contents.on('page-favicon-updated', (_, icons) => {
-      this.captureFavicon(tab, icons);
+    contents.on('page-favicon-updated', () => {
+      this.captureFavicon(tab);
     });
     contents.on('did-finish-load', () => {
-      if (!tab.faviconRequest) this.captureFavicon(tab, []);
+      if (!tab.faviconRequest) this.captureFavicon(tab);
       this.watchLogin(tab);
     });
     contents.on('did-fail-load', (_, errorCode, description, url, main) => {
@@ -778,18 +778,15 @@ class Browser {
     return saved;
   }
 
-  captureFavicon(tab, urls) {
+  captureFavicon(tab) {
     if (tab.home || tab.aiOrigin || tab.pending || tab.error || tab.contents.isDestroyed()) return;
     const origin = webUrl(tab.contents.getURL())?.origin;
     if (!origin) return;
-    const candidates = faviconCandidates(origin, urls);
-    const signature = JSON.stringify(candidates);
-    if (tab.faviconRequest?.signature === signature) return;
-    const request = { signature };
+    const request = {};
     tab.faviconRequest = request;
-    void loadFavicon(tab.contents, origin, candidates).then(image => {
+    void loadFavicon(tab.contents, origin).then(image => {
       if (tab.faviconRequest !== request || !this.tabs.has(tab.id) ||
-          tab.error || tab.contents.isDestroyed() || webUrl(tab.contents.getURL())?.origin !== origin) return;
+          tab.pending || tab.error || tab.contents.isDestroyed() || webUrl(tab.contents.getURL())?.origin !== origin) return;
       const dataUrl = image && `data:image/png;base64,${image.toString('base64')}`;
       if (tab.favicon?.dataUrl === dataUrl || !tab.favicon && !image) return;
       tab.favicon = image ? { origin, image, dataUrl } : null;

@@ -1,14 +1,15 @@
-const { webUrl } = require('./urls.cjs');
-
 const iconSize = 32;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const maxInputSize = 96 * 1024;
 
 // Run decoding in the page's sandbox so favicon requests follow Chromium's web policies.
-async function readFavicon(origin, candidates, limit, size) {
+async function readFavicon(origin, candidatesFor, limit, size) {
   if (location.origin !== origin) return null;
+  // Electron does not emit page-favicon-updated again when the URLs are unchanged.
+  const links = document.querySelectorAll('link[rel~="icon" i][href]:not([href=""])');
+  const urls = Array.prototype.slice.call(links, 0, 12).map(link => link.href);
   const signal = AbortSignal.timeout(4500);
-  for (const candidate of candidates) {
+  for (const candidate of candidatesFor(origin, urls)) {
     try {
       const response = await fetch(candidate, { credentials: 'omit', referrerPolicy: 'no-referrer', signal });
       if (!response.ok || !response.body) continue;
@@ -55,17 +56,21 @@ async function readFavicon(origin, candidates, limit, size) {
 }
 
 function faviconCandidates(origin, urls) {
-  const icons = urls.slice(0, 12).flatMap(url => {
+  const icons = urls.flatMap(url => {
     if (typeof url !== 'string' || url.length > 130_000) return [];
-    const icon = webUrl(url)?.href || (/^data:image\//i.test(url) ? url : null);
-    return icon ? [icon] : [];
+    if (/^data:image\//i.test(url)) return [url];
+    try {
+      const parsed = new URL(url);
+      if (['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password) return [parsed.href];
+    } catch { /* Invalid URL. */ }
+    return [];
   }).slice(0, 4);
   return [...new Set([...icons, new URL('/favicon.ico', origin).href])];
 }
 
-async function loadFavicon(contents, origin, candidates) {
+async function loadFavicon(contents, origin) {
   const result = await contents.executeJavaScriptInIsolatedWorld(1003, [{
-    code: `(${readFavicon.toString()})(${JSON.stringify(origin)}, ${JSON.stringify(candidates)}, ${maxInputSize}, ${iconSize})`
+    code: `(${readFavicon.toString()})(${JSON.stringify(origin)}, ${faviconCandidates.toString()}, ${maxInputSize}, ${iconSize})`
   }]).catch(() => null);
   if (!Array.isArray(result) || result.length > 16_384) return null;
   const image = Buffer.from(result);
