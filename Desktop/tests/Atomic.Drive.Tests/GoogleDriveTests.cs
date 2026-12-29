@@ -105,8 +105,10 @@ public sealed class GoogleDriveTests
         await Api(http).CreateFolderAsync("folder-id", "ATOMIC", CancellationToken.None);
     }
 
-    [Fact]
-    public async Task OAuthCallbackRejectsInvalidStateAndRequestsOnlyPerFileAccess()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OAuthCallbackRejectsInvalidStateAndBroaderScopes(bool browse)
     {
         const string clientId = "12345678-fixture.apps.googleusercontent.com";
         const string secret = "not-a-real-client-secret";
@@ -129,12 +131,13 @@ public sealed class GoogleDriveTests
             // The fake server attempts to return broader permissions. No keyring call may follow.
             return Json(new { access_token = "fixture", token_type = "Bearer", expires_in = 3600, scope = "https://www.googleapis.com/auth/drive" });
         }));
-        var oauth = new GoogleDriveSession(tokenEndpoint, new MemoryGrantStore());
+        var store = new MemoryGrantStore();
+        var oauth = new GoogleDriveSession(tokenEndpoint, store, browse ? DriveGrantPurpose.FilesReadOnly : DriveGrantPurpose.PerFile);
         var error = await Assert.ThrowsAsync<GoogleDriveException>(() => oauth.ConnectAsync(new GoogleDriveClient(clientId, secret), uri =>
         {
             Assert.Equal("accounts.google.com", uri.Host);
             var query = HttpUtility.ParseQueryString(uri.Query);
-            Assert.Equal(GoogleDriveSession.Scope, query["scope"]);
+            Assert.Equal(browse ? GoogleDriveSession.BrowseScope : GoogleDriveSession.Scope, query["scope"]);
             Assert.Equal("S256", query["code_challenge_method"]);
             Assert.DoesNotContain(secret, uri.AbsoluteUri, StringComparison.Ordinal);
             challenge = query["code_challenge"];
@@ -145,8 +148,9 @@ public sealed class GoogleDriveTests
             return Task.CompletedTask;
         }, cancellation.Token));
         await callback!;
-        Assert.Contains("per-file Drive access", error.Message, StringComparison.Ordinal);
+        Assert.Contains(browse ? "read-only Drive access" : "per-file Drive access", error.Message, StringComparison.Ordinal);
         Assert.False(oauth.Connected);
+        Assert.Null(store.Value);
 
         async Task SendCallbacksAsync(Uri target, string state)
         {

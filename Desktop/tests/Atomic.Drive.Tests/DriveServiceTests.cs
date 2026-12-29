@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -90,7 +91,9 @@ public sealed class DriveServiceTests
         {
             await using var app = builder.Build();
             app.Use(DrivePeer.RestrictAsync);
-            DriveEndpoints.Map(app, session, new GoogleDriveApi(http, session.GetAccessTokenAsync));
+            var browsing = new GoogleDriveSession(http, new GoogleDriveTests.MemoryGrantStore(), DriveGrantPurpose.FilesReadOnly);
+            DriveEndpoints.Map(app, session, new GoogleDriveApi(http, session.GetAccessTokenAsync),
+                browsing, new GoogleDriveApi(http, browsing.GetAccessTokenAsync));
             await app.StartAsync(cancellation);
             using var first = new DesktopDriveClient(path);
             using var second = new DesktopDriveClient(path);
@@ -128,6 +131,120 @@ public sealed class DriveServiceTests
             await app.StopAsync(cancellation);
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task FilesCanBrowseWithSeparateReadOnlyConsentWithoutWideningBrowserAccess()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var cancellation = timeout.Token;
+        var root = Directory.CreateTempSubdirectory("atomic-drive-grants-").FullName;
+        var filesPath = Path.Combine(root, "files.sock");
+        var browserPath = Path.Combine(root, "browser.sock");
+        var client = new GoogleDriveClient("12345678-fixture.apps.googleusercontent.com", "fixture-secret");
+        var originalGrant = new GoogleDriveGrant(client, "per-file-refresh");
+        var limitedStore = new GoogleDriveTests.MemoryGrantStore { Value = originalGrant };
+        var browseStore = new GoogleDriveTests.MemoryGrantStore();
+        using var http = new HttpClient(new GoogleDriveTests.Stub(async (request, token) =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "oauth2.googleapis.com")
+            {
+                var fields = HttpUtility.ParseQueryString(await request.Content!.ReadAsStringAsync(token));
+                Assert.Equal(client.ClientId, fields["client_id"]);
+                Assert.Equal(client.ClientSecret, fields["client_secret"]);
+                if (fields["grant_type"] == "authorization_code")
+                {
+                    Assert.Equal("browse-consent", fields["code"]);
+                    return Json(new { access_token = "browse-token", refresh_token = "browse-refresh", token_type = "Bearer", expires_in = 3600,
+                        scope = GoogleDriveSession.BrowseScope });
+                }
+                Assert.Equal("per-file-refresh", fields["refresh_token"]);
+                return Json(new { access_token = "limited-token", token_type = "Bearer", expires_in = 3600, scope = GoogleDriveSession.Scope });
+            }
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("www.googleapis.com", uri.Host);
+            var query = HttpUtility.ParseQueryString(uri.Query);
+            if (request.Headers.Authorization?.Parameter == "browse-token")
+            {
+                if (query["alt"] == "media")
+                {
+                    Assert.Equal("/drive/v3/files/pre-existing", uri.AbsolutePath);
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("existing file") };
+                }
+                Assert.Equal("'root' in parents and trashed = false", query["q"]);
+                return Json(new { files = new[] { new { id = "pre-existing", name = "Before ATOMIC.txt", mimeType = "text/plain" } } });
+            }
+            Assert.Equal("limited-token", request.Headers.Authorization?.Parameter);
+            return query["q"] switch
+            {
+                "'root' in parents and trashed = false and name = 'ATOMIC Browser Bookmarks'" =>
+                    Json(new { files = new[] { new { id = "bookmarks", name = BookmarkDrive.FolderName, mimeType = GoogleDriveEntry.FolderType } } }),
+                "'bookmarks' in parents and trashed = false" or "'root' in parents and trashed = false" =>
+                    Json(new { files = Array.Empty<object>() }),
+                _ => throw new InvalidOperationException("Unexpected query on the limited grant."),
+            };
+        }));
+        var limited = new GoogleDriveSession(http, limitedStore);
+        var browsing = new GoogleDriveSession(http, browseStore, DriveGrantPurpose.FilesReadOnly);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.ListenUnixSocket(filesPath, listener => AddAccess(listener, bookmarksOnly: false));
+            options.ListenUnixSocket(browserPath, listener => AddAccess(listener, bookmarksOnly: true));
+        });
+        try
+        {
+            await using var app = builder.Build();
+            var limitedApi = new GoogleDriveApi(http, limited.GetAccessTokenAsync);
+            app.Use(DrivePeer.RestrictAsync);
+            DriveEndpoints.Map(app, limited, limitedApi, browsing, new GoogleDriveApi(http, browsing.GetAccessTokenAsync));
+            new BookmarkDrive(limitedApi).Map(app);
+            await app.StartAsync(cancellation);
+            using var files = new DesktopDriveClient(filesPath);
+            using var browser = new DesktopDriveClient(browserPath);
+            using var callback = new HttpClient(new HttpClientHandler { UseProxy = false });
+
+            Assert.True(await files.IsConnectedAsync(cancellation));
+            Assert.False(await files.IsBrowseConnectedAsync(cancellation));
+            Assert.Empty(await files.ListAsync("root", cancellation));
+            await files.ConnectBrowseAsync(null, async url =>
+            {
+                var query = HttpUtility.ParseQueryString(url.Query);
+                Assert.Equal(GoogleDriveSession.BrowseScope, query["scope"]);
+                Assert.Equal("false", query["include_granted_scopes"]);
+                // The separate queue keeps bookmark sync usable while the user decides on Drive consent.
+                Assert.Equal("bookmarks", (await browser.OpenBookmarksAsync(null, cancellation)).Folder);
+                using var response = await callback.GetAsync(new Uri(query["redirect_uri"]! + "?state=" + query["state"] + "&code=browse-consent"), cancellation);
+                Assert.True(response.IsSuccessStatusCode);
+            }, cancellation);
+            Assert.Equal(originalGrant, limitedStore.Value);
+            Assert.Equal(new GoogleDriveGrant(client, "browse-refresh"), browseStore.Value);
+            Assert.True(await files.IsBrowseConnectedAsync(cancellation));
+            var file = Assert.Single(await files.ListAsync("root", cancellation, readOnly: true));
+            Assert.Equal("Before ATOMIC.txt", file.Name);
+            var destination = Path.Combine(root, "download.txt");
+            await files.DownloadAsync(file.Id, destination, cancellation, readOnly: true);
+            Assert.Equal("existing file", await File.ReadAllTextAsync(destination, cancellation));
+            await Assert.ThrowsAsync<GoogleDriveException>(() => browser.IsBrowseConnectedAsync(cancellation));
+            await Assert.ThrowsAsync<GoogleDriveException>(() => browser.ListAsync("root", cancellation, readOnly: true));
+            await Assert.ThrowsAsync<GoogleDriveException>(() => browser.DownloadAsync(file.Id, Path.Combine(root, "blocked.txt"), cancellation, readOnly: true));
+            await Assert.ThrowsAsync<GoogleDriveException>(() => browser.DisconnectBrowseAsync(cancellation));
+            Assert.Equal("bookmarks", (await browser.OpenBookmarksAsync("bookmarks", cancellation)).Folder);
+            await files.DisconnectBrowseAsync(cancellation);
+            Assert.False(await files.IsBrowseConnectedAsync(cancellation));
+            Assert.Null(browseStore.Value);
+            Assert.Equal(originalGrant, limitedStore.Value);
+            await app.StopAsync(cancellation);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+
+        static void AddAccess(ListenOptions listener, bool bookmarksOnly) => listener.Use(next => connection =>
+        {
+            connection.Features.Set(new DrivePeer.Access(bookmarksOnly));
+            return next(connection);
+        });
     }
 
     [Fact]

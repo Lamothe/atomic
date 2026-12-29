@@ -208,6 +208,7 @@ internal sealed class FileWindow
         var editable = !tab.IsVirtual;
         var drive = tab.Drive;
         var ready = drive?.Ready == true;
+        var canWrite = drive?.CanWrite == true;
         var downloadable = tab.IsGoogleDrive && count == 1 && GoogleDriveItems.IsDownloadable(entries[0]);
         var archive = ArchiveOperation(tab, entries);
         var label = count switch
@@ -219,25 +220,27 @@ internal sealed class FileWindow
             _ => $"{count:N0} items selected"
         };
 
+        if (drive is { Connected: true, Busy: false })
+            label += drive.ReadOnly ? " · Read-only" : " · Limited access";
         selectionStatus.SetText(label);
-        var canOpen = count > 0 && (!tab.IsGoogleDrive || ready &&
-            (FileSystem.IsDirectory(entries[0]) || GoogleDriveItems.IsDownloadable(entries[0])));
+        var canOpen = count > 0 && (!tab.IsGoogleDrive || ready);
         Enable("open", canOpen);
         Enable("open-with", count == 1 && (tab.IsGoogleDrive ? ready && downloadable : !FileSystem.IsDirectory(entries[0])));
         Enable("open-tab", count == 1 && FileSystem.IsDirectory(entries[0]) && (!tab.IsGoogleDrive || ready));
-        Enable("drive-account", drive is { Busy: false } && drive.Connected is not null);
-        Enable("drive-test", drive is { Connected: true, Busy: false });
-        Enable("drive-upload", ready);
+        Enable("drive-account", drive is { Busy: false, ReadOnly: false } && drive.Connected is not null);
+        Enable("drive-browse", drive is { Busy: false } && drive.Connected is not null);
+        Enable("drive-test", canWrite);
+        Enable("drive-upload", canWrite);
         Enable("drive-download", ready && downloadable);
-        Enable("drive-replace", ready && downloadable);
+        Enable("drive-replace", canWrite && downloadable);
         Enable("extract", archive == ZipOperation.Extract && !mutating);
         Enable("compress", archive == ZipOperation.Compress && !mutating);
         Enable("copy", count > 0 && !inTrash && !tab.IsGoogleDrive);
         Enable("copy-path", count > 0 && !tab.IsGoogleDrive);
         Enable("cut", count > 0 && editable);
-        Enable("paste", (editable || ready) && !mutating);
+        Enable("paste", (editable || canWrite) && !mutating);
         Enable("rename", count == 1 && editable);
-        Enable("new-folder", editable || ready);
+        Enable("new-folder", editable || canWrite);
         Enable("trash", count > 0 && editable);
         Enable("delete", count > 0 && (editable || inTrash));
         Enable("restore", count > 0 && inTrash);
@@ -265,10 +268,8 @@ internal sealed class FileWindow
                 else
                     tab.Navigate(folder);
             }
-            else if (GoogleDriveItems.IsDownloadable(entry))
-                drive.Open(entry, alwaysAsk: false);
             else
-                Notify("Open this Google Workspace item in your web browser.");
+                drive.Open(entry, alwaysAsk: false);
             return;
         }
         var destination = FileSystem.DestinationOf(entry);
@@ -298,8 +299,10 @@ internal sealed class FileWindow
         {
             var driveMenu = entries.Length == 0 ? DriveLocationMenu(tab)
                 : FileSystem.IsDirectory(entries[0]) ? Widgets.Menu([("Open", "open"), ("Open in New Tab", "open-tab")])
-                : Widgets.Menu([("Open Downloaded Copy", "open"), ("Open With…", "open-with")],
-                    [("Download…", "drive-download"), ("Replace…", "drive-replace")]);
+                : GoogleDriveItems.IsDownloadable(entries[0])
+                    ? Widgets.Menu([("Open Downloaded Copy", "open"), ("Open With…", "open-with")],
+                        [("Download…", "drive-download"), ("Replace…", "drive-replace")])
+                    : Widgets.Menu([("Open in Browser", "open")]);
             ShowContext(relativeTo, x, y, driveMenu);
             return;
         }
@@ -724,6 +727,7 @@ internal sealed class FileWindow
         });
         Action("open-tab", () => Active?.OpenSelectedInNewTab());
         Action("drive-account", () => Active?.Drive?.ChangeAccount());
+        Action("drive-browse", () => Active?.Drive?.ChangeBrowseAccess());
         Action("drive-test", () => Active?.Drive?.TestConnection());
         Action("drive-upload", () => Active?.Drive?.UploadFromPicker());
         Action("drive-download", () => ActOnDriveFile((drive, entry) => drive.Download(entry)));
@@ -892,11 +896,15 @@ internal sealed class FileWindow
     private static Gio.Menu DriveConnectionMenu(BrowserTab tab)
     {
         var menu = Gio.Menu.New();
-        if (tab.Drive?.Connected is { } connected)
+        if (tab.Drive is { } drive && drive.Connected is not null)
         {
-            menu.Append(connected ? "Disconnect Google Drive…" : "Connect Google Drive…", "win.drive-account");
-            if (connected)
-                menu.Append("Test Connection…", "win.drive-test");
+            menu.Append(drive.ReadOnly ? "Turn Off Read-only Browsing…" : "Browse My Drive (Read-only)…", "win.drive-browse");
+            if (!drive.ReadOnly)
+            {
+                menu.Append(drive.PerFileConnected ? "Disconnect Limited Connection…" : "Connect with Limited Access…", "win.drive-account");
+                if (drive.PerFileConnected)
+                    menu.Append("Test Connection…", "win.drive-test");
+            }
         }
         return menu;
     }
@@ -1436,7 +1444,7 @@ internal sealed class FileWindow
 
     private async void Paste()
     {
-        if (mutating || Active is not { } tab || tab.IsVirtual && tab.Drive?.Ready != true)
+        if (mutating || Active is not { } tab || tab.IsVirtual && tab.Drive?.CanWrite != true)
             return;
         var drive = tab.Drive;
         var destination = tab.Location;
@@ -1476,7 +1484,7 @@ internal sealed class FileWindow
 
     private async void NewFolder()
     {
-        if (Active is not { } tab || tab.IsVirtual && tab.Drive?.Ready != true)
+        if (Active is not { } tab || tab.IsVirtual && tab.Drive?.CanWrite != true)
             return;
         var drive = tab.Drive;
         var parent = tab.Location;

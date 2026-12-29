@@ -3,7 +3,7 @@ using Atomic.Drive;
 namespace Atomic.Files;
 
 // A provider for the regular Files view. Drive IDs never become local paths or GIO files.
-internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Action changed) : IDisposable
+internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Action changed, Action returnToRoot) : IDisposable
 {
     private static event Action<GoogleDriveBrowser>? AccountChanged;
     private readonly DesktopDriveClient client = new();
@@ -13,10 +13,13 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
 
     public Gio.ListStore Model { get; } = Gio.ListStore.New(Gio.FileInfo.GetGType());
     public bool? Connected { get; private set; }
+    public bool PerFileConnected { get; private set; }
+    public bool ReadOnly { get; private set; }
     public bool Busy { get; private set; }
     public bool Loading { get; private set; }
     public string? Error { get; private set; }
     public bool Ready => Connected == true && Error is null && !Busy && !closed;
+    public bool CanWrite => Ready && !ReadOnly;
 
     public void Start()
     {
@@ -26,7 +29,9 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
 
     public void Refresh() => _ = RunAsync(async () =>
     {
-        Connected = await client.IsConnectedAsync(lifetime.Token);
+        ReadOnly = await client.IsBrowseConnectedAsync(lifetime.Token);
+        PerFileConnected = !ReadOnly && await client.IsConnectedAsync(lifetime.Token);
+        Connected = PerFileConnected || ReadOnly;
         if (Connected == true)
             await ReadFolderAsync();
         else if (!closed)
@@ -35,34 +40,66 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
 
     public void ChangeAccount() => _ = RunAsync(async () =>
     {
-        if (Connected == true)
+        if (PerFileConnected)
         {
-            if (!await owner.Confirm("Disconnect Google Drive?", "This removes ATOMIC’s saved Google Drive connection on this device.", "Disconnect"))
+            if (!await owner.Confirm("Disconnect Google Drive?",
+                "This removes the limited connection on this device, including access for ATOMIC Browser bookmark sync.", "Disconnect"))
                 return;
             await client.DisconnectAsync(lifetime.Token);
-            Connected = false;
-            Error = null;
-            Model.RemoveAll();
-            AccountChanged?.Invoke(this);
-            return;
         }
+        else
+        {
+            if (await ChooseClientAsync() is not { } path)
+                return;
+            await client.ConnectAsync(path, OpenSignInAsync, lifetime.Token);
+        }
+        NotifyConnectionChanged();
+    });
+
+    public void ChangeBrowseAccess() => _ = RunAsync(async () =>
+    {
+        if (ReadOnly)
+        {
+            if (!await owner.Confirm("Turn Off Read-only Browsing?",
+                "This removes Files’ read-only connection from this device. It doesn’t change Browser’s connection.", "Turn Off"))
+                return;
+            await client.DisconnectBrowseAsync(lifetime.Token);
+        }
+        else
+        {
+            if (!await owner.Confirm("Browse My Drive in ATOMIC Files?",
+                "Google will ask you to let Files list and download the contents of My Drive. Files can’t create folders, upload or replace files in this mode. ATOMIC Browser keeps its separate bookmark-only access.",
+                "Continue to Google"))
+                return;
+            string? path = null;
+            if (!PerFileConnected && (path = await ChooseClientAsync()) is null)
+                return;
+            await client.ConnectBrowseAsync(path, OpenSignInAsync, lifetime.Token);
+        }
+        NotifyConnectionChanged();
+    });
+
+    private async Task<string?> ChooseClientAsync()
+    {
         using var picker = Gtk.FileDialog.New();
         picker.Title = "Choose Google Desktop OAuth Client JSON";
         using var file = await PickAsync(() => picker.OpenAsync(owner.Window));
-        if (file is null)
-            return;
-        var path = file.GetPath() ?? throw new GoogleDriveException("Choose a local client JSON file.");
-        await client.ConnectAsync(path, async uri =>
-        {
-            owner.Notify("Finish signing in in your web browser. Close the tab to cancel.");
-            using var target = Gio.FileHelper.NewForUri(uri.AbsoluteUri);
-            using var launch = owner.Window.GetDisplay().GetAppLaunchContext();
-            if (!await FileApps.LaunchDefault(target, launch))
-                throw new GoogleDriveException("Could not open the default web browser for Google sign-in.");
-        }, lifetime.Token);
-        AccountChanged?.Invoke(this);
-        reloadPending = true;
-    });
+        return file is null ? null : file.GetPath() ?? throw new GoogleDriveException("Choose a local client JSON file.");
+    }
+
+    private async Task OpenSignInAsync(Uri uri)
+    {
+        owner.Notify("Finish signing in in your web browser. Close the tab to cancel.");
+        await OpenBrowserAsync(uri);
+    }
+
+    private async Task OpenBrowserAsync(Uri uri)
+    {
+        using var target = Gio.FileHelper.NewForUri(uri.AbsoluteUri);
+        using var launch = owner.Window.GetDisplay().GetAppLaunchContext();
+        if (!await FileApps.LaunchDefault(target, launch))
+            throw new GoogleDriveException("Could not open the default web browser.");
+    }
 
     public void TestConnection() => _ = RunAsync(async () =>
     {
@@ -115,12 +152,18 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
         if (destination is null)
             return;
         var path = destination.GetPath() ?? throw new GoogleDriveException("Choose a local download destination.");
-        await client.DownloadAsync(GoogleDriveItems.Id(entry), path, lifetime.Token);
+        await client.DownloadAsync(GoogleDriveItems.Id(entry), path, lifetime.Token, readOnly: ReadOnly);
         owner.Notify("Download complete.");
     });
 
     public void Open(Gio.FileInfo entry, bool alwaysAsk) => _ = RunAsync(async () =>
     {
+        if (!GoogleDriveItems.IsDownloadable(entry))
+        {
+            var id = Uri.EscapeDataString(GoogleDriveItems.Id(entry));
+            await OpenBrowserAsync(new Uri($"https://drive.google.com/open?id={id}"));
+            return;
+        }
         var runtime = Path.GetDirectoryName(DriveProtocol.SocketPath()) ??
             throw new GoogleDriveException("The ATOMIC Desktop session is not available.");
         var directory = Path.Combine(runtime, $"atomic-drive-open-{Guid.NewGuid():N}");
@@ -128,7 +171,7 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
         var path = Path.Combine(directory, GoogleDriveItems.DownloadName(entry.GetDisplayName()));
         try
         {
-            await client.DownloadAsync(GoogleDriveItems.Id(entry), path, lifetime.Token);
+            await client.DownloadAsync(GoogleDriveItems.Id(entry), path, lifetime.Token, readOnly: ReadOnly);
             lifetime.Token.ThrowIfCancellationRequested();
             owner.Notify("Opening a downloaded copy. Changes won’t sync to Drive.");
             owner.OpenFile(Gio.FileHelper.NewForPath(path), alwaysAsk, allowExecution: false);
@@ -142,23 +185,41 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
 
     private void RunWhenReady(Func<Task> operation)
     {
-        if (Ready)
+        if (CanWrite)
             _ = RunAsync(operation);
     }
 
     private async Task ReadFolderAsync()
     {
-        var entries = await client.ListAsync(folderId, lifetime.Token);
+        var entries = await client.ListAsync(folderId, lifetime.Token, readOnly: ReadOnly);
         if (closed)
             return;
         var rows = entries.Select(GoogleDriveItems.ToFileInfo).ToArray();
         Model.Splice(0, Model.GetNItems(), rows, (uint)rows.Length);
     }
 
+    private void NotifyConnectionChanged()
+    {
+        AccountChanged?.Invoke(this);
+        ReloadAfterConnectionChange();
+    }
+
     private void OnAccountChanged(GoogleDriveBrowser source)
     {
-        if (ReferenceEquals(source, this) || closed)
+        if (!ReferenceEquals(source, this))
+            ReloadAfterConnectionChange();
+    }
+
+    private void ReloadAfterConnectionChange()
+    {
+        if (closed)
             return;
+        // Don't reuse an old folder or any selected entries after switching grants.
+        if (folderId != "root")
+        {
+            returnToRoot();
+            return;
+        }
         Connected = null;
         Model.RemoveAll();
         if (Busy)

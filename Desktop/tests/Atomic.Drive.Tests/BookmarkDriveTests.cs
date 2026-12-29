@@ -99,11 +99,14 @@ public sealed class BookmarkDriveTests
         {
             await using var app = builder.Build();
             app.Use(DrivePeer.RestrictAsync);
-            DriveEndpoints.Map(app, new GoogleDriveSession(http, new GoogleDriveTests.MemoryGrantStore()), google);
+            var browse = new GoogleDriveSession(http, new GoogleDriveTests.MemoryGrantStore(), DriveGrantPurpose.FilesReadOnly);
+            DriveEndpoints.Map(app, new GoogleDriveSession(http, new GoogleDriveTests.MemoryGrantStore()), google,
+                browse, new GoogleDriveApi(http, browse.GetAccessTokenAsync));
             new BookmarkDrive(google).Map(app);
             await app.StartAsync(cancellation);
             using var client = new DesktopDriveClient(socket);
             await Assert.ThrowsAsync<GoogleDriveException>(() => client.IsConnectedAsync(cancellation));
+            await Assert.ThrowsAsync<GoogleDriveException>(() => client.ConnectBrowseAsync(null, _ => Task.CompletedTask, cancellation));
             await Assert.ThrowsAsync<GoogleDriveException>(() => client.ListAsync("root", cancellation));
             await Assert.ThrowsAsync<GoogleDriveException>(() => client.DisconnectAsync(cancellation));
             await Assert.ThrowsAsync<GoogleDriveException>(() => client.OpenBookmarksAsync("not-the-folder", cancellation));

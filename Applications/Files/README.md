@@ -34,41 +34,43 @@ The available server protocols and remote file operations depend on the installe
 
 ## Google Drive without a mount
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), enable the
-   **Google Drive API** for a project. Set up the OAuth consent screen, and add
-   your Google account as a test user if the app is in testing. Create and
-   download a **Desktop app** OAuth client JSON file. Don't commit or share it.
-2. Open **Google Drive** from the sidebar in Files, under **Go To → Network**,
-   or from the ATOMIC app launcher. The saved connection opens in a Files tab.
-   For a first connection, choose **Connect…**, select the JSON file and sign in
-   using your normal web browser. If Google rejects the default
-   browser for sign-in, switch to a supported browser such as Firefox or Chrome
-   and try again.
-3. Browse Drive folders in the same grid or list view as other locations. Use
-   the location bar, Back and Forward, and the usual view and hidden-file
-   settings. Find filters filenames in the current Drive folder only.
-4. Use **New Folder…**, or use **Upload…** or **Paste** to copy local files into
-   Drive. Right-click a file for **Download…** or **Replace…**. Opening a file
-   opens a downloaded copy; edits to that copy are not synced back. Downloads
-   don't overwrite local files. These operations work with ordinary files and
-   folders, not native Google Docs, Sheets or Slides.
-5. To manage the saved connection, open **Folder Actions** or right-click the
-   **Google Drive** shortcut while browsing Drive. **Test Connection…** uses
-   one dummy file. No connection buttons take up space in a connected folder.
+Open **Google Drive** from the Files sidebar, the **Go To** menu, or the ATOMIC
+app launcher. Existing connections are **Limited access**: Google’s `drive.file`
+permission shows only items created by or explicitly authorised for the ATOMIC
+OAuth client. It is not an ATOMIC folder allow-list.
 
-ATOMIC Desktop’s Drive service requests Google’s `drive.file` permission, not
-whole-Drive access. Files uses that single connection without holding the token. You
-can work with files this OAuth client created or has already been granted
-access to; the view does not import existing Drive files or folders. An
-existing folder named `ATOMIC` does not become accessible by creating another
-folder with the same name. The saved sign-in stays in the system keyring;
-**Disconnect** removes it from this device, or revoke the app in your Google
-Account to remove Google's grant. For external OAuth apps in Google's testing
-mode, expect to reconnect when Google expires the testing grant.
+To browse existing files and folders throughout **My Drive**:
+
+1. Choose **Folder Actions → Browse My Drive (Read-only)…** and approve the
+   new access in Google. If Files already has the limited connection, this
+   reuses its Desktop OAuth client; it does not replace the existing grant.
+2. Browse the usual grid or list. You can open downloaded copies of regular
+   files or open Google Docs, Sheets, Slides and shortcuts in your browser.
+   Find filters filenames in the current Drive folder. This is the **My Drive**
+   tree, not a separate view of Shared drives or Shared with me.
+3. **Turn Off Read-only Browsing…** clears only the saved read-only grant from
+   this device. Files returns to limited access if previously connected.
+   To revoke access from Google’s side, use your Google Account settings.
+   Browser bookmark sync can use only its bookmark endpoints, never the
+   read-only grant, regardless of which mode Files displays.
+
+If setting up a new connection, first enable **Google Drive API** in [Google
+Cloud Console](https://console.cloud.google.com/), configure OAuth consent and
+create a **Desktop app** OAuth client. Add your account as a test user if the
+app is in testing. Download the JSON to supply to Files; do not commit or share
+it. If Google rejects the default browser for sign-in, try a supported browser
+such as Firefox or Chrome. Google classifies `drive.readonly` as a restricted
+scope; your project and account must be allowed to grant it. Google can expire
+external test-app grants; reconnect when prompted.
+
+Limited access supports **New Folder…**, **Upload…**, **Paste**, **Download…**
+and **Replace…** for authorised files and folders. Opening a regular file
+opens a downloaded copy; edits to the copy are not synced back. Downloads do
+not overwrite local files. **Test Connection…** uses one dummy file and is
+available in limited access only.
 
 Files and [Browser bookmark sync](../Browser/README.md#bookmarks) talk directly
 to the Drive service. Browser vault and site customisation sync still use their
-selected filesystem folders. When the
-legacy rclone mount is present at `~/Google Drive`, Files shows the native
+selected filesystem folders. When the legacy rclone mount is present at `~/Google Drive`, Files shows the native
 Google Drive shortcut instead of adding a second top-level volume. You can
 still browse the legacy folder via **Home** or its path.

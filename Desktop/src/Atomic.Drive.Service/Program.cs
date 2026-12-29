@@ -49,10 +49,11 @@ using var http = new HttpClient(new SocketsHttpHandler
     PooledConnectionLifetime = TimeSpan.FromMinutes(5),
 }) { Timeout = TimeSpan.FromHours(1) };
 var session = new GoogleDriveSession(http, new GoogleDriveKeyring());
+var browseSession = new GoogleDriveSession(http, new GoogleDriveKeyring(DriveGrantPurpose.FilesReadOnly), DriveGrantPurpose.FilesReadOnly);
 await using var app = builder.Build();
 var google = new GoogleDriveApi(http, session.GetAccessTokenAsync);
 app.Use(DrivePeer.RestrictAsync);
-DriveEndpoints.Map(app, session, google);
+DriveEndpoints.Map(app, session, google, browseSession, new GoogleDriveApi(http, browseSession.GetAccessTokenAsync));
 new BookmarkDrive(google).Map(app);
 await app.StartAsync();
 File.SetUnixFileMode(socket, UnixFileMode.UserRead | UnixFileMode.UserWrite);

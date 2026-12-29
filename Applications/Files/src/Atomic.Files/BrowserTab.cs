@@ -25,7 +25,7 @@ internal sealed class BrowserTab
     private readonly Gtk.Label loadingMessage = Gtk.Label.New(null);
     private readonly List<BrowserLocation> history = [];
     private GoogleDriveBrowser? driveBrowser;
-    private Gtk.Button? connectDrive;
+    private Gtk.Widget? connectDrive;
     private Gtk.DirectoryList? directory;
     private Gio.Cancellable? mountCancellation;
     private Gio.Cancellable? searchCancellation;
@@ -342,15 +342,21 @@ internal sealed class BrowserTab
         owner.LocationChanged(this);
         if (IsGoogleDrive)
         {
-            var browser = new GoogleDriveBrowser(owner, Current.DriveFolder?.Id ?? "root", UpdateView);
-            driveBrowser = browser;
-            var button = Gtk.Button.NewWithLabel("Connect…");
-            button.Halign = Gtk.Align.Center;
-            button.AddCssClass("suggested-action");
-            button.OnClicked += (_, _) => browser.ChangeAccount();
-            connectDrive = button;
-            filtered.Model = browser.Model;
-            browser.Start();
+            var remote = new GoogleDriveBrowser(owner, Current.DriveFolder?.Id ?? "root", UpdateView,
+                () => Navigate(BrowserLocation.GoogleDriveRoot));
+            driveBrowser = remote;
+            var buttons = Gtk.Box.New(Gtk.Orientation.Vertical, 8);
+            buttons.Halign = Gtk.Align.Center;
+            var browse = Gtk.Button.NewWithLabel("Browse My Drive (Read-only)…");
+            browse.AddCssClass("suggested-action");
+            browse.OnClicked += (_, _) => remote.ChangeBrowseAccess();
+            var limited = Gtk.Button.NewWithLabel("Connect with Limited Access…");
+            limited.OnClicked += (_, _) => remote.ChangeAccount();
+            buttons.Append(browse);
+            buttons.Append(limited);
+            connectDrive = buttons;
+            filtered.Model = remote.Model;
+            remote.Start();
             return;
         }
         if (Location.GetUriScheme() == "atomic-starred")
@@ -504,7 +510,7 @@ internal sealed class BrowserTab
             {
                 if (connectDrive is not null)
                     connectDrive.Sensitive = !remote.Busy;
-                SetStatus("Google Drive", "Connect to browse the files ATOMIC is authorised to access.",
+                SetStatus("Google Drive", "Browse My Drive read-only, or connect only to files authorised for ATOMIC.",
                     BrowserLocation.GoogleDriveIcon, connectDrive);
                 return;
             }

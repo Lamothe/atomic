@@ -7,26 +7,23 @@ internal static class DriveEndpoints
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static void Map(WebApplication app, GoogleDriveSession session, GoogleDriveApi google)
+    public static void Map(WebApplication app, GoogleDriveSession session, GoogleDriveApi google,
+        GoogleDriveSession browseSession, GoogleDriveApi browseApi)
     {
-        // The queue prevents concurrent sign-ins, disconnects and refreshes from racing the shared grant.
-        var gate = new SemaphoreSlim(1, 1);
-        var restored = false;
+        // The two grants have separate queues. Files' read-only sign-in and
+        // listings must not block Browser bookmark requests on the per-file grant.
+        var limited = new SessionQueue(session);
+        var browsing = new SessionQueue(browseSession);
         app.Use(async (context, next) =>
         {
             var cancellation = context.RequestAborted;
-            await gate.WaitAsync(cancellation);
+            var queue = context.Request.Path.StartsWithSegments("/browse") ? browsing : limited;
             try
             {
-                if (!restored)
-                {
-                    await session.RestoreAsync(cancellation);
-                    restored = true;
-                }
-                await next(context);
+                await queue.RunAsync(() => next(context), cancellation);
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-            catch (Exception error) when (error is GoogleDriveException or HttpRequestException or IOException or JsonException or OperationCanceledException)
+            catch (Exception error) when (IsDriveError(error))
             {
                 if (context.Response.HasStarted)
                     context.Abort();
@@ -36,47 +33,13 @@ internal static class DriveEndpoints
                     await context.Response.WriteAsJsonAsync(new DriveFailure(Message(error)), cancellation);
                 }
             }
-            finally { gate.Release(); }
         });
 
-        app.MapGet("/status", () => new DriveStatus(session.Connected));
-        app.MapPost("/connect", async (HttpContext context) =>
-        {
-            var cancellation = context.RequestAborted;
-            if (session.Connected)
-                throw new GoogleDriveException("Disconnect before connecting a different Google account.");
-            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { } limit)
-                limit.MaxRequestBodySize = DriveProtocol.MaxClientBytes;
-            var client = await GoogleDriveClient.ImportAsync(context.Request.Body, cancellation);
-            context.Response.ContentType = "application/x-ndjson";
-            try
-            {
-                await session.ConnectAsync(client, uri => SendAsync(new DriveSignIn(Url: uri.AbsoluteUri)), cancellation);
-                await SendAsync(new DriveSignIn(Connected: true));
-            }
-            catch (Exception error) when (!cancellation.IsCancellationRequested &&
-                error is GoogleDriveException or HttpRequestException or IOException or JsonException or OperationCanceledException)
-            {
-                await SendAsync(new DriveSignIn(Error: Message(error)));
-            }
-
-            async Task SendAsync(DriveSignIn step)
-            {
-                await context.Response.WriteAsync(JsonSerializer.Serialize(step, Json) + "\n", cancellation);
-                await context.Response.Body.FlushAsync(cancellation);
-            }
-        });
-        app.MapPost("/disconnect", async (CancellationToken cancellation) =>
-        {
-            await session.DisconnectAsync(cancellation);
-            return Results.NoContent();
-        });
-        app.MapGet("/files", (string parent, CancellationToken cancellation) => google.ListAsync(Id(parent), cancellation));
-        app.MapGet("/files/{id}", async (HttpContext context, string id) =>
-        {
-            context.Response.ContentType = "application/octet-stream";
-            await google.DownloadAsync(Id(id), context.Response.Body, context.RequestAborted);
-        });
+        MapReadEndpoints(app, "", session, google);
+        MapReadEndpoints(app, "/browse", browseSession, browseApi);
+        app.MapPost("/connect", (HttpContext context) => ConnectAsync(context, session, null));
+        app.MapPost("/browse/connect", (HttpContext context, bool? reuseClient) => ConnectAsync(context, browseSession,
+            reuseClient == true ? limited : null));
         app.MapPost("/folders", async (DriveFolder folder, CancellationToken cancellation) =>
         {
             await google.CreateFolderAsync(Id(folder.Parent), Name(folder.Name), cancellation);
@@ -96,6 +59,87 @@ internal static class DriveEndpoints
             return Results.NoContent();
         });
     }
+
+    private static void MapReadEndpoints(WebApplication app, string prefix, GoogleDriveSession session, GoogleDriveApi api)
+    {
+        app.MapGet(prefix + "/status", () => new DriveStatus(session.Connected));
+        app.MapPost(prefix + "/disconnect", async (CancellationToken cancellation) =>
+        {
+            await session.DisconnectAsync(cancellation);
+            return Results.NoContent();
+        });
+        app.MapGet(prefix + "/files", (string parent, CancellationToken cancellation) => api.ListAsync(Id(parent), cancellation));
+        app.MapGet(prefix + "/files/{id}", async (HttpContext context, string id) =>
+        {
+            context.Response.ContentType = "application/octet-stream";
+            await api.DownloadAsync(Id(id), context.Response.Body, context.RequestAborted);
+        });
+    }
+
+    private static async Task ConnectAsync(HttpContext context, GoogleDriveSession session, SessionQueue? reuseClient)
+    {
+        var cancellation = context.RequestAborted;
+        if (session.Connected)
+            throw new GoogleDriveException("Disconnect before connecting a different Google account.");
+        GoogleDriveClient client;
+        if (reuseClient is not null)
+        {
+            GoogleDriveClient? saved = null;
+            await reuseClient.RunAsync(() =>
+            {
+                saved = reuseClient.Session.OAuthClient;
+                return Task.CompletedTask;
+            }, cancellation);
+            client = saved ?? throw new GoogleDriveException("No saved Desktop OAuth client is available. Choose the client JSON file instead.");
+        }
+        else
+        {
+            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { } limit)
+                limit.MaxRequestBodySize = DriveProtocol.MaxClientBytes;
+            client = await GoogleDriveClient.ImportAsync(context.Request.Body, cancellation);
+        }
+        context.Response.ContentType = "application/x-ndjson";
+        try
+        {
+            await session.ConnectAsync(client, uri => SendAsync(new DriveSignIn(Url: uri.AbsoluteUri)), cancellation);
+            await SendAsync(new DriveSignIn(Connected: true));
+        }
+        catch (Exception error) when (!cancellation.IsCancellationRequested && IsDriveError(error))
+        {
+            await SendAsync(new DriveSignIn(Error: Message(error)));
+        }
+
+        async Task SendAsync(DriveSignIn step)
+        {
+            await context.Response.WriteAsync(JsonSerializer.Serialize(step, Json) + "\n", cancellation);
+            await context.Response.Body.FlushAsync(cancellation);
+        }
+    }
+
+    private sealed class SessionQueue(GoogleDriveSession session)
+    {
+        private readonly SemaphoreSlim gate = new(1, 1);
+        private bool restored;
+        public GoogleDriveSession Session => session;
+
+        public async Task RunAsync(Func<Task> action, CancellationToken cancellation)
+        {
+            await gate.WaitAsync(cancellation);
+            try
+            {
+                if (!restored)
+                {
+                    await session.RestoreAsync(cancellation);
+                    restored = true;
+                }
+                await action();
+            }
+            finally { gate.Release(); }
+        }
+    }
+
+    private static bool IsDriveError(Exception error) =>
+        error is GoogleDriveException or HttpRequestException or IOException or JsonException or OperationCanceledException;
 
     private static async Task ProbeAsync(GoogleDriveApi google, CancellationToken cancellation)
     {

@@ -34,9 +34,14 @@ internal sealed record GoogleDriveClient(string ClientId, string ClientSecret)
 
 internal sealed record GoogleDriveGrant(GoogleDriveClient Client, string RefreshToken);
 
-internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore store)
+internal enum DriveGrantPurpose { PerFile, FilesReadOnly }
+
+internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore store,
+    DriveGrantPurpose purpose = DriveGrantPurpose.PerFile)
 {
     internal const string Scope = "https://www.googleapis.com/auth/drive.file";
+    internal const string BrowseScope = "https://www.googleapis.com/auth/drive.readonly";
+    private string RequestedScope => purpose == DriveGrantPurpose.FilesReadOnly ? BrowseScope : Scope;
     private const string TokenUrl = "https://oauth2.googleapis.com/token";
     private const string CallbackResponse = "You can close this tab and return to ATOMIC Desktop.";
 
@@ -45,6 +50,7 @@ internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore
     private GoogleDriveGrant? grant;
 
     public bool Connected => grant is not null;
+    internal GoogleDriveClient? OAuthClient => grant?.Client;
 
     public async Task RestoreAsync(CancellationToken cancellation) => grant = await store.LoadAsync(cancellation);
 
@@ -56,9 +62,9 @@ internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore
         var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var parameters = new Dictionary<string, string>
         {
-            ["client_id"] = client.ClientId, ["redirect_uri"] = redirect, ["response_type"] = "code", ["scope"] = Scope,
+            ["client_id"] = client.ClientId, ["redirect_uri"] = redirect, ["response_type"] = "code", ["scope"] = RequestedScope,
             ["state"] = state, ["code_challenge"] = challenge, ["code_challenge_method"] = "S256",
-            ["access_type"] = "offline", ["prompt"] = "consent select_account",
+            ["access_type"] = "offline", ["prompt"] = "consent select_account", ["include_granted_scopes"] = "false",
         };
         var query = string.Join('&', parameters.Select(p => $"{p.Key}={Uri.EscapeDataString(p.Value)}"));
         var signIn = new Uri($"https://accounts.google.com/o/oauth2/v2/auth?{query}");
@@ -122,10 +128,13 @@ internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore
         if (!response.IsSuccessStatusCode)
             throw new GoogleDriveException("Google did not accept the sign-in. Check the Desktop OAuth client or reconnect.");
         var result = await response.Content.ReadFromJsonAsync<Token>(cancellation);
+        var scopeRequired = parameters["grant_type"] == "authorization_code";
         if (result is null || string.IsNullOrEmpty(result.AccessToken) || result.ExpiresIn <= 0 ||
             !string.Equals(result.Type, "Bearer", StringComparison.OrdinalIgnoreCase) ||
-            (result.Scope is not null && !string.Equals(result.Scope, Scope, StringComparison.Ordinal)))
-            throw new GoogleDriveException("Google did not grant the requested per-file Drive access.");
+            ((scopeRequired || result.Scope is not null) && !string.Equals(result.Scope, RequestedScope, StringComparison.Ordinal)))
+            throw new GoogleDriveException(purpose == DriveGrantPurpose.FilesReadOnly
+                ? "Google did not grant the requested read-only Drive access."
+                : "Google did not grant the requested per-file Drive access.");
         return result;
     }
 
