@@ -4,8 +4,8 @@
 # Fast local alternative to the GitHub Actions workflow (same outputs).
 #
 # Usage: packaging/publish-rpm.sh [--dry-run] [stage-dir]
-# Signing defaults to the key and passphrase file in ~/Google Drive/ATOMIC;
-# override with ATOMIC_REPO_GPG_KEY_ID / ATOMIC_REPO_GPG_PASSPHRASE_FILE.
+# Uses the local GPG key and pinentry. Override the key with ATOMIC_REPO_GPG_KEY_ID.
+# CI can supply ATOMIC_REPO_GPG_PASSPHRASE_FILE explicitly.
 set -euo pipefail
 umask 022
 
@@ -23,9 +23,9 @@ built_stage=0
 [[ -d "$stage" ]] || built_stage=1
 
 export ATOMIC_REPO_GPG_KEY_ID="${ATOMIC_REPO_GPG_KEY_ID:-3193BD3AEF0BFB8C}"
-passphrase_default="$HOME/Google Drive/ATOMIC/atomic-signing-passphrase.txt"
-if [[ -z "${ATOMIC_REPO_GPG_PASSPHRASE_FILE:-}" && -f "$passphrase_default" ]]; then
-    export ATOMIC_REPO_GPG_PASSPHRASE_FILE="$passphrase_default"
+if [[ -t 0 ]]; then
+    GPG_TTY="$(tty)"
+    export GPG_TTY
 fi
 command -v gh >/dev/null || { printf 'gh is required (already authenticated: gh auth status)\n' >&2; exit 1; }
 gh auth status >/dev/null 2>&1 || { printf 'not logged in: run gh auth login first\n' >&2; exit 1; }

@@ -100,6 +100,10 @@ pruning). Publishing can therefore use the same Pages repository.
 ./packaging/publish-rpm.sh   # build, sign, GitHub Release, Pages metadata
 ```
 
+Local publishing uses GPG on Mercury. Unlock the signing key at the GPG
+prompt when needed; no Google Drive mount or passphrase file is required.
+Keep private signing-key backups offline and separate from the passphrase.
+
 The GitHub Actions workflow (`atomic-desktop.yml`) is a manual-dispatch
 fallback that produces the same outputs.
 

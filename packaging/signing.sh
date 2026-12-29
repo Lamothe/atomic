@@ -16,7 +16,7 @@ atomic_preset_passphrase() {
         fi
     done
     [[ -n "$preset" ]] || { printf 'gpg-preset-passphrase not found on this system\n' >&2; return 1; }
-    "$preset" --preset --passphrase "$(<"$ATOMIC_REPO_GPG_PASSPHRASE_FILE")" "$keygrip"
+    "$preset" --preset "$keygrip" < "$ATOMIC_REPO_GPG_PASSPHRASE_FILE"
 }
 
 atomic_sign_rpms() {
@@ -39,9 +39,10 @@ atomic_resign_rpms() {
 
 atomic_sign_metadata() {
     [[ -n "${ATOMIC_REPO_GPG_KEY_ID:-}" ]] || return 0
-    local signing_args=()
-    [[ -n "${ATOMIC_REPO_GPG_PASSPHRASE_FILE:-}" ]] && signing_args=(--pinentry-mode loopback --passphrase-file "$ATOMIC_REPO_GPG_PASSPHRASE_FILE")
+    local signing_args=(--local-user "$ATOMIC_REPO_GPG_KEY_ID")
+    if [[ -n "${ATOMIC_REPO_GPG_PASSPHRASE_FILE:-}" ]]; then
+        signing_args+=(--batch --pinentry-mode loopback --passphrase-file "$ATOMIC_REPO_GPG_PASSPHRASE_FILE")
+    fi
     printf 'Signing repository metadata\n'
-    gpg --batch --yes --detach-sign --armor "${signing_args[@]}" \
-        --output "$1" "$2"
+    gpg --yes --detach-sign --armor "${signing_args[@]}" --output "$1" "$2"
 }
