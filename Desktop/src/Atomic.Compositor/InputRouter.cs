@@ -34,7 +34,7 @@ internal sealed partial class InputRouter
     private readonly HashSet<int> _chromePressConsumedButtons = new();
     private readonly HashSet<int> _settingsPressConsumedButtons = new();
     private (SurfaceHandler Surface, TitleBarAction Action)? _titleBarPress;
-    private XdgToplevelHandler? _fullscreenExitPress;
+    private FullscreenPress? _fullscreenPress;
 
     /// <summary>
     /// Where each button's press landed (the implicit grab, lite): its
@@ -257,8 +257,8 @@ internal sealed partial class InputRouter
             _chromePressConsumedButtons.Clear();
             _settingsPressConsumedButtons.Clear();
             _titleBarPress = null;
-            _fullscreenExitPress = null;
-            _scene.CancelFullscreenExitReveal();
+            _fullscreenPress = null;
+            _scene.CancelFullscreenControlsReveal();
             if (_shell is { } keyboardShell)
             {
                 CloseKeyboard(keyboardShell);
@@ -388,7 +388,7 @@ internal sealed partial class InputRouter
         if (code == InputConstants.ButtonLeft)
         {
             _titleBarPress = null;
-            _fullscreenExitPress = null;
+            _fullscreenPress = null;
             _keyboardPress = null;
             if (_shell is { TaskbarPress: not null } shell)
             {
@@ -716,7 +716,7 @@ internal sealed partial class InputRouter
         var capture = dialogProcess == 0 ? _seat.ConstrainPointer(_scene, previous, ref current, out locked) : null;
         if (locked && capture is not null)
         {
-            _scene.CancelFullscreenExitReveal();
+            _scene.CancelFullscreenControlsReveal();
             _seat.SendRelativeMotion(capture, (double)dx / outputScale, (double)dy / outputScale);
             _seat.SendPointerFrame(capture);
             return;
@@ -725,8 +725,8 @@ internal sealed partial class InputRouter
         _scene.Cursor = (_cursorX, _cursorY);
         if (_shell is not null && (moveX != 0 || moveY != 0))
         {
-            _scene.UpdateFullscreenExitReveal(capture is null && !_seat.Drag.IsActive &&
-                (_heldButtons.Count == 0 || _fullscreenExitPress is not null));
+            _scene.UpdateFullscreenControlsReveal(capture is null && !_seat.Drag.IsActive &&
+                (_heldButtons.Count == 0 || _fullscreenPress is not null));
         }
 
         if (_seat.RouteDialogDragMotion(_scene, current))
@@ -832,7 +832,7 @@ internal sealed partial class InputRouter
 
         var (width, height) = _scene.OutputSize;
         if (shell.Notifications.Hit(width, x, y) || shell.DockMenu?.Bounds.Contains(x, y) == true ||
-            _scene.FullscreenExitAt(x, y) is not null)
+            _scene.FullscreenControlAt(x, y) is not null)
         {
             return true;
         }
@@ -897,11 +897,11 @@ internal sealed partial class InputRouter
         }
 
         var titleBarPress = _titleBarPress;
-        var fullscreenExitPress = _fullscreenExitPress;
+        var fullscreenPress = _fullscreenPress;
         if (code == InputConstants.ButtonLeft)
         {
             _titleBarPress = null;
-            _fullscreenExitPress = null;
+            _fullscreenPress = null;
         }
 
         var dialogProcess = _scene.DashboardDialogProcess;
@@ -980,9 +980,13 @@ internal sealed partial class InputRouter
                 {
                     CompleteKeyboardPress(time);
                 }
-                else if (code == InputConstants.ButtonLeft && fullscreenExitPress is not null && capture is null)
+                else if (code == InputConstants.ButtonLeft && fullscreenPress is { } control)
                 {
-                    _scene.ExitFullscreen(fullscreenExitPress, _cursorX, _cursorY);
+                    if (capture is null && _scene.CompleteFullscreenPress(control, _cursorX, _cursorY) &&
+                        control.Action == FullscreenAction.Quit && _shell is { } fullscreenShell)
+                    {
+                        QuitFullscreenApp(fullscreenShell, control.Window);
+                    }
                 }
                 else if (code == InputConstants.ButtonLeft && titleBarPress is { } titlePress && titlePress.Surface == titleBarOwner)
                 {
@@ -1084,11 +1088,11 @@ internal sealed partial class InputRouter
             return;
         }
 
-        if (pressed && capture is null && _scene.FullscreenExitAt(_cursorX, _cursorY) is { } fullscreenExit)
+        if (pressed && capture is null && _scene.FullscreenControlAt(_cursorX, _cursorY) is { } fullscreenControl)
         {
             if (code == InputConstants.ButtonLeft)
             {
-                _fullscreenExitPress = fullscreenExit;
+                _fullscreenPress = fullscreenControl;
             }
             _chromePressConsumedButtons.Add(code);
             _seat.SetPointerFocus(null, 0, 0);
@@ -1148,9 +1152,7 @@ internal sealed partial class InputRouter
             }
             else if (code == InputConstants.ButtonLeft && menu.HitQuit(_cursorX, _cursorY))
             {
-                if (menu.QuitArgv is { } quitArgv) menuShell.Windows?.Launch(quitArgv);
-                else foreach (var window in menu.CloseWindows)
-                    if (window.Scene == _scene && window.IsMapped && !window.Gone) window.XdgRole?.Close();
+                QuitApp(menuShell, menu.QuitArgv, menu.CloseWindows);
             }
             else if (code == InputConstants.ButtonLeft && menu.HitClose(_cursorX, _cursorY))
             {
@@ -1760,6 +1762,38 @@ internal sealed partial class InputRouter
     {
         var path = DesktopLocator.FindDesktopFile([desktopId], DesktopLocator.DefaultSearchDirs());
         return path is null ? null : DesktopEntry.QuitAction(path);
+    }
+
+    private void QuitFullscreenApp(Shell shell, XdgToplevelHandler window)
+    {
+        var appId = window.AppId;
+        if (string.IsNullOrWhiteSpace(appId))
+        {
+            QuitApp(shell, null, [window.Surface]);
+            return;
+        }
+
+        var pin = shell.Pinned.FirstOrDefault(candidate => PinnedMatch.Matches(appId, candidate.MatchKeys));
+        var desktopId = pin?.DesktopId ?? shell.FindPinDesktopId(appId);
+        var windows = _scene.TaskWindows().Where(task => task.Surface == window.Surface ||
+            (pin is null ? string.Equals(task.AppId, appId, StringComparison.OrdinalIgnoreCase)
+                : PinnedMatch.Matches(task.AppId, pin.MatchKeys))).Select(task => task.Surface);
+        QuitApp(shell, desktopId is null ? null : QuitActionFor(desktopId), windows);
+    }
+
+    private void QuitApp(Shell shell, string[]? command, IEnumerable<SurfaceHandler> windows)
+    {
+        if (command is not null)
+        {
+            shell.Windows?.Launch(command);
+            return;
+        }
+
+        foreach (var window in windows)
+        {
+            if (window.Scene == _scene && window.IsMapped && !window.Gone)
+                window.XdgRole?.Close();
+        }
     }
 
     private void OpenDockMenu(Shell shell, BarLayout layout, int outputWidth)

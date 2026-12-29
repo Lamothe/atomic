@@ -399,7 +399,7 @@ public class ShellTests
     }
 
     [Fact]
-    public void FullscreenExitButtonSlidesIntoPlaceAndRepaintsWhenItHides()
+    public void FullscreenControlsSlideIntoPlaceAndRepaintTheirHoverLabels()
     {
         using var harness = new Harness(animateShell: true);
         long now = 0;
@@ -408,53 +408,77 @@ public class ShellTests
         var window = harness.MappedSurface(8).XdgRole!.Toplevel!;
         harness.Router.PlaceCursor(24, 100);
         var (width, height) = harness.Scene.OutputSize;
-        var x = width / 2;
-        var y = FullscreenExitButton.Margin + FullscreenExitButton.Height / 2;
+        var controls = FullscreenControls.Layout(width, FullscreenControls.Margin);
+        var (exitX, y) = Centre(controls.ExitButton);
+        var (quitX, _) = Centre(controls.QuitButton);
         var stride = width * 4;
         Span<DamageRect> damage = stackalloc DamageRect[16];
 
         harness.MovePointer(0, -100);
-        Assert.Null(harness.Scene.FullscreenExitAt(x, y));
+        Assert.Null(harness.Scene.FullscreenControlAt(exitX, y));
         window.SetFullscreen(true);
-        // Motion against the clamped edge can reveal the pill too.
+        // Motion against the clamped edge can reveal both controls too.
         harness.MovePointer(0, -1);
         harness.Scene.TakeDamage(width, height, damage);
         Assert.NotNull(harness.Scene.UntilShellTransitionTick);
-        Assert.Null(harness.Scene.FullscreenExitAt(x, y));
+        Assert.Null(harness.Scene.FullscreenControlAt(exitX, y));
 
-        now = FullscreenExitButton.SlideMilliseconds / 2;
+        now = FullscreenControls.SlideMilliseconds / 2;
         harness.Scene.TakeDamage(width, height, damage);
-        Assert.Same(window, harness.Scene.FullscreenExitAt(x, 4));
-        Assert.Null(harness.Scene.FullscreenExitAt(x, y));
+        Assert.Equal(new FullscreenPress(window, FullscreenAction.ExitFullscreen), harness.Scene.FullscreenControlAt(exitX, 4));
+        Assert.Equal(new FullscreenPress(window, FullscreenAction.Quit), harness.Scene.FullscreenControlAt(quitX, 4));
+        Assert.Null(harness.Scene.FullscreenControlAt(exitX, y));
 
-        now = FullscreenExitButton.SlideMilliseconds;
+        now = FullscreenControls.SlideMilliseconds;
         harness.Scene.TakeDamage(width, height, damage);
         var frame = harness.RenderFrame();
-        var bounds = FullscreenExitButton.Bounds(width, FullscreenExitButton.Margin);
-        Assert.Same(window, harness.Scene.FullscreenExitAt(x, y));
-        Assert.Null(harness.Scene.FullscreenExitAt(bounds.X, bounds.Y));
-        Assert.Equal(harness.ContentPixel, PixelAt(frame, stride, bounds.X, bounds.Y));
-        Assert.Equal(Chrome.PanelBackground, PixelAt(frame, stride, x + 64, y));
+        Assert.Equal(new FullscreenPress(window, FullscreenAction.ExitFullscreen), harness.Scene.FullscreenControlAt(exitX, y));
+        Assert.Equal(new FullscreenPress(window, FullscreenAction.Quit), harness.Scene.FullscreenControlAt(quitX, y));
+        Assert.Null(harness.Scene.FullscreenControlAt(width / 2, y));
+        Assert.Null(harness.Scene.FullscreenControlAt(controls.ExitButton.X, controls.ExitButton.Y));
+        Assert.Equal(harness.ContentPixel, PixelAt(frame, stride, controls.ExitButton.X, controls.ExitButton.Y));
+        Assert.Equal(Chrome.PanelBackground, PixelAt(frame, stride, exitX + 13, y));
 
-        harness.MovePointer(x - 24, y);
+        var exitLabel = controls.HoverLabel(FullscreenAction.ExitFullscreen, width)!.Value;
+        var quitLabel = controls.HoverLabel(FullscreenAction.Quit, width)!.Value;
+        Assert.Equal("Exit Fullscreen", exitLabel.Text);
+        Assert.Equal("Quit", quitLabel.Text);
+        var labelY = exitLabel.Bounds.Y + exitLabel.Bounds.H / 2;
+        var exitLabelX = exitLabel.Bounds.X + 10;
+        var quitLabelX = quitLabel.Bounds.X + 10;
+        Assert.Equal(harness.ContentPixel, PixelAt(frame, stride, exitLabelX, labelY));
+        Assert.Equal(harness.ContentPixel, PixelAt(frame, stride, quitLabelX, labelY));
+
+        harness.MovePointer(exitX - 24, y);
         RepaintDamage();
-        Assert.NotEqual(Chrome.PanelBackground, PixelAt(frame, stride, x + 64, y));
-        // Incremental rendering (including the text) must match a full frame.
-        var full = harness.RenderFrame();
-        for (var row = bounds.Y; row < bounds.Y + bounds.H; row++)
-        {
-            var start = row * stride + bounds.X * 4;
-            Assert.True(frame.AsSpan(start, bounds.W * 4).SequenceEqual(full.AsSpan(start, bounds.W * 4)));
-        }
+        Assert.Equal(WindowTitleBar.HoverButtonBackground, PixelAt(frame, stride, exitX + 13, y));
+        Assert.NotEqual(harness.ContentPixel, PixelAt(frame, stride, exitLabelX, labelY));
+        Assert.Null(harness.Scene.FullscreenControlAt(exitLabelX, labelY));
+        AssertMatchesFullFrame();
+
+        harness.MovePointer(quitX - exitX, 0);
+        RepaintDamage();
+        Assert.Equal(WindowTitleBar.HoverCloseBackground, PixelAt(frame, stride, quitX + 13, y));
+        Assert.Equal(harness.ContentPixel, PixelAt(frame, stride, exitLabelX, labelY));
+        Assert.NotEqual(harness.ContentPixel, PixelAt(frame, stride, quitLabelX, labelY));
+        AssertMatchesFullFrame();
 
         harness.MovePointer(0, 100);
         RepaintDamage();
-        now += FullscreenExitButton.SlideMilliseconds;
+        now += FullscreenControls.SlideMilliseconds;
         RepaintDamage();
         Assert.Null(harness.Scene.UntilShellTransitionTick);
-        Assert.Null(harness.Scene.FullscreenExitAt(x, y));
-        Assert.Equal(harness.ContentPixel, PixelAt(frame, stride, x + 64, y));
+        Assert.Null(harness.Scene.FullscreenControlAt(quitX, y));
+        Assert.Equal(harness.ContentPixel, PixelAt(frame, stride, quitX, y));
+        Assert.Equal(harness.ContentPixel, PixelAt(frame, stride, quitLabelX, labelY));
         Assert.True(window.IsFullscreen);
+
+        void AssertMatchesFullFrame()
+        {
+            var full = harness.RenderFrame();
+            var length = (labelY + 20) * stride;
+            Assert.True(frame.AsSpan(0, length).SequenceEqual(full.AsSpan(0, length)));
+        }
 
         void RepaintDamage()
         {
@@ -466,16 +490,14 @@ public class ShellTests
     }
 
     [Fact]
-    public void FullscreenExitButtonRestoresTheWindowOnClickWithoutSendingPointerButtons()
+    public void FullscreenControlsRestoreTheWindowOnClickWithoutSendingPointerButtons()
     {
         using var harness = new Harness();
         harness.OpenPointer();
         harness.MapWindow(8, 11, 12);
         var window = harness.MappedSurface(8).XdgRole!.Toplevel!;
         window.SetFullscreen(true);
-        var x = harness.Scene.OutputSize.Width / 2;
-        var y = FullscreenExitButton.Margin + FullscreenExitButton.Height / 2;
-        Reveal();
+        var (x, y) = RevealFullscreenControls(harness, FullscreenAction.ExitFullscreen);
         Assert.Null(harness.Seat.PointerFocus);
         harness.DrainUntilRoundTrip();
         harness.Press(InputConstants.ButtonRight);
@@ -487,54 +509,130 @@ public class ShellTests
         harness.Release(InputConstants.ButtonLeft);
         Assert.True(window.IsFullscreen);
 
-        Reveal();
+        RevealFullscreenControls(harness, FullscreenAction.ExitFullscreen);
         harness.Press(InputConstants.ButtonLeft);
         Assert.True(window.IsFullscreen);
         harness.Release(InputConstants.ButtonLeft);
         Assert.False(window.IsFullscreen);
-        Assert.Null(harness.Scene.FullscreenExitAt(x, y));
+        Assert.Null(harness.Scene.FullscreenControlAt(x, y));
         var events = harness.DrainUntilRoundTrip();
         Assert.DoesNotContain(events, message => message.ObjectId == 22 && harness.Client.EventName(message) == "button");
         Assert.Contains(events, message => message.ObjectId == 12 && harness.Client.EventName(message) == "configure");
+    }
 
-        void Reveal()
+    [Fact]
+    public void FullscreenControlsQuitOnlyTheAppAndRequireReleaseOnTheSameButton()
+    {
+        using var harness = new Harness();
+        harness.OpenPointer();
+        harness.MapWindow(8, 11, 12, appId: "org.example.Other");
+        harness.MapWindow(30, 31, 32, appId: "org.example.Editor");
+        harness.MapWindow(40, 41, 42, appId: "org.example.Editor");
+        var window = harness.MappedSurface(40).XdgRole!.Toplevel!;
+        window.SetFullscreen(true);
+        var (quitX, quitY) = RevealFullscreenControls(harness, FullscreenAction.Quit);
+        var controls = FullscreenControls.Layout(harness.Scene.OutputSize.Width, FullscreenControls.Margin);
+        var (exitX, _) = Centre(controls.ExitButton);
+        harness.DrainUntilRoundTrip();
+
+        harness.Press(InputConstants.ButtonLeft);
+        Assert.Empty(ClosedWindows());
+        harness.MovePointer(exitX - quitX, 0);
+        harness.Release(InputConstants.ButtonLeft);
+        Assert.True(window.IsFullscreen);
+        Assert.Empty(ClosedWindows());
+
+        harness.Press(InputConstants.ButtonLeft);
+        harness.MovePointer(quitX - exitX, 0);
+        harness.Release(InputConstants.ButtonLeft);
+        Assert.True(window.IsFullscreen);
+        Assert.Empty(ClosedWindows());
+
+        harness.Press(InputConstants.ButtonLeft);
+        harness.Release(InputConstants.ButtonLeft);
+        Assert.Equal([32u, 42u], ClosedWindows());
+        Assert.Null(harness.Scene.FullscreenControlAt(quitX, quitY));
+        Assert.True(window.IsFullscreen); // The app owns the close response; we did not force it.
+
+        uint[] ClosedWindows()
         {
-            harness.Router.PlaceCursor(x, 100);
-            harness.MovePointer(0, -100);
-            harness.RenderFrame();
-            harness.MovePointer(0, y);
+            var events = harness.DrainUntilRoundTrip();
+            Assert.DoesNotContain(events, message => message.ObjectId == 22 && harness.Client.EventName(message) == "button");
+            return events.Where(message => harness.Client.EventName(message) == "close").Select(message => message.ObjectId).ToArray();
         }
     }
 
     [Fact]
-    public void FullscreenExitButtonDoesNotAppearDuringAClientDragOrExitAReplacementWindow()
+    public void FullscreenControlsQuitUsesTheAppsAdvertisedAction()
+    {
+        var directory = Directory.CreateTempSubdirectory("atomic-fullscreen-quit-");
+        try
+        {
+            var desktopFile = Path.Combine(directory.FullName, "editor.desktop");
+            File.WriteAllText(desktopFile, """
+                [Desktop Entry]
+                Actions=Quit;
+                [Desktop Action Quit]
+                Exec=example-editor --quit
+                """);
+            using var harness = new Harness(findPinDesktopId: id => id == "org.example.Editor" ? desktopFile : null);
+            var registry = new FakeWindowRegistry();
+            harness.Shell.Windows = registry;
+            harness.MapWindow(8, 11, 12, appId: "org.example.Editor");
+            harness.MappedSurface(8).XdgRole!.Toplevel!.SetFullscreen(true);
+            RevealFullscreenControls(harness, FullscreenAction.Quit);
+            harness.Press(InputConstants.ButtonLeft);
+            harness.Release(InputConstants.ButtonLeft);
+            Assert.Equal(["example-editor", "--quit"], Assert.Single(registry.Launched));
+            Assert.DoesNotContain(harness.DrainUntilRoundTrip(), message => harness.Client.EventName(message) == "close");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FullscreenControlsDoNotAppearDuringAClientDragOrQuitAReplacementWindow()
     {
         using var harness = new Harness();
         harness.MapWindow(8, 11, 12);
         var first = harness.MappedSurface(8).XdgRole!.Toplevel!;
         first.SetFullscreen(true);
-        var x = harness.Scene.OutputSize.Width / 2;
-        var y = FullscreenExitButton.Margin + FullscreenExitButton.Height / 2;
+        var controls = FullscreenControls.Layout(harness.Scene.OutputSize.Width, FullscreenControls.Margin);
+        var (x, y) = Centre(controls.QuitButton);
         harness.Router.PlaceCursor(x, 100);
         harness.Press(InputConstants.ButtonLeft);
         harness.MovePointer(0, -100);
         harness.RenderFrame();
-        Assert.Null(harness.Scene.FullscreenExitAt(x, y));
+        Assert.Null(harness.Scene.FullscreenControlAt(x, y));
         harness.Release(InputConstants.ButtonLeft);
 
-        harness.MovePointer(0, -1);
-        harness.RenderFrame();
-        harness.MovePointer(0, y);
-        Assert.Same(first, harness.Scene.FullscreenExitAt(x, y));
+        RevealFullscreenControls(harness, FullscreenAction.Quit);
+        Assert.Equal(new FullscreenPress(first, FullscreenAction.Quit), harness.Scene.FullscreenControlAt(x, y));
         harness.Press(InputConstants.ButtonLeft);
         harness.MapWindow(30, 31, 32);
         var second = harness.MappedSurface(30).XdgRole!.Toplevel!;
         second.SetFullscreen(true);
-        Assert.Null(harness.Scene.FullscreenExitAt(x, y));
+        Assert.Null(harness.Scene.FullscreenControlAt(x, y));
         harness.Release(InputConstants.ButtonLeft);
         Assert.True(first.IsFullscreen);
         Assert.True(second.IsFullscreen);
+        Assert.DoesNotContain(harness.DrainUntilRoundTrip(), message => harness.Client.EventName(message) == "close");
     }
+
+    private static (int X, int Y) RevealFullscreenControls(Harness harness, FullscreenAction action)
+    {
+        var controls = FullscreenControls.Layout(harness.Scene.OutputSize.Width, FullscreenControls.Margin);
+        var (x, y) = Centre(action == FullscreenAction.ExitFullscreen ? controls.ExitButton : controls.QuitButton);
+        harness.Router.PlaceCursor(x, 100);
+        harness.MovePointer(0, -100);
+        harness.RenderFrame();
+        harness.MovePointer(0, y);
+        return (x, y);
+    }
+
+    private static (int X, int Y) Centre(Rect rect) => (rect.X + rect.W / 2, rect.Y + rect.H / 2);
 
     [Fact]
     public void DockFullscreenSettingAppliesNextTimeAndExitDoesNotChangeIt()

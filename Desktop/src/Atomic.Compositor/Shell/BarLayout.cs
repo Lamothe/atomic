@@ -68,32 +68,39 @@ internal readonly record struct DockLabel(string Text, Rect Bounds)
     private const int Gap = 8;
     internal const int SpaceAboveAnchor = Height + Gap;
 
-    internal static DockLabel? Create(Rect anchor, string name, int outputWidth)
+    internal static DockLabel? Create(Rect anchor, string name, int outputWidth) => Create(anchor, name, outputWidth, below: false);
+
+    internal static DockLabel? CreateBelow(Rect anchor, string name, int outputWidth) => Create(anchor, name, outputWidth, below: true);
+
+    private static DockLabel? Create(Rect anchor, string name, int outputWidth, bool below)
     {
         const int padding = 12;
         const int edge = 8;
         var text = ShellText.Fit(name, Em, Math.Min(280, outputWidth - 2 * (padding + edge)));
-        if (text.Length == 0 || anchor.Y < SpaceAboveAnchor)
+        if (text.Length == 0 || (!below && anchor.Y < SpaceAboveAnchor))
         {
             return null;
         }
         var width = ShellText.Measure(text, Em).Width + 2 * padding;
         var x = Math.Clamp(anchor.X + (anchor.W - width) / 2, edge, outputWidth - width - edge);
-        return new DockLabel(text, new Rect(x, anchor.Y - SpaceAboveAnchor, width, Height));
+        var y = below ? anchor.Y + anchor.H + Gap : anchor.Y - SpaceAboveAnchor;
+        return new DockLabel(text, new Rect(x, y, width, Height));
     }
 
     internal void Draw(Span<byte> pixels, int stride, int scale, in DamageRect damage)
     {
-        if (!damage.Intersects(Bounds.ToDamage(scale)))
+        var clip = Bounds.ToDamage(scale).Intersect(damage).Intersect(DamageRect.For(stride / 4, pixels.Length / stride));
+        if (clip.IsEmpty)
         {
             return;
         }
-        Chrome.BlendRoundedRect(pixels, stride, Bounds, 9, 0xFF505763, scale, damage);
+        Chrome.BlendRoundedRect(pixels, stride, Bounds, 9, 0xFF505763, scale, clip);
         var inset = new Rect(Bounds.X + 1, Bounds.Y + 1, Bounds.W - 2, Bounds.H - 2);
-        Chrome.BlendRoundedRect(pixels, stride, inset, 8, 0xFF252A32, scale, damage);
+        Chrome.BlendRoundedRect(pixels, stride, inset, 8, 0xFF252A32, scale, clip);
         var x = (Bounds.X + (Bounds.W - ShellText.Measure(Text, Em).Width) / 2) * scale;
-        ShellText.DrawText(pixels, stride / 4, pixels.Length / stride, stride, Text, x,
-            ShellText.InkCenteredY(Text, Em, Bounds, scale), Chrome.PanelText, Em, scale);
+        var y = ShellText.InkCenteredY(Text, Em, Bounds, scale);
+        var viewport = pixels[(clip.Y * stride + clip.X * 4)..];
+        ShellText.DrawText(viewport, clip.W, clip.H, stride, Text, x - clip.X, y - clip.Y, Chrome.PanelText, Em, scale);
     }
 }
 
