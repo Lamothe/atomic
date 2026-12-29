@@ -20,6 +20,7 @@ internal static class AppIdentity
         ["Terminal"] = "atomic-terminal",
         ["Files"] = "atomic-files",
         ["Piano"] = "atomic-piano",
+        ["Images"] = "atomic-images",
         ["Downloader"] = "atomic-downloader",
         ["Videos"] = "atomic-videos",
         ["Studio"] = "atomic-studio",

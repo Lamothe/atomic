@@ -1,4 +1,4 @@
-namespace Atomic.ImageViewer;
+namespace Atomic.Images;
 
 internal sealed class ImageCanvas
 {

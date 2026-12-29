@@ -1,4 +1,4 @@
-namespace Atomic.ImageViewer;
+namespace Atomic.Images;
 
 internal enum Tool { View, Highlight, Redact }
 internal readonly record struct Point(double X, double Y);

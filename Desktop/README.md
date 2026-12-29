@@ -341,7 +341,7 @@ right-click to cancel. **Shift+Print Screen** captures the entire display.
 The PNG is copied to the Wayland clipboard and saved in the Pictures folder's
 `Screenshots` subdirectory, without the pointer or selection overlay.
 
-To highlight or redact before saving, use [ATOMIC Image Viewer](../Applications/ImageViewer/README.md). Its Capture menu opens the screenshot in memory without saving or copying the original.
+To highlight or redact before saving, use [ATOMIC Images](../Applications/Images/README.md). Its Capture menu opens the screenshot in memory without saving or copying the original.
 
 ## Audio
 

@@ -3,11 +3,11 @@ using System.Text;
 using Atomic.Desktop.Control;
 using Atomic.Shared.WindowChrome;
 
-namespace Atomic.ImageViewer;
+namespace Atomic.Images;
 
 internal sealed class ViewerWindow
 {
-    public const string AppName = "ATOMIC Image Viewer";
+    public const string AppName = "ATOMIC Images";
     private readonly Adw.ApplicationWindow window;
     private readonly Adw.WindowTitle title = Adw.WindowTitle.New(AppName, "");
     private readonly Adw.ToastOverlay toasts = Adw.ToastOverlay.New();

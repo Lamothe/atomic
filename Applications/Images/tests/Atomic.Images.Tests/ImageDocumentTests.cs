@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Atomic.ImageViewer.Tests;
+namespace Atomic.Images.Tests;
 
 public sealed class ImageDocumentTests : IDisposable
 {

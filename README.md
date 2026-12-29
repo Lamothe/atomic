@@ -36,7 +36,7 @@ Suite launchers and desktop-entry IDs use `atomic-<app>` (for example, `atomic-d
 | [ATOMIC Desktop](Desktop/README.md) | `Desktop/` | Wayland desktop environment and compositor |
 | [ATOMIC Keyboard](Desktop/README.md#atomic-keyboard) | `Desktop/` | Built-in on-screen keyboard for ATOMIC Desktop |
 | [ATOMIC Updater](Applications/Updater/README.md) | `Applications/Updater/` | Fetch, build, and publish updates for the ATOMIC suite |
-| [ATOMIC Image Viewer](Applications/ImageViewer/README.md) | `Applications/ImageViewer/` | View images, capture screenshots, and mark them up or redact them |
+| [ATOMIC Images](Applications/Images/README.md) | `Applications/Images/` | View images, capture screenshots, and mark them up or redact them |
 | [ATOMIC Files](Applications/Files/README.md) | `Applications/Files/` | Native file manager with a folder tree and network share browsing |
 | [ATOMIC Terminal](Applications/Terminal/README.md) | `Applications/Terminal/` | Native terminal with tabs and fixed Ptyxis-style defaults |
 | [ATOMIC Browser](Applications/Browser/README.md) | `Applications/Browser/` | Chromium browser with built-in tracking protection, site customisations, and local AI browsing |

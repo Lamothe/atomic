@@ -10,6 +10,6 @@
     <Compile Include="../../../Shared/WindowChrome/GtkWindowChrome.cs" Link="GtkWindowChrome.cs" />
     <ProjectReference Include="../../../../Desktop/src/Atomic.Control/Atomic.Control.csproj" />
     <PackageReference Include="GirCore.Adw-1" Version="0.7.0" />
-    <InternalsVisibleTo Include="Atomic.ImageViewer.Tests" />
+    <InternalsVisibleTo Include="Atomic.Images.Tests" />
   </ItemGroup>
 </Project>

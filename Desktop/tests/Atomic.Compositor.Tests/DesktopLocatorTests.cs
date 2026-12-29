@@ -30,6 +30,24 @@ public class DesktopLocatorTests
     }
 
     [Fact]
+    public void SavedImageViewerIdResolvesToImagesWhenPresent()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            const string previous = "atomic-image-viewer.desktop";
+            Assert.Equal(previous, DesktopLocator.PreferCurrentId(previous, [directory.FullName]));
+            File.WriteAllText(Path.Combine(directory.FullName, "atomic-images.desktop"),
+                "[Desktop Entry]\nName=Images\nExec=atomic-images %F\n");
+            Assert.Equal("atomic-images.desktop", DesktopLocator.PreferCurrentId(previous, [directory.FullName]));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void XdgDataHome_ReplacesTheDefaultUserDataRoot()
     {
         var dataHome = Path.Combine(Path.GetTempPath(), $"atomic-data-home-{Guid.NewGuid():N}");

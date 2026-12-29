@@ -11,11 +11,11 @@ tree="${1:?Pass the staging tree path.}"
 shift
 targets=( "$@" )
 if (( ${#targets[@]} == 0 )); then
-    targets=(desktop slicer studio piano videos downloader katana home files terminal browser image-viewer viewer comfyui updater)
+    targets=(desktop slicer studio piano videos downloader katana home files terminal browser images viewer comfyui updater)
 fi
 for target in "${targets[@]}"; do
     case "$target" in
-        desktop|slicer|studio|piano|videos|downloader|katana|home|files|terminal|browser|image-viewer|viewer|comfyui|updater) ;;
+        desktop|slicer|studio|piano|videos|downloader|katana|home|files|terminal|browser|images|viewer|comfyui|updater) ;;
         *) printf 'Unknown ATOMIC target: %s\n' "$target" >&2; exit 2 ;;
     esac
 done
@@ -262,9 +262,9 @@ for target in "${targets[@]}"; do
             install -m 644 "$applications/Browser/desktop/atomic-browser.desktop" "$system/applications/"
             desktop-file-validate "$system/applications/atomic-browser.desktop"
             ;;
-        image-viewer)
-            printf '\nBuilding ATOMIC Image Viewer\n'
-            "$applications/ImageViewer/stage.sh" "$tree"
+        images)
+            printf '\nBuilding ATOMIC Images\n'
+            "$applications/Images/stage.sh" "$tree"
             ;;
         viewer) build_viewer ;;
         comfyui) build_comfyui ;;

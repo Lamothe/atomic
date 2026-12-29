@@ -1,8 +1,8 @@
-using Atomic.ImageViewer;
+using Atomic.Images;
 
 Adw.Module.Initialize();
 GLib.Functions.SetApplicationName(ViewerWindow.AppName);
-using var app = Adw.Application.New("atomic.imageviewer", Gio.ApplicationFlags.HandlesCommandLine);
+using var app = Adw.Application.New("atomic.images", Gio.ApplicationFlags.HandlesCommandLine);
 app.OnStartup += (_, _) => ViewerWindow.Configure(app);
 app.OnActivate += (_, _) =>
 {
@@ -25,4 +25,4 @@ app.OnCommandLine += (sender, request) =>
         }
     return 0;
 };
-return app.RunWithSynchronizationContext(["atomic-image-viewer", .. args]);
+return app.RunWithSynchronizationContext(["atomic-images", .. args]);

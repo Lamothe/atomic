@@ -90,12 +90,14 @@ install -m 755 "$registration/"{atomic-session,atomic-greeter,atomic-driver,atom
 install -m 644 "$tree/system/atomic.desktop" /usr/share/wayland-sessions/atomic.desktop
 install -m 644 "$tree/system/applications/"*.desktop /usr/local/share/applications/
 
-# Older suite releases registered the viewer under a different desktop ID.
-legacy_viewer=/usr/local/share/applications/centrestage.desktop
-if [[ -f "$legacy_viewer" ]] &&
-    grep -Fxq 'Exec=/usr/local/lib/atomic-suite/current/bin/centrestage %F' "$legacy_viewer"; then
-    rm -- "$legacy_viewer"
-fi
+# Remove old suite-generated launchers when installing over a source build.
+for legacy_id in centrestage atomic-image-viewer; do
+    legacy_launcher="/usr/local/share/applications/$legacy_id.desktop"
+    if [[ -f "$legacy_launcher" ]] &&
+        grep -Fxq "Exec=/usr/local/lib/atomic-suite/current/bin/$legacy_id %F" "$legacy_launcher"; then
+        rm -- "$legacy_launcher"
+    fi
+done
 update-desktop-database /usr/local/share/applications
 
 if (( enable_greeter )); then

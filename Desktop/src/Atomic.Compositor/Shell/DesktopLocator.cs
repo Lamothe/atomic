@@ -59,6 +59,7 @@ internal static class DesktopLocator
             "swarm.desktop" => "atomic-downloader.desktop",
             "audio-studio.desktop" => "atomic-studio.desktop",
             "local.atomic.Piano.desktop" => "atomic-piano.desktop",
+            "atomic-image-viewer.desktop" => "atomic-images.desktop",
             "home-theatre.desktop" => "atomic-videos.desktop",
             "comfyui-launcher.desktop" => "atomic-comfyui-launcher.desktop",
             "smart-home.desktop" => "atomic-home.desktop",
