@@ -98,11 +98,12 @@ internal static class FleetTests
 internal sealed class FakeFleetBackend : IFleetBackend
 {
     public List<string> Calls { get; } = [];
+    public Func<FleetComputer, Task<FleetStatus>?>? InspectOverride { get; init; }
 
     public Task<FleetStatus> Inspect(FleetComputer computer)
     {
         Calls.Add($"status:{computer.Host}");
-        return Task.FromResult(new FleetStatus("SSH reachable", ["192.0.2.15"], !computer.IsLocal, true, !computer.IsLocal,
+        return InspectOverride?.Invoke(computer) ?? Task.FromResult(new FleetStatus("SSH reachable", ["192.0.2.15"], !computer.IsLocal, true, !computer.IsLocal,
             "Fedora Linux 45", "test-version", [new("/", 4000, 2000, "50%")], new(8000, 3000)));
     }
 

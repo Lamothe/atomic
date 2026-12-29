@@ -112,7 +112,7 @@ internal sealed class FleetBatch(IFleetBackend backend)
         foreach (var computer in selected.Where(computer => computer.IsLocal)) await RunComputer(computer);
     }
 
-    private async Task<FleetResult> RunOne(FleetAction action, FleetComputer computer, Action<string> progress)
+    internal async Task<FleetResult> RunOne(FleetAction action, FleetComputer computer, Action<string> progress)
     {
         FleetResult? installed = null;
         try

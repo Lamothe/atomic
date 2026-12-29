@@ -41,6 +41,7 @@ app.OnActivate += async (_, _) =>
 {
     try
     {
+        FleetTests.Inventory.Save("");
         var system = new FakeSystemUpdates();
         var updater = new UpdaterWindow(app, system, new FakeDesktopModules(), new FakeFleetBackend(), FleetTests.Inventory);
         var window = updater.Window;
@@ -119,7 +120,7 @@ app.OnActivate += async (_, _) =>
         window.Close();
         await CheckDesktopReload(app);
         await CheckFleetPage(app);
-        Console.WriteLine("Passed: Package notes, last update, live and offline updates, desktop module reloads, and Fleet selection.");
+        Console.WriteLine("Passed: Package notes, last update, live and offline updates, desktop module reloads, and automatic Fleet checks.");
         exitCode = 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); }
@@ -254,28 +255,47 @@ static async Task CheckDesktopReload(Adw.Application app)
 
 static async Task CheckFleetPage(Adw.Application app)
 {
-    var backend = new FakeFleetBackend();
+    var slow = new TaskCompletionSource<FleetStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var backend = new FakeFleetBackend { InspectOverride = computer => computer.Host == "beta" ? slow.Task : null };
+    var system = new FakeSystemUpdates();
     FleetTests.Inventory.Save("alpha\nbeta\n");
-    var updater = new UpdaterWindow(app, new FakeSystemUpdates(), new FakeDesktopModules(), backend, FleetTests.Inventory);
+    var updater = new UpdaterWindow(app, system, new FakeDesktopModules(), backend, FleetTests.Inventory);
     var window = updater.Window;
-    updater.ShowFleet();
+    Assert(backend.Calls.Count == 0, "Fleet checks start when the window opens, not when it is constructed.");
     window.Present();
     var local = Find<CheckButton>(window, b => b.TooltipText == $"Select {FleetComputer.Local.Host}");
     var alpha = Find<CheckButton>(window, b => b.TooltipText == "Select alpha");
     var beta = Find<CheckButton>(window, b => b.TooltipText == "Select beta");
     var status = Find<Button>(window, b => b.Label == "Check status");
-    Assert(!status.Sensitive, "A selection is required before running fleet actions.");
+    Assert(status.GetMapped() && !status.Sensitive && !local.Active && !alpha.Active && !beta.Active,
+        "With enrolled remotes Fleet opens first, with no computers selected for actions.");
+    Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
+        $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
+        "Opening checks status and RPM availability automatically, even while another computer is still connecting.");
+    Assert(system.Checks.Count == 0, "The Fleet start does not redundantly refresh the local PackageKit page.");
+    Find<Adw.ExpanderRow>(window, r => r.Title == "alpha" && r.Subtitle!.Contains("RPMs are up to date") &&
+        r.Subtitle.Contains("ATOMIC test-version"));
     await Click(Find<Button>(window, b => b.Label == "Select remotes"));
-    Assert(alpha.Active && beta.Active && !local.Active, "Bulk selection never includes the management node.");
+    Assert(alpha.Active && beta.Active && !local.Active && !status.Sensitive,
+        "Bulk selection excludes the management node, and selected computers still checking are protected from concurrent actions.");
+    beta.Active = false;
+    Assert(status.Sensitive, "A slow unselected computer does not block actions for ready computers.");
+    slow.SetResult(new FleetStatus("Connectivity not confirmed", ["192.0.2.27"], false, Detail: "Connection timed out"));
+    for (var tries = 0; !Find<Adw.ExpanderRow>(window, r => r.Title == "beta").Subtitle!.Contains("SSH not verified") && tries < 30; tries++)
+        await Task.Delay(20);
+    Find<Adw.ExpanderRow>(window, r => r.Title == "beta" && r.Subtitle!.Contains("Connectivity not confirmed"));
+    Assert(!backend.Calls.Contains("check:beta"), "Unreachable computers retain their status error without another SSH attempt for RPMs.");
+    beta.Active = true;
+    backend.Calls.Clear();
     await Click(status);
-    Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta" }), "Bulk action targets only the selected remotes.");
-    Find<Adw.ExpanderRow>(window, r => r.Title == "alpha" && r.Subtitle!.Contains("ATOMIC test-version"));
+    Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta" }), "Manual bulk checks still target the selected remotes.");
     alpha.Active = beta.Active = false;
     local.Active = true;
     await Click(status);
     Assert(backend.Calls.Last() == $"status:{FleetComputer.Local.Host}", "The management node can be checked on its own.");
     window.Close();
 }
+
 static void Assert(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);

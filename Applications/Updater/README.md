@@ -34,8 +34,14 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
 `$XDG_CONFIG_HOME/atomic-updater/computers` (by default
 `~/.config/atomic-updater/computers`). The management computer appears automatically.
 
-- Select one computer or use **Select remotes** to select all remote computers.
-  Tick **this computer** separately to include it; it always goes last.
+- If any remotes are enrolled, Updater opens on **Fleet**. On launch it checks
+  status and RPM update availability in the background for every computer,
+  including the management computer. No selection is needed and nothing is
+  installed or restarted. Newly enrolled computers are checked as soon as you
+  save. Unreachable computers show the connection error instead of checking RPMs.
+- For manual actions, select one computer or use **Select remotes** to select
+  all remote computers. Tick **this computer** separately to include it; it
+  always goes last.
 - **Check status** shows the SSH connection and IP, passwordless access, Fedora
   and installed ATOMIC Desktop versions, disk space and memory use. Expand a row
   for details. Network reachability is measured through SSH, not by ping.

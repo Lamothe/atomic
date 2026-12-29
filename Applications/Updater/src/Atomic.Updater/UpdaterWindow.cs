@@ -26,12 +26,17 @@ internal sealed class UpdaterWindow
         system = new SystemUpdatePage(Window, systemUpdates, desktopModules,
             () => fleet is not { HoldsLocal: true } and not { LocalRestartRequested: true });
         fleet = new FleetPage(Window, fleetBackend, inventory, () => !system.Busy && !system.IsChanging);
-        Window.OnMap += (_, _) => system.RefreshSpinner();
-        Window.OnCloseRequest += (_, _) => system.Busy || fleet.Busy;
+        Window.OnCloseRequest += (_, _) =>
+        {
+            if (system.Busy || fleet.Busy) return true;
+            fleet.StopProbes();
+            return false;
+        };
 
         pages = new Stack();
         pages.AddTitled(system.Page, "system", "This Computer");
         pages.AddTitled(fleet.Page, "fleet", "Fleet");
+        if (fleet.HasRemotes) ShowFleet();
         var header = new HeaderBar { TitleWidget = new StackSwitcher { Stack = pages, Halign = Align.Center } };
         header.PackEnd(system.CheckButton);
         var toolbar = new ToolbarView { Content = pages };
@@ -40,11 +45,17 @@ internal sealed class UpdaterWindow
         void RefreshSystemPage()
         {
             system.CheckButton.Visible = pages.VisibleChildName == "system";
-            if (system.CheckButton.Visible) system.EnsureLoaded();
+            if (system.CheckButton.Visible && Window.GetMapped()) system.EnsureLoaded();
         }
         pages.OnNotify += (_, args) =>
         {
             if (args.Pspec.GetName() == "visible-child-name") RefreshSystemPage();
+        };
+        Window.OnMap += (_, _) =>
+        {
+            RefreshSystemPage();
+            system.RefreshSpinner();
+            fleet.StartProbes();
         };
         fleet.LocalUpdatesAttempted += system.Invalidate;
         fleet.StateChanged += () => { system.UpdateActions(); RefreshSystemPage(); };

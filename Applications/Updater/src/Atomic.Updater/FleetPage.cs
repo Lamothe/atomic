@@ -9,6 +9,8 @@ internal sealed class FleetPage
     private readonly Adw.ApplicationWindow window;
     private readonly FleetInventory inventory;
     private readonly FleetBatch batch;
+    private readonly SemaphoreSlim statusSlots = new(4);
+    private readonly SemaphoreSlim updateSlots = new(4);
     private readonly Func<bool> canUseLocal;
     private readonly PreferencesGroup hosts = new() { Title = "Computers" };
     private readonly List<ComputerRow> rows = [];
@@ -19,6 +21,7 @@ internal sealed class FleetPage
     private readonly Button manage = new() { Label = "Manage computers…" };
     private string? feedback;
     private bool localRestartRequested;
+    private bool closed;
 
     public FleetPage(Adw.ApplicationWindow window, IFleetBackend backend, FleetInventory inventory, Func<bool> canUseLocal)
     {
@@ -71,18 +74,63 @@ internal sealed class FleetPage
     }
 
     public Widget Page { get; }
+    public bool HasRemotes => rows.Any(row => !row.Computer.IsLocal);
     public bool Busy { get; private set; }
     public bool HoldsLocal { get; private set; }
     public bool LocalRestartRequested => localRestartRequested;
     public event Action? StateChanged;
     public event Action? LocalUpdatesAttempted;
 
+    public void StartProbes()
+    {
+        if (closed) return;
+        var pending = rows.Where(row => !row.ProbeStarted).ToArray();
+        foreach (var row in pending) row.BeginProbe();
+        UpdateActions();
+        foreach (var row in pending) _ = Probe(row);
+    }
+
+    public void StopProbes() => closed = true;
+
+    private async Task Probe(ComputerRow row)
+    {
+        bool StillEnrolled() => !closed && rows.Contains(row);
+        async Task<FleetResult?> Check(FleetAction action, SemaphoreSlim slots)
+        {
+            await slots.WaitAsync();
+            try
+            {
+                if (!StillEnrolled()) return null;
+                row.Pending(action);
+                var result = await batch.RunOne(action, row.Computer, row.Working);
+                if (StillEnrolled()) row.Complete(result);
+                return result;
+            }
+            finally { slots.Release(); }
+        }
+
+        try
+        {
+            // A slow package repository must not delay reachability checks on other computers.
+            var status = await Check(FleetAction.Status, statusSlots);
+            if (status?.Outcome == FleetOutcome.Succeeded)
+                await Check(FleetAction.CheckUpdates, updateSlots);
+        }
+        finally
+        {
+            row.EndProbe();
+            if (StillEnrolled()) UpdateActions();
+        }
+    }
+
     public void UpdateActions()
     {
         var selected = rows.Where(row => row.Selected.Active).ToArray();
         var local = selected.Any(row => row.Computer.IsLocal);
         var waitingForLocal = local && !canUseLocal();
-        foreach (var button in actions) button.Sensitive = !Busy && !waitingForLocal && !localRestartRequested && selected.Length > 0;
+        var waitingForProbe = selected.Any(row => row.IsProbing);
+        foreach (var button in actions)
+            button.Sensitive = !Busy && !waitingForLocal && !waitingForProbe && !localRestartRequested && selected.Length > 0;
         foreach (var row in rows) row.Selected.Sensitive = !Busy && !localRestartRequested;
         var remotes = rows.Where(row => !row.Computer.IsLocal).ToArray();
         selectRemotes.Sensitive = !Busy && !localRestartRequested && remotes.Length > 0;
@@ -90,7 +138,8 @@ internal sealed class FleetPage
         manage.Sensitive = !Busy && !localRestartRequested;
         summary.Label_ = Busy ? feedback ?? "Working…" : localRestartRequested ? "Restart requested for this computer."
             : waitingForLocal ? "This computer is busy on the This Computer tab. Wait or deselect it."
-            : feedback ?? (selected.Length == 0 ? "Select computers to run an action." :
+            : waitingForProbe ? "Checking the selected computers. Wait or deselect computers still being checked."
+            : feedback ?? (selected.Length == 0 ? (rows.Any(row => row.IsProbing) ? "Checking computers…" : "Select computers to run an action.") :
                 $"{selected.Length} selected{(local ? " · includes this computer" : " · this computer excluded")}");
     }
 
@@ -129,7 +178,7 @@ internal sealed class FleetPage
         if (Busy || localRestartRequested) return;
         var selected = rows.Where(row => row.Selected.Active).ToDictionary(row => row.Computer);
         var local = selected.Keys.Any(computer => computer.IsLocal);
-        if (selected.Count == 0 || local && !canUseLocal()) return;
+        if (selected.Count == 0 || selected.Values.Any(row => row.IsProbing) || local && !canUseLocal()) return;
         var updates = action is FleetAction.Update or FleetAction.UpdateAndRestart;
         var restarts = action is FleetAction.Restart or FleetAction.UpdateAndRestart;
         if (updates || restarts)
@@ -209,6 +258,7 @@ internal sealed class FleetPage
         {
             inventory.Save(text);
             SetComputers(FleetInventory.Parse(text));
+            StartProbes();
         }
         catch (Exception error) when (FleetBatch.IsExpected(error))
         {
@@ -240,11 +290,12 @@ internal sealed class FleetPage
 
     private sealed class ComputerRow
     {
-        private readonly Label status = Text("Run Check status to see network, SSH, versions and resources.");
+        private readonly Label status = Text("Waiting for a status check…");
         private readonly Label action = Text("");
         private readonly Label updateCheck = Text("");
         private FleetStatus? lastStatus;
-        private string actionSummary = "Not checked";
+        private string? actionSummary = "Not checked";
+        private string? updateSummary;
         private FleetAction currentAction;
         private string? cssClass;
 
@@ -269,12 +320,25 @@ internal sealed class FleetPage
         public FleetComputer Computer { get; }
         public ExpanderRow Widget { get; }
         public CheckButton Selected { get; }
+        public bool ProbeStarted { get; private set; }
+        public bool IsProbing { get; private set; }
+
+        public void BeginProbe()
+        {
+            ProbeStarted = IsProbing = true;
+            Working("Queued for status check…");
+        }
+
+        public void EndProbe() => IsProbing = false;
 
         public void Pending(FleetAction nextAction)
         {
             currentAction = nextAction;
             if (nextAction is FleetAction.CheckUpdates or FleetAction.Update or FleetAction.UpdateAndRestart)
+            {
                 updateCheck.Visible = false;
+                updateSummary = null;
+            }
             Working("Queued…");
         }
 
@@ -299,6 +363,8 @@ internal sealed class FleetPage
             var detail = result.Detail.Length > 0 ? $"{result.Summary}\n{result.Detail}" : result.Summary;
             if (currentAction == FleetAction.CheckUpdates)
             {
+                actionSummary = null;
+                updateSummary = result.Summary;
                 updateCheck.Label_ = detail;
                 updateCheck.Visible = true;
                 action.Visible = false;
@@ -320,7 +386,7 @@ internal sealed class FleetPage
 
         private void RenderSubtitle()
         {
-            var words = new[] { actionSummary, lastStatus?.Addresses.FirstOrDefault(), lastStatus?.OperatingSystem,
+            var words = new[] { actionSummary, updateSummary, lastStatus?.Network, lastStatus?.Addresses.FirstOrDefault(), lastStatus?.OperatingSystem,
                 lastStatus?.AtomicVersion is { } version ? $"ATOMIC {(version == "Not installed" ? "not installed" : version)}" : null };
             Widget.Subtitle = string.Join(" · ", words.OfType<string>());
         }
