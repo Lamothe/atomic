@@ -9,6 +9,7 @@
         aria-label="Video source"
       >
         <button
+          v-if="hasLocalVideos"
           type="button"
           class="source-tab"
           :aria-pressed="state.activeService === null"
@@ -107,7 +108,9 @@
       </p>
     </header>
     <div class="router-view">
-      <RouterView />
+      <RouterView v-slot="{ Component }">
+        <component :is="Component" @library-availability="hasLocalVideos = $event" />
+      </RouterView>
     </div>
   </div>
 </template>
@@ -119,6 +122,7 @@ import { streamingApi, type StreamingState } from "./services/streaming";
 
 const streaming = streamingApi();
 const sourceBar = ref<HTMLElement | null>(null);
+const hasLocalVideos = ref(false);
 const state = ref<StreamingState>({
   activeService: null,
   requiresWidevine: false,

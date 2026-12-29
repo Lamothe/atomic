@@ -242,7 +242,7 @@
         </li>
       </ul>
       <p v-else class="empty" role="status">
-        No videos found.
+        No local videos found. Choose a streaming service above.
       </p>
 
       <dialog
@@ -312,6 +312,8 @@ import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import { apiGet, apiPost } from "../services/api";
 import Hls from "hls.js";
+
+const emit = defineEmits<{ libraryAvailability: [hasVideos: boolean] }>();
 
 // --- Types ---
 interface LibraryMovie {
@@ -802,7 +804,8 @@ async function loadLibrary() {
   try {
     const res = await apiGet<LibraryResponse>("stream/library");
     movies.value = res.movies ?? [];
-    seasons.value = res.seasons ?? [];
+    seasons.value = (res.seasons ?? []).filter(season => season.episodePaths.length > 0);
+    emit("libraryAvailability", movies.value.length > 0 || seasons.value.length > 0);
   } catch (e: unknown) {
     libraryError.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -1030,9 +1033,6 @@ async function loadProbe() {
   const path = encodedPath.value;
   const version = playbackVersion;
   currentPath.value = path;
-  if (!seasons.value.length && !loadingLibrary.value && decodeSegment(path.split("/")[0]) === "Series") {
-    void loadLibrary();
-  }
   beginLoading("Probing media…");
   error.value = null;
   // Restore saved position (if any)
@@ -1406,11 +1406,8 @@ onMounted(() => {
   window.addEventListener("keydown", onPlayerKeydown, true);
   window.addEventListener("pagehide", saveProgress);
   syncModeFromRoute();
-  if (mode.value === "browse") {
-    loadLibrary();
-  } else {
-    loadProbe();
-  }
+  void loadLibrary();
+  if (mode.value === "play") void loadProbe();
 });
 
 onBeforeUnmount(() => {
