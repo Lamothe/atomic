@@ -16,6 +16,14 @@ sudo plymouth-set-default-theme atomic-register --rebuild-initrd
 
 The snippet provides the font helper in the initramfs so Plymouth can render text early in boot. The last command selects Register and rebuilds the boot image for the **running kernel**. Reboot after it succeeds. Keep the normal Fedora `rhgb quiet` options; there is no need to suppress system errors or change GRUB. On a multi-boot machine, check the selected boot entry still points to the kernel you configured.
 
+## Refresh the splash after an update
+
+An RPM update replaces the theme files on disk but does not rebuild the boot image, so the splash keeps playing the artwork embedded in the current initramfs. If an update changes the artwork and Register is still the selected theme, boot the kernel you normally use, rebuild the boot image and reboot:
+
+```bash
+sudo plymouth-set-default-theme atomic-register --rebuild-initrd
+```
+
 ## Switch back
 
 Remove `/etc/dracut.conf.d/55-atomic-register.conf`, then select the previous theme with `sudo plymouth-set-default-theme PREVIOUS_THEME --rebuild-initrd`. If you were using Fedora's default theme, use `sudo plymouth-set-default-theme --reset --rebuild-initrd` instead. Switch back before removing the RPM.
