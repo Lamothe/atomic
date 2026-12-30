@@ -1,22 +1,10 @@
-const path = require('node:path');
-const { runJson } = require('./child-json.cjs');
+const { driveRequest } = require('./desktop-integration.cjs');
 
 const fileLimit = 32 * 1024 * 1024;
 const drivePath = 'My Drive / ATOMIC Browser Bookmarks';
 
-function desktopRequest(request) {
-  const core = process.env.ATOMIC_DESKTOP_CORE;
-  if (!core || process.platform !== 'linux') {
-    throw new Error('Open ATOMIC Browser from ATOMIC Desktop to use Google Drive.');
-  }
-  // Use the suite's native apphost, not dotnet: the Drive service checks the peer executable.
-  return runJson(path.join(path.dirname(core), 'Atomic.Desktop'), ['bookmark-drive'], request, {
-    label: 'the Desktop Drive service', milliseconds: 25_000, limit: Math.ceil(fileLimit / 3) * 4 + 256
-  });
-}
-
 class BookmarkDrive {
-  constructor(request = desktopRequest) {
+  constructor(request = data => driveRequest('bookmark-drive', data, Math.ceil(fileLimit / 3) * 4 + 256, 25_000)) {
     this.request = request;
     this.cache = new Map();
   }

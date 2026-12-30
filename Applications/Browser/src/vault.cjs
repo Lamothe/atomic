@@ -116,10 +116,10 @@ class Vault {
       const entries = [];
       for (const meta of list.entries) {
         const got = await this.brokerRequest({ op: 'get', entryId: meta.id });
-        if (!got.ok) continue;
+        if (!got.ok) return false;
         entries.push({ origin: meta.origin, username: meta.username, password: got.value, updated: meta.updated || 0 });
       }
-      await this.saveLocal(entries);
+      await this.saveLocal(mergeLogins((await this.read()) ?? [], entries));
       this.brokerActive = true;
       this.brokerSnapshot = new Map(entries.map(entry => [vaultKey(entry), entry]));
       return true;
@@ -237,17 +237,41 @@ class Vault {
     this.cacheRead(Promise.resolve(entries));
   }
 
-  sync(directory, passphrase) {
+  sync(drive, preferences, passphrase) {
     return this.mutate(async () => {
-      const core = process.env.ATOMIC_DESKTOP_CORE;
-      if (!core) throw new Error('Start ATOMIC through its .NET desktop host to sync passwords.');
-      const local = (await this.read()) ?? [];
-      const response = await runJson('dotnet', [core, 'cloud-vault'], { directory, passphrase, local },
-        { label: 'the encrypted vault service', milliseconds: 45_000, limit: 32 * 1024 * 1024 });
+      const response = await drive.syncVault(preferences.data.vaultDriveFolder, passphrase, (await this.read()) ?? []);
       await this.save(response.local);
-      return response.local.filter(entry => entry.password !== null).length;
+      preferences.set('vaultDriveFolder', response.folder);
+      return loginCount(response.local);
     });
   }
+
+  importEncrypted(filename, passphrase) {
+    return this.mutate(async () => {
+      const core = process.env.ATOMIC_DESKTOP_CORE;
+      if (!core) throw new Error('Start Browser through its .NET host to import an encrypted vault.');
+      const { local } = await runJson('dotnet', [core, 'import-vault'], { file: filename, passphrase },
+        { label: 'the encrypted vault importer', milliseconds: 42_000, limit: 48 * 1024 * 1024 });
+      const entries = mergeLogins((await this.read()) ?? [], local);
+      await this.save(entries);
+      return loginCount(entries);
+    });
+  }
+}
+
+function loginCount(entries) {
+  return entries.filter(entry => entry.password !== null).length;
+}
+
+function mergeLogins(local, remote) {
+  const entries = new Map(local.map(entry => [vaultKey(entry), entry]));
+  for (const entry of remote) {
+    const key = vaultKey(entry);
+    const previous = entries.get(key);
+    if (!previous || entry.updated > previous.updated ||
+        (entry.updated === previous.updated && entry.password === null)) entries.set(key, entry);
+  }
+  return [...entries.values()];
 }
 
 module.exports = { Vault, googleEntries };

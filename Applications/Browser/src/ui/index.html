@@ -117,6 +117,7 @@
         <nav class="sections" aria-label="Settings sections">
           <button data-section="privacy" aria-current="page">Privacy</button>
           <button data-section="playback">Playback</button>
+          <button data-section="sync">Sync</button>
           <button data-section="site-rules">Site customisation</button>
           <button data-section="vault">Passwords</button>
           <button data-section="ai">AI browsing</button>
@@ -155,6 +156,18 @@
           </div>
           <p id="playback-no-page" class="fine-print">Open a website in a regular tab to use this option.</p>
         </article>
+        <article class="card settings-card" data-card="sync" hidden>
+          <div class="card-title"><span class="panel-icon" data-icon="cloud"></span><h2>ATOMIC Desktop integration</h2></div>
+          <label class="autofill-option"><input id="desktop-integration" type="checkbox"> Enable ATOMIC Desktop integration</label>
+          <p id="desktop-integration-status" class="fine-print" role="status"></p>
+          <p>Connect Google Drive with <strong>Limited access</strong> in ATOMIC Desktop. Then choose what to sync: bookmarks here, rules in <strong>Site customisation</strong>, and encrypted logins in <strong>Passwords</strong>.</p>
+          <div id="bookmark-sync-controls" hidden>
+            <h3>Bookmark sync</h3>
+            <label class="autofill-option"><input id="bookmark-sync" type="checkbox"> Sync bookmarks via Desktop Drive</label>
+            <p id="bookmark-sync-path" class="path"></p>
+            <p id="bookmark-sync-status" class="fine-print" role="status"></p>
+          </div>
+        </article>
         <article class="card settings-card" data-card="site-rules" hidden>
           <div class="card-title site-rule-heading">
             <span class="panel-icon" data-icon="code" aria-hidden="true"></span><h2>Site customisation</h2>
@@ -162,12 +175,12 @@
           </div>
           <div id="site-rule-list" class="rows" role="list" aria-label="Site rules"></div>
           <p id="site-rule-empty" hidden>No site rules loaded.</p>
-          <h3>Shared rules</h3>
-          <p>Choose the same cloud-synced folder on each browser to sync saved rules. Use a folder only trusted people can edit.</p>
+          <h3>Rule storage</h3>
+          <p id="site-rule-drive-help">Enable ATOMIC Desktop integration in Sync to share rules between devices.</p>
           <div class="actions">
-            <button id="choose-site-rules-folder" class="quiet" type="button">Choose shared folder</button>
-            <button id="show-site-rules-file" class="quiet" type="button" hidden>Show rule file</button>
-            <button id="disconnect-site-rules" class="quiet" type="button" hidden>Disconnect</button>
+            <button id="connect-site-rules" class="quiet" type="button" hidden>Sync via Desktop Drive</button>
+            <button id="disconnect-site-rules" class="quiet" type="button" hidden>Disconnect rule sync</button>
+            <button id="import-site-rules" class="quiet" type="button">Import rule file</button>
             <button id="reload-site-styles" class="quiet" type="button">Reload rules</button>
           </div>
           <p id="site-rule-path" class="path" hidden></p>
@@ -185,29 +198,31 @@
             <p id="vault-state" class="fine-print"></p>
           </article>
           <article class="card settings-card">
-            <div class="card-title"><span class="panel-icon" data-icon="cloud"></span><h2>Encrypted cloud sync</h2></div>
-            <p>Choose a folder your cloud provider syncs. ATOMIC encrypts the vault with your passphrase before writing it to that folder.</p>
-            <div class="actions"><button id="choose-cloud-folder" class="quiet" type="button">Choose cloud folder</button><span id="cloud-folder" class="path"></span></div>
-            <form id="cloud-form" class="inline-form">
-              <label for="cloud-passphrase">Vault passphrase</label>
+            <div class="card-title"><span class="panel-icon" data-icon="key"></span><h2>Import an encrypted ATOMIC vault</h2></div>
+            <p>Merge logins from an existing encrypted vault into this Browser profile. The original file is not changed.</p>
+            <form id="encrypted-import-form" class="inline-form">
+              <label for="import-credential">Original vault credential</label>
               <div class="input-row">
-                <input id="cloud-passphrase" type="password" minlength="12" maxlength="256" required autocomplete="off" placeholder="At least 12 characters">
-                <button id="cloud-sync" class="primary" type="submit">Sync now</button>
+                <input id="import-credential" type="password" required maxlength="256" autocomplete="off">
+                <button id="import-encrypted" class="quiet" type="submit">Choose vault file</button>
               </div>
             </form>
-            <p class="fine-print">Use the same passphrase on each device. Sync runs when you select Sync now.</p>
           </article>
           <article class="card settings-card">
-            <div class="card-title"><span class="panel-icon" data-icon="cloud"></span><h2>Bookmark sync</h2></div>
-            <label class="autofill-option"><input id="bookmark-sync" type="checkbox"> Sync bookmarks</label>
-            <label for="bookmark-sync-source">Sync source</label>
-            <select id="bookmark-sync-source">
-              <option value="drive">ATOMIC Desktop’s Google Drive</option>
-              <option value="folder">Other cloud folder</option>
-            </select>
-            <p class="fine-print">To use Google Drive, connect your account in ATOMIC Desktop’s Google Drive app. To use another provider, choose its cloud folder above.</p>
-            <p id="bookmark-sync-path" class="path"></p>
-            <p id="bookmark-sync-status" class="fine-print" role="status"></p>
+            <div class="card-title"><span class="panel-icon" data-icon="cloud"></span><h2>Encrypted password sync</h2></div>
+            <p id="password-sync-local">Passwords are stored on this device. Enable ATOMIC Desktop integration in Sync to make encrypted password sync available.</p>
+            <div id="password-sync-desktop" hidden>
+              <p>Browser encrypts your logins before sending them to Desktop Drive.</p>
+              <p id="password-sync-path" class="path"></p>
+              <form id="cloud-form" class="inline-form">
+                <label for="cloud-passphrase">Vault passphrase</label>
+                <div class="input-row">
+                  <input id="cloud-passphrase" type="password" minlength="12" maxlength="256" required autocomplete="off" placeholder="At least 12 characters">
+                  <button id="cloud-sync" class="primary" type="submit">Sync now</button>
+                </div>
+              </form>
+              <p class="fine-print">Use the same passphrase on each device. Passwords sync only when you select Sync now.</p>
+            </div>
           </article>
         </div>
         <article class="card settings-card" data-card="ai" hidden>

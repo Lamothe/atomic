@@ -60,7 +60,7 @@ internal sealed record LoadedEnvelope(CloudEnvelope Envelope, byte[] Salt, byte[
 public static class CloudVault
 {
     public const string BrowserAppId = "atomic-browser";
-    internal const string FileName = "atomic-vault.encrypted";
+    public const string FileName = "atomic-vault.encrypted";
 
     private const int SaltSize = 16;
     private const int NonceSize = 12;
@@ -81,7 +81,7 @@ public static class CloudVault
     {
         var entries = SyncEntries(new VaultSyncRequest(request.Directory, request.Passphrase,
             request.Local.Select(ToEntry).ToArray()));
-        return entries.Where(entry => entry.Kind == VaultEntry.LoginKind).Select(ToLogin).ToArray();
+        return entries.Where(entry => entry.Kind == VaultEntry.LoginKind && entry.IsAccessibleTo(BrowserAppId)).Select(ToLogin).ToArray();
     }
 
     public static VaultEntry[] SyncEntries(VaultSyncRequest request)
@@ -332,7 +332,7 @@ public static class CloudVault
     private static void ValidateDirectory(string directory)
     {
         if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
-            throw new InvalidOperationException("Choose an existing cloud-synced folder.");
+            throw new InvalidOperationException("Choose an existing vault directory.");
     }
 
     private static void ValidatePassphrase(string passphrase)

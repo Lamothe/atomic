@@ -8,23 +8,21 @@ const { BookmarkSync } = require('../src/bookmark-sync.cjs');
 const { BookmarkDrive, drivePath } = require('../src/bookmark-drive.cjs');
 const { Preferences } = require('../src/profile.cjs');
 
-async function setup(t, drive) {
+async function setup(t, drive = mockDrive().drive) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'atomic-bookmark-sync-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const cloud = path.join(root, 'cloud');
-  await fs.mkdir(cloud);
 
-  async function device(name, items) {
+  async function device(name, items, integration = true) {
     const profile = path.join(root, name);
     await fs.mkdir(profile, { recursive: true });
     const preferences = new Preferences(profile);
     if (items) preferences.set('bookmarks', items);
     const bookmarks = new Bookmarks(preferences);
-    const sync = new BookmarkSync(bookmarks, undefined, root, drive);
+    const sync = new BookmarkSync(bookmarks, undefined, integration ? drive : null);
     return { bookmarks, preferences, sync };
   }
 
-  return { root, cloud, device };
+  return { root, device };
 }
 
 function link(id) {
@@ -32,26 +30,25 @@ function link(id) {
 }
 
 test('sync combines both existing trees, exchanges offline edits and retains deletions after restart', async t => {
-  const { cloud, device } = await setup(t);
+  const { connection, drive } = mockDrive();
+  const { device } = await setup(t, drive);
   let mercury = await device('mercury', [link('one'), { id: 'folder', title: 'Places', children: [link('two')] }]);
   const silver = await device('silver', [link('three')]);
-  await mercury.sync.configure(cloud, true);
-  await silver.sync.configure(cloud, true);
+  await mercury.sync.configure(true);
+  await silver.sync.configure(true);
   await mercury.sync.run();
   assert.deepEqual(mercury.bookmarks.items, silver.bookmarks.items);
   assert.deepEqual(mercury.bookmarks.items.map(item => item.id).sort(), ['folder', 'one', 'three']);
   assert.equal(mercury.bookmarks.items.find(item => item.id === 'folder').children[0].id, 'two');
 
-  const directory = mercury.preferences.data.bookmarkSync.directory;
-  await fs.rename(directory, directory + '-offline');
+  connection.offline = true;
   mercury.bookmarks.edit('one', 'Renamed');
   silver.bookmarks.remove('three');
   silver.bookmarks.move('one', 'folder');
   await silver.sync.run();
-  assert.match(silver.sync.status, /Waiting for the cloud folder/);
-  await assert.rejects(fs.stat(directory), { code: 'ENOENT' });
+  assert.match(silver.sync.status, /Bookmark sync paused/);
   mercury = await device('mercury');
-  await fs.rename(directory + '-offline', directory);
+  connection.offline = false;
   await Promise.all([mercury.sync.run(), silver.sync.run()]);
   await Promise.all([mercury.sync.run(), silver.sync.run()]);
   assert.deepEqual(mercury.bookmarks.items, silver.bookmarks.items);
@@ -66,14 +63,14 @@ test('sync combines both existing trees, exchanges offline edits and retains del
 });
 
 test('concurrent folder moves converge without a cycle or lost links', async t => {
-  const { cloud, device } = await setup(t);
+  const { device } = await setup(t);
   const a = await device('a', [
     { id: 'first', title: 'First', children: [link('one')] },
     { id: 'second', title: 'Second', children: [link('two')] }
   ]);
   const b = await device('b', []);
-  await a.sync.configure(cloud, true);
-  await b.sync.configure(cloud, true);
+  await a.sync.configure(true);
+  await b.sync.configure(true);
 
   a.bookmarks.move('first', 'second');
   b.bookmarks.move('second', 'first');
@@ -86,18 +83,18 @@ test('concurrent folder moves converge without a cycle or lost links', async t =
 });
 
 test('disabling sync keeps local changes until explicitly re-enabled', async t => {
-  const { cloud, device } = await setup(t);
+  const { device } = await setup(t);
   const a = await device('a', [link('one')]);
   const b = await device('b', []);
-  await a.sync.configure(cloud, true);
-  await b.sync.configure(cloud, true);
-  await a.sync.configure(cloud, false);
+  await a.sync.configure(true);
+  await b.sync.configure(true);
+  await a.sync.configure(false);
   a.bookmarks.remove('one');
   await a.sync.run();
   await b.sync.run();
   assert.deepEqual(b.bookmarks.items, [link('one')]);
 
-  await a.sync.configure(cloud, true);
+  await a.sync.configure(true);
   await b.sync.run();
   assert.deepEqual(b.bookmarks.items, []);
 });
@@ -129,8 +126,8 @@ test('Drive exchanges replicas without a mount, retries failed uploads and stays
   const { root, device } = await setup(t, drive);
   const a = await device('a', [link('one'), { ...link('two'), title: 'São Paulo 🌏' }]);
   const b = await device('b', []);
-  await a.sync.configure(undefined, true);
-  await b.sync.configure(undefined, true);
+  await a.sync.configure(true);
+  await b.sync.configure(true);
   assert.equal(a.sync.details().path, drivePath);
   assert.equal(a.preferences.data.bookmarkSync.folder, 'test-folder');
   assert.deepEqual(b.bookmarks.items, a.bookmarks.items);
@@ -171,11 +168,11 @@ test('Drive exchanges replicas without a mount, retries failed uploads and stays
 for (const layout of ['root', 'ATOMIC']) {
   test(`migrates the old ${layout} Drive profile without reading the mount or losing other replicas' history`, async t => {
     const { drive, replicas } = mockDrive();
-    const { cloud, root, device } = await setup(t, drive);
+    const { root, device } = await setup(t, drive);
     const oldDevice = await device('old', [link('remote-only'), link('deleted')]);
     const migrating = await device('migrating', [link('kept')]);
-    await oldDevice.sync.configure(cloud, true);
-    await migrating.sync.configure(cloud, true);
+    await oldDevice.sync.configure(true);
+    await migrating.sync.configure(true);
     migrating.bookmarks.remove('deleted');
     await migrating.sync.run();
     const { source, ...oldState } = migrating.preferences.data.bookmarkSync;
@@ -197,7 +194,7 @@ for (const layout of ['root', 'ATOMIC']) {
     await assert.rejects(fs.stat(mount), { code: 'ENOENT' });
 
     const newDevice = await device('new');
-    await newDevice.sync.configure(undefined, true);
+    await newDevice.sync.configure(true);
     assert.deepEqual(newDevice.bookmarks.items, reopened.bookmarks.items);
     assert.equal(newDevice.bookmarks.get('kept').title, 'Pending edit');
     assert.deepEqual(newDevice.bookmarks.get('remote-only'), link('remote-only'));
@@ -216,7 +213,25 @@ test('disabled legacy Drive sync stays off until enabled', async t => {
   await a.sync.run();
   assert.equal(connection.writes, 0);
   assert.equal(a.preferences.data.bookmarkSync, state);
-  await a.sync.configure(mount, true);
+  await a.sync.configure(true);
   assert.equal(connection.writes, 1);
   assert.equal(a.preferences.data.bookmarkSync.device, state.device);
+});
+
+
+test('standalone mode ignores existing sync preferences and saves bookmark edits locally', async t => {
+  const { connection, drive } = mockDrive();
+  const { device } = await setup(t, drive);
+  const a = await device('a', [link('one')]);
+  await a.sync.configure(true);
+  const resumed = await device('a', undefined, false);
+  resumed.sync.start();
+  resumed.bookmarks.edit('one', 'Standalone edit');
+  await resumed.sync.run();
+  await assert.rejects(resumed.sync.configure(true), /Enable ATOMIC Desktop integration/);
+  assert.equal(connection.writes, 1);
+  const reopened = await device('a');
+  assert.equal(reopened.bookmarks.get('one').title, 'Standalone edit');
+  await reopened.sync.run();
+  assert.equal(connection.writes, 2);
 });

@@ -74,7 +74,16 @@ CSS changes apply to open pages. ATOMIC applies enabled all-websites CSS alongsi
 
 Editing a bundled rule saves a personal override. Use **Restore bundled rule** to remove the override. The Guardian masthead rule applies while ad blocking is on for that site. EasyList and EasyPrivacy are managed under **Settings → Privacy**.
 
-To sync edits, select the same trusted cloud-synced folder on each browser. ATOMIC starts a new `atomic-site-rules.json` with your local rules or uses the existing shared file. Changes saved in the editor write to that file while connected. ATOMIC checks for changes every 30 seconds and keeps the last valid copy if the shared file is unavailable. **Disconnect** switches back to the rules saved on this device.
+Rules are stored locally unless you enable Desktop integration and select
+**Sync via Desktop Drive** under **Settings → Site customisation**. If there is
+no shared registry, Browser starts one from this profile. Otherwise, existing
+Drive rules take precedence and a copy of different local rules stays in your
+profile. Only connect an account you trust: shared rules can run JavaScript on
+matching pages. Browser checks for changes every 30 seconds and keeps the last
+valid copy if Drive is unavailable. Disconnect rule sync to edit locally when
+Drive is unavailable. If you edit rules while running standalone with rule sync
+paused, Browser keeps those edits when you return to ATOMIC Desktop; disconnect
+and reconnect if you want to resume using the Drive registry.
 
 Bundled definitions live in [site-styles.json](resources/styles/site-styles.json). Place bundled CSS and JavaScript beside the manifest and refer to the files with `stylesheet` and `script`. The shared file uses inline `css` and `js` fields, with `["*"]` in `hosts` for an all-websites rule.
 
@@ -86,22 +95,26 @@ Click a bookmark, search, or enter an address on Home to open the result in a ne
 
 Drag a bookmark or folder between tiles to reorder it. Drop it onto the center of a folder tile to move it inside, or onto a folder in the path above the grid to move it back up. Choose **New folder** to create a folder. Use the pencil next to a tile's title to rename or delete it, or to change a bookmark's web address.
 
-To sync bookmarks using Google Drive, connect the same account with the same
-OAuth client in the [ATOMIC Desktop Google Drive app](../Files/README.md#google-drive-without-a-mount) on each device.
-In Browser, open **Settings → Passwords → Bookmark sync**, select
-**ATOMIC Desktop’s Google Drive** and enable **Sync bookmarks**. Browser stores
-bookmark titles, links and folder structure as JSON in **My Drive → ATOMIC Browser Bookmarks**.
-It does not use the rclone mount. For another provider, choose the same cloud
-folder on each device and select **Other cloud folder** to use its `ATOMIC Bookmarks` subfolder.
+### Optional ATOMIC Desktop integration
 
-Browser merges existing bookmarks and checks for changes every 30 seconds while
-open. Edits are saved locally while offline and sync when the connection returns.
-If you previously synced through `~/Google Drive`, Browser automatically switches
-to the Desktop connection and carries over the bookmarks and sync history saved
-in its profile. Update and open Browser on each device to sync edits made there.
-The old bookmark folders are not changed: keep them as backups until you’ve
-checked your bookmarks. The Desktop Drive connection cannot see files that were
-written through the mount unless access to those files was explicitly granted.
+Browser runs on other desktops and keeps its profile on this device by default.
+On ATOMIC Desktop, enable **Settings → Sync → Enable ATOMIC Desktop integration**,
+then close and reopen Browser. Connect the same Google account with the same
+OAuth client on each device using **Limited access** in the
+[ATOMIC Desktop Google Drive app](../Files/README.md#google-drive-without-a-mount).
+A read-only connection by itself cannot sync Browser data.
+
+Enable **Sync bookmarks via Desktop Drive** in **Settings → Sync**. Browser
+stores titles, links and folder structure in **My Drive → ATOMIC Browser
+Bookmarks**. It merges existing bookmarks and checks for changes every 30
+seconds. If Drive is unavailable, bookmark edits stay local and sync later.
+Previously enabled bookmark sync resumes when Desktop integration is enabled,
+using the bookmark history already saved in this profile.
+
+Turning off integration takes effect when you reopen Browser. Bookmarks, logins
+and the last loaded site rules remain available locally. Running on another
+desktop pauses integration even if it was enabled in the profile. History,
+cookies and tabs always stay on this device.
 
 ## Passwords
 
@@ -111,27 +124,40 @@ ATOMIC automatically fills a single saved login on a compatible sign-in page in 
 
 **Open Google vault** opens the live Google Password Manager site in your system browser so you can sign in there. Google reserves the private Chrome Sync APIs for its own products. [Google export instructions](https://support.google.com/chrome/answer/13068232) · [Chromium API policy](https://blog.chromium.org/2021/01/limiting-private-api-availability-in.html) · [Google sign-in policy](https://support.google.com/accounts/answer/7675428)
 
-### Optional encrypted cloud folder
+### Optional encrypted password sync
 
-1. Choose a folder already synced or mounted by your cloud provider.
-2. Enter a vault passphrase of at least 12 characters and select **Sync now**. ATOMIC writes an authenticated, encrypted file named `atomic-vault.encrypted`.
-3. At the other device, wait for the folder to finish syncing, select the same folder in ATOMIC, and use the same passphrase.
+With Desktop integration enabled, open **Settings → Passwords → Encrypted
+password sync**. Enter a vault passphrase of at least 12 characters and select
+**Sync now**. Use the same passphrase on each device. Browser merges logins
+and deletions by site and account. Only an encrypted file is sent to the Desktop
+Drive service; the passphrase and plaintext logins are not sent. Avoid syncing
+passwords from two devices at the same time.
 
-ATOMIC merges updates and deletions by site and account. For devices backed by a folder-sync service, let the provider finish uploading one device’s changes before syncing from another. Each password sync requires the passphrase. A cloud-provider copy cannot recover that passphrase.
+The vault and shared rules live in **My Drive → ATOMIC Browser Sync**, as
+`atomic-vault.encrypted` and `atomic-site-rules.json` respectively. No mount is
+required. Integration also makes the ATOMIC Desktop login vault available if
+that broker is unlocked; its backing file is local to the Desktop, separate
+from Browser’s manual encrypted password sync.
 
-### Mounted Google Drive vault layout
+### Moving from a shared folder
 
-When the selected vault folder is `~/Google Drive` or `~/Google Drive/ATOMIC`,
-new vault data goes under `Google Drive/ATOMIC/atomic-vault.encrypted`. Vault
-and site customisation sync still use a filesystem folder. To sync site
-customisation there, select `Google Drive/ATOMIC` as the trusted folder.
+- **Bookmarks:** Browser uses the bookmarks and sync history already in the
+  profile, without reading the old folder. Open Browser on each device that has
+  edits you want to bring across.
+- **Site rules:** Browser brings across its last valid shared rule cache. If a
+  newer copy exists only in the old folder, use **Settings → Site customisation
+  → Import rule file** to import the trusted `atomic-site-rules.json` before
+  connecting rule sync. To seed a new shared registry, connect from the device
+  with the rules you want to share first.
+- **Passwords:** If the old vault contains logins missing from the local
+  profile, use **Settings → Passwords → Import an encrypted ATOMIC vault**.
+  Enter the original credential and choose the old `atomic-vault.encrypted`
+  (often under `Google Drive/ATOMIC`). You can also download a copy through
+  Files. Only Browser logins are imported; the source vault is not modified.
+  If you used the separate login-unlocked Desktop broker, see
+  [Desktop vault storage](../../packaging/vault-design.md#current-storage).
 
-An existing root-level vault stays in use until you move it. After updating
-**every device** that syncs the vault, close Browser and sign out of ATOMIC
-Desktop on those devices. In Google Drive, **move** the root-level
-`atomic-vault.encrypted` into `ATOMIC`; don't copy it or overwrite existing
-data. Sign back in after the move is visible on each device. If both locations
-contain a vault, sync pauses rather than choosing a copy.
+Keep the old files as backups until you have checked the migrated data.
 
 ## MCP
 

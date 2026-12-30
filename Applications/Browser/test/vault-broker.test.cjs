@@ -38,7 +38,10 @@ test('Browser loads logins from the Desktop broker and writes changes back', asy
   };
   try {
     const vault = new Vault(profile, keyring);
+    const local = { origin: 'https://local.example.org', username: 'offline', password: 'local-only-fixture', updated: 7 };
+    await vault.saveLocal([local]);
     assert.equal(await vault.loadFromBroker(), true);
+    assert.deepEqual(await vault.credential(local.origin, local.username), local);
     assert.equal((await vault.credential('https://example.org', 'alice')).password, 'broker-password');
 
     await vault.save([{ origin: 'https://example.org', username: 'alice', password: 'changed-password', updated: 99 }]);

@@ -700,6 +700,8 @@ class Browser {
       bookmarkPath: trail.map(({ id, title }) => ({ id, title })),
       bookmarks: tab?.home ? this.bookmarkIcons.forDisplay(folder?.children ?? this.bookmarks.items) : [],
       bookmarkRevision: this.bookmarks.revision + this.bookmarkIcons.revision,
+      desktopIntegration: this.integration?.state(),
+      bookmarkSync: this.bookmarkSync?.details(),
       bookmarkSyncStatus: this.bookmarkSync?.status || '',
       siteRuleRegistry: this.panel === 'settings' ? this.siteRuleSync.state(tab?.aiOrigin ? null : webUrl(url)) : null,
       externalPage: this.externalPage(),

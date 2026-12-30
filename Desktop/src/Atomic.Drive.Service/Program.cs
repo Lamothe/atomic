@@ -57,6 +57,7 @@ app.Use(DrivePeer.RestrictAsync);
 app.Use(drain.InvokeAsync);
 DriveEndpoints.Map(app, session, google, browseSession, new GoogleDriveApi(http, browseSession.GetAccessTokenAsync));
 new BookmarkDrive(google).Map(app);
+new BrowserDrive(google).Map(app);
 await app.StartAsync();
 File.SetUnixFileMode(socket, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 _ = Task.Run(async () =>
@@ -83,12 +84,13 @@ return 0;
 
 internal static class DrivePeer
 {
-    internal sealed record Access(bool BookmarksOnly);
+    internal sealed record Access(bool BrowserOnly);
 
     internal static Task RestrictAsync(HttpContext context, RequestDelegate next)
     {
-        if (context.Features.Get<Access>() is not { } access ||
-            access.BookmarksOnly != context.Request.Path.StartsWithSegments("/bookmarks"))
+        var browserEndpoint = context.Request.Path.StartsWithSegments("/bookmarks") ||
+            context.Request.Path.StartsWithSegments("/browser-sync");
+        if (context.Features.Get<Access>() is not { } access || access.BrowserOnly != browserEndpoint)
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             return Task.CompletedTask;
@@ -109,8 +111,8 @@ internal static class DrivePeer
         try
         {
             var path = File.ResolveLinkTarget($"/proc/{pid}/exe", returnFinalTarget: true)?.FullName;
-            if (path == files) return new Access(BookmarksOnly: false);
-            if (path == browser) return new Access(BookmarksOnly: true);
+            if (path == files) return new Access(BrowserOnly: false);
+            if (path == browser) return new Access(BrowserOnly: true);
             return null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }

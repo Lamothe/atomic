@@ -53,7 +53,7 @@ To browse existing files and folders throughout **My Drive**:
 3. **Turn Off Read-only Browsing…** clears only the saved read-only grant from
    this device. Files returns to limited access if previously connected.
    To revoke access from Google’s side, use your Google Account settings.
-   Browser bookmark sync can use only its bookmark endpoints, never the
+   Browser sync can use only its dedicated Browser endpoints, never the
    read-only grant, regardless of which mode Files displays.
 
 If setting up a new connection, first enable **Google Drive API** in [Google
@@ -71,8 +71,9 @@ opens a downloaded copy; edits to the copy are not synced back. Downloads do
 not overwrite local files. **Test Connection…** uses one dummy file and is
 available in limited access only.
 
-Files and [Browser bookmark sync](../Browser/README.md#bookmarks) talk directly
-to the Drive service. Browser vault and site customisation sync still use their
-selected filesystem folders. When the legacy rclone mount is present at `~/Google Drive`, Files shows the native
+Files and [Browser sync](../Browser/README.md#optional-atomic-desktop-integration)
+talk directly to the Drive service. Browser uses no mount to sync bookmarks,
+site rules or its encrypted password vault. When the legacy rclone mount is
+present at `~/Google Drive`, Files shows the native
 Google Drive shortcut instead of adding a second top-level volume. You can
 still browse the legacy folder via **Home** or its path.

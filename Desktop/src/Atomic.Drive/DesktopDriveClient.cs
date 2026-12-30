@@ -91,14 +91,19 @@ public sealed class DesktopDriveClient : IDisposable
         using var response = await SendAsync(request, cancellation, allowNotFound: true);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             return null;
+        return await ReadBoundedAsync(response, DriveProtocol.MaxBookmarkBytes, cancellation);
+    }
+
+    private static async Task<byte[]> ReadBoundedAsync(HttpResponseMessage response, int limit, CancellationToken cancellation)
+    {
         await using var input = await response.Content.ReadAsStreamAsync(cancellation);
         using var contents = new MemoryStream();
         var buffer = new byte[65536];
         int length;
         while ((length = await input.ReadAsync(buffer, cancellation)) != 0)
         {
-            if (contents.Length + length > DriveProtocol.MaxBookmarkBytes)
-                throw new GoogleDriveException("A bookmark sync file is too large.");
+            if (contents.Length + length > limit)
+                throw new GoogleDriveException("The sync file is too large.");
             contents.Write(buffer, 0, length);
         }
         return contents.ToArray();
@@ -111,6 +116,39 @@ public sealed class DesktopDriveClient : IDisposable
     }
 
     private static string BookmarkPath(string folder, string name) => $"/bookmarks/{Escape(name)}?folder={Escape(folder)}";
+
+    public async Task<DriveBrowserFile> ReadBrowserFileAsync(BrowserFileKind kind, string? folder, CancellationToken cancellation)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, BrowserPath(kind, folder));
+        using var response = await SendAsync(request, cancellation, allowNotFound: true);
+        var parent = BrowserHeader(response, DriveProtocol.BrowserFolderHeader);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return new DriveBrowserFile(parent, null, null);
+        var revision = BrowserHeader(response, DriveProtocol.BrowserRevisionHeader);
+        var limit = kind == BrowserFileKind.Rules ? DriveProtocol.MaxSiteRuleBytes : DriveProtocol.MaxVaultBytes;
+        return new DriveBrowserFile(parent, revision, await ReadBoundedAsync(response, limit, cancellation));
+    }
+
+    public async Task<string> WriteBrowserFileAsync(BrowserFileKind kind, string folder, string? revision, byte[] contents,
+        CancellationToken cancellation)
+    {
+        var path = BrowserPath(kind, folder) + (revision is null ? "" : $"&revision={Escape(revision)}");
+        using var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = new ByteArrayContent(contents) };
+        using var response = await SendAsync(request, cancellation);
+        return BrowserHeader(response, DriveProtocol.BrowserRevisionHeader);
+    }
+
+    private static string BrowserPath(BrowserFileKind kind, string? folder) =>
+        (kind switch
+        {
+            BrowserFileKind.Rules => "/browser-sync/rules",
+            BrowserFileKind.Vault => "/browser-sync/vault",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        }) + (folder is null ? "" : $"?folder={Escape(folder)}");
+
+    private static string BrowserHeader(HttpResponseMessage response, string header) =>
+        response.Headers.TryGetValues(header, out var values) && values.FirstOrDefault() is { Length: > 0 } value ? value :
+        throw new GoogleDriveException("The Desktop Drive service does not support this Browser sync request. Update ATOMIC Desktop.");
 
     public async Task CreateFolderAsync(string parent, string name, CancellationToken cancellation)
     {

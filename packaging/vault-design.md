@@ -1,7 +1,7 @@
 # ATOMIC Vault and application trust design
 
-Agreed direction, 26 December 2026. This records the design before
-implementation; nothing here is implemented yet.
+Agreed direction, 26 December 2026. The design below records the original
+plan; see [Current storage](#current-storage) for the shipped paths.
 
 ## Goals
 
@@ -97,3 +97,17 @@ implementation; nothing here is implemented yet.
    launch, PID tracking).
 5. Integrate Browser logins, then move local secret use (for example
    the RPM signing passphrase) into vault `secret` entries.
+
+## Current storage
+
+The login-unlocked Desktop broker opens `atomic-vault.encrypted` from
+`${XDG_DATA_HOME:-$HOME/.local/share}/atomic/vault`. It no longer discovers a
+vault under the Google Drive mount. `ATOMIC_VAULT_DIR` can still specify a
+local directory. If the broker was previously using a mounted vault, copy the
+existing encrypted file to the local directory (owner-only permissions),
+without overwriting a different local vault, then sign out and back in to
+unlock it as before. Keep the old encrypted file until the new location is
+verified. Browser’s optional manual password sync uses a separate encrypted
+login file in its dedicated Drive sync folder and is not a backup of general
+Desktop vault secrets. The RPM signing passphrase stays in Mercury’s local
+system keyring.

@@ -392,6 +392,19 @@ function drawSettings(current) {
   $('mcp-state').textContent = current.mcpOrigin ? `Enabled · ${current.mcpOrigin}` : 'Disabled';
   $('mcp-form').hidden = Boolean(current.mcpOrigin);
   $('mcp-disable').hidden = !current.mcpOrigin;
+  const integration = current.desktopIntegration;
+  $('desktop-integration').checked = integration.requested;
+  $('desktop-integration').disabled = !integration.available && !integration.requested;
+  const integrationStatus = integration.restart
+    ? `Close and reopen Browser to ${integration.requested ? 'enable' : 'disable'} integration.`
+    : integration.active ? 'Integration is on. History, cookies and tabs stay on this device.'
+    : integration.available ? 'Integration is off. Your Browser data stays on this device.'
+    : 'Integration is unavailable outside ATOMIC Desktop. Your Browser data stays on this device.';
+  const desktopStatus = $('desktop-integration-status');
+  if (desktopStatus.textContent !== integrationStatus) desktopStatus.textContent = integrationStatus;
+  $('bookmark-sync-controls').hidden = !integration.active;
+  $('bookmark-sync').checked = current.bookmarkSync?.enabled === true;
+  $('bookmark-sync-path').textContent = current.bookmarkSync?.path || '';
   if (current.siteRuleRegistry) drawSiteRules(current.siteRuleRegistry);
   const exceptions = JSON.stringify(current.bypassedSites);
   if (exceptions !== renderedExceptions) {
@@ -405,11 +418,17 @@ function drawSettings(current) {
   }
 }
 
-function drawSiteRules({ filename, status, rules }) {
+function drawSiteRules({ connected, canSync, filename, status, rules }) {
   $('site-rule-path').textContent = filename;
   const statusLine = $('site-rule-status');
   if (statusLine.textContent !== status) statusLine.textContent = status;
-  for (const id of ['site-rule-path', 'show-site-rules-file', 'disconnect-site-rules']) $(id).hidden = !filename;
+  $('site-rule-path').hidden = !filename;
+  $('connect-site-rules').hidden = !canSync || connected;
+  $('disconnect-site-rules').hidden = !connected;
+  $('import-site-rules').hidden = connected;
+  $('site-rule-drive-help').textContent = canSync
+    ? 'Rules can contain JavaScript. Only sync with a Google Drive account you trust.'
+    : 'Rules are stored on this device. Enable ATOMIC Desktop integration in Sync to share them.';
   $('site-rule-empty').hidden = Boolean(rules.length);
   const key = JSON.stringify(rules);
   if (key === renderedSiteRules) return;
@@ -468,7 +487,7 @@ async function saveSiteRule(remove = false) {
   const editor = $('site-rule-editor');
   const form = $('site-rule-form');
   if (form.inert || !siteRuleEdit) return;
-  const { filename, rule } = siteRuleEdit;
+  const { source, rule } = siteRuleEdit;
   const global = $('site-rule-global').checked;
   const css = $('site-rule-css').value;
   const js = $('site-rule-js').value;
@@ -489,7 +508,7 @@ async function saveSiteRule(remove = false) {
   error.textContent = '';
   form.inert = true;
   try {
-    if (await send('site-rules:save', { filename, original: rule, values }, message => { error.textContent = message; })) {
+    if (await send('site-rules:save', { source, original: rule, values }, message => { error.textContent = message; })) {
       editor.close();
       notify(remove ? 'Custom rule removed.' : 'Site rule saved.');
     }
@@ -508,16 +527,11 @@ async function loadAccounts() {
     : 'Unlock your system keyring to use local passwords.';
   $('import-passwords').disabled = !details.available;
   $('password-autofill').checked = details.automatic;
-  $('cloud-sync').disabled = !details.available || !details.cloudFolder;
-  $('cloud-folder').textContent = details.cloudFolder || 'No folder selected';
-  $('cloud-folder').title = details.cloudFolder || '';
-  const syncSource = $('bookmark-sync-source');
-  syncSource.options[1].disabled = !details.bookmarkSync.folderAvailable;
-  syncSource.value = details.bookmarkSync.source;
-  syncSource.disabled = details.bookmarkSync.enabled;
-  $('bookmark-sync').checked = details.bookmarkSync.enabled;
-  $('bookmark-sync').disabled = !details.bookmarkSync.enabled && syncSource.selectedOptions[0]?.disabled === true;
-  $('bookmark-sync-path').textContent = details.bookmarkSync.path;
+  $('cloud-sync').disabled = !details.available || !details.integration;
+  $('import-encrypted').disabled = !details.available;
+  $('password-sync-desktop').hidden = !details.integration;
+  $('password-sync-local').hidden = details.integration;
+  $('password-sync-path').textContent = details.driveSyncPath;
   $('login-description').textContent = details.accounts.length
     ? `Choose a login for ${details.origin}.`
     : 'Open an HTTPS sign-in page with a matching saved login.';
@@ -730,9 +744,17 @@ $('bookmarks-area').addEventListener('drop', event => {
 $('reload-site-styles').addEventListener('click', async () => {
   if (await send('site-rules:reload')) notify('Site rules reloaded.');
 });
-$('choose-site-rules-folder').addEventListener('click', () => send('site-rules:folder'));
-$('show-site-rules-file').addEventListener('click', () => send('site-rules:show-file'));
+$('connect-site-rules').addEventListener('click', async () => {
+  if (window.confirm('Sync rules via Desktop Drive? Existing Drive rules take precedence. Rules can run JavaScript on websites, so only connect an account you trust.')) {
+    await send('site-rules:connect');
+  }
+});
 $('disconnect-site-rules').addEventListener('click', () => send('site-rules:disconnect'));
+$('import-site-rules').addEventListener('click', async () => {
+  if (window.confirm('Only import trusted rule files. Imported rules can run JavaScript on websites.')) {
+    if (await send('site-rules:import')) notify('Site rules imported into this profile.');
+  }
+});
 
 for (const name of ['shield', 'settings']) $(name).addEventListener('click', () => send('panel', name));
 $('passwords').addEventListener('click', async event => {
@@ -785,18 +807,24 @@ $('password-autofill').addEventListener('change', async event => {
   const previous = !event.target.checked;
   if (await send('password:auto', event.target.checked) === undefined) event.target.checked = previous;
 });
-$('choose-cloud-folder').addEventListener('click', async () => {
-  if (await send('password:cloud-folder') !== undefined) await loadAccounts();
-});
-$('bookmark-sync-source').addEventListener('change', () => {
-  $('bookmark-sync').disabled = $('bookmark-sync-source').selectedOptions[0]?.disabled === true;
+$('desktop-integration').addEventListener('change', async event => {
+  const control = event.currentTarget;
+  if (await send('integration:set', control.checked) !== true) control.checked = state.desktopIntegration.requested;
 });
 $('bookmark-sync').addEventListener('change', async event => {
   const control = event.currentTarget;
   control.disabled = true;
-  const source = $('bookmark-sync-source');
-  source.disabled = true;
-  await send('bookmarks:sync', { enabled: control.checked, source: source.value });
+  await send('bookmarks:sync', control.checked);
+  control.checked = state.bookmarkSync?.enabled === true;
+  control.disabled = false;
+});
+$('encrypted-import-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const credential = $('import-credential').value;
+  $('import-credential').value = '';
+  $('import-encrypted').disabled = true;
+  const count = await send('password:import-encrypted', credential);
+  if (typeof count === 'number') notify(`The local vault now has ${count} logins.`);
   await loadAccounts();
 });
 $('cloud-form').addEventListener('submit', async event => {

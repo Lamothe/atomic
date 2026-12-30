@@ -4,6 +4,8 @@ const path = require('node:path');
 const { Blocker } = require('./blocker.cjs');
 const { Bookmarks, stageChromeBookmarks, applyStagedChromeBookmarks } = require('./bookmarks.cjs');
 const { BookmarkSync } = require('./bookmark-sync.cjs');
+const { BookmarkDrive } = require('./bookmark-drive.cjs');
+const { BrowserDrive, DesktopIntegration, driveSyncPath } = require('./desktop-integration.cjs');
 const { SiteRuleSync } = require('./site-rule-sync.cjs');
 const { BookmarkIcons } = require('./bookmark-icons.cjs');
 const { Browser, chromeUrl } = require('./browser.cjs');
@@ -129,10 +131,14 @@ async function start() {
 
   rmSync(descriptorPath(profile), { force: true });
   Menu.setApplicationMenu(null);
-  const siteRuleSync = new SiteRuleSync(preferences, profile);
+  const integration = new DesktopIntegration(preferences);
+  const drive = integration.active ? new BrowserDrive() : null;
+  const siteRuleSync = new SiteRuleSync(preferences, profile, drive);
   browser = new Browser(preferences, new Blocker(preferences, profile, siteRuleSync.bundled),
     new Vault(profile, createKeyring(app, safeStorage)), bookmarkIcons, siteRuleSync, widevine);
-  browser.vault.loadFromBroker().catch(() => {});
+  browser.integration = integration;
+  browser.drive = drive;
+  if (integration.active) void browser.vault.loadFromBroker();
   applyStagedChromeBookmarks(profile, browser.bookmarks);
   bookmarkIcons.retain(browser.bookmarks.origins());
   browser.profile = session.fromPartition('persist:atomic-web');
@@ -142,7 +148,7 @@ async function start() {
   browser.bookmarkSync = new BookmarkSync(browser.bookmarks, () => {
     bookmarkIcons.retain(browser.bookmarks.origins());
     browser.publish();
-  });
+  }, integration.active ? new BookmarkDrive() : null);
   browser.bookmarkSync.start();
   siteRuleSync.start(changed => browser.siteRulesChanged(changed));
 
@@ -195,21 +201,21 @@ async function command(action, data) {
     case 'site-rules:details': return browser.siteRuleSync.details(data);
     case 'site-rules:save': return browser.siteRuleSync.save(data);
     case 'site-rules:reload': return browser.siteRuleSync.reload();
-    case 'site-rules:folder': {
-      const choice = await dialog.showOpenDialog(browser.window, {
-        title: 'Choose a trusted folder for shared site rules',
-        defaultPath: preferences.data.siteRulesFile ? path.dirname(preferences.data.siteRulesFile) : preferences.data.cloudFolder,
-        properties: ['openDirectory']
-      });
-      if (!choice.canceled) await browser.siteRuleSync.connect(choice.filePaths[0]);
-      return;
-    }
+    case 'integration:set':
+      browser.integration.set(data);
+      browser.publish();
+      return true;
+    case 'site-rules:connect':
+      return browser.siteRuleSync.connect();
     case 'site-rules:disconnect': return browser.siteRuleSync.disconnect();
-    case 'site-rules:show-file': {
-      const filename = browser.siteRuleSync.source.filename;
-      if (filename && existsSync(filename)) shell.showItemInFolder(filename);
-      else throw new Error('The shared rule file is unavailable.');
-      return;
+    case 'site-rules:import': {
+      const choice = await dialog.showOpenDialog(browser.window, {
+        title: 'Import a trusted site rules file', properties: ['openFile'],
+        filters: [{ name: 'ATOMIC site rules', extensions: ['json'] }]
+      });
+      if (choice.canceled) return false;
+      await browser.siteRuleSync.importRules(choice.filePaths[0]);
+      return true;
     }
     case 'bookmarks:menu': return chooseBookmarkAction(data);
     case 'bookmarks:show-folder': return browser.showBookmarkFolder(data);
@@ -241,7 +247,7 @@ async function command(action, data) {
       browser.publish();
       return true;
     case 'bookmarks:sync':
-      await browser.bookmarkSync.configure(preferences.data.cloudFolder, data?.enabled === true, data?.source);
+      await browser.bookmarkSync.configure(data === true);
       return true;
     case 'shield:toggle':
       browser.blocker.toggle(browser.addressOf(active));
@@ -264,8 +270,8 @@ async function command(action, data) {
       return {
         available,
         automatic: preferences.data.passwordAutofill !== false,
-        cloudFolder: preferences.data.cloudFolder || '',
-        bookmarkSync: browser.bookmarkSync.details(preferences.data.cloudFolder),
+        driveSyncPath,
+        integration: browser.integration.active,
         accounts: available && !active.error && !active.pending ? await vault.accounts(url) : [],
         origin: webUrl(url)?.origin || ''
       };
@@ -279,16 +285,18 @@ async function command(action, data) {
       });
       return choice.canceled ? null : vault.import(choice.filePaths[0]);
     }
-    case 'password:cloud-folder': {
+    case 'password:import-encrypted': {
+      if (typeof data !== 'string' || !data || data.length > 256) throw new Error('Enter the original vault credential.');
       const choice = await dialog.showOpenDialog(browser.window, {
-        title: 'Choose a cloud-synced folder', properties: ['openDirectory']
+        title: 'Import an existing encrypted ATOMIC vault', properties: ['openFile'],
+        filters: [{ name: 'Encrypted ATOMIC vault', extensions: ['encrypted'] }]
       });
-      if (!choice.canceled) preferences.set('cloudFolder', choice.filePaths[0]);
-      return preferences.data.cloudFolder || '';
+      return choice.canceled ? null : vault.importEncrypted(choice.filePaths[0], data);
     }
     case 'password:cloud-sync':
-      if (!preferences.data.cloudFolder || typeof data !== 'string') throw new Error('Choose a cloud folder and enter its vault passphrase.');
-      return vault.sync(preferences.data.cloudFolder, data);
+      if (!browser.drive) throw new Error('Enable ATOMIC Desktop integration to sync passwords.');
+      if (typeof data !== 'string' || data.length < 12 || data.length > 256) throw new Error('Enter a vault passphrase of 12 to 256 characters.');
+      return vault.sync(browser.drive, preferences, data);
     case 'password:fill': {
       const url = browser.passwordPage(active);
       if (!url || url.origin !== data?.origin) throw new Error('Open the matching HTTPS site before filling a login.');

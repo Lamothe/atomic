@@ -61,11 +61,9 @@ internal sealed class VaultBroker : IDisposable
         byte[]? masterKey = null;
         try
         {
-            var drive = CloudVaultStorage.GoogleDriveRoot(home);
-            directory = Environment.GetEnvironmentVariable("ATOMIC_VAULT_DIR")
-                ?? (Directory.Exists(drive)
-                    ? CloudVaultStorage.ResolveDirectory(home, drive)
-                    : Path.Combine(home, ".local/share/atomic/vault"));
+            directory = Environment.GetEnvironmentVariable("ATOMIC_VAULT_DIR") ?? CloudVaultStorage.LocalDirectory(home);
+            if (!Directory.Exists(directory))
+                return null;
             masterKey = CloudVault.UnwrapMasterKey(directory, passphrase);
             entries = masterKey is null ? [] : CloudVault.ReadEntries(directory, masterKey);
         }

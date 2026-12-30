@@ -20,10 +20,19 @@ public sealed record DriveFailure(string Error);
 public sealed record DriveBookmarkReplica(string Id, string Name, string? Version);
 public sealed record DriveBookmarkSet(string Folder, DriveBookmarkReplica[] Replicas);
 
+public sealed record DriveBrowserFile(string Folder, string? Revision, byte[]? Contents);
+
+public enum BrowserFileKind { Rules, Vault }
+
 public static class DriveProtocol
 {
     public const int MaxClientBytes = 32 * 1024;
     public const int MaxBookmarkBytes = 32 * 1024 * 1024;
+
+    public const int MaxSiteRuleBytes = 2 * 1024 * 1024;
+    public const int MaxVaultBytes = 32 * 1024 * 1024;
+    public const string BrowserFolderHeader = "X-Atomic-Folder";
+    public const string BrowserRevisionHeader = "X-Atomic-Revision";
 
     public static string? SocketPath() => Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } runtime &&
         Path.IsPathFullyQualified(runtime) ? Path.Combine(runtime, "atomic-drive.sock") : null;
