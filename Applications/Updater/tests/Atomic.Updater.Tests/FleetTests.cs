@@ -79,6 +79,8 @@ internal static class FleetTests
         Assert(metrics.Cpu!.UsageSince(new(501, 452)) is { } fraction && Math.Abs(fraction - 0.4) < 1e-9 &&
             metrics.Cpu.UsageSince(new(800, 700)) is null, "CPU uses interval deltas, rejecting counter resets.");
         Assert(!arguments[^1].Contains("sudo") && !arguments[^1].Contains("dnf"), "Resource probes do not use elevated permissions or check repositories.");
+        Assert(arguments[^1].Contains("df -Pk / /home /var ") && !arguments[^1].Contains(" /boot "),
+            "Fleet measures root, home and var without checking the boot filesystem.");
         Console.WriteLine("Passed: Fleet inventory, command handling, status and telemetry parsing, and batch safeguards.");
     }
 
@@ -206,7 +208,7 @@ internal sealed class FakeFleetBackend : IFleetBackend
     {
         if (computer.Host == "beta") throw new IOException("Connection timed out");
         var count = SampleCounts[computer] = SampleCounts.GetValueOrDefault(computer) + 1;
-        return Task.FromResult(new FleetMetrics(Guid.Empty, [new("/", 4000, 2000, "50%"), new("/boot", 800, 80, "90%")],
+        return Task.FromResult(new FleetMetrics(Guid.Empty, [new("/", 4000, 2000, "50%"), new("/var", 800, 80, "90%")],
             new(8000, 4000), new((ulong)count * 100, (ulong)count * 65), [new("AMD", 25), new("Intel", null)]));
     }
 

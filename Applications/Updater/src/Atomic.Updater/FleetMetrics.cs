@@ -15,7 +15,7 @@ internal sealed record FleetGpu(string Name, int? Percent);
 internal sealed record FleetMetrics(Guid BootId, FleetDisk[] Disks, FleetMemory? Memory, FleetCpu? Cpu, FleetGpu[] Gpus)
 {
     internal const string Resources = """
-        /usr/bin/df -Pk / /boot /home /var 2>/dev/null | /usr/bin/awk 'NR > 1 && !seen[$6]++ {printf "DISK\t%s\t%s\t%s\t%s\n", $6, $2, $4, $5}'
+        /usr/bin/df -Pk / /home /var 2>/dev/null | /usr/bin/awk 'NR > 1 && !seen[$6]++ {printf "DISK\t%s\t%s\t%s\t%s\n", $6, $2, $4, $5}'
         /usr/bin/awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {if (t != "" && a != "") printf "MEM\t%s\t%s\n", t, a}' /proc/meminfo
         """;
 

@@ -242,7 +242,7 @@ static async Task CheckFleetPage(Adw.Application app)
     Find<Label>(table, l => l.Label_ == "Not checked");
     Assert(!backend.Calls.Contains("check:beta"), "Unreachable hosts are not marked up to date and do not get another SSH attempt for RPMs.");
     Assert(!Walk(window).OfType<Button>().Any(b => b.TooltipText?.StartsWith("Details for ") == true), "No duplicated details dialog remains.");
-    Find<Label>(table, l => l.Label_ == "90% /boot");
+    Find<Label>(table, l => l.Label_ == "90% /var");
     var gpu = Find<Label>(table, l => l.Label_ == "25%");
     var meter = Find<ProgressBar>(gpu.GetParent()!, bar => bar.HasCssClass("fleet-meter"));
     Assert(meter.GetOrientation() == Orientation.Vertical && meter.Inverted && meter.Fraction == 0.25 &&
