@@ -286,7 +286,12 @@ static async Task CheckFleetPage(Adw.Application app)
     Assert(Find<Label>(table, l => l.Label_ == "Updates available").HasCssClass("warning") &&
         Find<Label>(table, l => l.Label_ == "Up to date").HasCssClass("success"),
         "Updates available and up to date are distinct, labelled states.");
-    Find<Label>(table, l => l.Label_ == "Fedora 45");
+    await Task.Delay(120); // Wait for GTK to apply styles and bind the first rows.
+    var osLabel = Find<Label>(table, l => l.Label_ == "Fedora 45");
+    var computerHeading = Find<Label>(table, label => label.Label_ == "Computer");
+    computerHeading.GetLayout().GetPixelSize(out _, out var headingHeight);
+    osLabel.GetLayout().GetPixelSize(out _, out var bodyHeight);
+    Assert(headingHeight > bodyHeight, $"Column headings are larger than body text ({headingHeight} vs {bodyHeight}).");
     Assert(Walk(table).OfType<Label>().Count(l => l.Label_ == "Sudo missing") == 1,
         "Only the host missing passwordless sudo shows a warning; local restart uses desktop authorisation.");
     Assert(Walk(table).OfType<Label>().Any(version => version.Label_ == "test-version" &&
@@ -301,7 +306,7 @@ static async Task CheckFleetPage(Adw.Application app)
     Assert(!Walk(window).OfType<Button>().Any(button => button.Label is "Select remotes" or "Clear remotes"),
         "Bulk selection no longer uses the toolbar remotes buttons.");
     var header = Find<CheckButton>(window, checkbox => checkbox.TooltipText == "Select all computers (including this computer)");
-    var picked = frame.GetParent()!.Pick(23, 15, PickFlags.Default);
+    var picked = frame.GetParent()!.Pick(23, FleetTable.HeaderHeight / 2f, PickFlags.Default);
     Assert(header.GetMapped() && (picked == header || picked?.IsAncestor(header) == true),
         $"The selection column header is a pointer-accessible checkbox (picked {picked?.GetType().Name ?? "nothing"}).");
     Assert(header.Activate() && header.Active && !header.Inconsistent && alpha.Active && beta.Active && local.Active && !update.Sensitive,
@@ -321,7 +326,11 @@ static async Task CheckFleetPage(Adw.Application app)
     Assert(!backend.Calls.Contains("check:beta"), "Unreachable hosts are not marked up to date and do not get another SSH attempt for RPMs.");
     Assert(!Walk(window).OfType<Button>().Any(b => b.TooltipText?.StartsWith("Details for ") == true), "No duplicated details dialog remains.");
     Find<Label>(table, l => l.Label_ == "90% /boot");
-    Find<Label>(table, l => l.Label_ == "25%");
+    var gpu = Find<Label>(table, l => l.Label_ == "25%");
+    var meter = Find<ProgressBar>(gpu.GetParent()!, bar => bar.HasCssClass("fleet-meter"));
+    Assert(meter.GetOrientation() == Orientation.Vertical && meter.Inverted && meter.Fraction == 0.25 &&
+        meter.GetHeight() >= 24 && meter.GetWidth() <= 12 && gpu.GetWidth() > 0,
+        $"The GPU meter fills upwards and fits beside its value ({meter.GetWidth()}×{meter.GetHeight()} pixels).");
     for (var tries = 0; !Walk(table).OfType<Label>().Any(l => l.Label_ == "35%") && tries < 65; tries++) await Task.Delay(100);
     Find<Label>(table, l => l.Label_ == "35%");
     Assert(backend.SampleCounts.Values.All(count => count > 1), "Repeated background samples update live CPU meters.");

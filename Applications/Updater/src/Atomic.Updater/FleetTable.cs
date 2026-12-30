@@ -5,6 +5,7 @@ namespace Atomic.Updater;
 
 internal sealed class FleetTable
 {
+    internal const int HeaderHeight = 38;
     private const int SelectionWidth = 44;
     private readonly CheckButton selectAll = new() { TooltipText = "Select all computers (including this computer)" };
     private bool syncingHeader;
@@ -43,7 +44,7 @@ internal sealed class FleetTable
         // checkbox over the fixed-width, untitled column without altering GTK internals.
         var overlay = new Overlay { Child = scroll };
         var corner = new Fixed { Halign = Align.Start, Valign = Align.Start, Overflow = Overflow.Hidden,
-            WidthRequest = SelectionWidth, HeightRequest = 32 };
+            WidthRequest = SelectionWidth, HeightRequest = HeaderHeight };
         corner.Put(selectAll, 0, 0);
         overlay.AddOverlay(corner);
         overlay.SetClipOverlay(corner, true);
@@ -56,7 +57,7 @@ internal sealed class FleetTable
             corner.WidthRequest = SelectionWidth - (int)horizontal.Value;
             selectAll.Measure(Orientation.Horizontal, -1, out _, out var width, out _, out _);
             selectAll.Measure(Orientation.Vertical, width, out _, out var height, out _, out _);
-            corner.Move(selectAll, 1 + (SelectionWidth - width) / 2d - horizontal.Value, (32 - height) / 2d);
+            corner.Move(selectAll, 1 + (SelectionWidth - width) / 2d - horizontal.Value, (HeaderHeight - height) / 2d);
         }
         horizontal.OnValueChanged += (_, _) => AlignHeader();
         overlay.OnMap += (_, _) => AlignHeader();
@@ -368,15 +369,17 @@ internal sealed class FleetRow
     private sealed class Meter
     {
         private readonly Label text = Cell("—");
-        private readonly ProgressBar bar = new() { Hexpand = true, Visible = false };
+        private readonly ProgressBar bar = new() { Inverted = true, Valign = Align.Center, Visible = false };
 
         public Meter()
         {
-            Widget = Box.New(Orientation.Vertical, 4);
+            bar.SetOrientation(Orientation.Vertical);
+            bar.AddCssClass("fleet-meter");
+            Widget = Box.New(Orientation.Horizontal, 7);
             Widget.Hexpand = true;
             Widget.Valign = Align.Center;
-            Widget.Append(text);
             Widget.Append(bar);
+            Widget.Append(text);
         }
 
         public Box Widget { get; }

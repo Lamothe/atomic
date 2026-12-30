@@ -39,6 +39,7 @@ internal sealed class FleetPage
         tools.MarginTop = tools.MarginBottom = 8;
         var fleetTitle = new Label { Label_ = "Computers", Xalign = 0, Hexpand = true };
         fleetTitle.AddCssClass("heading");
+        fleetTitle.AddCssClass("fleet-title");
         tools.Append(fleetTitle);
         tools.Append(refresh);
         tools.Append(manage);
@@ -56,9 +57,16 @@ internal sealed class FleetPage
         tableFrame.MarginBottom = 12;
         tableScroll.AddCssClass("fleet-frame");
         var style = CssProvider.New();
-        style.LoadFromString("""
+        style.LoadFromString($$"""
+            .fleet-title { font-size: 1.25em; }
             .fleet-frame { border: 1px solid alpha(currentColor, 0.20); border-radius: 12px; background-color: var(--view-bg-color); }
             .fleet-frame columnview { background: transparent; }
+            .fleet-frame columnview > header { min-height: {{FleetTable.HeaderHeight}}px; background-color: alpha(currentColor, 0.055); }
+            .fleet-frame header > button, .fleet-frame header > button > box, .fleet-frame header > button label {
+                font-size: 1.50rem; font-weight: bold; color: var(--view-fg-color);
+            }
+            .fleet-frame progressbar.fleet-meter > trough { min-width: 7px; min-height: 26px; }
+            .fleet-frame progressbar.fleet-meter > trough > progress { min-width: 7px; min-height: 0; }
             .fleet-frame .fleet-disk-full progress { background-color: var(--warning-color); }
             """);
         StyleContext.AddProviderForDisplay(window.GetDisplay(), style, 600);
