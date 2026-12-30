@@ -16,7 +16,9 @@ internal sealed class UpdaterWindow
         Window.Title = "ATOMIC Updater";
         Window.SetDefaultSize(1280, 600);
         Window.SetSizeRequest(440, 420);
-        var fleet = new FleetPage(Window, backend, desktopModules, inventory);
+        var navigation = new NavigationView();
+        var fleet = new FleetPage(Window, backend, desktopModules, inventory,
+            (computer, updates, prepared) => navigation.Push(PackagesPage.Create(computer, updates, prepared)));
         Window.OnCloseRequest += (_, _) =>
         {
             if (fleet.Busy) return true;
@@ -26,7 +28,8 @@ internal sealed class UpdaterWindow
         Window.OnMap += (_, _) => fleet.StartProbes();
         var toolbar = new ToolbarView { Content = fleet.Page };
         toolbar.AddTopBar(new HeaderBar());
-        Window.Content = toolbar;
+        navigation.Add(new NavigationPage { Title = "ATOMIC Updater", Child = toolbar });
+        Window.Content = navigation;
     }
 
     public ApplicationWindow Window { get; }

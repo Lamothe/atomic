@@ -175,7 +175,11 @@ static async Task CheckFleetPage(Adw.Application app)
 {
     var slow = new TaskCompletionSource<FleetStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
     var backend = new FakeFleetBackend { InspectOverride = computer => computer.Host == "beta" ? slow.Task : null };
-    backend.NeedsUpdates.Add("alpha");
+    backend.PackagesByHost["alpha"] =
+    [
+        new(new("atomic-browser", "2-1.fc45", "x86_64", "atomic-desktop"), []),
+        new(new("systemd", "1:258-4.fc45", "x86_64", "updates"), [new("systemd-old", "257-1.fc45", "x86_64", "fedora")]),
+    ];
     FleetTests.Inventory.Save("alpha\nbeta\n");
     var updater = new UpdaterWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory);
     var window = updater.Window;
@@ -199,7 +203,7 @@ static async Task CheckFleetPage(Adw.Application app)
         $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
         "Opening checks status and RPM availability even while another computer is still connecting.");
     Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Fleet has no tab switcher when remotes are enrolled either.");
-    Assert(Find<Label>(table, l => l.Label_ == "Updates available").HasCssClass("warning") &&
+    Assert(Find<Label>(table, l => l.Label_ == "2 updates · 1 ATOMIC").HasCssClass("warning") &&
         Find<Label>(table, l => l.Label_ == "Up to date").HasCssClass("success"),
         "Updates available and up to date are distinct, labelled states.");
     await Task.Delay(120); // Wait for GTK to apply styles and bind the first rows.
@@ -211,9 +215,6 @@ static async Task CheckFleetPage(Adw.Application app)
         $"Column headings stay close to body-text size ({headingHeight} vs {bodyHeight}).");
     Assert(Walk(table).OfType<Label>().Count(l => l.Label_ == "Sudo missing") == 1,
         "Only the host missing passwordless sudo shows a warning; local restart uses desktop authorisation.");
-    Assert(Walk(table).OfType<Label>().Any(version => version.Label_ == "test-version" &&
-        version.GetParent() is Box software && Walk(software).OfType<Label>().Any(l => l.Label_ == "Updates available")),
-        "The installed version is subtext in the Updates cell.");
     var frame = Find<ScrolledWindow>(window, scroll => scroll.HasCssClass("fleet-frame"));
     Assert(frame.GetParent() is Overlay { MarginStart: > 0 }, "The table is inset and framed.");
     await Task.Delay(100); // Allocations settle after the table rows bind.
@@ -255,6 +256,16 @@ static async Task CheckFleetPage(Adw.Application app)
     Find<Label>(table, l => l.Label_ == "35%");
     Assert(backend.SampleCounts.Values.All(count => count > 1), "Repeated background samples update live CPU meters.");
     backend.Calls.Clear();
+    var nav = Find<Adw.NavigationView>(window, view => view.GetMapped());
+    await Click(Find<Button>(table, button => button.TooltipText == "View 2 updates for alpha"));
+    var packages = nav.GetVisiblePage();
+    Assert(packages?.Title == "Packages" && !backend.Calls.Any(), "The count opens the pending list without starting a new check or installation.");
+    Assert(Find<Adw.WindowTitle>(packages!, title => title.Title == "Packages").Subtitle == "alpha",
+        "The package view clearly identifies the target computer.");
+    Assert(Find<Adw.ActionRow>(packages!, row => row.Title == "atomic-browser").Subtitle == "2-1.fc45 · x86_64 · atomic-desktop" &&
+        Find<Adw.ActionRow>(packages!, row => row.Title == "systemd").Subtitle!.Contains("Replaces: systemd-old.x86_64 257-1.fc45"),
+        "The list shows each offered version and repository, with replacement information.");
+    Assert(nav.Pop(), "The Packages page can return to Fleet.");
     await Click(update);
     var confirmation = window.GetVisibleDialog() as Adw.AlertDialog;
     Assert(confirmation?.Heading == "Update?", "Fleet mutations still require explicit confirmation.");
@@ -264,14 +275,14 @@ static async Task CheckFleetPage(Adw.Application app)
         Walk(table).OfType<Label>().Count(l => l.Label_ == "Up to date") == 2,
         "Successful updates recheck automatically and change the update status without touching other computers.");
     backend.Calls.Clear();
-    backend.AtomicVersions["alpha"] = "updated-outside-updater";
-    backend.NeedsUpdates.Add(FleetComputer.Local.Host);
+    backend.PackagesByHost[FleetComputer.Local.Host] = [new(new("firefox", "151.0-1", "x86_64", "updates"), [])];
     await Click(refresh);
     Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
         $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
         "Refresh rechecks every computer, including unreachable hosts and the unselected management node, without changing any of them.");
-    Find<Label>(table, label => label.Label_ == "updated-outside-updater");
-    Find<Label>(table, label => label.Label_ == "Updates available");
+    Find<Label>(table, label => label.Label_ == "1 update");
+    Assert(!Walk(table).OfType<Label>().Any(label => label.GetMapped() && label.Label_ == "2 updates · 1 ATOMIC"),
+        "Refresh updates the counts without leaving a stale list behind.");
     Assert(alpha.Active && !beta.Active && !local.Active, "Refreshing preserves the action selection.");
     window.Close();
 }

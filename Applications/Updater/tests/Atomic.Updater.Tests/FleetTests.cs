@@ -31,12 +31,16 @@ internal static class FleetTests
             results["restart-failed"].Summary == "Updates completed · Restart failed", "Update and restart outcomes stay distinct per host.");
 
         await CheckParallelOperations();
+        const string largeOutput = "BEGIN { for (i = 0; i < 40000; i++) printf \"x\" }";
+        var captured = await FleetProcess.Run("/usr/bin/awk", [largeOutput], TimeSpan.FromSeconds(5), structuredOutput: true);
+        var logTail = await FleetProcess.Run("/usr/bin/awk", [largeOutput], TimeSpan.FromSeconds(5));
+        Assert(captured is { Output.Length: 40000, OutputTruncated: false } && logTail.OutputTruncated,
+            "Package checks retain large structured lists without increasing the transaction log limit.");
 
         const string snapshot = """
             BOOT	6344e2d5-1111-4555-9555-555555555555
             CONNECTION	192.0.2.1 1145 192.0.2.15 22
             OS	Fedora Linux 45 (Workstation Edition)
-            ATOMIC	202612300309.6846906-1.fc45
             DISK	/	2048	1024	50%
             MEM	8000	2300
             SUDO_DNF	yes
@@ -54,17 +58,47 @@ internal static class FleetTests
             "Transport reachability is reported separately from host authentication.");
 
         IReadOnlyList<string> arguments = [];
-        var response = new FleetProcessResult(100, "sample package", "");
-        var fedora = new FedoraFleet((path, args, _) =>
+        const string updatesJson = """
+            {
+                "upgrades": [
+                    {"name":"atomic-desktop","arch":"x86_64","evr":"2-1","repository":"atomic-desktop"},
+                    {"name":"systemd","arch":"x86_64","evr":"1:258-4.fc45","repository":"updates"}
+                ],
+                "obsoleting_packages": [
+                    {"name":"atomic-desktop","arch":"x86_64","evr":"2-1","repository":"atomic-desktop",
+                     "obsoletes":[{"name":"atomic-old","arch":"x86_64","evr":"1-1","repository":""}]},
+                    {"name":"atomic-browser","arch":"x86_64","evr":"2-1","repository":"atomic-desktop"}
+                ]
+            }
+            """;
+        var response = new FleetProcessResult(0, updatesJson, "");
+        var capturedStructuredOutput = false;
+        var fedora = new FedoraFleet((path, args, _, structuredOutput) =>
         {
             Assert(path == "/usr/bin/ssh", "Remote operations use SSH without a local shell.");
             arguments = args;
+            capturedStructuredOutput = structuredOutput;
             return Task.FromResult(response);
         }, () => Task.CompletedTask);
         var offered = await fedora.CheckUpdates(computers[1]);
-        Assert(offered is { Outcome: FleetOutcome.Succeeded, Summary: "RPM updates available" } &&
+        Assert(offered is { Outcome: FleetOutcome.Succeeded, PendingPackages.Length: 3 } && capturedStructuredOutput &&
+            arguments[^1].Contains("check-upgrade --json") &&
             arguments.Contains("BatchMode=yes") && arguments.Contains("StrictHostKeyChecking=yes") && arguments.Contains("UpdateHostKeys=no") &&
-            arguments.Contains("michael") && arguments.Contains("beta"), "DNF exit 100 reports available updates via non-interactive, trusted SSH.");
+            arguments.Contains("michael") && arguments.Contains("beta"), "DNF JSON can contain available updates with exit 0 and uses non-interactive, trusted SSH.");
+        Assert(offered.PendingPackages!.Count(entry => entry.IsAtomic) == 2 &&
+            offered.PendingPackages!.Single(row => row.Package.Name == "atomic-desktop").Replaces.Single().Name == "atomic-old",
+            "Duplicate RPM offers are counted once and keep their replacement information.");
+        response = new(100, updatesJson, "");
+        Assert((await fedora.CheckUpdates(computers[1])).PendingPackages is { Length: 3 }, "Exit 100 with JSON is accepted as well.");
+        response = new(0, "{}", "");
+        Assert((await fedora.CheckUpdates(computers[1])).PendingPackages is { Length: 0 }, "An empty DNF result is up to date.");
+        foreach (var invalid in new FleetProcessResult[] { new(0, "{", ""), new(0, "{}", "", OutputTruncated: true),
+                     new(0, "{\"unexpected\":[]}", ""), new(100, "{}", "") })
+        {
+            response = invalid;
+            Assert(await fedora.CheckUpdates(computers[1]) is { Outcome: FleetOutcome.Failed, PendingPackages: null },
+                "Malformed, truncated or inconsistent output must not show as up to date.");
+        }
         response = new(1, "", "Repository unavailable");
         Assert((await fedora.CheckUpdates(computers[1])).Outcome == FleetOutcome.Failed, "DNF errors never look up to date.");
         response = new(255, "", "SSH connection lost");
@@ -170,8 +204,10 @@ internal static class FleetTests
             var cpu = first.Cpu is { } old ? second.Cpu?.UsageSince(old) : null;
             var gpu = string.Join(", ", second.Gpus.Select(device => $"{device.Name}: {(device.Percent is { } load ? $"{load}%" : "unavailable")}"));
             Console.WriteLine($"{computer.Endpoint}: {report.Network}, {string.Join(", ", report.Addresses)}; SSH: {(computer.IsLocal ? "n/a" : report.SshVerified)}; " +
-                $"sudo DNF/restart: {report.SudoUpdate}/{report.SudoRestart}; {report.OperatingSystem}; ATOMIC {report.AtomicVersion}; " +
-                $"CPU {cpu:P0}; GPU {gpu}; memory available {second.Memory?.AvailableKiB / 1024} MiB; {second.Disks.Length} filesystems; {updates.Summary}.");
+                $"sudo DNF/restart: {report.SudoUpdate}/{report.SudoRestart}; {report.OperatingSystem}; " +
+                $"CPU {cpu:P0}; GPU {gpu}; memory available {second.Memory?.AvailableKiB / 1024} MiB; {second.Disks.Length} filesystems; {updates.Summary} ({updates.PendingPackages?.Length ?? 0}).");
+            if (updates.PendingPackages is { Length: > 0 } packages)
+                foreach (var entry in packages.Take(3)) Console.WriteLine($"  {computer.Endpoint}: {entry.Package.Name} {entry.Package.Version} ({entry.Package.Repository})");
             if (updates.Outcome == FleetOutcome.Failed) Console.Error.WriteLine(updates.Detail);
             return (computer.IsLocal || report.SshVerified) && report.SudoUpdate == true && (computer.IsLocal || report.SudoRestart == true) &&
                 report.OperatingSystem is not null && cpu is not null && second.Memory is not null && second.Disks.Length > 0 && updates.Outcome == FleetOutcome.Succeeded;
@@ -189,8 +225,7 @@ internal sealed class FakeFleetBackend : IFleetBackend
 {
     public ConcurrentQueue<string> Calls { get; } = new();
     public bool OfflinePrepared { get; set; }
-    public HashSet<string> NeedsUpdates { get; } = [];
-    public Dictionary<string, string> AtomicVersions { get; } = [];
+    public Dictionary<string, FleetPackageUpdate[]> PackagesByHost { get; } = [];
     public Dictionary<FleetComputer, int> SampleCounts { get; } = [];
     public Func<FleetComputer, Task<FleetStatus>?>? InspectOverride { get; init; }
     public Func<FleetComputer, Task<FleetResult>>? InstallOverride { get; init; }
@@ -200,7 +235,7 @@ internal sealed class FakeFleetBackend : IFleetBackend
     {
         Calls.Enqueue($"status:{computer.Host}");
         return InspectOverride?.Invoke(computer) ?? Task.FromResult(new FleetStatus("SSH reachable", ["192.0.2.15"], !computer.IsLocal, true, !computer.IsLocal && computer.Host != "alpha",
-            "Fedora Linux 45", AtomicVersions.GetValueOrDefault(computer.Host, "test-version"),
+            "Fedora Linux 45",
             [new("/", 4000, 2000, "50%")], new(8000, 3000)));
     }
 
@@ -216,16 +251,17 @@ internal sealed class FakeFleetBackend : IFleetBackend
     {
         Calls.Enqueue($"check:{computer.Host}");
         if (computer.IsLocal && OfflinePrepared)
-            return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, "Restart to install", UpdatesAvailable: true, RestartToInstall: true));
-        var pending = NeedsUpdates.Contains(computer.Host);
-        return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, pending ? "RPM updates available" : "RPMs are up to date", UpdatesAvailable: pending));
+            return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, "Restart to install",
+                PendingPackages: [new(new("atomic-desktop", "2-1", "x86_64", ""), [])], RestartToInstall: true));
+        var pending = PackagesByHost.GetValueOrDefault(computer.Host, []);
+        return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, pending.Length > 0 ? "RPM updates available" : "RPMs are up to date", PendingPackages: pending));
     }
 
     public Task<FleetResult> Install(FleetComputer computer)
     {
         Calls.Enqueue($"install:{computer.Host}");
         if (InstallOverride is { } install) return install(computer);
-        NeedsUpdates.Remove(computer.Host);
+        PackagesByHost.Remove(computer.Host);
         return Task.FromResult(computer.Host switch
         {
             "failed" => new FleetResult(FleetOutcome.Failed, "Update failed"),

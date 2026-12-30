@@ -19,8 +19,11 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
 - For manual actions, tick individual rows or use the checkbox at the top of
   the selection column to select or clear the whole table. Selecting all also
   selects the management computer. Only its restart waits for remote work.
-- The **Updates** column shows update availability with the installed ATOMIC
-  Desktop version underneath. A failed check never shows as up to date. **Access**
+- The **Updates** column shows the pending RPM count and how many are ATOMIC
+  components. Click the count to open **Packages** for that computer and see
+  the offered versions, repositories and replacements. The list is read-only;
+  routine updates still use **Update** or **Update then restart** in Fleet.
+  A failed check never shows as up to date. **Access**
   flags unavailable passwordless sudo; SSH failures appear under **Connection**.
   Hover over a warning for the reason. Network reachability is measured through
   SSH, not by ping.

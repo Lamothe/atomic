@@ -17,6 +17,7 @@ internal sealed class FleetPage
     private readonly LocalModuleActions localModules;
     private DesktopModuleState? moduleState;
     private readonly FleetTable table = new();
+    private readonly Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>, bool> openPackages;
     private readonly List<FleetRow> rows = [];
     private readonly List<Button> actions = [];
     private readonly Label summary = Text("");
@@ -29,11 +30,13 @@ internal sealed class FleetPage
     private bool closed;
     private bool changingSelection;
 
-    public FleetPage(Adw.ApplicationWindow window, IFleetBackend backend, IDesktopModules desktopModules, FleetInventory inventory)
+    public FleetPage(Adw.ApplicationWindow window, IFleetBackend backend, IDesktopModules desktopModules, FleetInventory inventory,
+        Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>, bool> openPackages)
     {
         this.window = window;
         this.inventory = inventory;
         this.backend = backend;
+        this.openPackages = openPackages;
         localModules = new(desktopModules);
         batch = new(backend);
         var tools = Box.New(Orientation.Horizontal, 8);
@@ -67,6 +70,7 @@ internal sealed class FleetPage
             .fleet-frame header > button, .fleet-frame header > button > box, .fleet-frame header > button label {
                 font-size: 1.10rem; font-weight: bold; color: var(--view-fg-color);
             }
+            .fleet-frame button.fleet-package-link { padding: 0 4px; }
             .fleet-frame progressbar.fleet-meter > trough { min-width: 7px; min-height: 26px; }
             .fleet-frame progressbar.fleet-meter > trough > progress { min-width: 7px; min-height: 0; }
             .fleet-frame .fleet-disk-full progress { background-color: var(--warning-color); }
@@ -294,7 +298,7 @@ internal sealed class FleetPage
         {
             if (!known.TryGetValue(computer, out var row))
             {
-                row = new FleetRow(computer);
+                row = new FleetRow(computer, openPackages);
                 row.Selected.OnToggled += (_, _) =>
                 {
                     if (changingSelection) return;

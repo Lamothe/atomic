@@ -76,9 +76,9 @@ internal enum FleetOutcome { Succeeded, Failed, Unconfirmed }
 internal sealed record FleetDisk(string Path, long TotalKiB, long AvailableKiB, string UsedPercent);
 internal sealed record FleetMemory(long TotalKiB, long AvailableKiB);
 internal sealed record FleetStatus(string Network, string[] Addresses, bool SshVerified, bool? SudoUpdate = null,
-    bool? SudoRestart = null, string? OperatingSystem = null, string? AtomicVersion = null,
+    bool? SudoRestart = null, string? OperatingSystem = null,
     FleetDisk[]? Disks = null, FleetMemory? Memory = null, string Detail = "", bool IsManagementNode = false);
-internal sealed record FleetResult(FleetOutcome Outcome, string Summary, string Detail = "", FleetStatus? Status = null, bool? UpdatesAvailable = null, bool RestartToInstall = false);
+internal sealed record FleetResult(FleetOutcome Outcome, string Summary, string Detail = "", FleetStatus? Status = null, FleetPackageUpdate[]? PendingPackages = null, bool RestartToInstall = false);
 
 internal interface IFleetBackend
 {

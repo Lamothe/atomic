@@ -340,11 +340,11 @@ internal sealed class SystemUpdates : ISystemUpdates
         }
     }
 
-    internal static async Task<bool> HasPreparedOfflineUpdate()
+    internal static async Task<SystemUpdateState?> GetPreparedOfflineUpdate()
     {
-        if (!File.Exists(PackageKitPreparedUpdate)) return false;
+        if (!File.Exists(PackageKitPreparedUpdate)) return null;
         using var bus = SystemBus();
-        return await CheckOffline(bus) is { Prepared: true };
+        return await CheckOffline(bus) is { Prepared: true } prepared ? prepared : null;
     }
 
     internal static async Task RestartComputer()

@@ -19,11 +19,6 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
             . /etc/os-release
             printf 'OS\t%s\n' "${PRETTY_NAME:-$NAME}"
         fi
-        version=$(/usr/bin/rpm -q --queryformat '%{VERSION}-%{RELEASE}' atomic-desktop 2>/dev/null)
-        case "$?" in
-            0) printf 'ATOMIC\t%s\n' "$version";;
-            1) if [ "$version" = 'package atomic-desktop is not installed' ]; then printf 'ATOMIC\tNot installed\n'; fi;;
-        esac
         if /usr/bin/sudo -n -k /usr/bin/dnf --version >/dev/null 2>&1; then printf 'SUDO_DNF\tyes\n'; else printf 'SUDO_DNF\tno\n'; fi
         if /usr/bin/sudo -n -k /usr/bin/systemctl --dry-run reboot >/dev/null 2>&1; then printf 'SUDO_RESTART\tyes\n'; else printf 'SUDO_RESTART\tno\n'; fi
         """;
@@ -72,7 +67,7 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         var error = !ssh && !local ? string.Join('\n', response.Error.Split('\n')
             .Where(line => !line.StartsWith("debug", StringComparison.Ordinal))).Trim() : "";
         return new(network, string.IsNullOrWhiteSpace(address) ? [] : [address], ssh, Flag("SUDO_DNF"), Flag("SUDO_RESTART"),
-            Field("OS"), Field("ATOMIC"), disks, memory, ssh || local || error.Length > 0 ? error : "SSH did not return a status report.");
+            Field("OS"), disks, memory, ssh || local || error.Length > 0 ? error : "SSH did not return a status report.");
     }
 
     public async Task<FleetMetrics> ReadMetrics(FleetComputer computer)
@@ -85,16 +80,30 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
 
     public async Task<FleetResult> CheckUpdates(FleetComputer computer)
     {
-        if (computer.IsLocal && await SystemUpdates.HasPreparedOfflineUpdate())
-            return new(FleetOutcome.Succeeded, "Restart to install", "A PackageKit offline update is already prepared. Use Restart to install it.",
-                UpdatesAvailable: true, RestartToInstall: true);
-        var response = await Shell(computer, "exec /usr/bin/dnf --quiet --assumeyes --refresh --setopt='*.skip_if_unavailable=False' check-upgrade", UpdateCheckTimeout);
-        return response.ExitCode switch
+        if (computer.IsLocal && await SystemUpdates.GetPreparedOfflineUpdate() is { } offline)
         {
-            0 => new(FleetOutcome.Succeeded, "RPMs are up to date", response.Log, UpdatesAvailable: false),
-            100 => new(FleetOutcome.Succeeded, "RPM updates available", response.Log, UpdatesAvailable: true),
-            _ => new(FleetOutcome.Failed, "Couldn’t check for updates", response.Log),
-        };
+            var prepared = offline.Packages.Select(package => new FleetPackageUpdate(
+                new(package.Name, package.Version, package.Architecture, ""), [])).ToArray();
+            return new(FleetOutcome.Succeeded, "Restart to install", "A PackageKit offline update is already prepared. Use Restart to install it.",
+                PendingPackages: prepared, RestartToInstall: true);
+        }
+        var response = await Shell(computer, "exec /usr/bin/dnf --quiet --assumeyes --refresh --setopt='*.skip_if_unavailable=False' check-upgrade --json",
+            UpdateCheckTimeout, structuredOutput: true);
+        if (response.ExitCode is not (0 or 100))
+            return new(FleetOutcome.Failed, "Couldn’t check for updates", response.Log);
+        if (response.OutputTruncated)
+            return new(FleetOutcome.Failed, "Couldn’t check for updates", "DNF returned a package list larger than Updater can read.");
+        try
+        {
+            var packages = FleetPackages.ParseUpdates(response.Output);
+            if (packages.Length == 0 && response.ExitCode == 100)
+                return new(FleetOutcome.Failed, "Couldn’t check for updates", "DNF reported updates but returned an empty package list.");
+            return new(FleetOutcome.Succeeded, packages.Length == 0 ? "RPMs are up to date" : "RPM updates available", PendingPackages: packages);
+        }
+        catch (Exception error) when (error is IOException or System.Text.Json.JsonException)
+        {
+            return new(FleetOutcome.Failed, "Couldn’t check for updates", "DNF did not return a readable pending package list.");
+        }
     }
 
     public async Task<FleetResult> Install(FleetComputer computer)
@@ -156,10 +165,10 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
             "A new boot could not be verified over SSH within three minutes. Check status before trying again.");
     }
 
-    private Task<FleetProcessResult> Shell(FleetComputer computer, string script, TimeSpan timeout, bool verbose = false)
+    private Task<FleetProcessResult> Shell(FleetComputer computer, string script, TimeSpan timeout, bool verbose = false, bool structuredOutput = false)
     {
         script = "export LC_ALL=C\n" + script;
-        if (computer.IsLocal) return run("/bin/sh", ["-c", script], timeout);
+        if (computer.IsLocal) return run("/bin/sh", ["-c", script], timeout, structuredOutput);
         var arguments = new List<string>
         {
             "-T", "-n", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
@@ -170,7 +179,7 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         };
         if (computer.User is { } user) arguments.AddRange(["-l", user]);
         arguments.AddRange(["--", computer.Host, "/bin/sh", "-c", "'" + script.Replace("'", "'\\''", StringComparison.Ordinal) + "'"]);
-        return run("/usr/bin/ssh", arguments, timeout);
+        return run("/usr/bin/ssh", arguments, timeout, structuredOutput);
     }
 
     // An SSH alias can resolve to the local computer. Compare boot IDs on the

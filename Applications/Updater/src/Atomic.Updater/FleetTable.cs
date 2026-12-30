@@ -118,7 +118,8 @@ internal sealed class FleetRow
     private readonly CellStatus updates = new();
     private readonly CellStatus connection = new();
     private readonly CellStatus access = new();
-    private readonly Label version = Cell("Version unavailable");
+    private readonly Button packageLink = new() { Valign = Align.Center, Hexpand = true, Visible = false };
+    private readonly CellStatus packageSummary = new();
     private readonly Meter cpu = new();
     private readonly Meter gpu = new();
     private readonly Meter memory = new();
@@ -131,7 +132,7 @@ internal sealed class FleetRow
     private string? progress;
     private bool changingUpdates;
 
-    public FleetRow(FleetComputer computer)
+    public FleetRow(FleetComputer computer, Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>, bool> openPackages)
     {
         Computer = computer;
         Selected = new CheckButton { Halign = Align.Center, Valign = Align.Center, Hexpand = true, TooltipText = $"Select {computer.Endpoint}" };
@@ -146,18 +147,27 @@ internal sealed class FleetRow
         caption.AddCssClass("caption");
         caption.AddCssClass("dim-label");
         Name = name;
-        var software = Box.New(Orientation.Vertical, 2);
+        var software = Box.New(Orientation.Horizontal, 0);
         software.Hexpand = true;
         software.Valign = Align.Center;
         software.MarginTop = software.MarginBottom = 4;
-        version.AddCssClass("caption");
-        version.AddCssClass("dim-label");
+        var linkContent = Box.New(Orientation.Horizontal, 4);
+        linkContent.Append(packageSummary.Widget);
+        linkContent.Append(new Image { IconName = "go-next-symbolic", PixelSize = 12 });
+        packageLink.Child = linkContent;
+        packageLink.AddCssClass("flat");
+        packageLink.AddCssClass("fleet-package-link");
+        packageLink.OnClicked += (_, _) =>
+        {
+            if (updateResult is { PendingPackages.Length: > 0 } result)
+                openPackages(Computer, result.PendingPackages, result.RestartToInstall);
+        };
         software.Append(updates.Widget);
-        software.Append(version);
+        software.Append(packageLink);
         Updates = software;
         access.Show("—", "dim-label");
         ApplyCaption();
-        updates.Show("Not checked", "dim-label");
+        ShowUpdateStatus("Not checked", "dim-label");
         connection.Show(computer.IsLocal ? "Local" : "Not checked", "dim-label");
     }
 
@@ -179,15 +189,15 @@ internal sealed class FleetRow
     public bool NeedsStatus => !Computer.IsLocal && (telemetryInterrupted || snapshot is not { SshVerified: true });
     public bool ProbeStarted { get; private set; }
     public bool IsProbing { get; private set; }
-    public bool IsUpToDate => updateResult?.UpdatesAvailable is false;
-    public bool HasUpdates => updateResult?.UpdatesAvailable is true;
+    public bool IsUpToDate => updateResult is { PendingPackages.Length: 0, RestartToInstall: false };
+    public bool HasUpdates => updateResult is { PendingPackages.Length: > 0 } or { RestartToInstall: true };
     public bool HasCheckIssue => !IsProbing && !IsUpToDate && !HasUpdates;
 
     public void BeginProbe(bool checkingConnection)
     {
         ProbeStarted = IsProbing = true;
         updateResult = null;
-        updates.Show("Checking…", "dim-label");
+        ShowUpdateStatus("Checking…", "dim-label");
         if (checkingConnection && !Computer.IsLocal) connection.Show("Connecting…", "dim-label");
     }
 
@@ -198,27 +208,40 @@ internal sealed class FleetRow
         SetSnapshot(result.Status);
         if (result.Status is null && result.Detail.Length > 0) connection.Widget.TooltipText = ShortDetail(result.Detail);
         if (result.Outcome != FleetOutcome.Succeeded)
-            updates.Show("Not checked", "dim-label");
+            ShowUpdateStatus("Not checked", "dim-label");
     }
 
     public void RecordUpdates(FleetResult result)
     {
         updateResult = result;
-        if (result.RestartToInstall)
+        if (result.PendingPackages is { Length: > 0 } pending)
         {
-            updates.Show("Restart to install", "warning", "software-update-available-symbolic");
+            var atomic = pending.Count(package => package.IsAtomic);
+            var label = result.RestartToInstall ? "Restart to install" : FleetPackages.CountLabel(pending.Length);
+            if (!result.RestartToInstall && atomic > 0) label += $" · {atomic} ATOMIC";
+            packageSummary.Show(label, "warning", "software-update-available-symbolic");
+            packageLink.TooltipText = $"View {FleetPackages.CountLabel(pending.Length)} for {Computer.Endpoint}";
+            updates.Widget.Visible = false;
+            packageLink.Visible = true;
+        }
+        else if (result.RestartToInstall)
+        {
+            ShowUpdateStatus("Restart to install", "warning", "software-update-available-symbolic");
             updates.Widget.TooltipText = result.Detail;
-            return;
         }
-        switch (result.UpdatesAvailable)
+        else if (IsUpToDate) ShowUpdateStatus("Up to date", "success", "object-select-symbolic");
+        else
         {
-            case false: updates.Show("Up to date", "success", "object-select-symbolic"); break;
-            case true: updates.Show("Updates available", "warning", "software-update-available-symbolic"); break;
-            case null:
-                updates.Show("Check failed", "error", "dialog-warning-symbolic");
-                updates.Widget.TooltipText = ShortDetail(result.Detail) ?? result.Summary;
-                break;
+            ShowUpdateStatus("Check failed", "error", "dialog-warning-symbolic");
+            updates.Widget.TooltipText = ShortDetail(result.Detail) ?? result.Summary;
         }
+    }
+
+    private void ShowUpdateStatus(string text, string colour, string? glyph = null)
+    {
+        packageLink.Visible = false;
+        updates.Widget.Visible = true;
+        updates.Show(text, colour, glyph);
     }
 
     public void Queue(FleetAction action)
@@ -228,7 +251,7 @@ internal sealed class FleetRow
         if (changingUpdates)
         {
             updateResult = null;
-            updates.Show("Queued", "dim-label");
+            ShowUpdateStatus("Queued", "dim-label");
         }
         progress = "Queued…";
         ApplyCaption();
@@ -237,7 +260,7 @@ internal sealed class FleetRow
     public void Working(string message)
     {
         progress = message;
-        if (changingUpdates) updates.Show("In progress", "dim-label");
+        if (changingUpdates) ShowUpdateStatus("In progress", "dim-label");
         ApplyCaption();
     }
 
@@ -249,8 +272,8 @@ internal sealed class FleetRow
         if (result.Status is { } status) SetSnapshot(status);
         if (action is FleetAction.Update or FleetAction.UpdateAndRestart)
         {
-            if (result.Outcome == FleetOutcome.Succeeded) updates.Show("Not checked", "dim-label");
-            else updates.Show("Status unknown", "warning", "dialog-warning-symbolic");
+            if (result.Outcome == FleetOutcome.Succeeded) ShowUpdateStatus("Not checked", "dim-label");
+            else ShowUpdateStatus("Status unknown", "warning", "dialog-warning-symbolic");
         }
         if (action is (FleetAction.Restart or FleetAction.UpdateAndRestart) && result.Outcome == FleetOutcome.Unconfirmed)
             connection.Show("Not confirmed", "warning", "dialog-warning-symbolic");
@@ -289,9 +312,6 @@ internal sealed class FleetRow
         var os = report?.OperatingSystem?.Split(" (", 2, StringSplitOptions.None)[0];
         Apply(OperatingSystem, os?.Replace("Fedora Linux ", "Fedora ", StringComparison.Ordinal) ?? "—");
         OperatingSystem.TooltipText = report?.OperatingSystem ?? "OS version unavailable";
-        var atomic = report?.AtomicVersion switch { null => "Version unavailable", "Not installed" => "ATOMIC not installed", var installed => installed };
-        Apply(version, atomic);
-        if (report?.AtomicVersion is { } installedVersion) version.TooltipText = $"ATOMIC Desktop: {installedVersion}";
         var warnings = new List<string>();
         var sudoMissing = false;
         if (report is not null && (Computer.IsLocal || report.SshVerified))
@@ -340,7 +360,7 @@ internal sealed class FleetRow
             updateResult = null;
             connection.Show("Not responding", "error");
             connection.Widget.TooltipText = reason;
-            updates.Show("Not checked", "dim-label");
+            ShowUpdateStatus("Not checked", "dim-label");
         }
     }
 
