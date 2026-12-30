@@ -18,7 +18,12 @@ if [[ "$(rpm -q --qf '%{VERSION}' cura 2>/dev/null || true)" != "$engine" ]]; th
     for definition in "${definitions[@]}"; do
         paths+=("./usr/share/cura/resources/definitions/$definition.def.json")
     done
-    (cd "$scratch" && rpm2cpio "${packages[0]}" | cpio -idm --quiet "${paths[@]}")
+    (
+        cd "$scratch"
+        # cpio stops at the archive trailer. Drain any remaining padding so
+        # rpm2cpio can finish and pipefail still reports real extraction errors.
+        rpm2cpio "${packages[0]}" | { cpio -idm --quiet "${paths[@]}" && cat >/dev/null; }
+    )
     resources="$scratch/usr/share/cura/resources"
 fi
 mkdir -p "$target/definitions" "$target/extruders"
