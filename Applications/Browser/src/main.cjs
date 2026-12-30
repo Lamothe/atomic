@@ -263,27 +263,9 @@ async function command(action, data) {
       const available = await vault.available();
       return {
         available,
-        automatic: preferences.data.passwordAutofill !== false,
         accounts: available && !active.error && !active.pending ? await vault.accounts(url) : [],
         origin: webUrl(url)?.origin || ''
       };
-    }
-    case 'password:google':
-      return shell.openExternal('https://passwords.google.com/');
-    case 'password:import': {
-      const choice = await dialog.showOpenDialog(browser.window, {
-        title: 'Import Google Password Manager export', properties: ['openFile'],
-        filters: [{ name: 'Comma-separated values', extensions: ['csv'] }]
-      });
-      return choice.canceled ? null : vault.import(choice.filePaths[0]);
-    }
-    case 'password:import-encrypted': {
-      if (typeof data !== 'string' || !data || data.length > 256) throw new Error('Enter the original vault credential.');
-      const choice = await dialog.showOpenDialog(browser.window, {
-        title: 'Import an existing encrypted ATOMIC vault', properties: ['openFile'],
-        filters: [{ name: 'Encrypted ATOMIC vault', extensions: ['encrypted'] }]
-      });
-      return choice.canceled ? null : vault.importEncrypted(choice.filePaths[0], data);
     }
     case 'password:fill': {
       const url = browser.passwordPage(active);
@@ -292,12 +274,6 @@ async function command(action, data) {
     }
     case 'password:choose':
       return browser.choosePassword(data);
-    case 'password:auto': {
-      if (typeof data !== 'boolean') throw new Error('Choose whether to fill saved logins automatically.');
-      preferences.set('passwordAutofill', data);
-      if (active) active.passwordForm = null;
-      return data;
-    }
     case 'password:remove': {
       const origin = browser.passwordPage(active)?.origin;
       if (!origin || origin !== data?.origin || typeof data.username !== 'string') {

@@ -8,7 +8,6 @@ const { startBridge, callBrowser } = require('../src/mcp-bridge.cjs');
 const { addressTarget, aiOrigin, launchUrls, siteKey } = require('../src/urls.cjs');
 const { loadSiteStyles, findSiteStyle, siteStyleEnabled } = require('../src/site-styles.cjs');
 const { Preferences } = require('../src/profile.cjs');
-const { googleEntries } = require('../src/vault.cjs');
 const { clipboardWriteAllowed } = require('../src/permissions.cjs');
 
 test('the address bar searches without Google and preserves explicit web URLs', () => {
@@ -108,15 +107,6 @@ test('site-level shields apply across subdomains and preserve top-level navigati
   assert.doesNotMatch(blocker.stylesheet(site), /:has\(~ header\):has\(\.top-banner-ad-container\)/);
   blocker.toggle(guardian);
   assert.equal(blocker.stylesheet(guardian), '');
-});
-
-test('Google CSV imports quoted fields, exact HTTPS origins, and skips unsupported records', () => {
-  const input = '\uFEFFname,url,username,password,note\r\nExample,https://site.example:443/a,"person, account","say ""hello""","two\nlines"\r\nUnsafe,http://site.example,none,nope,\r\n';
-  assert.deepEqual(googleEntries(input), {
-    entries: [{ origin: 'https://site.example', username: 'person, account', password: 'say "hello"' }],
-    skipped: 1
-  });
-  assert.throws(() => googleEntries('url,username,password\nhttps://site.example,x,"broken'), /unterminated/);
 });
 
 test('the MCP bridge is opt-in and becomes unavailable after closing', async () => {

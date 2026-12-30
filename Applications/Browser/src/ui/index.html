@@ -110,7 +110,6 @@
           <div class="card-title"><span class="panel-icon" data-icon="key"></span><h2>Saved logins for this site</h2></div>
           <p id="login-description"></p>
           <div id="accounts" class="rows"></div>
-          <div class="actions"><button id="password-settings" class="quiet" type="button">Password settings</button></div>
         </article>
       </div>
       <div id="settings-panel" hidden>
@@ -119,7 +118,6 @@
           <button data-section="privacy">Privacy</button>
           <button data-section="playback">Playback</button>
           <button data-section="site-rules">Site customisation</button>
-          <button data-section="vault">Passwords</button>
           <button data-section="ai">AI browsing</button>
         </nav>
         <article class="card settings-card" data-card="general">
@@ -177,29 +175,6 @@
           </div>
           <p id="site-rule-status" class="fine-print" role="status"></p>
         </article>
-        <div data-card="vault" class="card-group" hidden>
-          <article class="card settings-card">
-            <div class="card-title"><span class="panel-icon" data-icon="key"></span><h2>Google Password Manager</h2></div>
-            <p>Open your Google vault in your default browser, or import a Google CSV export for local autofill.</p>
-            <label class="autofill-option"><input id="password-autofill" type="checkbox"> Fill a single saved login automatically</label>
-            <div class="actions">
-              <button id="import-passwords" class="primary" type="button">Import Google CSV</button>
-              <button id="google-passwords" class="quiet" type="button">Open Google vault <span data-icon="external"></span></button>
-            </div>
-            <p id="vault-state" class="fine-print"></p>
-          </article>
-          <article class="card settings-card">
-            <div class="card-title"><span class="panel-icon" data-icon="key"></span><h2>Import an encrypted ATOMIC vault</h2></div>
-            <p>Merge logins from an existing encrypted vault into this Browser profile. The original file is not changed.</p>
-            <form id="encrypted-import-form" class="inline-form">
-              <label for="import-credential">Original vault credential</label>
-              <div class="input-row">
-                <input id="import-credential" type="password" required maxlength="256" autocomplete="off">
-                <button id="import-encrypted" class="quiet" type="submit">Choose vault file</button>
-              </div>
-            </form>
-          </article>
-        </div>
         <article class="card settings-card" data-card="ai" hidden>
           <div class="card-title"><span class="panel-icon" data-icon="spark"></span><h2>MCP server</h2></div>
           <p>Give a local AI client a temporary browser session on one HTTPS origin. It can open pages, navigate, and read page text or links.</p>

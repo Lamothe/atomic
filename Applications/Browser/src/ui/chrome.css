@@ -200,7 +200,6 @@ main { min-height: calc(100vh - 102px); }
 .sections button[aria-current] { color: var(--accent); border-bottom-color: var(--accent); }
 .sections button:hover { color: var(--text); }
 .card { border: 1px solid var(--border); border-radius: 13px; padding: 23px; background: var(--bar); }
-.card-group { display: grid; gap: 13px; }
 .permissions-card { margin-top: 13px; }
 .card-title { display: flex; align-items: center; gap: 12px; }
 .panel-icon { color: var(--accent); background: var(--hover); border-radius: 8px; display: inline-grid; width: 35px; height: 35px; place-items: center; flex: none; }

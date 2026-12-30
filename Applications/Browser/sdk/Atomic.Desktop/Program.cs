@@ -3,8 +3,8 @@ using System.Text.Json;
 using System.Reflection;
 using Atomic.Vault;
 
-if (args is ["browser-drive" or "import-vault"])
-    return await BrowserDriveWorker.RunAsync(args[0]);
+if (args is ["browser-drive"])
+    return await BrowserDriveWorker.RunAsync();
 
 if (args is ["bookmark-drive"])
     return await BookmarkDriveWorker.RunAsync();

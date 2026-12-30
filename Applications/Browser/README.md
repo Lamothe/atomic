@@ -109,13 +109,29 @@ Turn integration off and reopen Browser to keep every change on this device.
 Running on another desktop pauses integration even if the switch was left on.
 Existing local and Desktop copies are kept.
 
-## Passwords
+### Local storage on Linux
 
-Open **Settings → Passwords** to import a CSV exported from Google Password Manager. ATOMIC encrypts the local vault using the operating-system credential store and requires a supported keyring. The CSV contains plaintext passwords. Remove that export after checking the import.
+The default profile directory is `~/.config/ATOMIC Browser/` (or `ATOMIC Browser/`
+under `$XDG_CONFIG_HOME` if set). When integration is off, Browser uses these
+files without contacting Desktop:
 
-ATOMIC automatically fills a single saved login on a compatible sign-in page in the active tab. It matches the exact HTTPS origin and leaves submission to you. If more than one account matches, use **Choose login** in the toolbar to pick a username. Turn off **Fill a single saved login automatically** in Passwords settings to choose when to fill. The key button also opens the saved logins for the page. Google manages passkeys and live Google vault access in its own service.
+| File | Contents |
+| --- | --- |
+| `preferences.json` | Bookmarks, their folders and order, and Browser settings |
+| `vault.dat` | Saved logins, encrypted with the operating system’s credential store |
+| `atomic-site-rules.json` | Custom site rules |
 
-**Open Google vault** opens the live Google Password Manager site in your system browser so you can sign in there. Google reserves the private Chrome Sync APIs for its own products. [Google export instructions](https://support.google.com/chrome/answer/13068232) · [Chromium API policy](https://blog.chromium.org/2021/01/limiting-private-api-availability-in.html) · [Google sign-in policy](https://support.google.com/accounts/answer/7675428)
+`ATOMIC_PROFILE`, if set, overrides the profile directory. The vault requires a
+supported, unlocked keyring. Copying `vault.dat` alone to another machine doesn’t
+transfer the keyring needed to open it.
+
+## Saved logins
+
+ATOMIC automatically fills a single saved login on a compatible sign-in page in
+the active tab. It matches the exact HTTPS origin and leaves submission to you.
+If more than one account matches, use **Choose login** in the toolbar. The key
+button still opens the saved logins for the page. The old migration-only
+**Passwords** settings tab is no longer included; existing logins are kept.
 
 ### Password sharing managed by Desktop
 
@@ -140,13 +156,8 @@ separate login-unlocked Desktop vault remains accessible to integrated Browser.
   → Import rule file** to import the trusted `atomic-site-rules.json` before
   turning on integration. Or import with integration on to merge the trusted
   rules into the integrated profile.
-- **Passwords:** If the old vault contains logins missing from the local
-  profile, use **Settings → Passwords → Import an encrypted ATOMIC vault**.
-  Enter the original credential and choose the old `atomic-vault.encrypted`
-  (often under `Google Drive/ATOMIC`). You can also download a copy through
-  Files. Only Browser logins are imported; the source vault is not modified.
-  If you used the separate login-unlocked Desktop broker, see
-  [Desktop vault storage](../../packaging/vault-design.md#current-storage).
+- **Desktop vault:** If you used the separate login-unlocked Desktop broker,
+  see [Desktop vault storage](../../packaging/vault-design.md#current-storage).
 
 Keep the old files as backups until you have checked the migrated data.
 

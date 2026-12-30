@@ -522,14 +522,9 @@ async function loadAccounts() {
   $('accounts').replaceChildren();
   const details = await send('password:details');
   if (!details || request !== accountsRequest) return;
-  $('vault-state').textContent = details.available
-    ? 'Your local vault is protected by your system keyring.'
-    : 'Unlock your system keyring to use local passwords.';
-  $('import-passwords').disabled = !details.available;
-  $('password-autofill').checked = details.automatic;
-  $('import-encrypted').disabled = !details.available;
-  $('login-description').textContent = details.accounts.length
-    ? `Choose a login for ${details.origin}.`
+  $('login-description').textContent = !details.available
+    ? 'Unlock your system keyring to use saved logins.'
+    : details.accounts.length ? `Choose a login for ${details.origin}.`
     : 'Open an HTTPS sign-in page with a matching saved login.';
   $('accounts').replaceChildren(...details.accounts.map(username => {
     const item = row(username || 'Password only');
@@ -552,7 +547,6 @@ function setSection(next) {
     else item.removeAttribute('aria-current');
   }
   for (const item of document.querySelectorAll('[data-card]')) item.hidden = item.dataset.card !== section;
-  if (section === 'vault') void loadAccounts();
 }
 
 function drawFind(find) {
@@ -646,7 +640,7 @@ function render(next) {
 for (const [id, action] of Object.entries({
   back: 'back', forward: 'forward',
   refresh: 'refresh', 'try-again': 'refresh', 'shield-toggle': 'shield:toggle',
-  'google-passwords': 'password:google', 'site-appearance': 'appearance:toggle', zoom: 'zoom:menu'
+  'site-appearance': 'appearance:toggle', zoom: 'zoom:menu'
 })) $(id).addEventListener('click', () => send(action));
 
 $('find-query').addEventListener('input', event => {
@@ -753,10 +747,6 @@ $('passwords').addEventListener('click', async event => {
   if (filled) notify('Login filled.');
 });
 $('close-panel').addEventListener('click', () => send('panel', ''));
-$('password-settings').addEventListener('click', () => {
-  section = 'vault';
-  void send('panel', 'settings');
-});
 for (const item of document.querySelectorAll('[data-section]')) item.addEventListener('click', () => setSection(item.dataset.section));
 
 for (const [id, field] of [['address-form', 'address'], ['start-form', 'start-search']]) {
@@ -785,29 +775,9 @@ $('update-filters').addEventListener('click', async () => {
   if (await send('shield:update')) notify('Filters updated.');
   $('update-filters').disabled = false;
 });
-$('import-passwords').addEventListener('click', async () => {
-  const result = await send('password:import');
-  if (result) {
-    notify(`${result.imported} logins imported${result.skipped ? ` · ${result.skipped} rows skipped` : ''}. Delete the plaintext CSV after checking your import.`);
-    await loadAccounts();
-  }
-});
-$('password-autofill').addEventListener('change', async event => {
-  const previous = !event.target.checked;
-  if (await send('password:auto', event.target.checked) === undefined) event.target.checked = previous;
-});
 $('desktop-integration').addEventListener('change', async event => {
   const control = event.currentTarget;
   if (await send('integration:set', control.checked) !== true) control.checked = state.desktopIntegration.requested;
-});
-$('encrypted-import-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const credential = $('import-credential').value;
-  $('import-credential').value = '';
-  $('import-encrypted').disabled = true;
-  const count = await send('password:import-encrypted', credential);
-  if (typeof count === 'number') notify(`The local vault now has ${count} logins.`);
-  await loadAccounts();
 });
 $('add-site-rule').addEventListener('click', () => openSiteRule());
 for (const id of ['site-rule-global', 'site-rule-blocking']) $(id).addEventListener('change', updateSiteRuleScope);

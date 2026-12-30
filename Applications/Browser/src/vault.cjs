@@ -3,64 +3,6 @@ const net = require('node:net');
 const path = require('node:path');
 const { privateWrite } = require('./profile.cjs');
 const { webUrl } = require('./urls.cjs');
-const { runJson } = require('./child-json.cjs');
-
-function parseCsv(text) {
-  const rows = [];
-  let row = [];
-  let value = '';
-  let quoted = false;
-  let closed = false;
-  const input = text.replace(/^\uFEFF/, '');
-  for (let i = 0; i <= input.length; i++) {
-    const char = input[i];
-    if (quoted) {
-      if (char === '"' && input[i + 1] === '"') {
-        value += '"';
-        i++;
-      } else if (char === '"') {
-        quoted = false;
-        closed = true;
-      } else if (char === undefined) {
-        throw new Error('The CSV contains an unterminated quoted field.');
-      } else {
-        value += char;
-      }
-    } else if (char === ',' || char === '\n' || char === '\r' || char === undefined) {
-      row.push(value);
-      value = '';
-      closed = false;
-      if (char !== ',') {
-        if (row.some(field => field !== '')) rows.push(row);
-        row = [];
-        if (char === '\r' && input[i + 1] === '\n') i++;
-      }
-    } else if (char === '"' && !value && !closed) {
-      quoted = true;
-    } else if (closed || char === '"') {
-      throw new Error('The CSV contains an invalid quoted field.');
-    } else {
-      value += char;
-    }
-  }
-  return rows;
-}
-
-function googleEntries(csv) {
-  const [header = [], ...rows] = parseCsv(csv);
-  const columns = header.map(cell => cell.trim().toLowerCase());
-  const [urlColumn, userColumn, passwordColumn] = ['url', 'username', 'password'].map(name => columns.indexOf(name));
-  if (Math.min(urlColumn, userColumn, passwordColumn) < 0) {
-    throw new Error('Choose a Google Password Manager CSV with URL, username, and password columns.');
-  }
-  const entries = [];
-  for (const row of rows) {
-    const url = webUrl(row[urlColumn]);
-    if (url?.protocol !== 'https:' || !row[passwordColumn]) continue;
-    entries.push({ origin: url.origin, username: row[userColumn] || '', password: row[passwordColumn] });
-  }
-  return { entries, skipped: rows.length - entries.length };
-}
 
 function vaultKey(entry) {
   return JSON.stringify([entry.origin, entry.username]);
@@ -185,22 +127,6 @@ class Vault {
     return ((await this.read()) ?? []).filter(entry => entry.origin === origin && entry.password !== null).map(entry => entry.username);
   }
 
-  import(filename) {
-    return this.mutate(async () => {
-      if ((await fs.promises.stat(filename)).size > 12 * 1024 * 1024) throw new Error('Choose a CSV smaller than 12 MB.');
-      const { entries, skipped } = googleEntries(await fs.promises.readFile(filename, 'utf8'));
-      const all = new Map(((await this.read()) ?? []).map(entry => [vaultKey(entry), entry]));
-      for (const entry of entries) {
-        const previous = all.get(vaultKey(entry));
-        if (!previous || previous.password !== entry.password) {
-          all.set(vaultKey(entry), { ...entry, updated: this.timestamp(previous) });
-        }
-      }
-      if (entries.length) await this.save([...all.values()]);
-      return { imported: new Set(entries.map(vaultKey)).size, skipped, count: [...all.values()].filter(entry => entry.password !== null).length };
-    });
-  }
-
   async credential(origin, username) {
     return (await this.read())?.find(entry => entry.origin === origin && entry.username === username && entry.password !== null);
   }
@@ -277,22 +203,6 @@ class Vault {
       this.syncing = false;
     }
   }
-
-  importEncrypted(filename, passphrase) {
-    return this.mutate(async () => {
-      const core = process.env.ATOMIC_DESKTOP_CORE;
-      if (!core) throw new Error('Start Browser through its .NET host to import an encrypted vault.');
-      const { local } = await runJson('dotnet', [core, 'import-vault'], { file: filename, passphrase },
-        { label: 'the encrypted vault importer', milliseconds: 42_000, limit: 48 * 1024 * 1024 });
-      const entries = mergeLogins((await this.read()) ?? [], local);
-      await this.save(entries);
-      return loginCount(entries);
-    });
-  }
-}
-
-function loginCount(entries) {
-  return entries.filter(entry => entry.password !== null).length;
 }
 
 function mergeLogins(local, remote) {
@@ -307,4 +217,4 @@ function mergeLogins(local, remote) {
   return [...entries.values()];
 }
 
-module.exports = { Vault, googleEntries };
+module.exports = { Vault };

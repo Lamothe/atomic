@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
-const { mkdtempSync, readFileSync, renameSync, rmSync } = require('node:fs');
+const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -87,27 +87,4 @@ test('schema v2 vault stores secrets, defaults logins to Browser, and preserves 
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-});
-
-test('a legacy vault can be imported by filename without updating it or exposing general secrets', t => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'atomic-import-vault-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const core = path.resolve(__dirname, '../sdk/Atomic.Desktop/bin/Release/net10.0/Atomic.Desktop.dll');
-  const passphrase = 'fixture-vault-passphrase-only';
-  const login = { origin: 'https://example.org', username: 'fixture-alice', password: 'fixture-password', updated: 10 };
-  const secret = { id: '', kind: 'secret', origin: '', username: 'private-fixture', password: 'fixture-secret', updated: 12,
-    allowedApps: ['atomic-terminal'] };
-  const call = (command, body) => {
-    const result = spawnSync('dotnet', [core, command], { input: JSON.stringify(body) + '\n', encoding: 'utf8' });
-    assert.equal(result.signal, null, result.stderr);
-    return { status: result.status, ...JSON.parse(result.stdout) };
-  };
-  assert.equal(call('cloud-vault', { directory, passphrase, local: [login] }).status, 0);
-  assert.equal(call('vault-sync', { directory, passphrase, entries: [secret] }).status, 0);
-  const file = path.join(directory, 'backup.encrypted');
-  renameSync(path.join(directory, 'atomic-vault.encrypted'), file);
-  const before = readFileSync(file);
-  assert.match(call('import-vault', { file, passphrase: 'wrong-password' }).error, /could not be opened/);
-  assert.deepEqual(call('import-vault', { file, passphrase }), { status: 0, local: [login] });
-  assert.deepEqual(readFileSync(file), before);
 });

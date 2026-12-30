@@ -5,9 +5,9 @@ using Atomic.Vault;
 internal static class BrowserDriveWorker
 {
     private sealed record Request(string Operation, string? Folder, string? Revision, byte[]? Contents,
-        string? Passphrase, LoginRecord[]? Local, string? File);
+        LoginRecord[]? Local);
 
-    internal static async Task<int> RunAsync(string command)
+    internal static async Task<int> RunAsync()
     {
         try
         {
@@ -16,19 +16,17 @@ internal static class BrowserDriveWorker
             var input = await Console.In.ReadLineAsync(cancellation);
             var request = JsonSerializer.Deserialize<Request>(input ?? "null", CloudVault.Json);
             using var drive = new DesktopDriveClient();
-            object response = (command, request) switch
+            object response = request switch
             {
-                ("browser-drive", { Operation: "read-rules" }) =>
+                { Operation: "read-rules" } =>
                     await drive.ReadBrowserFileAsync(BrowserFileKind.Rules, request.Folder, cancellation),
-                ("browser-drive", { Operation: "write-rules", Folder: { } folder,
-                    Contents: { Length: > 0 and <= DriveProtocol.MaxSiteRuleBytes } contents }) =>
+                { Operation: "write-rules", Folder: { } folder,
+                    Contents: { Length: > 0 and <= DriveProtocol.MaxSiteRuleBytes } contents } =>
                     new { revision = await drive.WriteBrowserFileAsync(BrowserFileKind.Rules, folder, request.Revision, contents, cancellation) },
-                ("browser-drive", { Operation: "password-policy" }) =>
+                { Operation: "password-policy" } =>
                     await drive.GetPasswordPolicyAsync(cancellation, browser: true),
-                ("browser-drive", { Operation: "exchange-passwords", Local: { } logins }) =>
+                { Operation: "exchange-passwords", Local: { } logins } =>
                     await drive.ExchangePasswordsAsync(logins, cancellation),
-                ("import-vault", { File: { } file, Passphrase: { } passphrase }) =>
-                    await ImportVaultAsync(file, passphrase, cancellation),
                 _ => throw new InvalidOperationException("The Browser sync request is invalid."),
             };
             Console.WriteLine(JsonSerializer.Serialize(response, CloudVault.Json));
@@ -46,25 +44,5 @@ internal static class BrowserDriveWorker
             Console.WriteLine(JsonSerializer.Serialize(new { error = message }, CloudVault.Json));
             return 1;
         }
-    }
-
-    private static async Task<object> ImportVaultAsync(string file, string passphrase, CancellationToken cancellation)
-    {
-        await using var input = File.OpenRead(file);
-        var length = input.Length;
-        if (length is <= 0 or > DriveProtocol.MaxVaultBytes)
-            throw new InvalidOperationException("Choose an encrypted ATOMIC vault under 32 MB.");
-        var contents = new byte[(int)length];
-        await input.ReadExactlyAsync(contents, cancellation);
-        var temporary = Directory.CreateTempSubdirectory("atomic-browser-import-");
-        try
-        {
-            await File.WriteAllBytesAsync(Path.Combine(temporary.FullName, CloudVault.FileName), contents, cancellation);
-            var local = CloudVault.ReadEntries(temporary.FullName, passphrase)
-                .Where(entry => entry.Kind == VaultEntry.LoginKind && entry.IsAccessibleTo(CloudVault.BrowserAppId))
-                .Select(entry => new LoginRecord(entry.Origin, entry.Username, entry.Password, entry.Updated)).ToArray();
-            return new { local };
-        }
-        finally { temporary.Delete(recursive: true); }
     }
 }
