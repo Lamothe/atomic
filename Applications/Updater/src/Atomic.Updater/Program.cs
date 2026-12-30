@@ -41,15 +41,12 @@ if (rest.Count > 0 && rest[0] is not ("system" or "fleet"))
 Adw.Module.Initialize();
 GLib.Functions.SetApplicationName("ATOMIC Updater");
 const string applicationId = "atomic.updater";
-var app = Adw.Application.New(applicationId, Gio.ApplicationFlags.HandlesCommandLine);
+// Older launchers can still pass system or fleet; both open the same window.
+var app = Adw.Application.New(applicationId, (Gio.ApplicationFlags)0);
 UpdaterWindow? updater = null;
-app.OnCommandLine += (sender, command) =>
+app.OnActivate += (_, _) =>
 {
     updater ??= new UpdaterWindow(app);
-    var launch = command.CommandLine.GetArguments(out _).Skip(1).FirstOrDefault();
-    if (launch == "system") updater.ShowSystem();
-    if (launch == "fleet") updater.ShowFleet();
     updater.Window.Present();
-    return 0;
 };
-return app.RunWithSynchronizationContext([applicationId, .. rest]);
+return app.RunWithSynchronizationContext([applicationId]);

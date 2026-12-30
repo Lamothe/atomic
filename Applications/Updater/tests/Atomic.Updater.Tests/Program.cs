@@ -41,87 +41,10 @@ app.OnActivate += async (_, _) =>
 {
     try
     {
-        FleetTests.Inventory.Save("");
-        var system = new FakeSystemUpdates();
-        var updater = new UpdaterWindow(app, system, new FakeDesktopModules(), new FakeFleetBackend(), FleetTests.Inventory);
-        var window = updater.Window;
-        window.Present();
-
-        // Opening the window forces a recheck so newly published packages show up.
-        for (var tries = 0; system.Checks.Count == 0 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Checks.SequenceEqual([true]), "Opening forces a refresh check.");
-        var package = Find<Adw.ExpanderRow>(window, r => r.Title == "example-app");
-        Assert(package.Subtitle == "1.0-1.fc45 · x86_64", "Package name, version and architecture are visible.");
-        Assert(system.NotesRequests.Count == 0, "Notes are requested only on expansion.");
-        package.Expanded = true;
-        Assert(Find<Label>(package, l => l.Label_ == "Fix <saving> & printing.\n\nFull changelog").UseMarkup == false,
-            "Advisory and changelog display as plain text.");
-        package.Expanded = false;
-        package.Expanded = true;
-        Assert(system.NotesRequests.SequenceEqual([FakeSystemUpdates.Example.Id]), "Reopening uses the cached notes.");
-        package.Expanded = false;
-        var atomic = Find<Adw.ExpanderRow>(window, r => r.Title == "atomic-desktop");
-        atomic.Expanded = true;
-        Find<Label>(atomic, l => l.Label_ == "Update notes");
-        Find<Label>(atomic, l => l.Label_ == "No update notes were provided for this package.");
-        atomic.Expanded = false;
-
-        var completed = Find<Adw.ExpanderRow>(window, r => r.Title == "Last update installed");
-        Assert(completed.Subtitle!.EndsWith(" · 1 package installed", StringComparison.Ordinal),
-            "The past result shows the date and count, not the available update count.");
-        completed.Expanded = true;
-        Assert(Find<Adw.ActionRow>(completed, r => r.Title == "example-app").Subtitle == "0.9-1.fc45 · x86_64",
-            "History shows the installed version rather than the offered version.");
-        completed.Expanded = false;
-
-        var systemCheck = Find<Button>(window, b => b.TooltipText == "Check for System Updates");
-        var update = Find<Button>(window, b => b.Label == "Update & Restart");
-        var liveUpdate = Find<Button>(window, b => b.Label == "Update");
-        Assert(!liveUpdate.Visible, "Restart-required updates do not offer a live Update.");
-        system.LastUpdate = new(false, [], DateTimeOffset.UtcNow, "Simulated transaction failure: <package> & details");
-        await Click(systemCheck);
-        Assert(system.Checks.SequenceEqual([true, true]), "Manual check refreshes repository metadata again.");
-        var failed = Find<Adw.ExpanderRow>(window, r => r.Title == "Last update failed");
-        failed.Expanded = true;
-        Assert(Find<Label>(failed, l => l.Label_?.StartsWith("Simulated transaction failure:", StringComparison.Ordinal) == true).UseMarkup == false,
-            "The recorded failure is labelled as a failure and its reason is displayed as plain text.");
-        failed.Expanded = false;
-        system.LastUpdate = null;
-        await Click(systemCheck);
-        Assert(!Find<Adw.ExpanderRow>(window, r => r.Title == "No recorded update").EnableExpansion,
-            "A machine with no recorded result has an empty history state.");
-        Assert(update.Visible && system.Restarts == 0, "Restart-required updates offer Update & Restart.");
-
-        // A listed version superseded before install fails its download and
-        // automatically refreshes, explaining instead of dead-ending.
-        system.DownloadFails = true;
-        await Click(update);
-        for (var tries = 0; system.Checks.Count < 4 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Checks.Count == 4, "Download failure triggers an automatic recheck.");
-        Assert(Find<Label>(window, l => l.Label_?.Contains("no longer available") == true).Label_ is not null,
-            "The refresh explains that the listed update is no longer available.");
-        system.DownloadFails = false;
-
-        // Download, then straight to the restart request (fake fails first).
-        await Click(update);
-        Assert(system.Downloaded.SequenceEqual(["example-app;1.0-1.fc45;x86_64;updates"]), "Blocked packages are not downloaded.");
-        for (var tries = 0; system.Restarts == 0 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 1 && update.Visible,
-            "Download goes straight to a restart request; failure leaves the button available.");
-
-        await Click(update);
-        for (var tries = 0; system.Restarts == 1 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 2 && system.Downloaded.Length == 1, "Clicking again retries the restart without re-downloading.");
-
-        system.RestartFails = false;
-        await Click(update);
-        for (var tries = 0; system.Restarts == 2 && tries < 30; tries++) await Task.Delay(20);
-        Assert(system.Restarts == 3 && !update.Visible, "Successful restart request hides the action.");
-        window.Close();
-        await CheckDesktopReload(app);
+        await CheckLocalFleet(app);
         await CheckFleetPage(app);
         await CheckLongFleetTable(app);
-        Console.WriteLine("Passed: Package notes, last update, live and offline updates, desktop module reloads, and automatic Fleet checks.");
+        Console.WriteLine("Passed: Fleet-only Updater, local module reloads, automatic checks and Fleet actions.");
         exitCode = 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); }
@@ -201,56 +124,50 @@ static void CheckModuleStatus()
     finally { root.Delete(recursive: true); }
 }
 
-static async Task CheckDesktopReload(Adw.Application app)
+static async Task CheckLocalFleet(Adw.Application app)
 {
-    var system = new FakeSystemUpdates { UpdatesAvailable = false, RestartRequiredOnCheck = false };
-    var modules = new FakeDesktopModules();
-    var window = new UpdaterWindow(app, system, modules, new FakeFleetBackend(), FleetTests.Inventory).Window;
+    FleetTests.Inventory.Save("");
+    var backend = new FakeFleetBackend();
+    var modules = new FakeDesktopModules
+    {
+        State = new([FakeDesktopModules.Taskbar, FakeDesktopModules.Audio, FakeDesktopModules.Current]),
+        FailId = "taskbar",
+    };
+    var window = new UpdaterWindow(app, backend, modules, FleetTests.Inventory).Window;
     window.Present();
-    var check = Find<Button>(window, b => b.TooltipText == "Check for System Updates");
-    var reload = Find<Button>(window, b => b.Label == "Reload modules");
-    Assert(!reload.Visible, "An up-to-date session does not offer module reload.");
-
-    modules.State = new([FakeDesktopModules.Taskbar, FakeDesktopModules.Audio, FakeDesktopModules.Current]);
-    modules.FailId = "taskbar";
-    await Click(check);
-    Assert(reload.Visible, "A module-only update is actionable without an RPM update.");
+    var table = Find<ColumnView>(window, widget => widget.GetMapped());
+    Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Even without enrolled remotes, Updater opens the Fleet table with no tab switcher.");
+    var local = Find<CheckButton>(table, button => button.TooltipText == $"Select {FleetComputer.Local.Host}");
+    Assert(!local.Active && backend.Calls.SequenceEqual([$"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}"]),
+        "The local row is included and checked automatically without being selected.");
+    var reload = Find<Button>(window, button => button.Label == "Reload modules");
+    Assert(reload.Visible, "Eligible local module updates appear when the local RPMs are up to date.");
     await Click(reload);
     Assert(modules.Reloads.SequenceEqual(["taskbar", "dashboard-audio"]) && reload.Visible,
-        "Only newer modules are reloaded. One failure does not prevent other reloads or a retry.");
-    Find<Label>(window, l => l.Label_?.Contains("Taskbar: test failure", StringComparison.Ordinal) == true);
+        "A failed reload does not stop other modules and can be retried from Fleet.");
     modules.FailId = null;
     await Click(reload);
-    Assert(modules.Reloads.SequenceEqual(["taskbar", "dashboard-audio", "taskbar"]) && !reload.Visible,
-        "The retry reloads only the remaining module and hides the action once up to date.");
-    Assert(system.Downloaded.Length == 0 && system.Restarts == 0, "A standalone reload does not install packages or restart.");
+    Assert(modules.Reloads.SequenceEqual(["taskbar", "dashboard-audio", "taskbar"]) && !reload.Visible &&
+        !backend.Calls.Any(call => call.StartsWith("install:") || call.StartsWith("restart:")),
+        "Reload modules retries only the remaining module; it does not install or restart.");
 
-    system.UpdatesAvailable = true;
-    await Click(check);
-    var update = Find<Button>(window, b => b.Label == "Update");
-    var restart = Find<Button>(window, b => b.Label == "Update & Restart");
-    Assert(update.Visible && restart.Visible && !reload.Visible,
-        "An available update offers both Update and Update & Restart, with live Update as the primary action.");
-    // Update & Restart downloads for offline installation instead of installing live.
-    var restartsBefore = system.Restarts;
-    await Click(restart);
-    for (var tries = 0; system.Restarts == restartsBefore && tries < 30; tries++) await Task.Delay(20);
-    Assert(system.Restarts == restartsBefore + 1 && restart.Visible && !update.Visible && !system.LiveInstalled,
-        "Update & Restart downloads then requests a restart; failure leaves the prepared updates ready to retry.");
-    await Click(check);
-    Assert(update.Visible && restart.Visible, "Re-checking restores both update actions.");
-    var reloadsBeforeInstall = modules.Reloads.Count;
-    system.OnLiveInstall = () => modules.State = new([FakeDesktopModules.Audio]);
-    await Click(update);
-    Assert(system.LiveInstalled && modules.Reloads.Count == reloadsBeforeInstall + 1 && modules.Reloads[^1] == "dashboard-audio",
-        "Live Update checks module builds again after installing packages and reloads the newly available build.");
+    modules.State = new([FakeDesktopModules.Audio]);
+    local.Active = true;
+    await Click(Find<Button>(window, button => button.Label == "Update"));
+    var confirmation = (Adw.AlertDialog)window.GetVisibleDialog()!;
+    await Click(Find<Button>(confirmation, button => button.Label == "Update"));
+    Assert(backend.Calls.Contains($"install:{FleetComputer.Local.Host}") && modules.Reloads[^1] == "dashboard-audio",
+        "Updating this computer from Fleet retains automatic module reload for the running release.");
 
-    system.UpdatesAvailable = false;
+    var refresh = Find<Button>(window, button => button.Label == "Refresh");
     modules.State = new([FakeDesktopModules.Taskbar], SessionSuperseded: true);
-    await Click(check);
-    Assert(!reload.Visible, "A superseded desktop session must not be offered a live reload.");
-    Assert(!Walk(window).OfType<Label>().Any(l => l.Visible && l.Label_ == "Sign out and back in to finish updating ATOMIC Desktop."),
-        "A superseded session makes no claim that signing in would finish an update.");
+    await Click(refresh);
+    Assert(!reload.Visible, "Modules in a superseded compositor session cannot be reloaded.");
+
+    backend.OfflinePrepared = true;
+    await Click(refresh);
+    Find<Label>(table, label => label.Label_ == "Restart to install");
+    Assert(!reload.Visible, "Prepared offline updates remain actionable in the local row and take precedence over module reloads.");
     window.Close();
 }
 
@@ -259,9 +176,8 @@ static async Task CheckFleetPage(Adw.Application app)
     var slow = new TaskCompletionSource<FleetStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
     var backend = new FakeFleetBackend { InspectOverride = computer => computer.Host == "beta" ? slow.Task : null };
     backend.NeedsUpdates.Add("alpha");
-    var system = new FakeSystemUpdates();
     FleetTests.Inventory.Save("alpha\nbeta\n");
-    var updater = new UpdaterWindow(app, system, new FakeDesktopModules(), backend, FleetTests.Inventory);
+    var updater = new UpdaterWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory);
     var window = updater.Window;
     Assert(backend.Calls.Count == 0, "Fleet checks start when the window opens, not when it is constructed.");
     window.Present();
@@ -282,7 +198,7 @@ static async Task CheckFleetPage(Adw.Application app)
     Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
         $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
         "Opening checks status and RPM availability even while another computer is still connecting.");
-    Assert(system.Checks.Count == 0, "The Fleet start does not redundantly refresh local PackageKit.");
+    Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Fleet has no tab switcher when remotes are enrolled either.");
     Assert(Find<Label>(table, l => l.Label_ == "Updates available").HasCssClass("warning") &&
         Find<Label>(table, l => l.Label_ == "Up to date").HasCssClass("success"),
         "Updates available and up to date are distinct, labelled states.");
@@ -359,7 +275,7 @@ static async Task CheckFleetPage(Adw.Application app)
 static async Task CheckLongFleetTable(Adw.Application app)
 {
     FleetTests.Inventory.Save(string.Join('\n', Enumerable.Range(1, 26).Select(i => $"test-host-{i:D2}")));
-    var updater = new UpdaterWindow(app, new FakeSystemUpdates(), new FakeDesktopModules(), new FakeFleetBackend(), FleetTests.Inventory);
+    var updater = new UpdaterWindow(app, new FakeFleetBackend(), new FakeDesktopModules(), FleetTests.Inventory);
     var window = updater.Window;
     window.SetDefaultSize(840, 420);
     window.Present();
@@ -401,74 +317,6 @@ static async Task Click(Button button)
     Assert(button.GetMapped() && button.IsSensitive(), $"Button is not ready: {button.Label ?? button.TooltipText}.");
     Assert(button.Activate(), $"Could not activate {button.Label ?? button.TooltipText}.");
     await Task.Delay(350); // GTK animates keyboard activation before emitting "clicked".
-}
-
-internal sealed class FakeSystemUpdates : ISystemUpdates
-{
-    public static readonly SystemPackage Example = SystemPackage.Parse("example-app;1.0-1.fc45;x86_64;updates");
-    public List<bool> Checks { get; } = [];
-    public List<string> NotesRequests { get; } = [];
-    public OfflineUpdateResult? LastUpdate { get; set; } = new(true,
-        [SystemPackage.Parse("example-app;0.9-1.fc45;x86_64;updates")], DateTimeOffset.UtcNow, "");
-    public string[] Downloaded { get; private set; } = [];
-    public int Restarts { get; private set; }
-    public int Schedules { get; private set; }
-    public bool RestartFails { get; set; } = true;
-    public bool DownloadFails { get; set; }
-
-    public bool RestartRequiredOnCheck { get; set; } = true;
-    public bool UpdatesAvailable { get; set; } = true;
-    public Action? OnLiveInstall { get; set; }
-
-    public Task<SystemUpdateState> Check(bool refresh, Action<int>? progress = null)
-    {
-        Checks.Add(refresh);
-        progress?.Invoke(100);
-        return Task.FromResult(new SystemUpdateState(UpdatesAvailable ? [
-            Example, SystemPackage.Parse("atomic-desktop;1;noarch;atomic-desktop", blocked: true),
-        ] : [], RestartRequired: RestartRequiredOnCheck, InstalledAtomicVersion: "0.9-1.fc45"));
-    }
-
-    public Task<SystemUpdateState> InstallLive(string[] packageIds, Action<int>? progress = null)
-    {
-        Downloaded = packageIds;
-        if (DownloadFails) throw new IOException("Failed to download packages");
-        LiveInstalled = true;
-        OnLiveInstall?.Invoke();
-        progress?.Invoke(100);
-        return Task.FromResult(new SystemUpdateState([]));
-    }
-
-    public bool LiveInstalled { get; private set; }
-
-    public Task<SystemUpdateNotes?> GetNotes(string packageId)
-    {
-        NotesRequests.Add(packageId);
-        return Task.FromResult<SystemUpdateNotes?>(packageId == Example.Id
-            ? new("Fix <saving> & printing.", "Full changelog") : null);
-    }
-
-    public Task<OfflineUpdateResult?> GetLastUpdate() => Task.FromResult(LastUpdate);
-
-    public Task<SystemUpdateState> Download(string[] packageIds, Action<int>? progress = null)
-    {
-        Downloaded = packageIds;
-        if (DownloadFails) throw new IOException("Failed to download packages");
-        progress?.Invoke(50);
-        return Task.FromResult(new SystemUpdateState([Example], Prepared: true));
-    }
-
-    public Task<SystemUpdateState> Schedule()
-    {
-        Schedules++;
-        return Task.FromResult(new SystemUpdateState([Example], Prepared: true, Scheduled: true));
-    }
-
-    public Task RestartToInstall()
-    {
-        Restarts++;
-        return RestartFails ? Task.FromException(new IOException("Simulated restart failure")) : Task.CompletedTask;
-    }
 }
 
 internal sealed class FakeDesktopModules : IDesktopModules

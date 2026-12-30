@@ -29,7 +29,7 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         """;
     private const string OfflineGuard = """
         if [ -e /system-update ] || [ -L /system-update ] || [ -e /etc/system-update ] || [ -L /etc/system-update ] || [ -s /var/lib/PackageKit/prepared-update ]; then
-            echo 'An offline update is prepared or scheduled. Finish it using the updater on this computer before installing live updates.' >&2
+            echo 'An offline update is prepared or scheduled. Finish it before installing live updates. Use Restart for prepared local or already scheduled updates.' >&2
             exit 52
         fi
         """;
@@ -85,6 +85,9 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
 
     public async Task<FleetResult> CheckUpdates(FleetComputer computer)
     {
+        if (computer.IsLocal && await SystemUpdates.HasPreparedOfflineUpdate())
+            return new(FleetOutcome.Succeeded, "Restart to install", "A PackageKit offline update is already prepared. Use Restart to install it.",
+                UpdatesAvailable: true, RestartToInstall: true);
         var response = await Shell(computer, "exec /usr/bin/dnf --quiet --assumeyes --refresh --setopt='*.skip_if_unavailable=False' check-upgrade", UpdateCheckTimeout);
         return response.ExitCode switch
         {

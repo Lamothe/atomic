@@ -118,3 +118,36 @@ internal sealed class DesktopModules : IDesktopModules
         throw new IOException("ATOMIC Desktop sent an invalid control reply.");
     }
 }
+
+internal sealed class LocalModuleActions(IDesktopModules backend)
+{
+    public async Task<DesktopModuleState?> Check()
+    {
+        try { return await backend.Check(); }
+        catch (Exception error) when (FleetBatch.IsExpected(error))
+        {
+            // Fleet also runs outside ATOMIC and in sessions without module reload support.
+            return null;
+        }
+    }
+
+    public async Task<string?> ReloadPending()
+    {
+        var pending = (await Check())?.Pending.ToArray() ?? [];
+        if (pending.Length == 0) return null;
+        var reloaded = 0;
+        var failures = new List<string>();
+        foreach (var module in pending)
+        {
+            try { await backend.Reload(module.Id); reloaded++; }
+            catch (Exception error) when (FleetBatch.IsExpected(error)) { failures.Add($"{module.Name}: {error.Message}"); }
+        }
+        var result = reloaded switch
+        {
+            0 => "No desktop modules were reloaded.",
+            1 => "Reloaded 1 desktop module.",
+            _ => $"Reloaded {reloaded} desktop modules.",
+        };
+        return failures.Count == 0 ? result : $"{result} Couldn’t reload {string.Join("; ", failures)}";
+    }
+}

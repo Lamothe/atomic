@@ -204,6 +204,12 @@ internal sealed class FleetRow
     public void RecordUpdates(FleetResult result)
     {
         updateResult = result;
+        if (result.RestartToInstall)
+        {
+            updates.Show("Restart to install", "warning", "software-update-available-symbolic");
+            updates.Widget.TooltipText = result.Detail;
+            return;
+        }
         switch (result.UpdatesAvailable)
         {
             case false: updates.Show("Up to date", "success", "object-select-symbolic"); break;

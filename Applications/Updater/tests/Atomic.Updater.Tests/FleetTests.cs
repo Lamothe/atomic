@@ -110,6 +110,7 @@ internal static class FleetTests
 internal sealed class FakeFleetBackend : IFleetBackend
 {
     public List<string> Calls { get; } = [];
+    public bool OfflinePrepared { get; set; }
     public HashSet<string> NeedsUpdates { get; } = [];
     public Dictionary<string, string> AtomicVersions { get; } = [];
     public Dictionary<FleetComputer, int> SampleCounts { get; } = [];
@@ -134,6 +135,8 @@ internal sealed class FakeFleetBackend : IFleetBackend
     public Task<FleetResult> CheckUpdates(FleetComputer computer)
     {
         Calls.Add($"check:{computer.Host}");
+        if (computer.IsLocal && OfflinePrepared)
+            return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, "Restart to install", UpdatesAvailable: true, RestartToInstall: true));
         var pending = NeedsUpdates.Contains(computer.Host);
         return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, pending ? "RPM updates available" : "RPMs are up to date", UpdatesAvailable: pending));
     }

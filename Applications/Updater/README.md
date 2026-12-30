@@ -1,41 +1,16 @@
 # ATOMIC Updater
 
 ATOMIC Updater checks and installs Fedora RPM updates, including the ATOMIC
-suite, through Fedora’s PackageKit service. It does not manage Flatpaks,
+suite, on this computer and enrolled remotes. It does not manage Flatpaks,
 firmware or Fedora release upgrades.
 
-- Expand an available package to read its update notes, where provided by the
-  repository. The `atomic-desktop` package's **What’s new** section shows
-  recent source changes published with the offered build.
-- **Update** installs packages that do not require a system restart. When it
-  finishes, Updater reloads any newer desktop modules available to the running
-  ATOMIC session. If the session is still running a superseded ATOMIC release,
-  Updater does not offer module reloads into it. It cannot tell whether any
-  session code changed, so it makes no claim that signing in would finish
-  an update.
-- **Reload modules** appears when reloadable desktop modules are pending and
-  no actionable RPM updates remain. It does not install packages or sign you out.
-- **Update & Restart** is offered whenever updates are available — beside
-  **Update**, or as the only update action when a restart is required or
-  updates have already been downloaded for offline installation. It downloads
-  the packages, then requests a restart to install them offline before
-  sign-in. Save your work before choosing this action.
-- **Last update** shows the most recent package update recorded in DNF
-  history, however it was installed (by Updater live or offline, or directly
-  with DNF). Expand it for the versions installed, or for the recorded
-  failure. If DNF history is unavailable, it falls back to the latest
-  offline installation result recorded by PackageKit.
-
-## Fleet
-
-Open **Fleet** to check or manage other Fedora computers. Under **Manage computers…**,
+The **Fleet** table is the main view, even when there are no remotes. Under **Manage computers…**,
 enter one hostname, SSH alias or IP address per line. Use `user@host` to specify
 a login, or configure an alias in `~/.ssh/config`. The list is saved in
 `$XDG_CONFIG_HOME/atomic-updater/computers` (by default
 `~/.config/atomic-updater/computers`). The management computer appears automatically.
 
-- If any remotes are enrolled, Updater opens on **Fleet**. On launch it checks
-  status and RPM update availability in the background for every computer,
+- On launch, Updater checks status and RPM update availability in the background for every computer,
   including the management computer. No selection is needed and nothing is
   installed or restarted. Newly enrolled computers are checked as soon as you
   save. Click **Refresh** to run those checks again for every computer without
@@ -57,11 +32,14 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
   expose GPU utilisation to the normal user. A supported idle GPU shows **0%**.
 - **Update** installs Fedora and ATOMIC RPMs live with DNF. Checks and updates
   do not silently skip an unavailable repository. The table rechecks computers
-  automatically after successful operations. Use **This Computer** for local
-  PackageKit offline updates or desktop module reloads. Fleet does not reload
-  desktop modules.
+  automatically after successful operations. For this computer, a live update
+  also reloads eligible modules in the running ATOMIC session. **Reload modules**
+  appears when this computer has no pending RPM updates and can reload newer
+  modules into the current session. Fleet does not reload remote modules.
 - **Restart** works independently. **Update then restart** restarts a computer
-  only if DNF succeeds (including when there was nothing to install). Save open
+  only if DNF succeeds (including when there was nothing to install). If an
+  offline PackageKit update is already prepared on this computer, its row says
+  **Restart to install**; select it and use **Restart**. Save open
   work first. Changes run one computer at a time; one failure does not stop the
   rest of the batch. Fleet verifies remote restarts by waiting for SSH and a
   new boot ID. An interrupted or unconfirmed operation is never retried
@@ -76,6 +54,10 @@ management computer, Fleet uses local passwordless `/usr/bin/dnf` for updates
 and the desktop session’s normal authorisation for restart.
 
 ## Command line
+
+`system`, `--system` and `atomic-updater://system/` are still accepted by older
+launchers and open the same Fleet window. The read-only `check` command queries
+local PackageKit as before.
 
 ```sh
 atomic-updater check

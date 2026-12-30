@@ -340,10 +340,19 @@ internal sealed class SystemUpdates : ISystemUpdates
         }
     }
 
+    internal static async Task<bool> HasPreparedOfflineUpdate()
+    {
+        if (!File.Exists(PackageKitPreparedUpdate)) return false;
+        using var bus = SystemBus();
+        return await CheckOffline(bus) is { Prepared: true };
+    }
+
     internal static async Task RestartComputer()
     {
         using var bus = SystemBus();
         await EnsureCanReboot(bus);
+        if (File.Exists(PackageKitPreparedUpdate) && await CheckOffline(bus) is { Prepared: true, Scheduled: false })
+            await SchedulePrepared(bus);
         await Reboot(bus);
     }
 

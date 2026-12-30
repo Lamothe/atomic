@@ -14,12 +14,14 @@ internal sealed class FleetPage
     private uint pollTimer;
     private readonly SemaphoreSlim statusSlots = new(4);
     private readonly SemaphoreSlim updateSlots = new(4);
-    private readonly Func<bool> canUseLocal;
+    private readonly LocalModuleActions localModules;
+    private DesktopModuleState? moduleState;
     private readonly FleetTable table = new();
     private readonly List<FleetRow> rows = [];
     private readonly List<Button> actions = [];
     private readonly Label summary = Text("");
     private readonly Label setup = Text("");
+    private readonly Button reload = new() { Label = "Reload modules", TooltipText = "Reload eligible modules on this computer", Visible = false };
     private readonly Button refresh = new() { Label = "Refresh", TooltipText = "Recheck status and updates for all computers" };
     private readonly Button manage = new() { Label = "Manage computers…" };
     private string? feedback;
@@ -27,12 +29,12 @@ internal sealed class FleetPage
     private bool closed;
     private bool changingSelection;
 
-    public FleetPage(Adw.ApplicationWindow window, IFleetBackend backend, FleetInventory inventory, Func<bool> canUseLocal)
+    public FleetPage(Adw.ApplicationWindow window, IFleetBackend backend, IDesktopModules desktopModules, FleetInventory inventory)
     {
         this.window = window;
         this.inventory = inventory;
         this.backend = backend;
-        this.canUseLocal = canUseLocal;
+        localModules = new(desktopModules);
         batch = new(backend);
         var tools = Box.New(Orientation.Horizontal, 8);
         tools.MarginStart = tools.MarginEnd = 14;
@@ -76,6 +78,7 @@ internal sealed class FleetPage
         summary.Hexpand = true;
         summary.SetLines(2);
         footer.Append(summary);
+        footer.Append(reload);
         AddAction(footer, "Update", FleetAction.Update);
         AddAction(footer, "Restart", FleetAction.Restart);
         AddAction(footer, "Update then restart", FleetAction.UpdateAndRestart);
@@ -92,6 +95,7 @@ internal sealed class FleetPage
         Page = root;
         Page.OnMap += (_, _) => StartPolling();
         Page.OnUnmap += (_, _) => StopPolling();
+        reload.OnClicked += async (_, _) => await ReloadLocalModules();
         refresh.OnClicked += (_, _) =>
         {
             if (Busy || localRestartRequested || closed) return;
@@ -121,12 +125,7 @@ internal sealed class FleetPage
     }
 
     public Widget Page { get; }
-    public bool HasRemotes => rows.Any(row => !row.Computer.IsLocal);
     public bool Busy { get; private set; }
-    public bool HoldsLocal { get; private set; }
-    public bool LocalRestartRequested => localRestartRequested;
-    public event Action? StateChanged;
-    public event Action? LocalUpdatesAttempted;
 
     public void StartProbes() => StartProbes(rows.Where(row => !row.ProbeStarted));
 
@@ -231,6 +230,7 @@ internal sealed class FleetPage
             if (knownStatus is { IsManagementNode: false } && (row.Computer.IsLocal || knownStatus.SshVerified) ||
                 (await Check(FleetAction.Status, statusSlots))?.Outcome == FleetOutcome.Succeeded)
                 await Check(FleetAction.CheckUpdates, updateSlots);
+            if (row.Computer.IsLocal && StillEnrolled()) moduleState = await localModules.Check();
         }
         finally
         {
@@ -243,19 +243,39 @@ internal sealed class FleetPage
     {
         var selected = rows.Where(row => row.Selected.Active).ToArray();
         var local = selected.Any(row => row.Computer.IsLocal);
-        var waitingForLocal = local && !canUseLocal();
         var waitingForProbe = selected.Any(row => row.IsProbing);
         foreach (var button in actions)
-            button.Sensitive = !Busy && !waitingForLocal && !waitingForProbe && !localRestartRequested && selected.Length > 0;
+            button.Sensitive = !Busy && !waitingForProbe && !localRestartRequested && selected.Length > 0;
         foreach (var row in rows) row.Selected.Sensitive = !Busy && !localRestartRequested;
         table.SetHeaderSelection(selected.Length, rows.Count, !Busy && !localRestartRequested);
+        reload.Visible = !localRestartRequested && rows.Any(row => row.Computer.IsLocal && row.IsUpToDate && !row.IsProbing) &&
+            moduleState?.Pending.Any() == true;
+        reload.Sensitive = !Busy;
         manage.Sensitive = !Busy && !localRestartRequested;
         refresh.Sensitive = !Busy && !localRestartRequested && rows.Any(row => !row.IsProbing);
         summary.Label_ = Busy ? feedback ?? "Working…" : localRestartRequested ? "Restart requested for this computer."
-            : waitingForLocal ? "This computer is busy on the This Computer tab. Wait or deselect it."
             : waitingForProbe ? "Checking the selected computers. Wait or deselect computers still being checked."
             : feedback ?? (selected.Length == 0 ? FleetSummary() :
                 $"{selected.Length} selected{(local ? " · includes this computer" : " · this computer excluded")}");
+        summary.TooltipText = feedback;
+    }
+
+    private async Task ReloadLocalModules()
+    {
+        if (Busy || localRestartRequested || !reload.Visible) return;
+        Busy = true;
+        feedback = "Reloading desktop modules on this computer…";
+        UpdateActions();
+        try
+        {
+            feedback = await localModules.ReloadPending() ?? "No desktop modules were reloaded.";
+            moduleState = await localModules.Check();
+        }
+        finally
+        {
+            Busy = false;
+            UpdateActions();
+        }
     }
 
     private string FleetSummary()
@@ -304,7 +324,7 @@ internal sealed class FleetPage
         if (Busy || localRestartRequested) return;
         var selected = rows.Where(row => row.Selected.Active).ToDictionary(row => row.Computer);
         var local = selected.Keys.Any(computer => computer.IsLocal);
-        if (selected.Count == 0 || selected.Values.Any(row => row.IsProbing) || local && !canUseLocal()) return;
+        if (selected.Count == 0 || selected.Values.Any(row => row.IsProbing)) return;
         var updates = action is FleetAction.Update or FleetAction.UpdateAndRestart;
         var restarts = action is FleetAction.Restart or FleetAction.UpdateAndRestart;
         if (updates || restarts)
@@ -312,7 +332,7 @@ internal sealed class FleetPage
             var description = action switch
             {
                 FleetAction.Update => "Install available Fedora and ATOMIC RPM updates live using DNF.",
-                FleetAction.Restart => "Restart the selected computers. Any already scheduled offline updates may run at boot. Save your work first.",
+                FleetAction.Restart => "Restart the selected computers. Already prepared or scheduled offline updates may run at boot. Save your work first.",
                 _ => "Install RPM updates live using DNF, then restart each computer only if its update succeeds, even if it was already up to date. Save your work first.",
             };
             if (local) description += " This computer is included and will go last.";
@@ -320,18 +340,19 @@ internal sealed class FleetPage
                 .Select(computer => computer.IsLocal ? $"{computer.Host} (this computer)" : computer.Endpoint));
             if (!await Confirm(label + "?", description + "\n\n" + targets, label, restarts)) return;
         }
-        if (Busy || local && !canUseLocal()) return;
+        if (Busy || localRestartRequested || closed || selected.Values.Any(row => row.IsProbing)) return;
         Busy = true;
-        HoldsLocal = local;
         var completed = 0;
         var failed = 0;
         var unconfirmed = 0;
+        FleetRow? updatedLocal = null;
+        FleetStatus? updatedLocalStatus = null;
+        string? moduleFeedback = null;
         try
         {
             foreach (var row in selected.Values) row.Queue(action);
             feedback = $"{label} · 0 of {selected.Count} finished";
             UpdateActions();
-            StateChanged?.Invoke();
             await batch.Run(action, selected.Keys.ToArray(),
                 (computer, text) => selected[computer].Working(text),
                 (computer, result) =>
@@ -344,6 +365,11 @@ internal sealed class FleetPage
                     if (result.Outcome == FleetOutcome.Succeeded)
                     {
                         if (computer.IsLocal && restarts) localRestartRequested = true;
+                        else if (computer.IsLocal)
+                        {
+                            updatedLocal = row;
+                            updatedLocalStatus = result.Status;
+                        }
                         else
                         {
                             row.BeginProbe(checkingConnection: result.Status is null);
@@ -353,14 +379,21 @@ internal sealed class FleetPage
                     feedback = $"{label} · {completed} of {selected.Count} finished";
                     UpdateActions();
                 });
+            if (updatedLocal is not null)
+            {
+                feedback = "Reloading eligible desktop modules on this computer…";
+                UpdateActions();
+                moduleFeedback = await localModules.ReloadPending();
+                updatedLocal.BeginProbe(checkingConnection: updatedLocalStatus is null);
+                _ = Probe(updatedLocal, updatedLocalStatus);
+            }
         }
         finally
         {
-            Busy = HoldsLocal = false;
+            Busy = false;
             feedback = $"{label}: {completed - failed - unconfirmed} succeeded · {failed} failed · {unconfirmed} unconfirmed";
-            if (local && updates && !localRestartRequested) LocalUpdatesAttempted?.Invoke();
+            if (moduleFeedback is not null) feedback += $" · {moduleFeedback}";
             UpdateActions();
-            StateChanged?.Invoke();
         }
     }
 
