@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Text.RegularExpressions;
@@ -11,8 +10,10 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
     private static readonly TimeSpan UpdateCheckTimeout = TimeSpan.FromMinutes(10);
     // Do not kill DNF in the middle of a package transaction.
     private const string BootId = "/proc/sys/kernel/random/boot_id";
-    private const string InspectScript = """
+    private const string BootScript = """
         printf 'BOOT\t%s\n' "$(/usr/bin/cat /proc/sys/kernel/random/boot_id)"
+        """;
+    private const string InspectScript = BootScript + "\n" + FleetMetrics.Resources + "\n" + """
         printf 'CONNECTION\t%s\n' "$SSH_CONNECTION"
         if [ -r /etc/os-release ]; then
             . /etc/os-release
@@ -23,8 +24,6 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
             0) printf 'ATOMIC\t%s\n' "$version";;
             1) if [ "$version" = 'package atomic-desktop is not installed' ]; then printf 'ATOMIC\tNot installed\n'; fi;;
         esac
-        /usr/bin/df -Pk / /boot /home /var 2>/dev/null | /usr/bin/awk 'NR > 1 && !seen[$6]++ {printf "DISK\t%s\t%s\t%s\t%s\n", $6, $2, $4, $5}'
-        /usr/bin/awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {if (t != "" && a != "") printf "MEM\t%s\t%s\n", t, a}' /proc/meminfo
         if /usr/bin/sudo -n -k /usr/bin/dnf --version >/dev/null 2>&1; then printf 'SUDO_DNF\tyes\n'; else printf 'SUDO_DNF\tno\n'; fi
         if /usr/bin/sudo -n -k /usr/bin/systemctl --dry-run reboot >/dev/null 2>&1; then printf 'SUDO_RESTART\tyes\n'; else printf 'SUDO_RESTART\tno\n'; fi
         """;
@@ -69,18 +68,19 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         var ssh = !local && response.ExitCode == 0 && ReadBootId(response.Output) is not null;
         var network = ssh || response.Error.Contains("debug1: Connection established.", StringComparison.Ordinal) ? "SSH reachable"
             : response.Error.Contains("Connection refused", StringComparison.Ordinal) ? "SSH port refused the connection" : "Connectivity not confirmed";
-        var disks = fields["DISK"].Select(line => line is [_, var path, var total, var available, var percent] &&
-            long.TryParse(total, CultureInfo.InvariantCulture, out var size) && size > 0 &&
-            long.TryParse(available, CultureInfo.InvariantCulture, out var free) && free >= 0 ? new FleetDisk(path, size, free, percent) : null)
-            .OfType<FleetDisk>().ToArray();
-        var memory = fields["MEM"].FirstOrDefault() is [_, var totalMem, var availableMem] &&
-            long.TryParse(totalMem, CultureInfo.InvariantCulture, out var totalKiB) && totalKiB > 0 &&
-            long.TryParse(availableMem, CultureInfo.InvariantCulture, out var availableKiB) && availableKiB >= 0 && availableKiB <= totalKiB
-            ? new FleetMemory(totalKiB, availableKiB) : null;
+        var (disks, memory) = FleetMetrics.ParseResources(fields);
         var error = !ssh && !local ? string.Join('\n', response.Error.Split('\n')
             .Where(line => !line.StartsWith("debug", StringComparison.Ordinal))).Trim() : "";
         return new(network, string.IsNullOrWhiteSpace(address) ? [] : [address], ssh, Flag("SUDO_DNF"), Flag("SUDO_RESTART"),
             Field("OS"), Field("ATOMIC"), disks, memory, ssh || local || error.Length > 0 ? error : "SSH did not return a status report.");
+    }
+
+    public async Task<FleetMetrics> ReadMetrics(FleetComputer computer)
+    {
+        var response = await Shell(computer, BootScript + "\n" + FleetMetrics.Resources + "\n" + FleetMetrics.Usage, ProbeTimeout);
+        if (response.ExitCode != 0 || ReadBootId(response.Output) is not { } bootId)
+            throw new IOException(response.Error.Trim() is { Length: > 0 } error ? error : "No resource sample was returned.");
+        return FleetMetrics.Parse(bootId, ReadFields(response.Output).ToLookup(fields => fields[0]));
     }
 
     public async Task<FleetResult> CheckUpdates(FleetComputer computer)

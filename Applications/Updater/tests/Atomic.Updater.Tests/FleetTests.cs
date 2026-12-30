@@ -68,7 +68,15 @@ internal static class FleetTests
         Assert((await fedora.Install(computers[1])).Outcome == FleetOutcome.Unconfirmed && arguments[^1].Contains("/system-update") &&
             arguments[^1].Contains(File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim()),
             "An interrupted SSH update is unconfirmed, and the command guards against offline updates and management aliases.");
-        Console.WriteLine("Passed: Fleet inventory, command handling, status parsing and batch safeguards.");
+        response = new(0, snapshot + "\nCPU\t44\t2\t33\t500\t12\t3\t7\t0\nGPU\tRadeon\t0\nGPU\tIntel\t\nGPU\tOther\t105", "");
+        var metrics = await fedora.ReadMetrics(computers[1]);
+        Assert(metrics is { Cpu: { Total: 601, Idle: 512 }, Memory.AvailableKiB: 2300 } && metrics.Disks.Length == 1 &&
+            metrics.Gpus.Select(device => device.Percent).SequenceEqual(new int?[] { 0, null, null }),
+            "Telemetry distinguishes zero utilisation from unavailable and invalid readings.");
+        Assert(metrics.Cpu!.UsageSince(new(501, 452)) is { } fraction && Math.Abs(fraction - 0.4) < 1e-9 &&
+            metrics.Cpu.UsageSince(new(800, 700)) is null, "CPU uses interval deltas, rejecting counter resets.");
+        Assert(!arguments[^1].Contains("sudo") && !arguments[^1].Contains("dnf"), "Resource probes do not use elevated permissions or check repositories.");
+        Console.WriteLine("Passed: Fleet inventory, command handling, status and telemetry parsing, and batch safeguards.");
     }
 
     public static async Task<int> CheckReal(string[] hosts)
@@ -78,13 +86,17 @@ internal static class FleetTests
         var passed = await Task.WhenAll(computers.Select(async computer =>
         {
             var report = await fedora.Inspect(computer);
+            var first = await fedora.ReadMetrics(computer);
             var updates = await fedora.CheckUpdates(computer);
+            var second = await fedora.ReadMetrics(computer);
+            var cpu = first.Cpu is { } old ? second.Cpu?.UsageSince(old) : null;
+            var gpu = string.Join(", ", second.Gpus.Select(device => $"{device.Name}: {(device.Percent is { } load ? $"{load}%" : "unavailable")}"));
             Console.WriteLine($"{computer.Endpoint}: {report.Network}, {string.Join(", ", report.Addresses)}; SSH: {(computer.IsLocal ? "n/a" : report.SshVerified)}; " +
                 $"sudo DNF/restart: {report.SudoUpdate}/{report.SudoRestart}; {report.OperatingSystem}; ATOMIC {report.AtomicVersion}; " +
-                $"memory available {report.Memory?.AvailableKiB / 1024} MiB; {report.Disks?.Length} filesystems; {updates.Summary}.");
+                $"CPU {cpu:P0}; GPU {gpu}; memory available {second.Memory?.AvailableKiB / 1024} MiB; {second.Disks.Length} filesystems; {updates.Summary}.");
             if (updates.Outcome == FleetOutcome.Failed) Console.Error.WriteLine(updates.Detail);
             return (computer.IsLocal || report.SshVerified) && report.SudoUpdate == true && (computer.IsLocal || report.SudoRestart == true) &&
-                report.OperatingSystem is not null && report.Memory is not null && report.Disks is { Length: > 0 } && updates.Outcome == FleetOutcome.Succeeded;
+                report.OperatingSystem is not null && cpu is not null && second.Memory is not null && second.Disks.Length > 0 && updates.Outcome == FleetOutcome.Succeeded;
         }));
         return passed.All(ok => ok) ? 0 : 1;
     }
@@ -99,13 +111,22 @@ internal sealed class FakeFleetBackend : IFleetBackend
 {
     public List<string> Calls { get; } = [];
     public HashSet<string> NeedsUpdates { get; } = [];
+    public Dictionary<FleetComputer, int> SampleCounts { get; } = [];
     public Func<FleetComputer, Task<FleetStatus>?>? InspectOverride { get; init; }
 
     public Task<FleetStatus> Inspect(FleetComputer computer)
     {
         Calls.Add($"status:{computer.Host}");
-        return InspectOverride?.Invoke(computer) ?? Task.FromResult(new FleetStatus("SSH reachable", ["192.0.2.15"], !computer.IsLocal, true, !computer.IsLocal,
+        return InspectOverride?.Invoke(computer) ?? Task.FromResult(new FleetStatus("SSH reachable", ["192.0.2.15"], !computer.IsLocal, true, !computer.IsLocal && computer.Host != "alpha",
             "Fedora Linux 45", "test-version", [new("/", 4000, 2000, "50%")], new(8000, 3000)));
+    }
+
+    public Task<FleetMetrics> ReadMetrics(FleetComputer computer)
+    {
+        if (computer.Host == "beta") throw new IOException("Connection timed out");
+        var count = SampleCounts[computer] = SampleCounts.GetValueOrDefault(computer) + 1;
+        return Task.FromResult(new FleetMetrics(Guid.Empty, [new("/", 4000, 2000, "50%"), new("/boot", 800, 80, "90%")],
+            new(8000, 4000), new((ulong)count * 100, (ulong)count * 65), [new("AMD", 25), new("Intel", null)]));
     }
 
     public Task<FleetResult> CheckUpdates(FleetComputer computer)

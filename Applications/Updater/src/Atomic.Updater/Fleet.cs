@@ -83,6 +83,7 @@ internal sealed record FleetResult(FleetOutcome Outcome, string Summary, string 
 internal interface IFleetBackend
 {
     Task<FleetStatus> Inspect(FleetComputer computer);
+    Task<FleetMetrics> ReadMetrics(FleetComputer computer);
     Task<FleetResult> CheckUpdates(FleetComputer computer);
     Task<FleetResult> Install(FleetComputer computer);
     Task<FleetResult> Restart(FleetComputer computer, Action<string> progress);

@@ -9,6 +9,9 @@ internal sealed class FleetPage
     private readonly Adw.ApplicationWindow window;
     private readonly FleetInventory inventory;
     private readonly FleetBatch batch;
+    private readonly IFleetBackend backend;
+    private readonly SemaphoreSlim metricSlots = new(4);
+    private uint pollTimer;
     private readonly SemaphoreSlim statusSlots = new(4);
     private readonly SemaphoreSlim updateSlots = new(4);
     private readonly Func<bool> canUseLocal;
@@ -27,6 +30,7 @@ internal sealed class FleetPage
     {
         this.window = window;
         this.inventory = inventory;
+        this.backend = backend;
         this.canUseLocal = canUseLocal;
         batch = new(backend);
         var tools = Box.New(Orientation.Horizontal, 8);
@@ -40,7 +44,19 @@ internal sealed class FleetPage
         setup.AddCssClass("dim-label");
         setup.MarginStart = setup.MarginEnd = 14;
         setup.MarginBottom = 8;
-        var tableScroll = new ScrolledWindow { HscrollbarPolicy = PolicyType.Automatic, Vexpand = true, Child = table.View };
+        var tableScroll = new ScrolledWindow { HscrollbarPolicy = PolicyType.Automatic, Vexpand = true, Child = table.View,
+            Overflow = Overflow.Hidden };
+        tableScroll.MarginStart = tableScroll.MarginEnd = 14;
+        tableScroll.MarginTop = 4;
+        tableScroll.MarginBottom = 12;
+        tableScroll.AddCssClass("fleet-frame");
+        var style = CssProvider.New();
+        style.LoadFromString("""
+            .fleet-frame { border: 1px solid alpha(currentColor, 0.20); border-radius: 12px; background-color: var(--view-bg-color); }
+            .fleet-frame columnview { background: transparent; }
+            .fleet-frame .fleet-disk-full progress { background-color: var(--warning-color); }
+            """);
+        StyleContext.AddProviderForDisplay(window.GetDisplay(), style, 600);
         var footer = Box.New(Orientation.Horizontal, 8);
         footer.MarginTop = footer.MarginBottom = 10;
         footer.MarginStart = footer.MarginEnd = 14;
@@ -57,6 +73,8 @@ internal sealed class FleetPage
         root.Append(Separator.New(Orientation.Horizontal));
         root.Append(footer);
         Page = root;
+        Page.OnMap += (_, _) => StartPolling();
+        Page.OnUnmap += (_, _) => StopPolling();
         selectRemotes.OnClicked += (_, _) =>
         {
             var remotes = rows.Where(row => !row.Computer.IsLocal).ToArray();
@@ -90,7 +108,67 @@ internal sealed class FleetPage
         foreach (var row in pending) _ = Probe(row);
     }
 
-    public void StopProbes() => closed = true;
+    public void StopProbes()
+    {
+        closed = true;
+        StopPolling();
+    }
+
+    private void StartPolling()
+    {
+        if (closed || pollTimer != 0) return;
+        PollVisibleRows();
+        pollTimer = GLib.Functions.TimeoutAdd(0, 5000, () => { PollVisibleRows(); return true; });
+    }
+
+    private void StopPolling()
+    {
+        if (pollTimer == 0) return;
+        GLib.Source.Remove(pollTimer);
+        pollTimer = 0;
+    }
+
+    private void PollVisibleRows()
+    {
+        if (closed || Busy || localRestartRequested || !Page.GetMapped()) return;
+        var now = Environment.TickCount64;
+        foreach (var row in rows.Where(row => row.CanPoll && !row.Polling && row.NextPoll <= now).ToArray()) _ = Poll(row);
+    }
+
+    private async Task Poll(FleetRow row)
+    {
+        bool Active() => !closed && !Busy && !localRestartRequested && Page.GetMapped() && rows.Contains(row);
+        row.Polling = true;
+        await metricSlots.WaitAsync();
+        try
+        {
+            if (!Active()) return;
+            FleetMetrics sample;
+            try { sample = await backend.ReadMetrics(row.Computer); }
+            catch (Exception error) when (FleetBatch.IsExpected(error))
+            {
+                if (Active())
+                {
+                    row.MetricsUnavailable(FleetRow.ShortDetail(error.Message) ?? "Resource sample unavailable.");
+                    UpdateActions();
+                }
+                return;
+            }
+            if (!Active()) return;
+            row.RecordMetrics(sample);
+            if (row.NeedsStatus && !row.IsProbing)
+            {
+                row.BeginProbe(checkingConnection: true);
+                UpdateActions();
+                _ = Probe(row);
+            }
+        }
+        finally
+        {
+            row.Polling = false;
+            metricSlots.Release();
+        }
+    }
 
     private async Task Probe(FleetRow row, FleetStatus? knownStatus = null)
     {
@@ -104,7 +182,11 @@ internal sealed class FleetPage
                 var result = await batch.RunOne(action, row.Computer, static _ => { });
                 if (StillEnrolled())
                 {
-                    if (action == FleetAction.Status) row.RecordStatus(result);
+                    if (action == FleetAction.Status)
+                    {
+                        row.RecordStatus(result);
+                        if (result.Outcome == FleetOutcome.Succeeded && !row.Polling && !Busy && Page.GetMapped()) _ = Poll(row);
+                    }
                     else row.RecordUpdates(result);
                 }
                 return result;
@@ -162,7 +244,7 @@ internal sealed class FleetPage
         {
             if (!known.TryGetValue(computer, out var row))
             {
-                row = new FleetRow(computer, window);
+                row = new FleetRow(computer);
                 row.Selected.OnToggled += (_, _) => { feedback = null; UpdateActions(); };
             }
             rows.Add(row);

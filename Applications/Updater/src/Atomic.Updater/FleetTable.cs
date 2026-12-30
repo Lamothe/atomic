@@ -1,6 +1,5 @@
-using Adw;
+using System.Globalization;
 using Gtk;
-using HeaderBar = Adw.HeaderBar;
 
 namespace Atomic.Updater;
 
@@ -15,13 +14,16 @@ internal sealed class FleetTable
         View.ShowRowSeparators = true;
         View.ShowColumnSeparators = true;
         AddColumn("", 44, row => row.Selected);
-        AddColumn("Computer", 146, row => row.Name, expand: true);
-        AddColumn("Updates", 166, row => row.Updates);
-        AddColumn("Connection", 116, row => row.Connection);
-        AddColumn("IP address", 138, row => row.Address);
-        AddColumn("OS", 91, row => row.OperatingSystem);
-        AddColumn("ATOMIC Desktop", 220, row => row.AtomicVersion);
-        AddColumn("Details", 68, row => row.Details);
+        AddColumn("Computer", 126, row => row.Name, expand: true);
+        AddColumn("Updates", 208, row => row.Updates);
+        AddColumn("Connection", 106, row => row.Connection);
+        AddColumn("IP address", 123, row => row.Address);
+        AddColumn("OS", 84, row => row.OperatingSystem);
+        AddColumn("Access", 101, row => row.Access);
+        AddColumn("CPU", 81, row => row.Cpu);
+        AddColumn("GPU", 93, row => row.Gpu);
+        AddColumn("Memory", 90, row => row.Memory);
+        AddColumn("Disk", 104, row => row.Disk);
     }
 
     public ColumnView View { get; }
@@ -65,14 +67,21 @@ internal sealed class FleetRow
     private readonly Label caption = Cell("");
     private readonly CellStatus updates = new();
     private readonly CellStatus connection = new();
+    private readonly CellStatus access = new();
+    private readonly Label version = Cell("Version unavailable");
+    private readonly Meter cpu = new();
+    private readonly Meter gpu = new();
+    private readonly Meter memory = new();
+    private readonly Meter disk = new();
     private FleetStatus? snapshot;
-    private FleetResult? statusResult;
+    private FleetMetrics? lastSample;
+    private bool telemetryInterrupted;
     private FleetResult? updateResult;
     private FleetResult? lastAction;
     private string? progress;
     private bool changingUpdates;
 
-    public FleetRow(FleetComputer computer, Widget parent)
+    public FleetRow(FleetComputer computer)
     {
         Computer = computer;
         Selected = new CheckButton { Halign = Align.Center, Valign = Align.Center, Hexpand = true, TooltipText = $"Select {computer.Endpoint}" };
@@ -81,16 +90,22 @@ internal sealed class FleetRow
         var name = Box.New(Orientation.Vertical, 1);
         name.Hexpand = true;
         name.Valign = Align.Center;
-        name.MarginTop = name.MarginBottom = 3;
+        name.MarginTop = name.MarginBottom = 5;
         name.Append(hostname);
         name.Append(caption);
         caption.AddCssClass("caption");
         caption.AddCssClass("dim-label");
         Name = name;
-        Details = new Button { IconName = "help-about-symbolic", TooltipText = $"Details for {computer.Endpoint}",
-            Hexpand = true, Halign = Align.Center, Valign = Align.Center };
-        Details.AddCssClass("flat");
-        Details.OnClicked += (_, _) => ShowDetails(parent);
+        var software = Box.New(Orientation.Vertical, 2);
+        software.Hexpand = true;
+        software.Valign = Align.Center;
+        software.MarginTop = software.MarginBottom = 4;
+        version.AddCssClass("caption");
+        version.AddCssClass("dim-label");
+        software.Append(updates.Widget);
+        software.Append(version);
+        Updates = software;
+        access.Show("—", "dim-label");
         ApplyCaption();
         updates.Show("Not checked", "dim-label");
         connection.Show(computer.IsLocal ? "Local" : "Not checked", "dim-label");
@@ -99,12 +114,19 @@ internal sealed class FleetRow
     public FleetComputer Computer { get; }
     public CheckButton Selected { get; }
     public Widget Name { get; }
-    public Widget Updates => updates.Widget;
+    public Widget Updates { get; }
     public Widget Connection => connection.Widget;
     public Label Address { get; } = Cell("—");
     public Label OperatingSystem { get; } = Cell("—");
-    public Label AtomicVersion { get; } = Cell("—");
-    public Button Details { get; }
+    public Widget Access => access.Widget;
+    public Widget Cpu => cpu.Widget;
+    public Widget Gpu => gpu.Widget;
+    public Widget Memory => memory.Widget;
+    public Widget Disk => disk.Widget;
+    public bool CanPoll { get; private set; }
+    public bool Polling { get; set; }
+    public long NextPoll { get; private set; }
+    public bool NeedsStatus => !Computer.IsLocal && (telemetryInterrupted || snapshot is not { SshVerified: true });
     public bool ProbeStarted { get; private set; }
     public bool IsProbing { get; private set; }
     public bool IsUpToDate => updateResult?.UpdatesAvailable is false;
@@ -123,8 +145,8 @@ internal sealed class FleetRow
 
     public void RecordStatus(FleetResult result)
     {
-        statusResult = result;
         SetSnapshot(result.Status);
+        if (result.Status is null && result.Detail.Length > 0) connection.Widget.TooltipText = ShortDetail(result.Detail);
         if (result.Outcome != FleetOutcome.Succeeded)
             updates.Show("Not checked", "dim-label");
     }
@@ -136,7 +158,10 @@ internal sealed class FleetRow
         {
             case false: updates.Show("Up to date", "success", "object-select-symbolic"); break;
             case true: updates.Show("Updates available", "warning", "software-update-available-symbolic"); break;
-            case null: updates.Show("Check failed", "error", "dialog-warning-symbolic"); break;
+            case null:
+                updates.Show("Check failed", "error", "dialog-warning-symbolic");
+                updates.Widget.TooltipText = ShortDetail(result.Detail) ?? result.Summary;
+                break;
         }
     }
 
@@ -183,73 +208,140 @@ internal sealed class FleetRow
         var text = progress ?? (lastAction is { Outcome: not FleetOutcome.Succeeded } action ? action.Summary
             : Computer.IsLocal ? "This computer" : "");
         Apply(caption, text);
+        if (lastAction is { Outcome: not FleetOutcome.Succeeded } failed)
+            caption.TooltipText = ShortDetail(failed.Detail) ?? failed.Summary;
         caption.Visible = text.Length > 0;
     }
 
     private void SetSnapshot(FleetStatus? report)
     {
         snapshot = report;
-        var (text, tone, icon) = report switch
+        CanPoll = report?.IsManagementNode != true;
+        telemetryInterrupted = false;
+        var (text, tone) = report switch
         {
-            { IsManagementNode: true } => ("Local alias", "warning", "dialog-warning-symbolic"),
-            not null when Computer.IsLocal => ("Local", "dim-label", (string?)null),
-            { SshVerified: true } => ("Online", "success", (string?)null),
-            { Network: "SSH reachable" or "SSH port refused the connection" } => ("SSH failed", "error", (string?)null),
-            _ => ("Unreachable", "error", (string?)null),
+            { IsManagementNode: true } => ("Local alias", "warning"),
+            not null when Computer.IsLocal => ("Local", "dim-label"),
+            { SshVerified: true } => ("Online", "success"),
+            { Network: "SSH reachable" or "SSH port refused the connection" } => ("SSH failed", "error"),
+            _ => ("Unreachable", "error"),
         };
-        connection.Show(text, tone, icon);
-        if (report?.Network is { } network) connection.Widget.TooltipText = network;
+        connection.Show(text, tone);
+        if (report is not null) connection.Widget.TooltipText = ShortDetail(report.Detail) ?? report.Network;
         Apply(Address, report?.Addresses.FirstOrDefault() ?? "—");
+        if (report is { Addresses.Length: > 0 }) Address.TooltipText = string.Join("\n", report.Addresses);
         var os = report?.OperatingSystem?.Split(" (", 2, StringSplitOptions.None)[0];
         Apply(OperatingSystem, os?.Replace("Fedora Linux ", "Fedora ", StringComparison.Ordinal) ?? "—");
-        Apply(AtomicVersion, report?.AtomicVersion ?? "—");
+        OperatingSystem.TooltipText = report?.OperatingSystem ?? "OS version unavailable";
+        var atomic = report?.AtomicVersion switch { null => "Version unavailable", "Not installed" => "ATOMIC not installed", var installed => installed };
+        Apply(version, atomic);
+        if (report?.AtomicVersion is { } installedVersion) version.TooltipText = $"ATOMIC Desktop: {installedVersion}";
+        var warnings = new List<string>();
+        var sudoMissing = false;
+        if (report is not null && (Computer.IsLocal || report.SshVerified))
+        {
+            AddWarning(report.SudoUpdate, "DNF");
+            if (!Computer.IsLocal) AddWarning(report.SudoRestart, "restart");
+        }
+        access.Show(warnings.Count > 0 ? (sudoMissing ? "Sudo missing" : "Unverified") : "—", warnings.Count > 0 ? "warning" : "dim-label");
+        void AddWarning(bool? verified, string operation)
+        {
+            if (verified == true) return;
+            sudoMissing |= verified == false;
+            warnings.Add($"Passwordless sudo for {operation} {(verified == false ? "is unavailable" : "was not verified")}.");
+        }
+        access.Widget.TooltipText = warnings.Count > 0 ? string.Join('\n', warnings) : null;
+        SetResources(report?.Disks ?? [], report?.Memory);
     }
 
-    private void ShowDetails(Widget parent)
+    public void RecordMetrics(FleetMetrics sample)
     {
-        var body = Box.New(Orientation.Vertical, 20);
-        body.MarginStart = body.MarginEnd = body.MarginTop = body.MarginBottom = 20;
-        if (snapshot is { } data)
-        {
-            var resources = new List<string> { $"Memory: {(data.Memory is { } mem ? $"{Size(mem.TotalKiB - mem.AvailableKiB)} used of {Size(mem.TotalKiB)} ({Size(mem.AvailableKiB)} available)" : "Unavailable")}" };
-            if (data.Disks is { Length: > 0 } disks)
-                resources.AddRange(disks.Select(disk => $"{disk.Path}: {Size(disk.AvailableKiB)} free of {Size(disk.TotalKiB)} ({disk.UsedPercent} used)"));
-            else resources.Add("Disk space: Unavailable");
-            Section("System", $"OS: {data.OperatingSystem ?? "Unavailable"}\nATOMIC Desktop: {data.AtomicVersion ?? "Unavailable"}");
-            Section("Connection and access", $"{data.Network}\nIP: {(data.Addresses.Length > 0 ? string.Join(", ", data.Addresses) : "Unavailable")}\n" +
-                $"Passwordless SSH: {(Computer.IsLocal ? "Not needed" : data.SshVerified ? "Verified" : "Not verified")}\n" +
-                $"Passwordless sudo (DNF): {Sudo(data.SudoUpdate)}\nPasswordless sudo (restart): {Sudo(data.SudoRestart)}" +
-                (Computer.IsLocal ? " · uses desktop authorisation" : "") + (data.Detail.Length > 0 ? $"\n\n{data.Detail}" : ""));
-            Section("Disk and memory", string.Join('\n', resources));
-        }
-        else Section("Status", statusResult is { } failed ? Describe(failed) : "Waiting for a status check.");
-        Section("RPM updates", updateResult is { } check ? Describe(check) : updates.Text);
-        if (lastAction is { } action) Section("Last action", Describe(action));
-        else if (progress is { } working) Section("Activity", working);
-        var view = new ToolbarView { Content = new ScrolledWindow { HscrollbarPolicy = PolicyType.Never, Child = body } };
-        view.AddTopBar(new HeaderBar());
-        new Adw.Dialog { Title = Computer.Endpoint, ContentWidth = 600, ContentHeight = 520, Child = view }.Present(parent);
-        return;
+        NextPoll = 0;
+        if (!Computer.IsLocal && lastSample is { } previousBoot && previousBoot.BootId != sample.BootId)
+            telemetryInterrupted = true;
+        var usage = sample.Cpu is { } current && lastSample is { Cpu: { } previous } last && last.BootId == sample.BootId
+            ? current.UsageSince(previous) : null;
+        cpu.Show(usage, "CPU busy since the previous sample", sample.Cpu is not null && usage is null ? "Sampling…" : null);
+        lastSample = sample;
+        var busiest = (sample.Gpus.Length > 0 ? sample.Gpus.Max(g => g.Percent) : null);
+        var gpuInfo = sample.Gpus.Length > 0 ? string.Join('\n', sample.Gpus.Select(device =>
+            $"{device.Name}: {(device.Percent is { } percent ? $"{percent}%" : "unavailable")}")) : "The GPU driver did not report utilisation.";
+        gpu.Show(busiest / 100d, sample.Gpus.Length > 1 && busiest is not null ? $"Busiest reporting GPU\n{gpuInfo}" : gpuInfo);
+        SetResources(sample.Disks, sample.Memory);
+    }
 
-        void Section(string heading, string detail)
+    public void MetricsUnavailable(string reason)
+    {
+        NextPoll = Environment.TickCount64 + 15_000;
+        lastSample = null;
+        cpu.Show(null, reason);
+        gpu.Show(null, reason);
+        memory.Show(null, reason);
+        disk.Show(null, reason);
+        if (!Computer.IsLocal && snapshot?.SshVerified == true && !IsProbing)
         {
-            var header = new Label { Label_ = heading, Xalign = 0 };
-            header.AddCssClass("heading");
-            var text = new Label { Label_ = detail, Xalign = 0, Wrap = true, WrapMode = Pango.WrapMode.WordChar, Selectable = true };
-            var section = Box.New(Orientation.Vertical, 6);
-            section.Append(header);
-            section.Append(text);
-            body.Append(section);
+            telemetryInterrupted = true;
+            updateResult = null;
+            connection.Show("Not responding", "error");
+            connection.Widget.TooltipText = reason;
+            updates.Show("Not checked", "dim-label");
         }
     }
 
-    private static string Sudo(bool? ok) => ok switch { true => "Verified", false => "Not available", null => "Not checked" };
+    private void SetResources(FleetDisk[] disks, FleetMemory? usage)
+    {
+        if (usage is { } ram)
+            memory.Show((ram.TotalKiB - ram.AvailableKiB) / (double)ram.TotalKiB,
+                $"{Size(ram.TotalKiB - ram.AvailableKiB)} used of {Size(ram.TotalKiB)}; {Size(ram.AvailableKiB)} available");
+        else memory.Show(null, "Memory usage unavailable");
+        var volumes = disks.Select(volume => (Volume: volume, Percent: int.TryParse(volume.UsedPercent.TrimEnd('%'),
+            CultureInfo.InvariantCulture, out var value) && value >= 0 ? value : (int?)null)).Where(entry => entry.Percent.HasValue).ToArray();
+        if (volumes.Length > 0 && volumes.MaxBy(entry => entry.Percent) is { Percent: { } percent, Volume: { } fullest })
+            disk.Show(Math.Clamp(percent / 100d, 0, 1), string.Join('\n', volumes.Select(entry =>
+                $"{entry.Volume.Path}: {entry.Percent}% used · {Size(entry.Volume.AvailableKiB)} free of {Size(entry.Volume.TotalKiB)}")),
+                $"{percent}% {fullest.Path}", warn: true);
+        else disk.Show(null, "Disk usage unavailable");
+    }
+
+    internal static string? ShortDetail(string detail)
+    {
+        if (string.IsNullOrWhiteSpace(detail)) return null;
+        detail = detail.Trim();
+        return detail.Length <= 380 ? detail : "…" + detail[^380..];
+    }
+
     private static string Size(long kib) => kib >= 1024 * 1024 ? $"{kib / (1024d * 1024):0.0} GiB" : $"{kib / 1024d:0.0} MiB";
-    private static string Describe(FleetResult result) => result.Detail.Length == 0 ? result.Summary : $"{result.Summary}\n\n{result.Detail}";
     private static Label Cell(string text) => new() { Label_ = text, Xalign = 0, Hexpand = true,
         Valign = Align.Center, Ellipsize = Pango.EllipsizeMode.End, TooltipText = text };
 
     private static void Apply(Label label, string text) => label.Label_ = label.TooltipText = text;
+
+    private sealed class Meter
+    {
+        private readonly Label text = Cell("—");
+        private readonly ProgressBar bar = new() { Hexpand = true, Visible = false };
+
+        public Meter()
+        {
+            Widget = Box.New(Orientation.Vertical, 4);
+            Widget.Hexpand = true;
+            Widget.Valign = Align.Center;
+            Widget.Append(text);
+            Widget.Append(bar);
+        }
+
+        public Box Widget { get; }
+
+        public void Show(double? fraction, string tooltip, string? label = null, bool warn = false)
+        {
+            text.Label_ = label ?? (fraction is { } used ? $"{used * 100:0}%" : "—");
+            Widget.TooltipText = tooltip;
+            bar.Visible = fraction.HasValue;
+            bar.Fraction = fraction ?? 0;
+            if (warn && fraction >= 0.9) bar.AddCssClass("fleet-disk-full");
+            else bar.RemoveCssClass("fleet-disk-full");
+        }
+    }
 
     private sealed class CellStatus
     {
@@ -267,8 +359,6 @@ internal sealed class FleetRow
         }
 
         public Box Widget { get; }
-        public string Text => label.Label_ ?? "";
-
         public void Show(string text, string colour, string? glyph = null)
         {
             if (cssClass is { } previous) { label.RemoveCssClass(previous); icon.RemoveCssClass(previous); }

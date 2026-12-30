@@ -42,11 +42,17 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
 - For manual actions, select one computer or use **Select remotes** to select
   all remote computers. Tick **this computer** separately to include it; it
   always goes last.
-- The table shows **Updates**, **Connection**, the IP address, OS and installed
-  ATOMIC Desktop version separately. **Up to date** means DNF found no RPM
-  updates; a failed or skipped check never shows as up to date. Open **Details**
-  for passwordless SSH and sudo, disk space, memory use, package lists and errors.
-  Network reachability is measured through SSH, not by ping.
+- The **Updates** column shows update availability with the installed ATOMIC
+  Desktop version underneath. A failed check never shows as up to date. **Access**
+  flags unavailable passwordless sudo; SSH failures appear under **Connection**.
+  Hover over a warning for the reason. Network reachability is measured through
+  SSH, not by ping.
+- While **Fleet** is visible, Updater samples CPU, GPU, memory and disk usage
+  about every five seconds through the existing SSH connection method (no agent,
+  new port or sudo). Disk shows the fullest filesystem among `/`, `/boot`, `/home`
+  and `/var`; hover for individual capacities. GPU shows the busiest reporting
+  device. A dash means a reading is unavailable, including drivers that do not
+  expose GPU utilisation to the normal user. A supported idle GPU shows **0%**.
 - **Update** installs Fedora and ATOMIC RPMs live with DNF. Checks and updates
   do not silently skip an unavailable repository. The table rechecks computers
   automatically after successful operations. Use **This Computer** for local

@@ -267,7 +267,7 @@ static async Task CheckFleetPage(Adw.Application app)
     var table = Find<ColumnView>(window, table => table.GetMapped());
     var columns = table.GetColumns();
     Assert(Enumerable.Range(0, (int)columns.GetNItems()).Select(i => ((ColumnViewColumn)columns.GetObject((uint)i)!).Title)
-        .SequenceEqual(["", "Computer", "Updates", "Connection", "IP address", "OS", "ATOMIC Desktop", "Details"]),
+        .SequenceEqual(["", "Computer", "Updates", "Connection", "IP address", "OS", "Access", "CPU", "GPU", "Memory", "Disk"]),
         "Fleet information is in an actual table with update status in its own prominent column.");
     Assert(!Walk(window).OfType<Button>().Any(button => button.Label is "Check status" or "Check updates"),
         "Fleet has no manual check buttons.");
@@ -285,7 +285,13 @@ static async Task CheckFleetPage(Adw.Application app)
         Find<Label>(table, l => l.Label_ == "Up to date").HasCssClass("success"),
         "Updates available and up to date are distinct, labelled states.");
     Find<Label>(table, l => l.Label_ == "Fedora 45");
-    Find<Label>(table, l => l.Label_ == "test-version");
+    Assert(Walk(table).OfType<Label>().Count(l => l.Label_ == "Sudo missing") == 1,
+        "Only the host missing passwordless sudo shows a warning; local restart uses desktop authorisation.");
+    Assert(Walk(table).OfType<Label>().Any(version => version.Label_ == "test-version" &&
+        version.GetParent() is Box software && Walk(software).OfType<Label>().Any(l => l.Label_ == "Updates available")),
+        "The installed version is subtext in the Updates cell.");
+    Assert(Walk(window).OfType<ScrolledWindow>().Any(scroll => scroll.HasCssClass("fleet-frame") && scroll.MarginStart > 0),
+        "The table is inset and framed.");
     await Click(Find<Button>(window, b => b.Label == "Select remotes"));
     Assert(alpha.Active && beta.Active && !local.Active && !update.Sensitive,
         "Bulk selection excludes the management node and protects selected computers still checking against concurrent actions.");
@@ -297,10 +303,12 @@ static async Task CheckFleetPage(Adw.Application app)
     Find<Label>(table, l => l.Label_ == "Unreachable");
     Find<Label>(table, l => l.Label_ == "Not checked");
     Assert(!backend.Calls.Contains("check:beta"), "Unreachable hosts are not marked up to date and do not get another SSH attempt for RPMs.");
-    await Click(Find<Button>(table, b => b.TooltipText == "Details for beta"));
-    Assert(window.GetVisibleDialog() is Adw.Dialog { Title: "beta" }, "A separate details view preserves the connection failure.");
-    window.GetVisibleDialog()!.Close();
-    await Task.Delay(300);
+    Assert(!Walk(window).OfType<Button>().Any(b => b.TooltipText?.StartsWith("Details for ") == true), "No duplicated details dialog remains.");
+    Find<Label>(table, l => l.Label_ == "90% /boot");
+    Find<Label>(table, l => l.Label_ == "25%");
+    for (var tries = 0; !Walk(table).OfType<Label>().Any(l => l.Label_ == "35%") && tries < 65; tries++) await Task.Delay(100);
+    Find<Label>(table, l => l.Label_ == "35%");
+    Assert(backend.SampleCounts.Values.All(count => count > 1), "Repeated background samples update live CPU meters.");
     backend.Calls.Clear();
     await Click(update);
     var confirmation = window.GetVisibleDialog() as Adw.AlertDialog;
