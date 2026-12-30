@@ -270,7 +270,8 @@ static async Task CheckFleetPage(Adw.Application app)
         .SequenceEqual(["", "Computer", "Updates", "Connection", "IP address", "OS", "Access", "CPU", "GPU", "Memory", "Disk"]),
         "Fleet information is in an actual table with update status in its own prominent column.");
     Assert(!Walk(window).OfType<Button>().Any(button => button.Label is "Check status" or "Check updates"),
-        "Fleet has no manual check buttons.");
+        "Fleet uses one refresh control instead of separate check buttons.");
+    var refresh = Find<Button>(window, button => button.Label == "Refresh" && button.GetMapped());
     var local = Find<CheckButton>(table, b => b.TooltipText == $"Select {FleetComputer.Local.Host}");
     var alpha = Find<CheckButton>(table, b => b.TooltipText == "Select alpha");
     var beta = Find<CheckButton>(table, b => b.TooltipText == "Select beta");
@@ -318,6 +319,16 @@ static async Task CheckFleetPage(Adw.Application app)
     Assert(backend.Calls.SequenceEqual(["install:alpha", "status:alpha", "check:alpha"]) &&
         Walk(table).OfType<Label>().Count(l => l.Label_ == "Up to date") == 2,
         "Successful updates recheck automatically and change the update status without touching other computers.");
+    backend.Calls.Clear();
+    backend.AtomicVersions["alpha"] = "updated-outside-updater";
+    backend.NeedsUpdates.Add(FleetComputer.Local.Host);
+    await Click(refresh);
+    Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
+        $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
+        "Refresh rechecks every computer, including unreachable hosts and the unselected management node, without changing any of them.");
+    Find<Label>(table, label => label.Label_ == "updated-outside-updater");
+    Find<Label>(table, label => label.Label_ == "Updates available");
+    Assert(alpha.Active && !beta.Active && !local.Active, "Refreshing preserves the action selection.");
     window.Close();
 }
 

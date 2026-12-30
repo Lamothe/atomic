@@ -111,6 +111,7 @@ internal sealed class FakeFleetBackend : IFleetBackend
 {
     public List<string> Calls { get; } = [];
     public HashSet<string> NeedsUpdates { get; } = [];
+    public Dictionary<string, string> AtomicVersions { get; } = [];
     public Dictionary<FleetComputer, int> SampleCounts { get; } = [];
     public Func<FleetComputer, Task<FleetStatus>?>? InspectOverride { get; init; }
 
@@ -118,7 +119,8 @@ internal sealed class FakeFleetBackend : IFleetBackend
     {
         Calls.Add($"status:{computer.Host}");
         return InspectOverride?.Invoke(computer) ?? Task.FromResult(new FleetStatus("SSH reachable", ["192.0.2.15"], !computer.IsLocal, true, !computer.IsLocal && computer.Host != "alpha",
-            "Fedora Linux 45", "test-version", [new("/", 4000, 2000, "50%")], new(8000, 3000)));
+            "Fedora Linux 45", AtomicVersions.GetValueOrDefault(computer.Host, "test-version"),
+            [new("/", 4000, 2000, "50%")], new(8000, 3000)));
     }
 
     public Task<FleetMetrics> ReadMetrics(FleetComputer computer)

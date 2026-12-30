@@ -20,6 +20,7 @@ internal sealed class FleetPage
     private readonly List<Button> actions = [];
     private readonly Label summary = Text("");
     private readonly Label setup = Text("");
+    private readonly Button refresh = new() { Label = "Refresh", TooltipText = "Recheck status and updates for all computers" };
     private readonly Button selectRemotes = new() { Label = "Select remotes" };
     private readonly Button manage = new() { Label = "Manage computers…" };
     private string? feedback;
@@ -39,6 +40,7 @@ internal sealed class FleetPage
         var fleetTitle = new Label { Label_ = "Computers", Xalign = 0, Hexpand = true };
         fleetTitle.AddCssClass("heading");
         tools.Append(fleetTitle);
+        tools.Append(refresh);
         tools.Append(selectRemotes);
         tools.Append(manage);
         setup.AddCssClass("dim-label");
@@ -75,6 +77,12 @@ internal sealed class FleetPage
         Page = root;
         Page.OnMap += (_, _) => StartPolling();
         Page.OnUnmap += (_, _) => StopPolling();
+        refresh.OnClicked += (_, _) =>
+        {
+            if (Busy || localRestartRequested || closed) return;
+            feedback = null;
+            StartProbes(rows);
+        };
         selectRemotes.OnClicked += (_, _) =>
         {
             var remotes = rows.Where(row => !row.Computer.IsLocal).ToArray();
@@ -99,10 +107,12 @@ internal sealed class FleetPage
     public event Action? StateChanged;
     public event Action? LocalUpdatesAttempted;
 
-    public void StartProbes()
+    public void StartProbes() => StartProbes(rows.Where(row => !row.ProbeStarted));
+
+    private void StartProbes(IEnumerable<FleetRow> targets)
     {
         if (closed) return;
-        var pending = rows.Where(row => !row.ProbeStarted).ToArray();
+        var pending = targets.Where(row => !row.IsProbing).ToArray();
         foreach (var row in pending) row.BeginProbe(checkingConnection: true);
         UpdateActions();
         foreach (var row in pending) _ = Probe(row);
@@ -221,6 +231,7 @@ internal sealed class FleetPage
         selectRemotes.Sensitive = !Busy && !localRestartRequested && remotes.Length > 0;
         selectRemotes.Label = remotes.Length > 0 && remotes.All(row => row.Selected.Active) ? "Clear remotes" : "Select remotes";
         manage.Sensitive = !Busy && !localRestartRequested;
+        refresh.Sensitive = !Busy && !localRestartRequested && rows.Any(row => !row.IsProbing);
         summary.Label_ = Busy ? feedback ?? "Working…" : localRestartRequested ? "Restart requested for this computer."
             : waitingForLocal ? "This computer is busy on the This Computer tab. Wait or deselect it."
             : waitingForProbe ? "Checking the selected computers. Wait or deselect computers still being checked."

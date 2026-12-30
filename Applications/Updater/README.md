@@ -38,7 +38,9 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
   status and RPM update availability in the background for every computer,
   including the management computer. No selection is needed and nothing is
   installed or restarted. Newly enrolled computers are checked as soon as you
-  save. Unreachable computers show the connection error instead of checking RPMs.
+  save. Click **Refresh** to run those checks again for every computer without
+  changing the selection. Unreachable computers show the connection error
+  instead of checking RPMs.
 - For manual actions, select one computer or use **Select remotes** to select
   all remote computers. Tick **this computer** separately to include it; it
   always goes last.
@@ -63,7 +65,7 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
   work first. Changes run one computer at a time; one failure does not stop the
   rest of the batch. Fleet verifies remote restarts by waiting for SSH and a
   new boot ID. An interrupted or unconfirmed operation is never retried
-  automatically. Expand the row for its result or error.
+  automatically. Hover over an error in the table for the reason.
 
 Fleet uses the existing OpenSSH configuration and only connects to trusted
 SSH host keys. Establish trust interactively before adding a new computer;
