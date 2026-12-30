@@ -41,9 +41,9 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
   save. Click **Refresh** to run those checks again for every computer without
   changing the selection. Unreachable computers show the connection error
   instead of checking RPMs.
-- For manual actions, select one computer or use **Select remotes** to select
-  all remote computers. Tick **this computer** separately to include it; it
-  always goes last.
+- For manual actions, tick individual rows or use the checkbox at the top of
+  the selection column to select or clear the whole table. Selecting all also
+  selects the management computer, which always goes last.
 - The **Updates** column shows update availability with the installed ATOMIC
   Desktop version underneath. A failed check never shows as up to date. **Access**
   flags unavailable passwordless sudo; SSH failures appear under **Connection**.

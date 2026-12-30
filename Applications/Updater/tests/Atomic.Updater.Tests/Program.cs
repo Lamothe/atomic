@@ -293,16 +293,26 @@ static async Task CheckFleetPage(Adw.Application app)
         version.GetParent() is Box software && Walk(software).OfType<Label>().Any(l => l.Label_ == "Updates available")),
         "The installed version is subtext in the Updates cell.");
     var frame = Find<ScrolledWindow>(window, scroll => scroll.HasCssClass("fleet-frame"));
-    Assert(frame.MarginStart > 0, "The table is inset and framed.");
+    Assert(frame.GetParent() is Overlay { MarginStart: > 0 }, "The table is inset and framed.");
     await Task.Delay(100); // Allocations settle after the table rows bind.
     var adjustment = frame.GetVadjustment();
     Assert(frame.GetHeight() < window.GetHeight() / 2 && adjustment.Upper <= adjustment.PageSize,
         "A short table fits its rows without expanding its frame to fill the page.");
-    await Click(Find<Button>(window, b => b.Label == "Select remotes"));
-    Assert(alpha.Active && beta.Active && !local.Active && !update.Sensitive,
-        "Bulk selection excludes the management node and protects selected computers still checking against concurrent actions.");
-    beta.Active = false;
-    Assert(update.Sensitive, "A slow unselected computer does not block actions for ready computers.");
+    Assert(!Walk(window).OfType<Button>().Any(button => button.Label is "Select remotes" or "Clear remotes"),
+        "Bulk selection no longer uses the toolbar remotes buttons.");
+    var header = Find<CheckButton>(window, checkbox => checkbox.TooltipText == "Select all computers (including this computer)");
+    var picked = frame.GetParent()!.Pick(23, 15, PickFlags.Default);
+    Assert(header.GetMapped() && (picked == header || picked?.IsAncestor(header) == true),
+        $"The selection column header is a pointer-accessible checkbox (picked {picked?.GetType().Name ?? "nothing"}).");
+    Assert(header.Activate() && header.Active && !header.Inconsistent && alpha.Active && beta.Active && local.Active && !update.Sensitive,
+        "The header selects every computer, including the management node, without triggering any operation.");
+    Assert(header.Activate() && !header.Active && !header.Inconsistent && !alpha.Active && !beta.Active && !local.Active,
+        "Toggling a fully selected table clears all rows.");
+    alpha.Active = true;
+    Assert(!header.Active && header.Inconsistent && update.Sensitive, "A subset is shown as mixed, and an unselected probing computer does not block it.");
+    Assert(header.Activate() && header.Active && !header.Inconsistent && alpha.Active && beta.Active && local.Active,
+        "Toggling a mixed selection selects all rows.");
+    beta.Active = local.Active = false;
     slow.SetResult(new FleetStatus("Connectivity not confirmed", ["192.0.2.27"], false, Detail: "Connection timed out"));
     for (var tries = 0; !Walk(table).OfType<Label>().Any(l => l.Label_ == "Unreachable") && tries < 30; tries++)
         await Task.Delay(20);
@@ -342,7 +352,7 @@ static async Task CheckLongFleetTable(Adw.Application app)
     FleetTests.Inventory.Save(string.Join('\n', Enumerable.Range(1, 26).Select(i => $"test-host-{i:D2}")));
     var updater = new UpdaterWindow(app, new FakeSystemUpdates(), new FakeDesktopModules(), new FakeFleetBackend(), FleetTests.Inventory);
     var window = updater.Window;
-    window.SetDefaultSize(1280, 420);
+    window.SetDefaultSize(840, 420);
     window.Present();
     var frame = Find<ScrolledWindow>(window, scroll => scroll.HasCssClass("fleet-frame"));
     var adjustment = frame.GetVadjustment();
@@ -351,6 +361,13 @@ static async Task CheckLongFleetTable(Adw.Application app)
     Assert(frame.GetHeight() > 0 && adjustment.Upper > adjustment.PageSize,
         "A long table scrolls instead of growing past the window.");
     Assert(Find<Button>(window, b => b.Label == "Update then restart").GetMapped(), "Fleet actions stay visible below a long table.");
+    var header = Find<CheckButton>(window, checkbox => checkbox.TooltipText == "Select all computers (including this computer)");
+    var horizontal = frame.GetHadjustment();
+    Assert(horizontal.Upper - horizontal.PageSize > 80 && header.GetMapped(), "In a narrow window the checkbox starts over its visible column.");
+    horizontal.Value = 80;
+    Assert(!header.GetMapped(), "The checkbox scrolls away when its selection column is no longer visible.");
+    horizontal.Value = 0;
+    Assert(header.GetMapped(), "Scrolling back shows the selection header again.");
     window.Close();
 }
 

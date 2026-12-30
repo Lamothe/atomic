@@ -21,11 +21,11 @@ internal sealed class FleetPage
     private readonly Label summary = Text("");
     private readonly Label setup = Text("");
     private readonly Button refresh = new() { Label = "Refresh", TooltipText = "Recheck status and updates for all computers" };
-    private readonly Button selectRemotes = new() { Label = "Select remotes" };
     private readonly Button manage = new() { Label = "Manage computers…" };
     private string? feedback;
     private bool localRestartRequested;
     private bool closed;
+    private bool changingSelection;
 
     public FleetPage(Adw.ApplicationWindow window, IFleetBackend backend, FleetInventory inventory, Func<bool> canUseLocal)
     {
@@ -41,7 +41,6 @@ internal sealed class FleetPage
         fleetTitle.AddCssClass("heading");
         tools.Append(fleetTitle);
         tools.Append(refresh);
-        tools.Append(selectRemotes);
         tools.Append(manage);
         setup.AddCssClass("dim-label");
         setup.MarginStart = setup.MarginEnd = 14;
@@ -51,9 +50,10 @@ internal sealed class FleetPage
             HscrollbarPolicy = PolicyType.Automatic, VscrollbarPolicy = PolicyType.Automatic,
             PropagateNaturalHeight = true, Child = table.View, Overflow = Overflow.Hidden,
         };
-        tableScroll.MarginStart = tableScroll.MarginEnd = 14;
-        tableScroll.MarginTop = 4;
-        tableScroll.MarginBottom = 12;
+        var tableFrame = table.PlaceSelectionHeader(tableScroll);
+        tableFrame.MarginStart = tableFrame.MarginEnd = 14;
+        tableFrame.MarginTop = 4;
+        tableFrame.MarginBottom = 12;
         tableScroll.AddCssClass("fleet-frame");
         var style = CssProvider.New();
         style.LoadFromString("""
@@ -74,7 +74,7 @@ internal sealed class FleetPage
         var root = Box.New(Orientation.Vertical, 0);
         root.Append(tools);
         root.Append(setup);
-        root.Append(tableScroll);
+        root.Append(tableFrame);
         // Give any unused height to the area outside the table, not its frame.
         var spacer = Box.New(Orientation.Vertical, 0);
         spacer.Vexpand = true;
@@ -90,11 +90,17 @@ internal sealed class FleetPage
             feedback = null;
             StartProbes(rows);
         };
-        selectRemotes.OnClicked += (_, _) =>
+        table.SelectionRequested += select =>
         {
-            var remotes = rows.Where(row => !row.Computer.IsLocal).ToArray();
-            var select = remotes.Any(row => !row.Selected.Active);
-            foreach (var row in remotes) row.Selected.Active = select;
+            if (Busy || localRestartRequested || closed) return;
+            changingSelection = true;
+            try
+            {
+                foreach (var row in rows) row.Selected.Active = select;
+            }
+            finally { changingSelection = false; }
+            feedback = null;
+            UpdateActions();
         };
         manage.OnClicked += async (_, _) => await ManageComputers();
         try { SetComputers(FleetInventory.Parse(inventory.Read())); }
@@ -234,9 +240,7 @@ internal sealed class FleetPage
         foreach (var button in actions)
             button.Sensitive = !Busy && !waitingForLocal && !waitingForProbe && !localRestartRequested && selected.Length > 0;
         foreach (var row in rows) row.Selected.Sensitive = !Busy && !localRestartRequested;
-        var remotes = rows.Where(row => !row.Computer.IsLocal).ToArray();
-        selectRemotes.Sensitive = !Busy && !localRestartRequested && remotes.Length > 0;
-        selectRemotes.Label = remotes.Length > 0 && remotes.All(row => row.Selected.Active) ? "Clear remotes" : "Select remotes";
+        table.SetHeaderSelection(selected.Length, rows.Count, !Busy && !localRestartRequested);
         manage.Sensitive = !Busy && !localRestartRequested;
         refresh.Sensitive = !Busy && !localRestartRequested && rows.Any(row => !row.IsProbing);
         summary.Label_ = Busy ? feedback ?? "Working…" : localRestartRequested ? "Restart requested for this computer."
@@ -263,7 +267,12 @@ internal sealed class FleetPage
             if (!known.TryGetValue(computer, out var row))
             {
                 row = new FleetRow(computer);
-                row.Selected.OnToggled += (_, _) => { feedback = null; UpdateActions(); };
+                row.Selected.OnToggled += (_, _) =>
+                {
+                    if (changingSelection) return;
+                    feedback = null;
+                    UpdateActions();
+                };
             }
             rows.Add(row);
         }

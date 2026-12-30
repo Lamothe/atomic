@@ -5,6 +5,9 @@ namespace Atomic.Updater;
 
 internal sealed class FleetTable
 {
+    private const int SelectionWidth = 44;
+    private readonly CheckButton selectAll = new() { TooltipText = "Select all computers (including this computer)" };
+    private bool syncingHeader;
     private readonly StringList items = StringList.New([]);
     private IReadOnlyDictionary<string, FleetRow> rows = new Dictionary<string, FleetRow>();
 
@@ -13,7 +16,11 @@ internal sealed class FleetTable
         View = ColumnView.New(NoSelection.New(items));
         View.ShowRowSeparators = true;
         View.ShowColumnSeparators = true;
-        AddColumn("", 44, row => row.Selected);
+        AddColumn("", SelectionWidth, row => row.Selected);
+        selectAll.OnToggled += (_, _) =>
+        {
+            if (!syncingHeader) SelectionRequested?.Invoke(selectAll.Active);
+        };
         AddColumn("Computer", 126, row => row.Name, expand: true);
         AddColumn("Updates", 208, row => row.Updates);
         AddColumn("Connection", 106, row => row.Connection);
@@ -27,6 +34,48 @@ internal sealed class FleetTable
     }
 
     public ColumnView View { get; }
+
+    public event Action<bool>? SelectionRequested;
+
+    public Widget PlaceSelectionHeader(ScrolledWindow scroll)
+    {
+        // ColumnView only accepts text and menus in column headers. Overlay the
+        // checkbox over the fixed-width, untitled column without altering GTK internals.
+        var overlay = new Overlay { Child = scroll };
+        var corner = new Fixed { Halign = Align.Start, Valign = Align.Start, Overflow = Overflow.Hidden,
+            WidthRequest = SelectionWidth, HeightRequest = 32 };
+        corner.Put(selectAll, 0, 0);
+        overlay.AddOverlay(corner);
+        overlay.SetClipOverlay(corner, true);
+        var horizontal = scroll.GetHadjustment();
+        void AlignHeader()
+        {
+            // Do not leave an invisible keyboard target when its column is scrolled away.
+            corner.Visible = horizontal.Value < SelectionWidth;
+            if (!corner.Visible) return;
+            corner.WidthRequest = SelectionWidth - (int)horizontal.Value;
+            selectAll.Measure(Orientation.Horizontal, -1, out _, out var width, out _, out _);
+            selectAll.Measure(Orientation.Vertical, width, out _, out var height, out _, out _);
+            corner.Move(selectAll, 1 + (SelectionWidth - width) / 2d - horizontal.Value, (32 - height) / 2d);
+        }
+        horizontal.OnValueChanged += (_, _) => AlignHeader();
+        overlay.OnMap += (_, _) => AlignHeader();
+        return overlay;
+    }
+
+    public void SetHeaderSelection(int selected, int total, bool enabled)
+    {
+        syncingHeader = true;
+        try
+        {
+            var allSelected = total > 0 && selected == total;
+            selectAll.Active = allSelected;
+            selectAll.Inconsistent = selected > 0 && !allSelected;
+            selectAll.Sensitive = enabled && total > 0;
+            selectAll.TooltipText = allSelected ? "Clear selection" : "Select all computers (including this computer)";
+        }
+        finally { syncingHeader = false; }
+    }
 
     public void SetRows(IReadOnlyList<FleetRow> computers)
     {
