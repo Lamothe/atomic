@@ -1,6 +1,6 @@
 # ATOMIC Home
 
-ATOMIC Home controls an IKEA Dirigera hub from a local Electron app or a standalone .NET command. The desktop app starts a private loopback backend and shuts it down when the window closes. The CLI talks to Dirigera directly.
+ATOMIC Home controls an IKEA Dirigera hub from a local Electron app or a standalone .NET command. The desktop app starts a private loopback backend and shuts it down when the app quits. The CLI talks to Dirigera directly.
 
 ## Build and run
 
@@ -40,6 +40,10 @@ tray icon open the window. You can also launch it hidden with
 `./bin/atomic-home-desktop --start-hidden`; automations do not run when
 ATOMIC Home is quit or the user session is unavailable.
 
+The window refreshes device readings and automation status when opened or focused,
+and every 30 seconds while visible. Refreshing does not discard unsaved automation
+edits, and polling pauses while the window is hidden.
+
 In **Automations**, add a rule, choose a local time and weekdays or a D-Bus signal,
 then add one or more actions and save. For Katana's connection signal use path
 `/com/atomic/Katana`, interface `com.atomic.Katana`, and member `Connected` (the
@@ -51,7 +55,7 @@ missed times are not replayed. Times use the computer's local timezone. Clock
 changes and restarting within the scheduled minute can cause a run to be missed or
 repeated. Actions are executed in order, and a failed action does not prevent the
 remaining actions from being attempted. The editor shows the most recent result
-since startup after it is reloaded.
+since startup.
 
 Rules are stored in `~/.config/atomic-home/automations.json`. Existing cron jobs
 remain in place and are not imported or disabled; remove a corresponding cron entry

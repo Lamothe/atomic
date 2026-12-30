@@ -18,6 +18,7 @@ public class HomeService(
             DeviceType = d.DeviceType,
             IsReachable = d.IsReachable,
             IsOn = d.Attributes.IsOn,
+            LightStatus = IsLight(d) ? Map(d) : null,
             CurrentTemperature = d.Attributes.CurrentTemperature,
             CurrentHumidity = d.Attributes.CurrentHumidity,
             RoomName = d.Room?.Name,
@@ -134,6 +135,10 @@ public class HomeService(
             IsReachable = device.IsReachable,
         };
     }
+
+    private static bool IsLight(DirigeraDevice d) =>
+        string.Equals(d.DeviceType, "light", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(d.DeviceType, "bulb", StringComparison.OrdinalIgnoreCase);
 
     private static LightStatusDto Map(DirigeraDevice d) => new()
     {

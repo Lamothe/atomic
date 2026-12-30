@@ -8,6 +8,7 @@ public class DeviceDto
     public required string DeviceType { get; set; }
     public bool IsReachable { get; set; }
     public bool? IsOn { get; set; }
+    public LightStatusDto? LightStatus { get; set; }
     public double? CurrentTemperature { get; set; }
     public double? CurrentHumidity { get; set; }
     public string? RoomName { get; set; }

@@ -249,6 +249,7 @@ for target in "${targets[@]}"; do
         home)
             install_js Home/Atomic.Home/UI
             build_electron_app Home/Atomic.Home.Desktop atomic-home atomic-home.png
+            install -m 644 "$applications/Home/Atomic.Home.Desktop/window-visibility.cjs" "$release/Applications/Home/Atomic.Home.Desktop/"
             ;;
         files)
             printf '\nBuilding ATOMIC Files\n'

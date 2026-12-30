@@ -1,7 +1,7 @@
 <template>
   <section class="automations">
     <div class="heading"><h2>Automations</h2></div>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-if="error || loadError" class="error" role="alert">{{ error || loadError }}</p>
     <p v-else-if="notice" role="status">{{ notice }}</p>
     <p v-if="!rules.length">No automations yet.</p>
     <article v-for="(rule, index) in rules" :key="rule.id">
@@ -29,35 +29,73 @@
       <div class="row remove-controls"><button type="button" class="btn remove-button" @click="remove(index)">Remove automation</button></div>
       </div>
     </article>
-    <div class="row automation-controls"><button type="button" class="btn add-button" @click="add">Add automation</button><button type="button" class="btn save-button" @click="save">Save all changes</button></div>
+    <div class="row automation-controls"><button type="button" class="btn add-button" @click="add">Add automation</button><button type="button" class="btn save-button" :disabled="saving" @click="save">Save all changes</button></div>
   </section>
 </template>
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { apiGet, apiPut } from '../services/api';
 import type { DeviceDto } from '../services/home';
+import { useVisibleRefresh } from '../services/visibleRefresh';
 const props = defineProps<{ devices: DeviceDto[] }>();
 type Action = { deviceId: string; kind: string; brightness: number | null; kelvin?: number | null; color?: string | null; message?: string | null };
 type Rule = { id: string; name: string; enabled: boolean; trigger: string; time: string; days: number[]; path: string; interface: string; member: string; actions: Action[] };
 const expanded = ref(new Set<string>());
-const rules = ref<Rule[]>([]); const status = ref<Record<string, string>>({}); const error = ref(''); const notice = ref('');
+const rules = ref<Rule[]>([]);
+const status = ref<Record<string, string>>({});
+const error = ref('');
+const loadError = ref('');
+const notice = ref('');
+const saving = ref(false);
+let edited = false;
+let revision = 0;
 const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const devicesFor = (kind: string) => props.devices.filter(d => (['toggleOutlet', 'outletOn', 'outletOff'].includes(kind) ? ['outlet', 'plug'] : ['light', 'bulb']).includes(d.deviceType.toLowerCase()));
-async function load() { try { const data = await apiGet<{rules: Rule[]; status: Record<string, string>}>('automations'); rules.value = data.rules; status.value = data.status; } catch (e) { error.value = String(e); } }
+useVisibleRefresh(async signal => {
+  const requestedRevision = revision;
+  try {
+    const data = await apiGet<{rules: Rule[]; status: Record<string, string>}>('automations', signal);
+    if (signal.aborted) return;
+    status.value = data.status;
+    // Last-run status is safe to update even while there are unsaved edits.
+    if (!saving.value && !edited && requestedRevision === revision &&
+        JSON.stringify(data.rules) !== JSON.stringify(rules.value)) {
+      rules.value = data.rules;
+      edited = false;
+    }
+    loadError.value = '';
+  } catch (e) {
+    if (!signal.aborted) loadError.value = e instanceof Error ? e.message : String(e);
+  }
+});
+
 async function save() {
+  if (saving.value) return;
+  saving.value = true;
+  const savedRevision = revision;
   error.value = ''; notice.value = '';
   try {
     const payload = rules.value.map(rule => ({ ...rule, actions: rule.actions.map(action => ({ ...action, brightness: action.brightness === ('' as unknown) ? null : action.brightness })) }));
     await apiPut('automations', payload);
-    await load();
-    if (!error.value) notice.value = 'Automations saved.';
-  } catch (e) { error.value = e instanceof Error ? e.message : String(e); }
+    if (revision === savedRevision) {
+      rules.value = payload;
+      edited = false;
+      notice.value = 'Automations saved.';
+    }
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    saving.value = false;
+  }
 }
 function toggle(id: string) { if (expanded.value.has(id)) expanded.value.delete(id); else expanded.value.add(id); }
 function add() { const id = crypto.randomUUID(); expanded.value.add(id); rules.value.push({ id, name: '', enabled: true, trigger: 'time', time: '18:00', days: [0,1,2,3,4,5,6], path: '/com/atomic/Katana', interface: 'com.atomic.Katana', member: 'Connected', actions: [{deviceId: '', kind: 'on', brightness: null}] }); }
 function remove(index: number) { expanded.value.delete(rules.value[index].id); rules.value.splice(index, 1); }
-watch(rules, () => { notice.value = ''; }, { deep: true, flush: 'sync' });
-onMounted(load);
+watch(rules, () => {
+  revision++;
+  edited = true;
+  notice.value = '';
+}, { deep: true, flush: 'sync' });
 </script>
 <style scoped>
 .add-button { background:#15803d; border-color:#15803d; color:#fff; font-weight:600; } .add-button:hover:not(:disabled) { background:#16a34a; border-color:#16a34a; }

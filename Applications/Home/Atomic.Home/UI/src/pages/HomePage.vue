@@ -1,24 +1,24 @@
 <template>
   <div class="atomic-home">
     <div
-      v-if="error"
+      v-if="error || loadError"
       class="error"
     >
-      {{ error }}
+      {{ error || loadError }}
     </div>
 
     <div class="home-columns">
       <section class="rooms-column" aria-labelledby="rooms-heading">
         <div class="rooms-heading">
           <h2 id="rooms-heading">Rooms &amp; devices</h2>
-          <button class="btn" :disabled="loading" @click="loadDevices">
+          <button class="btn" :disabled="loading || pairingState === 'waiting'" @click="refreshManually">
             {{ loading ? "Loading…" : "Refresh" }}
           </button>
         </div>
 
     <!-- Pairing UI -->
     <div
-      v-if="!loading && !isPaired"
+      v-if="!loading && !isPaired && !loadError"
       class="pairing-card"
     >
       <div class="pairing-icon">hub</div>
@@ -61,7 +61,7 @@
     </div>
 
     <div
-      v-if="!loading && isPaired && devices.length === 0 && !error"
+      v-if="!loading && isPaired && devices.length === 0 && !error && !loadError"
       class="status"
     >
       No devices found. Check that your Dirigera hub is online.
@@ -242,8 +242,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed } from "vue";
 import Automations from "./Automations.vue";
+import { useVisibleRefresh } from "../services/visibleRefresh";
 import {
   type DeviceDto,
   type LightStatusDto,
@@ -251,7 +252,6 @@ import {
   startPairing,
   confirmPairing,
   getDevices,
-  getLightStatus,
   turnOn,
   toggle,
   turnOff,
@@ -266,11 +266,21 @@ const lightStates = ref<Record<string, LightStatusDto>>({});
 const pendingPower = ref(new Set<string>());
 const loading = ref(true);
 const error = ref("");
+const loadError = ref("");
 const isPaired = ref(false);
 const pairingState = ref<"idle" | "waiting" | "success">("idle");
 const pairingAttempts = ref(0);
 const collapsedRooms = ref<Record<string, boolean>>({});
 const collapsedDevices = ref<Record<string, boolean>>({});
+let pendingChanges = 0;
+let deviceRevision = 0;
+
+async function changeDevices(change: () => Promise<void>) {
+  pendingChanges++;
+  deviceRevision++;
+  try { await change(); }
+  finally { pendingChanges--; }
+}
 
 const isLight = (d: DeviceDto) => {
   const t = d.deviceType.toLowerCase();
@@ -373,7 +383,7 @@ const roomLevel = (lights: DeviceDto[]): string => {
   return "100";
 };
 
-const setRoomLevel = async (lights: DeviceDto[], level: string) => {
+const setRoomLevel = (lights: DeviceDto[], level: string) => changeDevices(async () => {
   if (level === "off") {
     await Promise.all(
       lights.map(async (l) => {
@@ -398,48 +408,53 @@ const setRoomLevel = async (lights: DeviceDto[], level: string) => {
       }),
     );
   }
-};
+});
 
-const loadDevices = async () => {
-  loading.value = true;
-  error.value = "";
+const refreshDevices = useVisibleRefresh(async (signal) => {
+  if (pairingState.value === "waiting" || pendingChanges > 0) return;
+  const revision = deviceRevision;
   try {
-    const status = await getHubStatus();
-    isPaired.value = status.data?.isPaired ?? false;
+    const status = await getHubStatus(signal);
+    const paired = status.data.isPaired;
+    const snapshot = paired ? (await getDevices(signal)).data : [];
+    // A command started after this refresh may have already changed the devices.
+    if (signal.aborted || revision !== deviceRevision) return;
 
-    if (!isPaired.value) {
-      devices.value = [];
-      return;
+    const lights: Record<string, LightStatusDto> = {};
+    for (const device of snapshot) {
+      if (device.lightStatus) lights[device.id] = device.lightStatus;
     }
-
-    const res = await getDevices();
-    devices.value = res.data ?? [];
-    for (const d of devices.value) {
-      if (isLight(d)) {
-        try {
-          const s = await getLightStatus(d.id);
-          if (s?.data) lightStates.value[d.id] = s.data;
-        } catch {
-          // skip
-        }
-      }
-    }
-
+    devices.value = snapshot;
+    lightStates.value = lights;
+    isPaired.value = paired;
+    if (paired) pairingState.value = "idle";
+    loadError.value = "";
   } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : "Failed to load devices";
+    if (!signal.aborted && revision === deviceRevision) {
+      loadError.value = e instanceof Error ? e.message : "Failed to load devices";
+    }
   } finally {
     loading.value = false;
   }
+});
+
+const refreshManually = async () => {
+  loading.value = true;
+  error.value = "";
+  try { await refreshDevices(); }
+  finally { loading.value = false; }
 };
 
 const startPairingFlow = async () => {
   error.value = "";
+  deviceRevision++;
+  pairingState.value = "waiting";
+  pairingAttempts.value = 0;
   try {
     await startPairing();
-    pairingState.value = "waiting";
-    pairingAttempts.value = 0;
-    pollPairing();
+    void pollPairing();
   } catch (e: unknown) {
+    pairingState.value = "idle";
     error.value = e instanceof Error ? e.message : "Failed to start pairing";
   }
 };
@@ -454,7 +469,7 @@ const pollPairing = async () => {
       if (res.data?.success) {
         pairingState.value = "success";
         isPaired.value = true;
-        await loadDevices();
+        await refreshDevices();
         return;
       }
     } catch {
@@ -469,7 +484,7 @@ const updateLight = (id: string, s: LightStatusDto) => {
   lightStates.value[id] = s;
 };
 
-const doToggle = async (id: string) => {
+const doToggle = (id: string) => changeDevices(async () => {
   if (pendingPower.value.has(id)) return;
   pendingPower.value.add(id);
   error.value = "";
@@ -481,9 +496,9 @@ const doToggle = async (id: string) => {
   } finally {
     pendingPower.value.delete(id);
   }
-};
+});
 
-const doDim = async (id: string, b: number) => {
+const doDim = (id: string, b: number) => changeDevices(async () => {
   try {
     const r = await dim(id, b);
     if (r?.data) {
@@ -496,18 +511,18 @@ const doDim = async (id: string, b: number) => {
   } catch {
     /* ignore */
   }
-};
+});
 
-const doSetTemperature = async (id: string, k: number) => {
+const doSetTemperature = (id: string, k: number) => changeDevices(async () => {
   try {
     const r = await setTemperature(id, k);
     if (r?.data) updateLight(id, r.data);
   } catch {
     /* ignore */
   }
-};
+});
 
-const doSetColorFromHex = async (id: string, hex: string) => {
+const doSetColorFromHex = (id: string, hex: string) => changeDevices(async () => {
   const r = parseInt(hex.slice(1, 3), 16);
   const g = parseInt(hex.slice(3, 5), 16);
   const b = parseInt(hex.slice(5, 7), 16);
@@ -517,9 +532,9 @@ const doSetColorFromHex = async (id: string, hex: string) => {
   } catch {
     /* ignore */
   }
-};
+});
 
-const doToggleOutlet = async (id: string) => {
+const doToggleOutlet = (id: string) => changeDevices(async () => {
   try {
     const r = await toggleOutlet(id);
     if (r?.data) {
@@ -529,21 +544,8 @@ const doToggleOutlet = async (id: string) => {
   } catch {
     /* ignore */
   }
-};
-
-onMounted(async () => {
-  await loadDevices();
-  window.addEventListener("keydown", onDialogKeydown);
 });
 
-onUnmounted(() => {
-  window.removeEventListener("keydown", onDialogKeydown);
-});
-
-const onDialogKeydown = (e: KeyboardEvent) => {
-  if (e.key === "Escape") {
-  }
-};
 </script>
 
 <style scoped>

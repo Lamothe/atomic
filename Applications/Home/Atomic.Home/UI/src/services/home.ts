@@ -7,6 +7,7 @@ export interface DeviceDto {
   deviceType: string;
   isReachable: boolean;
   isOn: boolean | null;
+  lightStatus: LightStatusDto | null;
   currentTemperature: number | null;
   currentHumidity: number | null;
   roomName: string | null;
@@ -25,8 +26,8 @@ export interface LightStatusDto {
 }
 
 
-export const getHubStatus = (): Promise<{ data: { isPaired: boolean }; success: boolean }> =>
-  apiGet("atomic-home/hub-status");
+export const getHubStatus = (signal?: AbortSignal): Promise<{ data: { isPaired: boolean }; success: boolean }> =>
+  apiGet("atomic-home/hub-status", signal);
 
 export const startPairing = (): Promise<{
   data: { code: string; message: string };
@@ -38,11 +39,8 @@ export const confirmPairing = (): Promise<{
   success: boolean;
 }> => apiPost("atomic-home/pair/confirm");
 
-export const getDevices = (): Promise<{ data: DeviceDto[]; success: boolean }> =>
-  apiGet("atomic-home/devices");
-
-export const getLightStatus = (id: string): Promise<{ data: LightStatusDto; success: boolean }> =>
-  apiGet(`atomic-home/devices/${id}`);
+export const getDevices = (signal?: AbortSignal): Promise<{ data: DeviceDto[]; success: boolean }> =>
+  apiGet("atomic-home/devices", signal);
 
 export const turnOn = (
   id: string,

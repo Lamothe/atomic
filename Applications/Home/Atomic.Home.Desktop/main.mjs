@@ -1,4 +1,4 @@
-import { BrowserWindow, app, dialog, protocol, session, Tray, Menu } from 'electron';
+import { BrowserWindow, app, dialog, ipcMain, protocol, session, Tray, Menu } from 'electron';
 import { keepAppProfile } from '../../Shared/profile.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -109,8 +109,20 @@ async function launch() {
     minWidth: 700,
     minHeight: 560,
     backgroundColor: '#121212',
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: {
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      preload: join(directory, 'window-visibility.cjs'),
+    },
   });
+  // Chromium can report a hidden window as visible on Linux, including at login.
+  const isVisible = () => mainWindow.isVisible() && !mainWindow.isMinimized();
+  const visibilityChannel = 'atomic-home:window-visibility';
+  ipcMain.handle(visibilityChannel, event => event.sender === mainWindow.webContents && isVisible());
+  for (const event of ['show', 'hide', 'restore', 'minimize']) {
+    mainWindow.on(event, () => mainWindow.webContents.send(visibilityChannel, event !== 'hide' && event !== 'minimize'));
+  }
   tray = new Tray(join(directory, 'atomic-home.png'));
   tray.setToolTip(app.getName());
   tray.setContextMenu(Menu.buildFromTemplate([
