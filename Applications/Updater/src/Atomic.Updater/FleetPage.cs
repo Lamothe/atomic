@@ -335,7 +335,11 @@ internal sealed class FleetPage
                 FleetAction.Restart => "Restart the selected computers. Already prepared or scheduled offline updates may run at boot. Save your work first.",
                 _ => "Install RPM updates live using DNF, then restart each computer only if its update succeeds, even if it was already up to date. Save your work first.",
             };
-            if (local) description += " This computer is included and will go last.";
+            if (updates && selected.Count > 1) description += " Updates start in parallel.";
+            if (restarts && selected.Keys.Count(computer => !computer.IsLocal) > 1)
+                description += " Selected remote computers may be offline at the same time.";
+            if (local && restarts && selected.Count > 1)
+                description += " This computer waits for the remote computers before restarting.";
             var targets = string.Join('\n', selected.Keys.OrderBy(computer => computer.IsLocal)
                 .Select(computer => computer.IsLocal ? $"{computer.Host} (this computer)" : computer.Endpoint));
             if (!await Confirm(label + "?", description + "\n\n" + targets, label, restarts)) return;

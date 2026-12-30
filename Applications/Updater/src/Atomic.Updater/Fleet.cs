@@ -95,25 +95,28 @@ internal sealed class FleetBatch(IFleetBackend backend)
         Action<FleetComputer, string> progress, Action<FleetComputer, FleetResult> completed)
     {
         var remotes = selected.Where(computer => !computer.IsLocal).ToArray();
-        async Task RunComputer(FleetComputer computer)
+        var locals = selected.Where(computer => computer.IsLocal).ToArray();
+        async Task RunComputer(FleetComputer computer, Task? beforeRestart = null)
         {
-            var result = await RunOne(action, computer, text => progress(computer, text));
+            var result = await RunOne(action, computer, text => progress(computer, text), beforeRestart);
             completed(computer, result);
         }
-        // Keep read-only checks responsive. Change one computer at a time, so
-        // a bulk restart doesn't take the whole fleet offline together.
+
         if (action is FleetAction.Status or FleetAction.CheckUpdates)
         {
-            foreach (var group in remotes.Chunk(4)) await Task.WhenAll(group.Select(RunComputer));
+            foreach (var group in remotes.Chunk(4)) await Task.WhenAll(group.Select(computer => RunComputer(computer)));
+            foreach (var computer in locals) await RunComputer(computer);
+            return;
         }
-        else
-        {
-            foreach (var computer in remotes) await RunComputer(computer);
-        }
-        foreach (var computer in selected.Where(computer => computer.IsLocal)) await RunComputer(computer);
+
+        // Begin every selected update together. The management computer can
+        // update immediately too, but must stay up to see remote work finish.
+        var remoteWork = Task.WhenAll(remotes.Select(computer => RunComputer(computer)));
+        var localWork = Task.WhenAll(locals.Select(computer => RunComputer(computer, remoteWork)));
+        await Task.WhenAll(remoteWork, localWork);
     }
 
-    internal async Task<FleetResult> RunOne(FleetAction action, FleetComputer computer, Action<string> progress)
+    internal async Task<FleetResult> RunOne(FleetAction action, FleetComputer computer, Action<string> progress, Task? beforeRestart = null)
     {
         FleetResult? installed = null;
         try
@@ -138,6 +141,11 @@ internal sealed class FleetBatch(IFleetBackend backend)
                 if (installed.Outcome != FleetOutcome.Succeeded) return installed;
                 if (action == FleetAction.Update)
                     return installed with { Status = await RefreshStatus(computer, progress) };
+            }
+            if (beforeRestart is not null)
+            {
+                if (!beforeRestart.IsCompleted) progress("Waiting for remote computers before restart…");
+                await beforeRestart;
             }
             progress("Requesting restart…");
             var restarted = await backend.Restart(computer, progress);

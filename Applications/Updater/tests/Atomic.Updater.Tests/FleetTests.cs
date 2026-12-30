@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Atomic.Updater;
 
 internal static class FleetTests
@@ -25,9 +26,11 @@ internal static class FleetTests
             (_, _) => { }, (computer, result) => results.Add(computer.Host, result));
         Assert(backend.Calls.SequenceEqual(["install:failed", "install:unconfirmed", "install:alpha", "restart:alpha", "status:alpha",
             "install:restart-failed", "restart:restart-failed", $"install:{FleetComputer.Local.Host}", $"restart:{FleetComputer.Local.Host}"]),
-            "A batch skips restarts after failed or unconfirmed updates, continues to other hosts, and changes the management node last.");
+            "A batch skips restarts after failed or unconfirmed updates, continues to other hosts, and requests the management restart last.");
         Assert(results["failed"].Outcome == FleetOutcome.Failed && results["unconfirmed"].Outcome == FleetOutcome.Unconfirmed &&
             results["restart-failed"].Summary == "Updates completed · Restart failed", "Update and restart outcomes stay distinct per host.");
+
+        await CheckParallelOperations();
 
         const string snapshot = """
             BOOT	6344e2d5-1111-4555-9555-555555555555
@@ -79,6 +82,79 @@ internal static class FleetTests
         Console.WriteLine("Passed: Fleet inventory, command handling, status and telemetry parsing, and batch safeguards.");
     }
 
+    private static async Task CheckParallelOperations()
+    {
+        FleetComputer[] remotes = [new("fast"), new("slow")];
+        var local = FleetComputer.Local;
+        FleetComputer[] computers = [local, .. remotes];
+        var timeout = TimeSpan.FromSeconds(5);
+        foreach (var action in new[] { FleetAction.Update, FleetAction.UpdateAndRestart, FleetAction.Restart })
+        {
+            var installs = computers.ToDictionary(computer => computer, _ => PendingResult());
+            var reboots = computers.ToDictionary(computer => computer, _ => PendingResult());
+            var restartStarted = computers.ToDictionary(computer => computer, _ => PendingSignal());
+            var localWaiting = PendingSignal();
+            var completed = computers.ToDictionary(computer => computer, _ => PendingResult());
+            var backend = new FakeFleetBackend
+            {
+                InstallOverride = computer => installs[computer].Task,
+                RestartOverride = computer =>
+                {
+                    restartStarted[computer].TrySetResult();
+                    return reboots[computer].Task;
+                },
+            };
+            var running = new FleetBatch(backend).Run(action, computers, (computer, status) =>
+            {
+                if (computer.IsLocal && status.StartsWith("Waiting for remote computers", StringComparison.Ordinal))
+                    localWaiting.TrySetResult();
+            }, (computer, result) => completed[computer].SetResult(result));
+            if (action == FleetAction.Restart)
+            {
+                Assert(remotes.All(remote => restartStarted[remote].Task.IsCompleted) && !restartStarted[local].Task.IsCompleted,
+                    "Standalone restart starts every remote together, leaving the management computer up to monitor them.");
+                await localWaiting.Task.WaitAsync(timeout);
+            }
+            else
+            {
+                Assert(backend.Calls.Order().SequenceEqual(computers.Select(computer => $"install:{computer.Host}").Order()),
+                    "Every selected install starts before any install finishes, including the management computer.");
+                installs[local].SetResult(new(FleetOutcome.Succeeded, "Updates completed"));
+                if (action == FleetAction.Update)
+                    await completed[local].Task.WaitAsync(timeout);
+                else
+                    await localWaiting.Task.WaitAsync(timeout);
+                installs[remotes[0]].SetResult(new(FleetOutcome.Succeeded, "Updates completed"));
+                if (action == FleetAction.UpdateAndRestart)
+                    await restartStarted[remotes[0]].Task.WaitAsync(timeout);
+                Assert(!completed[remotes[1]].Task.IsCompleted && !restartStarted[local].Task.IsCompleted,
+                    "A fast remote does not wait for a slow update, and the management computer has not restarted.");
+                installs[remotes[1]].SetResult(new(FleetOutcome.Failed, "Update failed"));
+            }
+
+            if (action != FleetAction.Update)
+            {
+                reboots[remotes[0]].SetResult(new(FleetOutcome.Succeeded, "Restarted"));
+                if (action == FleetAction.Restart)
+                {
+                    await completed[remotes[0]].Task.WaitAsync(timeout);
+                    Assert(!restartStarted[local].Task.IsCompleted, "The management restart waits while any remote restart is pending.");
+                    reboots[remotes[1]].SetResult(new(FleetOutcome.Unconfirmed, "Restart not confirmed"));
+                }
+                await restartStarted[local].Task.WaitAsync(timeout);
+                Assert(remotes.All(remote => completed[remote].Task.IsCompleted), "The management restart starts only after the remotes settle.");
+                reboots[local].SetResult(new(FleetOutcome.Succeeded, "Restart requested"));
+            }
+            await running.WaitAsync(timeout);
+            if (action != FleetAction.Restart)
+                Assert((await completed[remotes[1]].Task).Outcome == FleetOutcome.Failed && !restartStarted[remotes[1]].Task.IsCompleted,
+                    "A failed update is not followed by a restart and does not block other computers.");
+        }
+
+        static TaskCompletionSource PendingSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+        static TaskCompletionSource<FleetResult> PendingResult() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
     public static async Task<int> CheckReal(string[] hosts)
     {
         var fedora = new FedoraFleet(FleetProcess.Run, () => throw new InvalidOperationException("This test must not restart anything."));
@@ -109,16 +185,18 @@ internal static class FleetTests
 
 internal sealed class FakeFleetBackend : IFleetBackend
 {
-    public List<string> Calls { get; } = [];
+    public ConcurrentQueue<string> Calls { get; } = new();
     public bool OfflinePrepared { get; set; }
     public HashSet<string> NeedsUpdates { get; } = [];
     public Dictionary<string, string> AtomicVersions { get; } = [];
     public Dictionary<FleetComputer, int> SampleCounts { get; } = [];
     public Func<FleetComputer, Task<FleetStatus>?>? InspectOverride { get; init; }
+    public Func<FleetComputer, Task<FleetResult>>? InstallOverride { get; init; }
+    public Func<FleetComputer, Task<FleetResult>>? RestartOverride { get; init; }
 
     public Task<FleetStatus> Inspect(FleetComputer computer)
     {
-        Calls.Add($"status:{computer.Host}");
+        Calls.Enqueue($"status:{computer.Host}");
         return InspectOverride?.Invoke(computer) ?? Task.FromResult(new FleetStatus("SSH reachable", ["192.0.2.15"], !computer.IsLocal, true, !computer.IsLocal && computer.Host != "alpha",
             "Fedora Linux 45", AtomicVersions.GetValueOrDefault(computer.Host, "test-version"),
             [new("/", 4000, 2000, "50%")], new(8000, 3000)));
@@ -134,7 +212,7 @@ internal sealed class FakeFleetBackend : IFleetBackend
 
     public Task<FleetResult> CheckUpdates(FleetComputer computer)
     {
-        Calls.Add($"check:{computer.Host}");
+        Calls.Enqueue($"check:{computer.Host}");
         if (computer.IsLocal && OfflinePrepared)
             return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, "Restart to install", UpdatesAvailable: true, RestartToInstall: true));
         var pending = NeedsUpdates.Contains(computer.Host);
@@ -143,7 +221,8 @@ internal sealed class FakeFleetBackend : IFleetBackend
 
     public Task<FleetResult> Install(FleetComputer computer)
     {
-        Calls.Add($"install:{computer.Host}");
+        Calls.Enqueue($"install:{computer.Host}");
+        if (InstallOverride is { } install) return install(computer);
         NeedsUpdates.Remove(computer.Host);
         return Task.FromResult(computer.Host switch
         {
@@ -155,8 +234,8 @@ internal sealed class FakeFleetBackend : IFleetBackend
 
     public Task<FleetResult> Restart(FleetComputer computer, Action<string> progress)
     {
-        Calls.Add($"restart:{computer.Host}");
-        return Task.FromResult(computer.Host == "restart-failed" ? new FleetResult(FleetOutcome.Failed, "Restart failed")
+        Calls.Enqueue($"restart:{computer.Host}");
+        return RestartOverride?.Invoke(computer) ?? Task.FromResult(computer.Host == "restart-failed" ? new FleetResult(FleetOutcome.Failed, "Restart failed")
             : new(FleetOutcome.Succeeded, "Restart requested"));
     }
 }

@@ -18,7 +18,7 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
   instead of checking RPMs.
 - For manual actions, tick individual rows or use the checkbox at the top of
   the selection column to select or clear the whole table. Selecting all also
-  selects the management computer, which always goes last.
+  selects the management computer. Only its restart waits for remote work.
 - The **Updates** column shows update availability with the installed ATOMIC
   Desktop version underneath. A failed check never shows as up to date. **Access**
   flags unavailable passwordless sudo; SSH failures appear under **Connection**.
@@ -40,9 +40,11 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
   only if DNF succeeds (including when there was nothing to install). If an
   offline PackageKit update is already prepared on this computer, its row says
   **Restart to install**; select it and use **Restart**. Save open
-  work first. Changes run one computer at a time; one failure does not stop the
-  rest of the batch. Fleet verifies remote restarts by waiting for SSH and a
-  new boot ID. An interrupted or unconfirmed operation is never retried
+  work first. Updates start in parallel, including on the management computer
+  if selected. Each remote restarts when its own update succeeds, so several
+  computers may be offline at the same time. The management computer restarts
+  only after the remote operations finish. One failure does not stop the rest
+  of the batch. Fleet verifies remote restarts using SSH and a new boot ID. An interrupted or unconfirmed operation is never retried
   automatically. Hover over an error in the table for the reason.
 
 Fleet uses the existing OpenSSH configuration and only connects to trusted
