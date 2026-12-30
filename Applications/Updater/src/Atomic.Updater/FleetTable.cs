@@ -5,7 +5,7 @@ namespace Atomic.Updater;
 
 internal sealed class FleetTable
 {
-    internal const int HeaderHeight = 38;
+    internal const int HeaderHeight = 34;
     private const int SelectionWidth = 44;
     private readonly CheckButton selectAll = new() { TooltipText = "Select all computers (including this computer)" };
     private bool syncingHeader;

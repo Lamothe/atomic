@@ -207,7 +207,8 @@ static async Task CheckFleetPage(Adw.Application app)
     var computerHeading = Find<Label>(table, label => label.Label_ == "Computer");
     computerHeading.GetLayout().GetPixelSize(out _, out var headingHeight);
     osLabel.GetLayout().GetPixelSize(out _, out var bodyHeight);
-    Assert(headingHeight > bodyHeight, $"Column headings are larger than body text ({headingHeight} vs {bodyHeight}).");
+    Assert(headingHeight <= bodyHeight && headingHeight * 4 >= bodyHeight * 3,
+        $"Column headings stay close to body-text size ({headingHeight} vs {bodyHeight}).");
     Assert(Walk(table).OfType<Label>().Count(l => l.Label_ == "Sudo missing") == 1,
         "Only the host missing passwordless sudo shows a warning; local restart uses desktop authorisation.");
     Assert(Walk(table).OfType<Label>().Any(version => version.Label_ == "test-version" &&

@@ -65,7 +65,7 @@ internal sealed class FleetPage
             .fleet-frame columnview { background: transparent; }
             .fleet-frame columnview > header { min-height: {{FleetTable.HeaderHeight}}px; background-color: alpha(currentColor, 0.055); }
             .fleet-frame header > button, .fleet-frame header > button > box, .fleet-frame header > button label {
-                font-size: 1.50rem; font-weight: bold; color: var(--view-fg-color);
+                font-size: 1.10rem; font-weight: bold; color: var(--view-fg-color);
             }
             .fleet-frame progressbar.fleet-meter > trough { min-width: 7px; min-height: 26px; }
             .fleet-frame progressbar.fleet-meter > trough > progress { min-width: 7px; min-height: 0; }
