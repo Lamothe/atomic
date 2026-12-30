@@ -352,10 +352,10 @@ internal sealed class FleetRow
         else memory.Show(null, "Memory usage unavailable");
         var volumes = disks.Select(volume => (Volume: volume, Percent: int.TryParse(volume.UsedPercent.TrimEnd('%'),
             CultureInfo.InvariantCulture, out var value) && value >= 0 ? value : (int?)null)).Where(entry => entry.Percent.HasValue).ToArray();
-        if (volumes.Length > 0 && volumes.MaxBy(entry => entry.Percent) is { Percent: { } percent, Volume: { } fullest })
+        if (volumes.Length > 0 && volumes.MaxBy(entry => entry.Percent) is { Percent: { } percent })
             disk.Show(Math.Clamp(percent / 100d, 0, 1), string.Join('\n', volumes.Select(entry =>
                 $"{entry.Volume.Path}: {entry.Percent}% used · {Size(entry.Volume.AvailableKiB)} free of {Size(entry.Volume.TotalKiB)}")),
-                $"{percent}% {fullest.Path}", warn: true);
+                $"{percent}%", warn: true);
         else disk.Show(null, "Disk usage unavailable");
     }
 

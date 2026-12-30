@@ -26,8 +26,8 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
   SSH, not by ping.
 - While **Fleet** is visible, Updater samples CPU, GPU, memory and disk usage
   about every five seconds through the existing SSH connection method (no agent,
-  new port or sudo). Disk shows the fullest filesystem among `/`, `/home`
-  and `/var`; hover for individual capacities. GPU shows the busiest reporting
+  new port or sudo). Disk shows the usage percentage of the fullest filesystem
+  among `/`, `/home` and `/var`; hover for mount points and capacities. GPU shows the busiest reporting
   device. A dash means a reading is unavailable, including drivers that do not
   expose GPU utilisation to the normal user. A supported idle GPU shows **0%**.
 - **Update** installs Fedora and ATOMIC RPMs live with DNF. Checks and updates
