@@ -37,7 +37,7 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
         DrawGlass(pixels, stride, scale, panel, damage);
         if (damage.Intersects(layout.SearchBox.ToDamage(scale)))
         {
-            DrawSearch(pixels, frame, grid.Query);
+            DrawSearch(pixels, frame, grid.Query, state.SearchFocused);
         }
         var apps = grid.Catalog.Apps;
         if (!grid.HasRows)
@@ -83,29 +83,48 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
         }
     }
 
-    private static void DrawSearch(Span<byte> pixels, in DashboardWidgetFrame frame, string query)
+    private static void DrawSearch(Span<byte> pixels, in DashboardWidgetFrame frame, string query, bool focused)
     {
-        var box = frame.Layout.SearchBox;
         var active = query.Length > 0;
-        Chrome.BlendRoundedRect(pixels, frame.Stride, box, 10, active ? 0x25FFFFFFu : 0x14FFFFFFu,
-            frame.Scale, frame.Damage);
-        const int em = 15;
-        var text = active ? query : "Type to search apps";
-        var maximum = Math.Max(0, box.W - (active ? box.H : 10) - 14);
+        var box = frame.Layout.SearchField(focused || active);
+        // GNOME-style pill: opaque light fill, fully rounded, magnifier at left.
+        Chrome.BlendRoundedRect(pixels, frame.Stride, box, box.H / 2, 0xE8FFFFFFu, frame.Scale, frame.Damage);
+        DrawMagnifier(pixels, frame, box);
+        const int em = 16;
+        var text = active ? query : "Search";
+        var maximum = Math.Max(0, box.W - (active ? box.H : 0) - 52);
         if (active && ShellText.Measure(text, em).Width > maximum)
         {
-            // Keep the most recently typed text visible.
             do { text = text[1..]; }
             while (text.Length > 0 && ShellText.Measure("…" + text, em).Width > maximum);
             text = "…" + text;
         }
         text = ShellText.Fit(text, em, maximum);
-        ShellText.DrawText(pixels, frame.Width, frame.Height, frame.Stride, text, (box.X + 12) * frame.Scale,
-            ShellText.InkCenteredY(text, em, box, frame.Scale), active ? Text : Secondary, em, frame.Scale);
+        ShellText.DrawText(pixels, frame.Width, frame.Height, frame.Stride, text, (box.X + 44) * frame.Scale,
+            ShellText.InkCenteredY(text, em, box, frame.Scale), active ? 0xFF1E1E24u : 0xFF6E6E78u, em, frame.Scale);
         if (active)
         {
-            CenteredLabel(pixels, frame.Stride, frame.Scale, "×", frame.Layout.ClearSearchButton, 20, Secondary);
+            CenteredLabel(pixels, frame.Stride, frame.Scale, "×", frame.Layout.ClearSearchButton(box), 22, 0xFF6E6E78u);
         }
+    }
+
+    private static void DrawMagnifier(Span<byte> pixels, in DashboardWidgetFrame frame, Rect box)
+    {
+        const uint ink = 0xB36E6E78;
+        var cx = box.X + 22;
+        var cy = box.Y + box.H / 2 - 2;
+        const int r = 8;
+        // Ring from four bands plus corner blocks; handle as a short diagonal.
+        var bands = new[]
+        {
+            new Rect(cx - r, cy - r, 2 * r + 1, 2), new Rect(cx - r, cy + r - 1, 2 * r + 1, 2),
+            new Rect(cx - r, cy - r + 2, 2, 2 * r - 3), new Rect(cx + r - 1, cy - r + 2, 2, 2 * r - 3),
+            new Rect(cx + r - 3, cy + r - 2, 2, 2), new Rect(cx + r - 2, cy + r - 3, 2, 2),
+            new Rect(cx + r - 1, cy + r - 1, 2, 2), new Rect(cx + r - 3, cy + r - 1, 2, 2),
+        };
+        foreach (var band in bands) Chrome.BlendRoundedRect(pixels, frame.Stride, band, 1, ink, frame.Scale, frame.Damage);
+        foreach (var (dx, dy) in new[] { (5, 5), (7, 7), (9, 9) })
+            Chrome.BlendRoundedRect(pixels, frame.Stride, new Rect(cx + dx, cy + dy, 3, 3), 1, ink, frame.Scale, frame.Damage);
     }
 
     private static void DrawSectionHeading(Span<byte> pixels, in DashboardWidgetFrame frame, string title, bool editable, Rect bounds)

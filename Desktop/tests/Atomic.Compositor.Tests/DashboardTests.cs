@@ -60,9 +60,9 @@ public class DashboardTests
         foreach (var letter in query) dashboard.AppendSearch(letter);
         dashboard.CaptureBackdrop(frame, rasterWidth, rasterHeight, stride, scale);
         dashboard.Draw(frame, rasterWidth, rasterHeight, stride, scale, DamageRect.For(rasterWidth, rasterHeight), shell.Settings, null);
-        var box = dashboard.Layout(width, height).SearchBox.Scaled(scale);
+        var box = dashboard.Layout(width, height).SearchField(true).Scaled(scale);
         var inkRows = Enumerable.Range(box.Y, box.H).Where(row =>
-            Enumerable.Range(box.X + 12 * scale, 100 * scale).Any(x => frame[row * stride + x * 4] >= 100)).ToArray();
+            Enumerable.Range(box.X + 44 * scale, 100 * scale).Any(x => frame[row * stride + x * 4] >= 100)).ToArray();
         Assert.NotEmpty(inkRows);
         Assert.InRange(Math.Abs(inkRows[0] - box.Y - (box.Y + box.H - 1 - inkRows[^1])), 0, 2);
     }

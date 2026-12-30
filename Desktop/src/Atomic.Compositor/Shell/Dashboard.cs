@@ -19,9 +19,14 @@ internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, R
     internal bool Compact => Tabs.W > 0;
     internal bool TightDisplay => Compact && Display.H > Audio.H;
     internal int Columns => Math.Max(1, (Applications.W - 2 * GridPadding - 12) / 108);
+    internal const int SearchHeight = 40;
+    internal const int SearchIdleWidth = 240;
     internal Rect SearchBox => new(Applications.X + GridPadding, Applications.Y + GridPadding,
-        Math.Max(0, Applications.W - 2 * GridPadding - 12), 36);
-    internal Rect ClearSearchButton => new(SearchBox.X + SearchBox.W - SearchBox.H, SearchBox.Y, SearchBox.H, SearchBox.H);
+        Math.Max(0, Applications.W - 2 * GridPadding - 12), SearchHeight);
+    internal Rect SearchField(bool active) => active ? SearchBox :
+        new(SearchBox.X + (SearchBox.W - Math.Min(SearchIdleWidth, SearchBox.W)) / 2, SearchBox.Y,
+            Math.Min(SearchIdleWidth, SearchBox.W), SearchHeight);
+    internal Rect ClearSearchButton(Rect field) => new(field.X + field.W - field.H, field.Y, field.H, field.H);
     internal int GridTop => SearchBox.Y + SearchBox.H + 6;
     internal int GridHeight => Math.Max(0, Applications.Y + Applications.H - GridPadding - GridTop);
     // Keep a row on short (including scaled) displays.
@@ -124,6 +129,7 @@ internal sealed class Dashboard
     private volatile int _firstRow;
     private volatile int _keyboardIndex = -1;
     private volatile string _query = string.Empty;
+    private volatile bool _searchFocused;
     private volatile DashboardAppMenu? _menu;
     private int _audioScroll;
     private int _displayScroll;
@@ -170,6 +176,7 @@ internal sealed class Dashboard
     {
         _firstRow = 0;
         _query = string.Empty;
+        _searchFocused = false;
         Calendar.Reset();
         _keyboardIndex = -1;
         _scrollRemainder = 0;
@@ -277,6 +284,9 @@ internal sealed class Dashboard
     }
 
     internal bool Searching => _query.Length > 0;
+    internal bool SearchFocused => _searchFocused || Searching;
+    internal void FocusSearch() { _searchFocused = true; Notify(); }
+    internal void UnfocusSearch() { _searchFocused = false; Notify(); }
 
     internal void AppendSearch(char character)
     {
@@ -299,6 +309,7 @@ internal sealed class Dashboard
 
     private void SetSearch(string query)
     {
+        _searchFocused = query.Length > 0;
         SelectPage(DashboardPage.Applications);
         _firstRow = 0;
         _scrollRemainder = 0;
@@ -596,7 +607,7 @@ internal sealed class Dashboard
         var appGrid = AppGrid(layout);
         var firstAppRow = FirstAppRow(appGrid);
         var frame = new DashboardWidgetFrame(width, height, stride, scale, damage, layout, pointer,
-            new(appGrid, firstAppRow, SelectedIndex(appGrid, firstAppRow), _menu, _icon), Weather.View, Calendar,
+            new(appGrid, firstAppRow, SelectedIndex(appGrid, firstAppRow), _menu, _icon, _searchFocused), Weather.View, Calendar,
             settings, AudioPanel(layout, settings), Display, DisplayPanel(layout));
         Paint(active, DashboardPage.Applications, layout.Applications, pixels, frame, page);
         Paint(active, DashboardPage.Weather, layout.Weather, pixels, frame, page);

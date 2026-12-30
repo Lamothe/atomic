@@ -69,9 +69,14 @@ internal sealed partial class AppsWidget
             return DashboardPressRoute.Dashboard;
         }
         else if (left && dashboard.Searching && (!layout.Compact || dashboard.Page == DashboardPage.Applications) &&
-            layout.ClearSearchButton.Contains(x, y))
+            layout.ClearSearchButton(layout.SearchField(true)).Contains(x, y))
         {
             dashboard.ClearSearch();
+        }
+        else if (left && (!layout.Compact || dashboard.Page == DashboardPage.Applications) &&
+            layout.SearchField(dashboard.SearchFocused).Contains(x, y))
+        {
+            dashboard.FocusSearch();
         }
         else if (dashboard.AppSectionAt(layout, x, y) is { } section &&
             (button == InputConstants.ButtonRight || (left && DashboardAppGrid.HeadingMenuButton(section.Bounds).Contains(x, y))))
@@ -127,6 +132,10 @@ internal sealed partial class AppsWidget
                 else if (dashboard.Searching && (!layout.Compact || dashboard.Page == DashboardPage.Applications))
                 {
                     dashboard.ClearSearch();
+                }
+                else if (dashboard.SearchFocused && (!layout.Compact || dashboard.Page == DashboardPage.Applications))
+                {
+                    dashboard.UnfocusSearch();
                 }
                 else if (dashboard.BackFromDisplay(layout))
                 {
