@@ -5,8 +5,9 @@ import { join } from "node:path";
 // persistent session partition, so sign-ins never leak between services or
 // into the local library's profile. Top-level navigation is confined to the
 // service itself; subresources (CDNs, images, video) are free. The public
-// services are matched by HTTPS domain; a self-hosted service instead pins
-// one exact origin (scheme, host and port).
+// services are matched by HTTPS domain, with an optional exact sign-in
+// origin. A self-hosted service instead pins one exact origin (scheme, host
+// and port).
 export const SERVICES = Object.freeze({
   netflix: Object.freeze({
     id: "netflix",
@@ -43,6 +44,17 @@ export const SERVICES = Object.freeze({
     requiresWidevine: false,
     legacyProfileName: null,
   }),
+  youtube: Object.freeze({
+    id: "youtube",
+    label: "YouTube",
+    home: "https://www.youtube.com/",
+    domain: "youtube.com",
+    signInOrigin: "https://accounts.google.com",
+    backgroundColor: "#0f0f0f",
+    // Regular videos don't need Widevine.
+    requiresWidevine: false,
+    legacyProfileName: null,
+  }),
 });
 
 export function isServicePage(serviceId, address) {
@@ -50,14 +62,10 @@ export function isServicePage(serviceId, address) {
   if (!service) return false;
   try {
     const url = new URL(address);
-    if (url.username || url.password) return false;
-    if (service.origin) {
-      const allowed = new URL(service.origin);
-      return url.protocol === allowed.protocol && url.hostname === allowed.hostname &&
-        url.port === allowed.port;
-    }
-    return url.protocol === "https:" && !url.port &&
-      (url.hostname === service.domain || url.hostname.endsWith(`.${service.domain}`));
+    if (url.protocol !== "https:" || url.username || url.password) return false;
+    if (service.origin) return url.origin === service.origin;
+    return !url.port && (url.origin === service.signInOrigin ||
+      url.hostname === service.domain || url.hostname.endsWith(`.${service.domain}`));
   } catch {
     return false;
   }
@@ -65,7 +73,7 @@ export function isServicePage(serviceId, address) {
 
 // Launchers (including the retired atomic-netflix entry point) may ask Videos
 // to open straight on a service: --streaming=netflix / --streaming crunchyroll
-// / --streaming=jellyfin
+// / --streaming=jellyfin / --streaming=youtube
 export function parseStreamingArg(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];

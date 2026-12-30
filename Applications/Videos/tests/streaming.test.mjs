@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { SERVICES, isServicePage, migrateLegacyProfile, parseStreamingArg } from "../desktop/streaming.mjs";
 
-test("each public service accepts only its own HTTPS pages as top-level navigation", () => {
+test("Netflix and Crunchyroll accept only their own HTTPS pages as top-level navigation", () => {
   for (const url of ["https://www.netflix.com/browse", "https://netflix.com/login", "https://help.netflix.com/"]) {
     assert.equal(isServicePage("netflix", url), true, url);
   }
@@ -57,16 +57,48 @@ test("Jellyfin accepts only its own pinned videos.atomic.lan origin as top-level
   assert.equal(SERVICES.jellyfin.home, "https://videos.atomic.lan/");
   assert.equal(isServicePage("jellyfin", SERVICES.jellyfin.home), true);
   // Jellyfin serves its own files without DRM, so it must never wait on or
-  // warn about Widevine; the public services still require it.
+  // warn about Widevine; Netflix and Crunchyroll still require it.
   assert.equal(SERVICES.jellyfin.requiresWidevine, false);
   assert.equal(SERVICES.netflix.requiresWidevine, true);
   assert.equal(SERVICES.crunchyroll.requiresWidevine, true);
+});
+
+test("YouTube allows its own HTTPS pages and the exact Google sign-in origin", () => {
+  for (const url of [
+    "https://www.youtube.com/",
+    "https://youtube.com/watch?v=test",
+    "https://consent.youtube.com/",
+    "https://accounts.google.com/ServiceLogin",
+  ]) {
+    assert.equal(isServicePage("youtube", url), true, url);
+  }
+  for (const url of [
+    "http://www.youtube.com/",
+    "https://www.youtube.com:8443/",
+    "https://notyoutube.com/",
+    "https://youtube.com.example.org/",
+    "https://youtube.com@example.org/",
+    "https://www.google.com/",
+    "http://accounts.google.com/",
+    "https://accounts.google.com:8443/",
+    "https://other.accounts.google.com/",
+    "https://accounts.google.com.example.org/",
+    "blob:https://accounts.google.com/test",
+  ]) {
+    assert.equal(isServicePage("youtube", url), false, url);
+  }
+  for (const service of ["netflix", "crunchyroll", "jellyfin"]) {
+    assert.equal(isServicePage(service, "https://accounts.google.com/"), false, service);
+  }
+  assert.equal(SERVICES.youtube.home, "https://www.youtube.com/");
+  assert.equal(SERVICES.youtube.requiresWidevine, false);
 });
 
 test("the streaming launch argument selects a known service only", () => {
   assert.equal(parseStreamingArg(["electron", ".", "--streaming=netflix"]), "netflix");
   assert.equal(parseStreamingArg(["--streaming", "crunchyroll"]), "crunchyroll");
   assert.equal(parseStreamingArg(["--streaming=jellyfin"]), "jellyfin");
+  assert.equal(parseStreamingArg(["--streaming=youtube"]), "youtube");
   assert.equal(parseStreamingArg(["--streaming=hulu"]), null);
   assert.equal(parseStreamingArg([]), null);
 });

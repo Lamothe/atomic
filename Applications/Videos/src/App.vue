@@ -43,6 +43,14 @@
         >
           <span class="source-brand brand-jellyfin">Jellyfin</span>
         </button>
+        <button
+          type="button"
+          class="source-tab"
+          :aria-pressed="state.activeService === 'youtube'"
+          @click="openService('youtube')"
+        >
+          <span class="source-brand brand-youtube">YouTube</span>
+        </button>
       </nav>
       <div
         v-if="state.activeService"
@@ -198,6 +206,7 @@ onBeforeUnmount(() => {
 
 .source-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -249,6 +258,10 @@ onBeforeUnmount(() => {
 
 .brand-jellyfin {
   color: #00a4dc;
+}
+
+.brand-youtube {
+  color: #ff4e61;
 }
 
 .streaming-controls {

@@ -2,7 +2,7 @@
 
 ATOMIC Videos is the standalone desktop version of Atomic's Videos app. Browse movie posters and TV series, pick an episode by season, and resume playback where you left off. The app runs on Electron with a local .NET 10 backend that starts and stops with the window.
 
-One window hosts every source: the **Local** library, **Netflix**, **Crunchyroll**, and **Jellyfin**. Use the source tabs at the top to switch. The streaming tabs are embedded views restricted to each service's own sites, each with its own sign-in session.
+One window hosts every source: the **Local** library, **Netflix**, **Crunchyroll**, **Jellyfin**, and **YouTube**. Use the source tabs at the top to switch. The streaming tabs are embedded views restricted to each service's own sites and sign-in pages, each with its own sign-in session.
 
 ## Open a video file
 
@@ -36,17 +36,18 @@ After the first build, run `npm exec -- electron .` to open the app without rebu
 ./launch-atomic   # ATOMIC Videos on the Castlabs (Widevine-capable) runtime
 ```
 
-Add `--streaming=netflix`, `--streaming=crunchyroll` or `--streaming=jellyfin` to open straight on a service. The suite installer stages Videos with this runtime already in place, so the installed ATOMIC Videos needs no extra step.
+Add `--streaming=netflix`, `--streaming=crunchyroll`, `--streaming=jellyfin` or `--streaming=youtube` to open straight on a service. The suite installer stages Videos with this runtime already in place, so the installed ATOMIC Videos needs no extra step.
 
 Streaming notes:
 
 - Sign-in is per service (separate session partitions) and never touches ATOMIC Browser. On first use, an existing sign-in from the retired ATOMIC Netflix app is copied into Videos automatically; Crunchyroll and Jellyfin need a fresh sign-in.
-- Top-level navigation stays on each service's own pages (HTTPS for Netflix and Crunchyroll; the pinned `https://videos.atomic.lan` origin for Jellyfin); pop-ups and downloads are disabled. Subresources such as video CDNs are allowed. Fullscreen is allowed from the service pages.
+- Top-level navigation is HTTPS-only and stays on each service's own pages, except for the Google Accounts sign-in page in the YouTube tab. Pop-ups and downloads are disabled. Subresources such as video CDNs are allowed. Fullscreen is allowed from the service pages.
 - Jellyfin is Michael's own server on platinum, reached over HTTPS on the LAN at `https://videos.atomic.lan` (Atomic.Gateway on platinum, with a certificate from the local CA trusted by this machine). It serves no DRM, so the tab needs no Widevine runtime (and shows no Widevine notice); its HTTPS origin is a secure context for the web client's transcoded playback, and top-level navigation cannot leave it.
+- YouTube loads the regular desktop site. Public videos don't need sign-in or Widevine. The tab can open `https://accounts.google.com` for sign-in, but Google may reject sign-in from an embedded browser.
 - **Alt+Home** returns to the service home, **Alt+Left** / **Alt+Right** navigate, and the source bar has back, forward, reload and home buttons. **Ctrl+R** / **F5** reload the active source.
 - Playback still needs normal sign-in and a licence from the service itself; Widevine being present does not guarantee a service accepts the player.
 
-The Castlabs build is a prerelease Electron (the older stable Castlabs build crashed at sandbox startup on Fedora 45). Keeping streaming inside Videos means Videos now runs on it in the suite build, while the other suite apps keep the shared stock runtime. Do not browse the web generally in the streaming views — they only navigate within the three services.
+The Castlabs build is a prerelease Electron (the older stable Castlabs build crashed at sandbox startup on Fedora 45). Keeping streaming inside Videos means Videos now runs on it in the suite build, while the other suite apps keep the shared stock runtime. Do not browse the web generally in the streaming views — they only navigate within the supported services and their sign-in pages.
 
 ## Library and watch history
 

@@ -21,7 +21,7 @@ let launchVersion = 0;
 let handleLaunch;
 let playbackFullscreenRequested = false;
 
-// --- Streaming (Netflix / Crunchyroll / Jellyfin) ------------------------
+// --- Streaming -----------------------------------------------------------
 // Widevine is best-effort: the stock Electron runtime has no Widevine CDM
 // component registered, and that must never stop local playback. The suite
 // build and ./launch-atomic run Videos under the Castlabs runtime instead,
@@ -132,8 +132,7 @@ function createGuest(serviceId) {
 async function openService(serviceId) {
   if (!SERVICES[serviceId] || !window || window.isDestroyed()) return;
   const version = ++serviceVersion;
-  // Settle Widevine first so a licence request is not raced. Services that
-  // serve no DRM (Jellyfin) skip the wait entirely.
+  // Only wait for Widevine on services that need it for regular playback.
   if (SERVICES[serviceId].requiresWidevine) await widevinePromise;
   if (version !== serviceVersion || !window || window.isDestroyed()) return;
   setPlaybackFullscreen(false);
