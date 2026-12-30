@@ -19,6 +19,14 @@ app.OnStartup += (_, _) =>
         .path-bar { padding: 0 3px; border-radius: 8px; background: alpha(currentColor, 0.08); }
         .path-bar button { min-width: 0; padding: 4px 7px; }
         .path-bar .current-crumb { font-weight: bold; }
+        .files-folder-tree > row:not(:selected):hover {
+            background-color: alpha(currentColor, 0.035);
+        }
+        .files-folder-tree > row:selected,
+        .files-folder-tree > row:selected:hover,
+        .files-folder-tree > row:selected:focus-within {
+            background-color: alpha(@accent_bg_color, 0.28);
+        }
         .files-grid { padding: 12px; }
         .files-list { padding: 0 24px; }
         /* The outer padding aligns the header and rows. Extend the list's rubberband area into the gutters. */

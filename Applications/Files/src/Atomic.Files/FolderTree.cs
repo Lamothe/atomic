@@ -74,6 +74,9 @@ internal sealed class FolderTree : IDisposable
         list = Gtk.ListView.New(selection, Widgets.Factory(
             item =>
             {
+                // The pane, not pointer or keyboard focus, owns the selection.
+                // The row and its expander are still activatable and focusable.
+                item.Selectable = false;
                 var row = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
                 row.Append(Gtk.Image.New());
                 var label = Widgets.EllipsizedLabel();
@@ -135,6 +138,7 @@ internal sealed class FolderTree : IDisposable
                     unbind();
             }));
         list.AddCssClass("navigation-sidebar");
+        list.AddCssClass("files-folder-tree");
         list.SingleClickActivate = true;
         list.OnActivate += (_, args) =>
         {
@@ -154,11 +158,7 @@ internal sealed class FolderTree : IDisposable
                 GLib.Source.Remove(pendingReveal);
             pendingReveal = 0;
         };
-        tree.OnItemsChanged += (_, args) =>
-        {
-            if (expandPath || args.Added != 0)
-                QueueReveal();
-        };
+        tree.OnItemsChanged += (_, _) => QueueReveal();
         Widget = Widgets.Scroll(list);
     }
 
@@ -408,8 +408,9 @@ internal sealed class FolderTree : IDisposable
                 }
             if (next is null)
             {
-                // Select the nearest visible ancestor until an asynchronous branch loads.
-                selection.Selected = row.GetPosition();
+                // Don't highlight an ancestor as the current folder while a
+                // branch is loading or deliberately collapsed.
+                selection.Selected = uint.MaxValue;
                 return;
             }
             row = next;
@@ -465,7 +466,10 @@ internal sealed class FolderTree : IDisposable
             }
 
             if (match is null || bestMatch is null)
+            {
+                selection.Selected = uint.MaxValue;
                 return;
+            }
 
             if (followed.Equal(bestMatch))
             {
