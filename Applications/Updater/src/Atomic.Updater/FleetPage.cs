@@ -46,8 +46,11 @@ internal sealed class FleetPage
         setup.AddCssClass("dim-label");
         setup.MarginStart = setup.MarginEnd = 14;
         setup.MarginBottom = 8;
-        var tableScroll = new ScrolledWindow { HscrollbarPolicy = PolicyType.Automatic, Vexpand = true, Child = table.View,
-            Overflow = Overflow.Hidden };
+        var tableScroll = new ScrolledWindow
+        {
+            HscrollbarPolicy = PolicyType.Automatic, VscrollbarPolicy = PolicyType.Automatic,
+            PropagateNaturalHeight = true, Child = table.View, Overflow = Overflow.Hidden,
+        };
         tableScroll.MarginStart = tableScroll.MarginEnd = 14;
         tableScroll.MarginTop = 4;
         tableScroll.MarginBottom = 12;
@@ -72,6 +75,10 @@ internal sealed class FleetPage
         root.Append(tools);
         root.Append(setup);
         root.Append(tableScroll);
+        // Give any unused height to the area outside the table, not its frame.
+        var spacer = Box.New(Orientation.Vertical, 0);
+        spacer.Vexpand = true;
+        root.Append(spacer);
         root.Append(Separator.New(Orientation.Horizontal));
         root.Append(footer);
         Page = root;

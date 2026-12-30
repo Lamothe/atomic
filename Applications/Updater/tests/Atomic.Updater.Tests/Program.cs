@@ -120,6 +120,7 @@ app.OnActivate += async (_, _) =>
         window.Close();
         await CheckDesktopReload(app);
         await CheckFleetPage(app);
+        await CheckLongFleetTable(app);
         Console.WriteLine("Passed: Package notes, last update, live and offline updates, desktop module reloads, and automatic Fleet checks.");
         exitCode = 0;
     }
@@ -291,8 +292,12 @@ static async Task CheckFleetPage(Adw.Application app)
     Assert(Walk(table).OfType<Label>().Any(version => version.Label_ == "test-version" &&
         version.GetParent() is Box software && Walk(software).OfType<Label>().Any(l => l.Label_ == "Updates available")),
         "The installed version is subtext in the Updates cell.");
-    Assert(Walk(window).OfType<ScrolledWindow>().Any(scroll => scroll.HasCssClass("fleet-frame") && scroll.MarginStart > 0),
-        "The table is inset and framed.");
+    var frame = Find<ScrolledWindow>(window, scroll => scroll.HasCssClass("fleet-frame"));
+    Assert(frame.MarginStart > 0, "The table is inset and framed.");
+    await Task.Delay(100); // Allocations settle after the table rows bind.
+    var adjustment = frame.GetVadjustment();
+    Assert(frame.GetHeight() < window.GetHeight() / 2 && adjustment.Upper <= adjustment.PageSize,
+        "A short table fits its rows without expanding its frame to fill the page.");
     await Click(Find<Button>(window, b => b.Label == "Select remotes"));
     Assert(alpha.Active && beta.Active && !local.Active && !update.Sensitive,
         "Bulk selection excludes the management node and protects selected computers still checking against concurrent actions.");
@@ -329,6 +334,23 @@ static async Task CheckFleetPage(Adw.Application app)
     Find<Label>(table, label => label.Label_ == "updated-outside-updater");
     Find<Label>(table, label => label.Label_ == "Updates available");
     Assert(alpha.Active && !beta.Active && !local.Active, "Refreshing preserves the action selection.");
+    window.Close();
+}
+
+static async Task CheckLongFleetTable(Adw.Application app)
+{
+    FleetTests.Inventory.Save(string.Join('\n', Enumerable.Range(1, 26).Select(i => $"test-host-{i:D2}")));
+    var updater = new UpdaterWindow(app, new FakeSystemUpdates(), new FakeDesktopModules(), new FakeFleetBackend(), FleetTests.Inventory);
+    var window = updater.Window;
+    window.SetDefaultSize(1280, 420);
+    window.Present();
+    var frame = Find<ScrolledWindow>(window, scroll => scroll.HasCssClass("fleet-frame"));
+    var adjustment = frame.GetVadjustment();
+    for (var tries = 0; (adjustment.PageSize <= 0 || adjustment.Upper <= adjustment.PageSize) && tries < 30; tries++)
+        await Task.Delay(20);
+    Assert(frame.GetHeight() > 0 && adjustment.Upper > adjustment.PageSize,
+        "A long table scrolls instead of growing past the window.");
+    Assert(Find<Button>(window, b => b.Label == "Update then restart").GetMapped(), "Fleet actions stay visible below a long table.");
     window.Close();
 }
 
