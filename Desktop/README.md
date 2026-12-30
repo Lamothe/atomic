@@ -409,3 +409,9 @@ and exposes no filesystem mount. Browser may only [sync bookmark replicas](../Ap
 with the original per-file grant. Files can separately request read-only
 access to browse My Drive; this does not widen Browser’s access. See the
 [Google Cloud setup and file operations](../Applications/Files/README.md#google-drive-without-a-mount).
+
+After an RPM update, the Drive worker reads the installed release recorded by
+the completed transaction. It finishes admitted requests and restarts from that
+release without restarting the compositor or removing the saved sign-in. Apps
+left running from a superseded release may need to be closed and reopened.
+The worker still accepts only matching executables for its own release.

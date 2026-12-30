@@ -52,19 +52,32 @@ var session = new GoogleDriveSession(http, new GoogleDriveKeyring());
 var browseSession = new GoogleDriveSession(http, new GoogleDriveKeyring(DriveGrantPurpose.FilesReadOnly), DriveGrantPurpose.FilesReadOnly);
 await using var app = builder.Build();
 var google = new GoogleDriveApi(http, session.GetAccessTokenAsync);
+var drain = new DriveRequestDrain();
 app.Use(DrivePeer.RestrictAsync);
+app.Use(drain.InvokeAsync);
 DriveEndpoints.Map(app, session, google, browseSession, new GoogleDriveApi(http, browseSession.GetAccessTokenAsync));
 new BookmarkDrive(google).Map(app);
 await app.StartAsync();
 File.SetUnixFileMode(socket, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 _ = Task.Run(async () =>
 {
-    // The compositor owns the write end. Sign-out and compositor crashes both close it.
-    using var parent = Console.OpenStandardInput();
-    try { await parent.ReadAtLeastAsync(new byte[1], 1, false); }
+    // The compositor owns the lifetime pipe. EOF still means session exit.
+    try
+    {
+        while (await Console.In.ReadLineAsync() is { } command)
+            if (command == "reload")
+                _ = StopWhenIdleAsync();
+    }
     catch (IOException) { }
-    app.Lifetime.StopApplication();
+    finally { app.Lifetime.StopApplication(); }
 });
+
+async Task StopWhenIdleAsync()
+{
+    await drain.BeginAsync();
+    app.Lifetime.StopApplication();
+}
+
 await app.WaitForShutdownAsync();
 return 0;
 

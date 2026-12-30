@@ -181,7 +181,7 @@ public sealed class DesktopDriveClient : IDisposable
         try { response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation); }
         catch (HttpRequestException)
         {
-            throw new GoogleDriveException("The Desktop Drive service is unavailable to this app. Sign out and back in to ATOMIC Desktop after updating.");
+            throw new GoogleDriveException("The Desktop Drive service is unavailable to this app. Try again shortly, or close and reopen the app if it was open during an update.");
         }
         if (response.IsSuccessStatusCode || (allowNotFound && response.StatusCode == System.Net.HttpStatusCode.NotFound))
             return response;

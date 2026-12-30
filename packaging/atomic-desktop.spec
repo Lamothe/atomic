@@ -79,6 +79,8 @@ install -Dm644 "%{atomic_boot_splash}/55-atomic-register.conf" \
 find "$payload/Applications/Browser/node_modules/@electron-internal/extract-zip" \
     -maxdepth 1 -name 'index.*.node' ! -name 'index.linux-x64-gnu.node' -delete 2>/dev/null || true
 ln -s "releases/%{name}-%{version}-%{release}" "%{buildroot}/usr/lib/atomic-suite/current"
+# Owned by RPM but only published by the completed transaction scriptlet.
+install -m 644 /dev/null "%{buildroot}/usr/lib/atomic-suite/drive-release"
 
 # System helpers staged by build_desktop (not under release/).
 mkdir -p "$payload/system"
@@ -144,7 +146,10 @@ for desktop in "%{buildroot}/usr/share/applications"/atomic-*.desktop; do
 done
 
 %files
-/usr/lib/atomic-suite/
+%dir /usr/lib/atomic-suite
+/usr/lib/atomic-suite/current
+/usr/lib/atomic-suite/releases
+%ghost /usr/lib/atomic-suite/drive-release
 /usr/share/applications/
 /usr/share/wayland-sessions/
 /usr/share/atomic/capabilities/
@@ -155,6 +160,21 @@ done
 
 %post
 update-desktop-database /usr/share/applications 2>/dev/null || :
+
+%posttrans
+# A running session must not restart its Drive worker from a partial payload.
+# Publish a completed release atomically, after the RPM transaction has installed it.
+root=/usr/lib/atomic-suite
+release=%{name}-%{version}-%{release}
+if [ "$(readlink "$root/current")" = "releases/$release" ] &&
+   [ -x "$root/releases/$release/session/drive/Atomic.Drive.Service" ]; then
+    if marker=$(mktemp "$root/.drive-release.XXXXXXXX"); then
+        if printf '%s\n' "$release" > "$marker" && chmod 644 "$marker"; then
+            mv -fT -- "$marker" "$root/drive-release"
+        fi
+        rm -f -- "$marker"
+    fi
+fi
 
 %postun
 update-desktop-database /usr/share/applications 2>/dev/null || :
