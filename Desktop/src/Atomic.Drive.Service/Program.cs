@@ -57,7 +57,9 @@ app.Use(DrivePeer.RestrictAsync);
 app.Use(drain.InvokeAsync);
 DriveEndpoints.Map(app, session, google, browseSession, new GoogleDriveApi(http, browseSession.GetAccessTokenAsync));
 new BookmarkDrive(google).Map(app);
-new BrowserDrive(google).Map(app);
+var browserDrive = new BrowserDrive(google);
+browserDrive.Map(app);
+new DesktopPasswordSync(browserDrive, new PasswordSyncKeyring()).Map(app);
 await app.StartAsync();
 File.SetUnixFileMode(socket, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 _ = Task.Run(async () =>

@@ -43,7 +43,7 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
         if (PerFileConnected)
         {
             if (!await owner.Confirm("Disconnect Google Drive?",
-                "This removes the limited connection on this device, including access for ATOMIC Browser bookmark sync.", "Disconnect"))
+                "This removes the limited connection on this device, including access for integrated ATOMIC Browser data.", "Disconnect"))
                 return;
             await client.DisconnectAsync(lifetime.Token);
         }
@@ -68,7 +68,7 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
         else
         {
             if (!await owner.Confirm("Browse My Drive in ATOMIC Files?",
-                "Google will ask you to let Files list and download the contents of My Drive. Files can’t create folders, upload or replace files in this mode. ATOMIC Browser keeps its separate bookmark-only access.",
+                "Google will ask you to let Files list and download the contents of My Drive. Files can’t create folders, upload or replace files in this mode. ATOMIC Browser continues to use its own limited sync access.",
                 "Continue to Google"))
                 return;
             string? path = null;
@@ -100,6 +100,22 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
         if (!await FileApps.LaunchDefault(target, launch))
             throw new GoogleDriveException("Could not open the default web browser.");
     }
+
+    public void ConfigurePasswordSync() => RunWhenReady(async () =>
+    {
+        var policy = await client.GetPasswordPolicyAsync(lifetime.Token);
+        var (action, passphrase) = await owner.PromptPasswordSync(policy.Enabled);
+        if (action == "disable")
+        {
+            await client.DisablePasswordSyncAsync(lifetime.Token);
+            owner.Notify("Password sync is off on this device. Existing copies were kept.");
+        }
+        else if (passphrase is not null)
+        {
+            await client.SetPasswordSyncAsync(passphrase, lifetime.Token);
+            owner.Notify("ATOMIC Desktop will sync passwords when integrated Browser is open.");
+        }
+    });
 
     public void TestConnection() => _ = RunAsync(async () =>
     {

@@ -1,8 +1,6 @@
 const path = require('node:path');
 const { runJson } = require('./child-json.cjs');
 
-const driveSyncPath = 'My Drive / ATOMIC Browser Sync';
-
 function desktopAvailable(env = process.env, platform = process.platform) {
   return platform === 'linux' && Boolean(env.ATOMIC_DESKTOP_CORE) &&
     (env.XDG_CURRENT_DESKTOP || '').split(':').some(name => name.toUpperCase() === 'ATOMIC');
@@ -54,9 +52,13 @@ class BrowserDrive {
     return this.request({ operation: 'write-rules', folder, revision, contents: Buffer.from(contents).toString('base64') });
   }
 
-  syncVault(folder, passphrase, local) {
-    return this.request({ operation: 'sync-vault', folder, passphrase, local });
+  passwordPolicy() {
+    return this.request({ operation: 'password-policy' });
+  }
+
+  exchangePasswords(local) {
+    return this.request({ operation: 'exchange-passwords', local });
   }
 }
 
-module.exports = { BrowserDrive, DesktopIntegration, driveRequest, driveSyncPath };
+module.exports = { BrowserDrive, DesktopIntegration, driveRequest };

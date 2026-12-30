@@ -34,7 +34,7 @@ function icon(name) {
 for (const node of document.querySelectorAll('[data-icon]')) node.insertAdjacentHTML('afterbegin', icon(node.dataset.icon));
 
 let state;
-let section = 'privacy';
+let section = 'general';
 let accountsRequest = 0;
 let toastTimer;
 let renderedTabs;
@@ -397,14 +397,22 @@ function drawSettings(current) {
   $('desktop-integration').disabled = !integration.available && !integration.requested;
   const integrationStatus = integration.restart
     ? `Close and reopen Browser to ${integration.requested ? 'enable' : 'disable'} integration.`
-    : integration.active ? 'Integration is on. History, cookies and tabs stay on this device.'
+    : integration.active ? 'ATOMIC Desktop manages sharing. Set up or change your Drive connection in ATOMIC Desktop.'
     : integration.available ? 'Integration is off. Your Browser data stays on this device.'
     : 'Integration is unavailable outside ATOMIC Desktop. Your Browser data stays on this device.';
   const desktopStatus = $('desktop-integration-status');
   if (desktopStatus.textContent !== integrationStatus) desktopStatus.textContent = integrationStatus;
-  $('bookmark-sync-controls').hidden = !integration.active;
-  $('bookmark-sync').checked = current.bookmarkSync?.enabled === true;
-  $('bookmark-sync-path').textContent = current.bookmarkSync?.path || '';
+  const issues = $('desktop-integration-issues');
+  const messages = current.integrationIssues || [];
+  issues.hidden = !messages.length;
+  if (JSON.stringify(messages) !== issues.dataset.messages) {
+    issues.dataset.messages = JSON.stringify(messages);
+    issues.replaceChildren(...messages.map(message => {
+      const item = document.createElement('li');
+      item.textContent = message;
+      return item;
+    }));
+  }
   if (current.siteRuleRegistry) drawSiteRules(current.siteRuleRegistry);
   const exceptions = JSON.stringify(current.bypassedSites);
   if (exceptions !== renderedExceptions) {
@@ -418,17 +426,9 @@ function drawSettings(current) {
   }
 }
 
-function drawSiteRules({ connected, canSync, filename, status, rules }) {
-  $('site-rule-path').textContent = filename;
+function drawSiteRules({ status, rules }) {
   const statusLine = $('site-rule-status');
   if (statusLine.textContent !== status) statusLine.textContent = status;
-  $('site-rule-path').hidden = !filename;
-  $('connect-site-rules').hidden = !canSync || connected;
-  $('disconnect-site-rules').hidden = !connected;
-  $('import-site-rules').hidden = connected;
-  $('site-rule-drive-help').textContent = canSync
-    ? 'Rules can contain JavaScript. Only sync with a Google Drive account you trust.'
-    : 'Rules are stored on this device. Enable ATOMIC Desktop integration in Sync to share them.';
   $('site-rule-empty').hidden = Boolean(rules.length);
   const key = JSON.stringify(rules);
   if (key === renderedSiteRules) return;
@@ -527,11 +527,7 @@ async function loadAccounts() {
     : 'Unlock your system keyring to use local passwords.';
   $('import-passwords').disabled = !details.available;
   $('password-autofill').checked = details.automatic;
-  $('cloud-sync').disabled = !details.available || !details.integration;
   $('import-encrypted').disabled = !details.available;
-  $('password-sync-desktop').hidden = !details.integration;
-  $('password-sync-local').hidden = details.integration;
-  $('password-sync-path').textContent = details.driveSyncPath;
   $('login-description').textContent = details.accounts.length
     ? `Choose a login for ${details.origin}.`
     : 'Open an HTTPS sign-in page with a matching saved login.';
@@ -575,7 +571,6 @@ function drawFind(find) {
 
 function render(next) {
   if (!next) return;
-  $('bookmark-sync-status').textContent = next.bookmarkSyncStatus;
   const previous = state;
   state = next;
   drawFind(next.find);
@@ -744,12 +739,6 @@ $('bookmarks-area').addEventListener('drop', event => {
 $('reload-site-styles').addEventListener('click', async () => {
   if (await send('site-rules:reload')) notify('Site rules reloaded.');
 });
-$('connect-site-rules').addEventListener('click', async () => {
-  if (window.confirm('Sync rules via Desktop Drive? Existing Drive rules take precedence. Rules can run JavaScript on websites, so only connect an account you trust.')) {
-    await send('site-rules:connect');
-  }
-});
-$('disconnect-site-rules').addEventListener('click', () => send('site-rules:disconnect'));
 $('import-site-rules').addEventListener('click', async () => {
   if (window.confirm('Only import trusted rule files. Imported rules can run JavaScript on websites.')) {
     if (await send('site-rules:import')) notify('Site rules imported into this profile.');
@@ -811,13 +800,6 @@ $('desktop-integration').addEventListener('change', async event => {
   const control = event.currentTarget;
   if (await send('integration:set', control.checked) !== true) control.checked = state.desktopIntegration.requested;
 });
-$('bookmark-sync').addEventListener('change', async event => {
-  const control = event.currentTarget;
-  control.disabled = true;
-  await send('bookmarks:sync', control.checked);
-  control.checked = state.bookmarkSync?.enabled === true;
-  control.disabled = false;
-});
 $('encrypted-import-form').addEventListener('submit', async event => {
   event.preventDefault();
   const credential = $('import-credential').value;
@@ -825,15 +807,6 @@ $('encrypted-import-form').addEventListener('submit', async event => {
   $('import-encrypted').disabled = true;
   const count = await send('password:import-encrypted', credential);
   if (typeof count === 'number') notify(`The local vault now has ${count} logins.`);
-  await loadAccounts();
-});
-$('cloud-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const passphrase = $('cloud-passphrase').value;
-  $('cloud-passphrase').value = '';
-  $('cloud-sync').disabled = true;
-  const count = await send('password:cloud-sync', passphrase);
-  if (typeof count === 'number') notify(`Synced ${count} logins.`);
   await loadAccounts();
 });
 $('add-site-rule').addEventListener('click', () => openSiteRule());

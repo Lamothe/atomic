@@ -73,6 +73,7 @@ class Vault {
     this.writing = false;
     this.localRead = null;
     this.brokerActive = false;
+    this.desktopStatus = '';
     this.brokerSnapshot = new Map();
   }
 
@@ -102,8 +103,7 @@ class Vault {
   }
 
   // Load logins through the Desktop vault broker (unlocked at login by the
-  // greeter handover). Falls back silently to the local store / passphrase
-  // sync when no broker is running. Returns true when broker entries were
+  // greeter handover). Falls back to the local store when no broker is running. Returns true when broker entries were
   // loaded into the local store.
   async loadFromBroker() {
     if (this.writing) return false;
@@ -237,13 +237,45 @@ class Vault {
     this.cacheRead(Promise.resolve(entries));
   }
 
-  sync(drive, preferences, passphrase) {
-    return this.mutate(async () => {
-      const response = await drive.syncVault(preferences.data.vaultDriveFolder, passphrase, (await this.read()) ?? []);
-      await this.save(response.local);
-      preferences.set('vaultDriveFolder', response.folder);
-      return loginCount(response.local);
-    });
+  startDesktop(drive, onChange) {
+    this.desktop = drive;
+    this.onDesktopChange = onChange;
+    this.timer = setInterval(() => void this.syncDesktop(), 30_000);
+    this.timer.unref();
+    void this.loadFromBroker().then(() => this.syncDesktop());
+  }
+
+  stopDesktop() { clearInterval(this.timer); }
+
+  setDesktopStatus(status) {
+    if (this.desktopStatus === status) return;
+    this.desktopStatus = status;
+    this.onDesktopChange?.();
+  }
+
+  async syncDesktop() {
+    if (!this.desktop || this.syncing || this.writing) return;
+    this.syncing = true;
+    try {
+      if (!(await this.desktop.passwordPolicy()).enabled) {
+        this.setDesktopStatus('');
+        return;
+      }
+      const { logins } = await this.desktop.exchangePasswords((await this.read()) ?? []);
+      if (logins && !this.writing) {
+        await this.mutate(async () => {
+          const current = (await this.read()) ?? [];
+          // A local import or removal may have completed while Desktop was syncing.
+          const merged = mergeLogins(current, logins);
+          if (JSON.stringify(merged) !== JSON.stringify(current)) await this.save(merged);
+        });
+      }
+      this.setDesktopStatus('');
+    } catch (error) {
+      this.setDesktopStatus('Passwords: ' + error.message);
+    } finally {
+      this.syncing = false;
+    }
   }
 
   importEncrypted(filename, passphrase) {
@@ -269,7 +301,8 @@ function mergeLogins(local, remote) {
     const key = vaultKey(entry);
     const previous = entries.get(key);
     if (!previous || entry.updated > previous.updated ||
-        (entry.updated === previous.updated && entry.password === null)) entries.set(key, entry);
+        (entry.updated === previous.updated && (entry.password === null ||
+          previous.password !== null && entry.password > previous.password))) entries.set(key, entry);
   }
   return [...entries.values()];
 }

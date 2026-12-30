@@ -2,7 +2,6 @@ const { randomUUID } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { readFile, stat } = require('node:fs/promises');
 const path = require('node:path');
-const { driveSyncPath } = require('./desktop-integration.cjs');
 const { privateWrite } = require('./profile.cjs');
 const { loadSiteStyles, readSharedRules, siteStyleEnabled, matchesSiteRule } = require('./site-styles.cjs');
 
@@ -26,11 +25,34 @@ function mergeImported(incoming, local) {
   return contents;
 }
 
+function reconcileRules(base, local, remote) {
+  const maps = [base, local, remote].map(contents =>
+    new Map(JSON.parse(contents).rules.map(rule => [rule.id, rule])));
+  const [before, here, there] = maps;
+  const rules = [];
+  let conflict = false;
+  // Keep remote order, followed by additions unique to this profile.
+  for (const id of new Set([...there.keys(), ...here.keys(), ...before.keys()])) {
+    const [old, ours, theirs] = maps.map(map => map.get(id));
+    const localChange = JSON.stringify(ours) !== JSON.stringify(old);
+    const remoteChange = JSON.stringify(theirs) !== JSON.stringify(old);
+    if (localChange && remoteChange && JSON.stringify(ours) !== JSON.stringify(theirs)) conflict = true;
+    const selected = localChange && !remoteChange ? ours : theirs;
+    if (selected) rules.push(selected);
+  }
+  const registry = JSON.parse(remote);
+  const contents = JSON.stringify(registry.rules) === JSON.stringify(rules) ? remote :
+    JSON.stringify({ ...registry, rules }, null, 2) + '\n';
+  rulesFrom(contents);
+  return { contents, conflict };
+}
+
 class SiteRuleSync {
   constructor(preferences, profile, drive = null) {
     this.preferences = preferences;
     this.drive = drive;
     this.localFile = path.join(profile, registryName);
+    this.baselineFile = path.join(profile, 'site-rules-synced.json');
     this.onChange = () => {};
     this.contents = emptyRegistry;
     this.status = '';
@@ -48,6 +70,16 @@ class SiteRuleSync {
       if (error.code !== 'ENOENT') this.status = 'Could not load local rules. ' + error.message;
     }
     this.migrateCache(profile);
+    this.baseline = emptyRegistry;
+    this.remoteExists = false;
+    try {
+      const { folder, contents, remoteExists } = JSON.parse(readFileSync(this.baselineFile, 'utf8'));
+      if (this.connection?.folder === folder) {
+        rulesFrom(contents);
+        this.baseline = contents;
+        this.remoteExists = remoteExists === true;
+      }
+    } catch { /* No reliable common baseline on first sync. Merge rather than discarding local rules. */ }
     this.updateRules();
   }
 
@@ -82,8 +114,7 @@ class SiteRuleSync {
 
   state(url) {
     return {
-      connected: this.connected, canSync: Boolean(this.drive),
-      filename: this.connected ? `${driveSyncPath} / ${registryName}` : '', status: this.status,
+      status: this.status,
       currentHost: url?.hostname || '',
       rules: this.rules.map(rule => ({
         id: rule.id, label: rule.label, hosts: rule.hosts, pathPrefix: rule.pathPrefix, source: rule.source,
@@ -124,48 +155,18 @@ class SiteRuleSync {
     }
   }
 
-  connect() {
-    if (!this.drive) throw new Error('Enable ATOMIC Desktop integration to sync site rules.');
-    return this.update(async () => {
-      if (this.connected) return;
-      const snapshot = await this.drive.readRules();
-      if (snapshot.contents === null) {
-        await this.drive.writeRules(snapshot, this.contents);
-      } else {
-        rulesFrom(snapshot.contents);
-        if (snapshot.contents !== this.contents && this.contents !== emptyRegistry) {
-          // Remote rules take precedence; keep a copy of any different local rules for recovery.
-          privateWrite(path.join(path.dirname(this.localFile), `site-rules-before-sync-${randomUUID()}.json`), this.contents);
-        }
-        this.store(snapshot.contents);
-      }
-      this.preferences.set('siteRulesDrive', { folder: snapshot.folder });
-      this.status = 'Site rules are synced with Desktop Drive.';
-      this.updateRules();
-    });
-  }
-
-  disconnect() {
-    return this.update(() => {
-      this.preferences.set('siteRulesDrive', null);
-      this.status = '';
-      this.updateRules();
-    });
-  }
-
   importRules(filename) {
     return this.update(async () => {
-      if (this.connected) throw new Error('Disconnect site rule sync before importing local rules.');
       const info = await stat(filename);
       if (!info.isFile() || info.size > sizeLimit) throw new Error('Use a regular JSON file under 2 MB.');
-      this.storeLocal(mergeImported(await readFile(filename, 'utf8'), this.contents));
+      this.store(mergeImported(await readFile(filename, 'utf8'), this.contents));
       this.updateRules();
     });
   }
 
   async reload() {
     this.bundled = loadSiteStyles();
-    if (!this.connected) {
+    if (!this.drive) {
       try {
         const contents = await readFile(this.localFile, 'utf8');
         rulesFrom(contents);
@@ -181,7 +182,7 @@ class SiteRuleSync {
   }
 
   async refresh() {
-    if (!this.connected || this.saving) return;
+    if (!this.drive || this.saving) return;
     if (this.pending) return this.pending;
     this.pending = this.readDrive();
     try { await this.pending; } finally { this.pending = null; }
@@ -189,18 +190,34 @@ class SiteRuleSync {
 
   async readDrive() {
     try {
-      if (this.connection.localEdits) throw new Error('Rules were edited in standalone mode. Disconnect and reconnect to choose the Drive rules again.');
-      const snapshot = await this.drive.readRules(this.connection.folder);
-      if (snapshot.contents === null) throw new Error('The shared rule file is missing.');
-      this.status = 'Site rules are synced with Desktop Drive.';
-      if (snapshot.contents !== this.contents) {
-        rulesFrom(snapshot.contents);
-        this.store(snapshot.contents);
+      const snapshot = await this.drive.readRules(this.connection?.folder);
+      if (snapshot.contents === null && this.remoteExists) throw new Error('The shared rule file is missing. Keeping the local rules.');
+      const remote = snapshot.contents ?? emptyRegistry;
+      rulesFrom(remote);
+      const { contents, conflict } = reconcileRules(this.baseline, this.contents, remote);
+      if (contents !== remote) await this.drive.writeRules(snapshot, contents);
+      const remoteExists = snapshot.contents !== null || contents !== remote;
+      if (conflict) {
+        privateWrite(path.join(path.dirname(this.localFile), `site-rules-before-sync-${randomUUID()}.json`), this.contents);
+      }
+      const connected = this.connected;
+      const changed = contents !== this.contents;
+      if (changed) this.store(contents);
+      if (this.baseline !== contents || this.remoteExists !== remoteExists || !connected) {
+        if (this.connection?.folder !== snapshot.folder || this.connection.localEdits) {
+          this.preferences.set('siteRulesDrive', { folder: snapshot.folder });
+        }
+        privateWrite(this.baselineFile, JSON.stringify({ folder: snapshot.folder, contents, remoteExists }));
+        this.baseline = contents;
+        this.remoteExists = remoteExists;
+      }
+      this.status = conflict ? 'Conflicting site rules were kept from Desktop. Your previous local rules were backed up.' : '';
+      if (changed || !connected) {
         this.updateRules();
         return;
       }
     } catch (error) {
-      this.status = 'Showing rules saved on this device. ' + error.message;
+      this.status = 'Site customisation: ' + error.message;
     }
     this.onChange(false);
   }
@@ -210,24 +227,10 @@ class SiteRuleSync {
     this.contents = contents;
   }
 
-  storeLocal(contents) {
-    if (this.connection && !this.connection.localEdits) {
-      this.preferences.set('siteRulesDrive', { ...this.connection, localEdits: true });
-    }
-    this.store(contents);
-    this.status = '';
-  }
-
   save({ source, original, values }) {
-    return this.update(async () => {
+    return this.update(() => {
       if (source !== this.details().source) throw new Error('The rule source changed. Reopen the editor.');
-      let snapshot;
-      if (this.connected) {
-        if (this.connection.localEdits) throw new Error('Disconnect rule sync before editing your local rules.');
-        snapshot = await this.drive.readRules(this.connection.folder);
-        if (snapshot.contents === null) throw new Error('The shared rule file is missing.');
-      }
-      const contents = snapshot?.contents ?? this.contents;
+      const contents = this.contents;
       const custom = rulesFrom(contents, this.connected ? 'Shared' : 'Local');
       const id = original?.id || randomUUID();
       const current = this.effectiveRules(custom).find(rule => rule.id === id) || null;
@@ -249,13 +252,7 @@ class SiteRuleSync {
       }
       const updated = JSON.stringify(registry, null, 2) + '\n';
       rulesFrom(updated);
-      if (snapshot) {
-        await this.drive.writeRules(snapshot, updated);
-        this.store(updated);
-        this.status = 'Site rules are synced with Desktop Drive.';
-      } else {
-        this.storeLocal(updated);
-      }
+      this.store(updated);
       this.updateRules();
       return true;
     });

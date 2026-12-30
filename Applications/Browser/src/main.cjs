@@ -5,7 +5,7 @@ const { Blocker } = require('./blocker.cjs');
 const { Bookmarks, stageChromeBookmarks, applyStagedChromeBookmarks } = require('./bookmarks.cjs');
 const { BookmarkSync } = require('./bookmark-sync.cjs');
 const { BookmarkDrive } = require('./bookmark-drive.cjs');
-const { BrowserDrive, DesktopIntegration, driveSyncPath } = require('./desktop-integration.cjs');
+const { BrowserDrive, DesktopIntegration } = require('./desktop-integration.cjs');
 const { SiteRuleSync } = require('./site-rule-sync.cjs');
 const { BookmarkIcons } = require('./bookmark-icons.cjs');
 const { Browser, chromeUrl } = require('./browser.cjs');
@@ -85,6 +85,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     browser?.bookmarkSync?.stop();
     browser?.siteRuleSync.stop();
+    browser?.vault.stopDesktop();
     if (bridge) void bridge.close().catch(() => {});
   });
   app.whenReady().then(start).catch(error => {
@@ -137,8 +138,7 @@ async function start() {
   browser = new Browser(preferences, new Blocker(preferences, profile, siteRuleSync.bundled),
     new Vault(profile, createKeyring(app, safeStorage)), bookmarkIcons, siteRuleSync, widevine);
   browser.integration = integration;
-  browser.drive = drive;
-  if (integration.active) void browser.vault.loadFromBroker();
+  if (drive) browser.vault.startDesktop(drive, () => browser.publish());
   applyStagedChromeBookmarks(profile, browser.bookmarks);
   bookmarkIcons.retain(browser.bookmarks.origins());
   browser.profile = session.fromPartition('persist:atomic-web');
@@ -205,9 +205,6 @@ async function command(action, data) {
       browser.integration.set(data);
       browser.publish();
       return true;
-    case 'site-rules:connect':
-      return browser.siteRuleSync.connect();
-    case 'site-rules:disconnect': return browser.siteRuleSync.disconnect();
     case 'site-rules:import': {
       const choice = await dialog.showOpenDialog(browser.window, {
         title: 'Import a trusted site rules file', properties: ['openFile'],
@@ -246,9 +243,6 @@ async function command(action, data) {
       browser.bookmarkIcons.retain(browser.bookmarks.origins());
       browser.publish();
       return true;
-    case 'bookmarks:sync':
-      await browser.bookmarkSync.configure(data === true);
-      return true;
     case 'shield:toggle':
       browser.blocker.toggle(browser.addressOf(active));
       browser.setPanel('');
@@ -270,8 +264,6 @@ async function command(action, data) {
       return {
         available,
         automatic: preferences.data.passwordAutofill !== false,
-        driveSyncPath,
-        integration: browser.integration.active,
         accounts: available && !active.error && !active.pending ? await vault.accounts(url) : [],
         origin: webUrl(url)?.origin || ''
       };
@@ -293,10 +285,6 @@ async function command(action, data) {
       });
       return choice.canceled ? null : vault.importEncrypted(choice.filePaths[0], data);
     }
-    case 'password:cloud-sync':
-      if (!browser.drive) throw new Error('Enable ATOMIC Desktop integration to sync passwords.');
-      if (typeof data !== 'string' || data.length < 12 || data.length > 256) throw new Error('Enter a vault passphrase of 12 to 256 characters.');
-      return vault.sync(browser.drive, preferences, data);
     case 'password:fill': {
       const url = browser.passwordPage(active);
       if (!url || url.origin !== data?.origin) throw new Error('Open the matching HTTPS site before filling a login.');

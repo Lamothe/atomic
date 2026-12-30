@@ -23,7 +23,7 @@ test('Desktop integration is opt-in, only active after reopening, and unavailabl
   assert.equal(new DesktopIntegration(preferences, true).active, false);
 });
 
-test('native Browser worker syncs rules and sends only the encrypted vault to Desktop Drive', { skip: process.platform !== 'linux' }, async t => {
+test('native Browser worker passes rules and logins to Desktop without a vault passphrase', { skip: process.platform !== 'linux' }, async t => {
   const runtime = await fs.mkdtemp(path.join(os.tmpdir(), 'atomic-browser-drive-'));
   const socket = path.join(runtime, 'atomic-drive.sock');
   const previous = { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, ATOMIC_DESKTOP_CORE: process.env.ATOMIC_DESKTOP_CORE };
@@ -33,7 +33,24 @@ test('native Browser worker syncs rules and sends only the encrypted vault to De
   let writes = 0;
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://atomic-drive');
-    assert.ok(['/browser-sync/rules', '/browser-sync/vault'].includes(url.pathname));
+    if (url.pathname === '/browser-sync/password-policy') {
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ enabled: true }));
+      return;
+    }
+    if (url.pathname === '/browser-sync/logins') {
+      assert.equal(request.method, 'POST');
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const logins = JSON.parse(Buffer.concat(chunks));
+      assert.ok(Array.isArray(logins));
+      assert.equal(logins[0].username, 'fixture-login');
+      assert.equal(url.search, '');
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ logins }));
+      return;
+    }
+    assert.equal(url.pathname, '/browser-sync/rules');
     const file = files.get(url.pathname);
     response.setHeader('X-Atomic-Folder', folder);
     if (request.method === 'PUT') {
@@ -68,15 +85,8 @@ test('native Browser worker syncs rules and sends only the encrypted vault to De
   await drive.writeRules(snapshot, rules);
   assert.equal((await drive.readRules(folder)).contents, rules);
 
-  const passphrase = 'fixture-browser-passphrase';
   const login = { origin: 'https://example.org', username: 'fixture-login', password: 'fixture-secret', updated: 10 };
-  assert.deepEqual(await drive.syncVault(undefined, passphrase, [login]), { folder, local: [login] });
-  const encrypted = files.get('/browser-sync/vault').contents.toString('utf8');
-  for (const text of [login.password, login.username, login.origin, passphrase]) assert.ok(!encrypted.includes(text));
-  await assert.rejects(drive.syncVault(folder, 'wrong-fixture-passphrase', []), /could not be opened/);
-  assert.deepEqual(await drive.syncVault(folder, passphrase, []), { folder, local: [login] });
-  assert.equal(writes, 2);
-  const deletion = { ...login, updated: 20, password: null };
-  assert.deepEqual(await drive.syncVault(folder, passphrase, [deletion]), { folder, local: [deletion] });
-  assert.deepEqual(await drive.syncVault(folder, passphrase, [login]), { folder, local: [deletion] });
+  assert.deepEqual(await drive.passwordPolicy(), { enabled: true });
+  assert.deepEqual(await drive.exchangePasswords([login]), { logins: [login] });
+  assert.equal(writes, 1);
 });

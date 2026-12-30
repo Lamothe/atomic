@@ -55,3 +55,33 @@ test('Browser loads logins from the Desktop broker and writes changes back', asy
     fs.rmSync(profile, { recursive: true, force: true });
   }
 });
+
+test('integrated vault follows Desktop policy and never sends logins when password sharing is off', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'atomic-vault-policy-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const keyring = { available: async () => true, encrypt: async text => Buffer.from(text), decrypt: async buffer => buffer.toString() };
+  const vault = new Vault(profile, keyring);
+  const login = { origin: 'https://example.org', username: 'local', password: 'fixture-local', updated: 10 };
+  const remote = { ...login, password: 'fixture-remote', updated: 20 };
+  await vault.saveLocal([login]);
+  await vault.syncDesktop();
+  let enabled = false;
+  let exchanges = 0;
+  vault.desktop = {
+    passwordPolicy: async () => ({ enabled }),
+    async exchangePasswords(logins) {
+      exchanges++;
+      assert.deepEqual(logins, [login]);
+      // An import or removal can complete while Desktop is syncing.
+      await vault.remove(login.origin, login.username);
+      return { logins: [remote] };
+    }
+  };
+  await vault.syncDesktop();
+  assert.equal(exchanges, 0);
+  enabled = true;
+  await vault.syncDesktop();
+  assert.equal(exchanges, 1);
+  assert.equal(await vault.credential(login.origin, login.username), undefined);
+  assert.equal((await vault.read())[0].password, null);
+});

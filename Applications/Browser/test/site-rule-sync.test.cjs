@@ -44,10 +44,10 @@ test('two profiles load the same rule additions, updates and removals and keep t
   const silver = open(silverProfile);
   const address = 'https://example.org/reading/chapter';
 
-  await mercury.connect();
-  assert.deepEqual(JSON.parse(drive.contents), { version: 1, rules: [] });
+  await mercury.refresh();
+  assert.equal(drive.contents, null);
   drive.contents = registry([reading]);
-  await silver.connect();
+  await silver.refresh();
   await mercury.refresh();
   assert.deepEqual(mercury.rules, silver.rules);
   assert.equal(findSiteStyle(address, silver.rules).css, reading.css);
@@ -79,9 +79,8 @@ test('two profiles load the same rule additions, updates and removals and keep t
   drive.contents = registry([]);
   await reopened.refresh();
   assert.equal(findSiteStyle(crossword, reopened.rules).source, 'Bundled');
-  await mercury.disconnect();
-  assert.equal(mercury.state().filename, '');
-  assert.equal(findSiteStyle(crossword, mercury.rules).source, 'Local');
+  const standalone = open(mercuryProfile, null);
+  assert.equal(findSiteStyle(crossword, standalone.rules).source, 'Local');
 });
 
 test('site scripts are syntax checked and scoped to exact HTTPS hosts and path segments', () => {
@@ -129,23 +128,24 @@ test('edits preserve bundled code, sync CSS and JavaScript, and detect a stale e
     css: 'article { color: white; }', js: code };
   await edit(mercury, bundledId, override);
   assert.equal(open(mercuryProfile).details(bundledId).rule.js, code);
-  await mercury.connect();
-  await silver.connect();
+  await mercury.refresh();
+  await silver.refresh();
   assert.equal(silver.details(bundledId).rule.css, override.css);
   assert.equal(silver.details(bundledId).rule.js, code);
 
   const stale = silver.details(bundledId);
   await edit(mercury, bundledId, { ...override, js: 'document.title = "Crosswords";' });
+  await mercury.refresh();
+  await silver.refresh();
   await assert.rejects(silver.save({ source: stale.source, original: stale.rule, values: override }), /changed/);
 
   await edit(silver, bundledId, null);
+  await silver.refresh();
   await mercury.refresh();
   assert.equal(mercury.details(bundledId).rule.css, bundled.css);
   assert.match(mercury.details('guardian-masthead').rule.css, /display: none !important/);
-  await silver.disconnect();
-  assert.equal(silver.details(bundledId).rule.source, 'Bundled');
-  await mercury.disconnect();
-  assert.equal(mercury.details(bundledId).rule.source, 'Bundled');
+  assert.equal(open(silverProfile, null).details(bundledId).rule.source, 'Bundled');
+  assert.equal(open(mercuryProfile, null).details(bundledId).rule.source, 'Bundled');
 });
 
 test('an all-websites rule can layer CSS alongside a specific rule and run both scripts', () => {
@@ -176,23 +176,25 @@ test('standalone uses the old cache, ignores the mounted file and retains edits 
   await fs.writeFile(path.join(profile, 'site-rules-cache.json'), JSON.stringify({ filename, contents: registry([reading]) }));
   const drive = fakeDrive();
   const initial = new SiteRuleSync(preferences, profile, drive);
-  await initial.connect();
+  await initial.refresh();
   assert.equal(preferences.data.siteRulesFile, null);
   const standalone = new SiteRuleSync(new Preferences(profile), profile);
   const requestCount = drive.requests;
   const edit = standalone.details(reading.id);
   await standalone.refresh();
-  await assert.rejects(async () => standalone.connect(), /Enable ATOMIC Desktop integration/);
   await standalone.save({ source: edit.source, original: edit.rule, values: { ...reading, label: 'Local edit' } });
   assert.equal(drive.requests, requestCount);
   const reopened = new SiteRuleSync(new Preferences(profile), profile, drive);
   await reopened.refresh();
   assert.equal(reopened.details(reading.id).rule.label, 'Local edit');
-  assert.match(reopened.state().status, /standalone mode/);
-  await reopened.disconnect();
-  await reopened.connect();
-  assert.equal(reopened.details(reading.id).rule.label, reading.label);
+  assert.equal(JSON.parse(drive.contents).rules[0].label, 'Local edit');
+  const editAgain = reopened.details(reading.id);
+  await reopened.save({ source: editAgain.source, original: editAgain.rule, values: { ...reading, label: 'Second local edit' } });
+  drive.contents = registry([{ ...reading, label: 'Another device edit' }]);
+  await reopened.refresh();
+  assert.equal(reopened.details(reading.id).rule.label, 'Another device edit');
+  assert.match(reopened.state().status, /backed up/);
   const backup = (await fs.readdir(profile)).find(file => file.startsWith('site-rules-before-sync-'));
-  assert.match(await fs.readFile(path.join(profile, backup), 'utf8'), /Local edit/);
+  assert.match(await fs.readFile(path.join(profile, backup), 'utf8'), /Second local edit/);
   await assert.rejects(fs.stat(filename), { code: 'ENOENT' });
 });

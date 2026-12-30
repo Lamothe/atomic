@@ -71,9 +71,24 @@ opens a downloaded copy; edits to the copy are not synced back. Downloads do
 not overwrite local files. **Test Connection…** uses one dummy file and is
 available in limited access only.
 
-Files and [Browser sync](../Browser/README.md#optional-atomic-desktop-integration)
+Files and [Browser sync](../Browser/README.md#atomic-desktop-integration)
 talk directly to the Drive service. Browser uses no mount to sync bookmarks,
 site rules or its encrypted password vault. When the legacy rclone mount is
 present at `~/Google Drive`, Files shows the native
 Google Drive shortcut instead of adding a second top-level volume. You can
 still browse the legacy folder via **Home** or its path.
+
+### Browser password sharing
+
+**Folder Actions → Browser Password Sync…** manages private password sharing
+for integrated ATOMIC Browser. This is a Desktop setting, available with
+**Limited access**. Set a vault passphrase on the first device and enter the
+same passphrase on the others. An existing encrypted Browser vault on Drive
+requires its original passphrase. Keep it somewhere safe; it cannot be
+recovered from Drive.
+
+Desktop remembers the passphrase in this device’s system keyring and sends
+only the encrypted vault to Drive. Browser must have **Integrate with ATOMIC
+Desktop** enabled and be open for local logins to sync. **Turn Off on This
+Device** removes the stored passphrase without deleting either the local
+passwords or the Drive vault.

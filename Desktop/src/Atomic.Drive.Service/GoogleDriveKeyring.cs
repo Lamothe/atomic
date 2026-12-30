@@ -13,29 +13,35 @@ internal interface IGoogleDriveGrantStore
 
 internal sealed class GoogleDriveKeyring(DriveGrantPurpose purpose = DriveGrantPurpose.PerFile) : IGoogleDriveGrantStore
 {
+    private readonly SecretTool secrets = purpose == DriveGrantPurpose.FilesReadOnly
+        ? new("atomic-files", "google-drive-read-only", "ATOMIC Files — Google Drive read-only")
+        : new("atomic-files", "google-drive", "ATOMIC Desktop — Google Drive");
+
     public async Task<GoogleDriveGrant?> LoadAsync(CancellationToken cancellation)
     {
-        var result = await RunAsync("lookup", null, cancellation);
+        var result = await secrets.RunAsync("lookup", null, cancellation);
         return result is null ? null : JsonSerializer.Deserialize<GoogleDriveGrant>(result);
     }
 
     public Task SaveAsync(GoogleDriveGrant grant, CancellationToken cancellation) =>
-        RunAsync("store", JsonSerializer.Serialize(grant), cancellation);
+        secrets.RunAsync("store", JsonSerializer.Serialize(grant), cancellation);
 
-    public Task ClearAsync(CancellationToken cancellation) => RunAsync("clear", null, cancellation);
+    public Task ClearAsync(CancellationToken cancellation) => secrets.RunAsync("clear", null, cancellation);
 
-    private async Task<string?> RunAsync(string operation, string? input, CancellationToken cancellation)
+}
+
+internal sealed class SecretTool(string application, string service, string label)
+{
+    public async Task<string?> RunAsync(string operation, string? input, CancellationToken cancellation)
     {
         var start = new ProcessStartInfo("/usr/bin/secret-tool")
         {
             UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
         };
         start.ArgumentList.Add(operation);
-        var browse = purpose == DriveGrantPurpose.FilesReadOnly;
         if (operation == "store")
-            start.ArgumentList.Add(browse ? "--label=ATOMIC Files — Google Drive read-only" : "--label=ATOMIC Desktop — Google Drive");
-        // Keep the existing grant's lookup key; the Files-only grant uses a separate key.
-        foreach (var argument in new[] { "application", "atomic-files", "service", browse ? "google-drive-read-only" : "google-drive" })
+            start.ArgumentList.Add($"--label={label}");
+        foreach (var argument in new[] { "application", application, "service", service })
             start.ArgumentList.Add(argument);
         Process process;
         try { process = Process.Start(start) ?? throw new GoogleDriveException("The system keyring helper did not start."); }

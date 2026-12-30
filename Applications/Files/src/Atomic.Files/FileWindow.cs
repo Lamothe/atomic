@@ -234,6 +234,7 @@ internal sealed class FileWindow
         Enable("drive-account", drive is { Busy: false, ReadOnly: false } && drive.Connected is not null);
         Enable("drive-browse", drive is { Busy: false } && drive.Connected is not null);
         Enable("drive-test", canWrite);
+        Enable("drive-password-sync", canWrite);
         Enable("drive-upload", canWrite);
         Enable("drive-download", ready && downloadable);
         Enable("drive-replace", canWrite && downloadable);
@@ -736,6 +737,7 @@ internal sealed class FileWindow
         Action("drive-account", () => Active?.Drive?.ChangeAccount());
         Action("drive-browse", () => Active?.Drive?.ChangeBrowseAccess());
         Action("drive-test", () => Active?.Drive?.TestConnection());
+        Action("drive-password-sync", () => Active?.Drive?.ConfigurePasswordSync());
         Action("drive-upload", () => Active?.Drive?.UploadFromPicker());
         Action("drive-download", () => ActOnDriveFile((drive, entry) => drive.Download(entry)));
         Action("drive-replace", () => ActOnDriveFile((drive, entry) => drive.UploadFromPicker(entry)));
@@ -910,7 +912,10 @@ internal sealed class FileWindow
             {
                 menu.Append(drive.PerFileConnected ? "Disconnect Limited Connection…" : "Connect with Limited Access…", "win.drive-account");
                 if (drive.PerFileConnected)
+                {
+                    menu.Append("Browser Password Sync…", "win.drive-password-sync");
                     menu.Append("Test Connection…", "win.drive-test");
+                }
             }
         }
         return menu;
@@ -1891,6 +1896,42 @@ internal sealed class FileWindow
         dialog.Present(Window);
         input.GrabFocus();
         input.SelectRegion(0, -1);
+        return result.Task;
+    }
+
+    internal Task<(string Action, string? Passphrase)> PromptPasswordSync(bool enabled)
+    {
+        var result = new TaskCompletionSource<(string, string?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dialog = Adw.AlertDialog.New("Browser Password Sync", enabled
+            ? "ATOMIC Desktop syncs saved Browser logins when Browser integration is on. Enter the existing vault passphrase to update this device’s setup."
+            : "ATOMIC Desktop can sync encrypted Browser logins through this Drive account. Set a vault passphrase, or enter the existing one. Use the same passphrase on each device.");
+        var input = Gtk.Entry.New();
+        input.Visibility = false;
+        input.InputPurpose = Gtk.InputPurpose.Password;
+        input.MaxLength = 256;
+        input.PlaceholderText = "Vault passphrase (at least 12 characters)";
+        input.ActivatesDefault = true;
+        dialog.ExtraChild = input;
+        dialog.AddResponse("cancel", "Cancel");
+        if (enabled)
+        {
+            dialog.AddResponse("disable", "Turn Off on This Device");
+            dialog.SetResponseAppearance("disable", Adw.ResponseAppearance.Destructive);
+        }
+        dialog.AddResponse("accept", enabled ? "Save Passphrase" : "Enable Password Sync");
+        dialog.SetResponseAppearance("accept", Adw.ResponseAppearance.Suggested);
+        dialog.CloseResponse = "cancel";
+        dialog.DefaultResponse = "accept";
+        dialog.SetResponseEnabled("accept", false);
+        input.OnChanged += (_, _) => dialog.SetResponseEnabled("accept", input.GetText().Length >= 12);
+        dialog.OnResponse += (_, args) =>
+        {
+            var passphrase = args.Response == "accept" ? input.GetText() : null;
+            input.SetText("");
+            result.TrySetResult((args.Response, passphrase));
+        };
+        dialog.Present(Window);
+        input.GrabFocus();
         return result.Task;
     }
 

@@ -107,7 +107,7 @@ public sealed class BrowserDriveTests
             Assert.Equal(revision, snapshot.Revision);
             await browser.WriteBrowserFileAsync(BrowserFileKind.Rules, folder, snapshot.Revision, "two"u8.ToArray(), cancellation);
             await Assert.ThrowsAsync<GoogleDriveException>(() => browser.WriteBrowserFileAsync(BrowserFileKind.Rules, folder, revision, [2], cancellation));
-            Assert.Null((await browser.ReadBrowserFileAsync(BrowserFileKind.Vault, folder, cancellation)).Contents);
+            await Assert.ThrowsAsync<GoogleDriveException>(() => browser.ReadBrowserFileAsync(BrowserFileKind.Vault, folder, cancellation));
             duplicate = true;
             await Assert.ThrowsAsync<GoogleDriveException>(() => browser.ReadBrowserFileAsync(BrowserFileKind.Rules, folder, cancellation));
             Assert.Equal(2, writes);

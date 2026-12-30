@@ -115,14 +115,22 @@
       </div>
       <div id="settings-panel" hidden>
         <nav class="sections" aria-label="Settings sections">
-          <button data-section="privacy" aria-current="page">Privacy</button>
+          <button data-section="general" aria-current="page">General</button>
+          <button data-section="privacy">Privacy</button>
           <button data-section="playback">Playback</button>
-          <button data-section="sync">Sync</button>
           <button data-section="site-rules">Site customisation</button>
           <button data-section="vault">Passwords</button>
           <button data-section="ai">AI browsing</button>
         </nav>
-        <article class="card settings-card" data-card="privacy">
+        <article class="card settings-card" data-card="general">
+          <div class="card-title"><span class="panel-icon" data-icon="cloud"></span><h2>Browser data</h2></div>
+          <label class="autofill-option"><input id="desktop-integration" type="checkbox"> Integrate with ATOMIC Desktop</label>
+          <p id="desktop-integration-status" class="fine-print" role="status"></p>
+          <p>Let ATOMIC Desktop manage bookmarks, site rules and passwords. When integration is off, Browser keeps them on this device. Browsing history and cookies always stay local.</p>
+          <p class="fine-print">Site rules can include JavaScript. Only integrate with a Desktop Drive account you trust.</p>
+          <ul id="desktop-integration-issues" class="fine-print" hidden></ul>
+        </article>
+        <article class="card settings-card" data-card="privacy" hidden>
           <div class="card-title"><span class="panel-icon" data-icon="shield"></span><h2>Ad and tracker blocking</h2></div>
           <p>EasyList blocks ads across sites. EasyPrivacy adds tracker blocking in the default mode. Use the address-bar shield to pause blocking for a site.</p>
           <label for="filter-mode">Protection level</label>
@@ -136,7 +144,7 @@
             <div id="exceptions" class="rows"></div>
           </div>
         </article>
-        <article class="card settings-card permissions-card" data-card="privacy">
+        <article class="card settings-card permissions-card" data-card="privacy" hidden>
           <div class="card-title"><span class="panel-icon" data-icon="lock" aria-hidden="true"></span><h2>Blocked site permissions</h2></div>
           <p>Sites on this list won’t ask again for the blocked permission. Select <strong>Ask again</strong> to let a site ask the next time it requests access.</p>
           <p id="no-blocked-permissions" class="fine-print">No saved blocks.</p>
@@ -156,18 +164,6 @@
           </div>
           <p id="playback-no-page" class="fine-print">Open a website in a regular tab to use this option.</p>
         </article>
-        <article class="card settings-card" data-card="sync" hidden>
-          <div class="card-title"><span class="panel-icon" data-icon="cloud"></span><h2>ATOMIC Desktop integration</h2></div>
-          <label class="autofill-option"><input id="desktop-integration" type="checkbox"> Enable ATOMIC Desktop integration</label>
-          <p id="desktop-integration-status" class="fine-print" role="status"></p>
-          <p>Connect Google Drive with <strong>Limited access</strong> in ATOMIC Desktop. Then choose what to sync: bookmarks here, rules in <strong>Site customisation</strong>, and encrypted logins in <strong>Passwords</strong>.</p>
-          <div id="bookmark-sync-controls" hidden>
-            <h3>Bookmark sync</h3>
-            <label class="autofill-option"><input id="bookmark-sync" type="checkbox"> Sync bookmarks via Desktop Drive</label>
-            <p id="bookmark-sync-path" class="path"></p>
-            <p id="bookmark-sync-status" class="fine-print" role="status"></p>
-          </div>
-        </article>
         <article class="card settings-card" data-card="site-rules" hidden>
           <div class="card-title site-rule-heading">
             <span class="panel-icon" data-icon="code" aria-hidden="true"></span><h2>Site customisation</h2>
@@ -175,15 +171,10 @@
           </div>
           <div id="site-rule-list" class="rows" role="list" aria-label="Site rules"></div>
           <p id="site-rule-empty" hidden>No site rules loaded.</p>
-          <h3>Rule storage</h3>
-          <p id="site-rule-drive-help">Enable ATOMIC Desktop integration in Sync to share rules between devices.</p>
           <div class="actions">
-            <button id="connect-site-rules" class="quiet" type="button" hidden>Sync via Desktop Drive</button>
-            <button id="disconnect-site-rules" class="quiet" type="button" hidden>Disconnect rule sync</button>
             <button id="import-site-rules" class="quiet" type="button">Import rule file</button>
             <button id="reload-site-styles" class="quiet" type="button">Reload rules</button>
           </div>
-          <p id="site-rule-path" class="path" hidden></p>
           <p id="site-rule-status" class="fine-print" role="status"></p>
         </article>
         <div data-card="vault" class="card-group" hidden>
@@ -207,22 +198,6 @@
                 <button id="import-encrypted" class="quiet" type="submit">Choose vault file</button>
               </div>
             </form>
-          </article>
-          <article class="card settings-card">
-            <div class="card-title"><span class="panel-icon" data-icon="cloud"></span><h2>Encrypted password sync</h2></div>
-            <p id="password-sync-local">Passwords are stored on this device. Enable ATOMIC Desktop integration in Sync to make encrypted password sync available.</p>
-            <div id="password-sync-desktop" hidden>
-              <p>Browser encrypts your logins before sending them to Desktop Drive.</p>
-              <p id="password-sync-path" class="path"></p>
-              <form id="cloud-form" class="inline-form">
-                <label for="cloud-passphrase">Vault passphrase</label>
-                <div class="input-row">
-                  <input id="cloud-passphrase" type="password" minlength="12" maxlength="256" required autocomplete="off" placeholder="At least 12 characters">
-                  <button id="cloud-sync" class="primary" type="submit">Sync now</button>
-                </div>
-              </form>
-              <p class="fine-print">Use the same passphrase on each device. Passwords sync only when you select Sync now.</p>
-            </div>
           </article>
         </div>
         <article class="card settings-card" data-card="ai" hidden>

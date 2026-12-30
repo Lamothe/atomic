@@ -701,8 +701,8 @@ class Browser {
       bookmarks: tab?.home ? this.bookmarkIcons.forDisplay(folder?.children ?? this.bookmarks.items) : [],
       bookmarkRevision: this.bookmarks.revision + this.bookmarkIcons.revision,
       desktopIntegration: this.integration?.state(),
-      bookmarkSync: this.bookmarkSync?.details(),
-      bookmarkSyncStatus: this.bookmarkSync?.status || '',
+      integrationIssues: this.integration?.active ?
+        [this.bookmarkSync?.status, this.siteRuleSync.status, this.vault.desktopStatus].filter(Boolean) : [],
       siteRuleRegistry: this.panel === 'settings' ? this.siteRuleSync.state(tab?.aiOrigin ? null : webUrl(url)) : null,
       externalPage: this.externalPage(),
       protectedPlayback: this.widevine?.state(this.preferences.data.protectedPlayback),

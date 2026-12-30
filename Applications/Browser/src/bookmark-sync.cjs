@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { webUrl } = require('./urls.cjs');
-const { drivePath, fileLimit } = require('./bookmark-drive.cjs');
+const { fileLimit } = require('./bookmark-drive.cjs');
 
 const deviceId = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const devicePattern = new RegExp('^' + deviceId + '$');
@@ -148,41 +148,30 @@ class BookmarkSync {
     this.timer = null;
   }
 
-  details() {
-    const enabled = this.preferences.data.bookmarkSync?.enabled === true;
-    return { enabled, path: enabled ? drivePath : '' };
-  }
-
   migrate(state) {
     const { directory, ...next } = state;
     // Carry over previously seen replicas, including deletions, without reading a mount.
     return { ...next, source: 'drive', seed: state.known };
   }
 
-  async configure(enabled) {
-    if (!this.drive) throw new Error('Enable ATOMIC Desktop integration to sync bookmarks.');
-    const previous = this.preferences.data.bookmarkSync;
-    const state = previous ?? { source: 'drive', device: randomUUID(), clock: 0, known: [], outgoing: [] };
-    this.preferences.set('bookmarkSync', { ...state, enabled });
-    this.status = '';
-    this.onChange();
-    if (enabled) await this.run();
-  }
-
   async run() {
     let state = this.preferences.data.bookmarkSync;
-    if (!this.drive || this.pending || !state?.enabled) return;
+    if (!this.drive || this.pending) return;
     this.pending = true;
     try {
+      if (!state) {
+        state = { source: 'drive', device: randomUUID(), clock: 0, known: [], outgoing: [] };
+        this.preferences.set('bookmarkSync', state);
+      }
       if (state.directory) {
         state = this.migrate(state);
         this.preferences.set('bookmarkSync', state);
       }
       const storage = await this.drive.open(state.folder);
       await this.exchange(state, storage);
-      if (this.preferences.data.bookmarkSync?.enabled) this.setStatus('Bookmark sync is up to date.');
+      this.setStatus('');
     } catch (error) {
-      if (this.preferences.data.bookmarkSync?.enabled) this.setStatus('Bookmark sync paused. ' + error.message);
+      this.setStatus('Bookmarks: ' + error.message);
     } finally {
       this.pending = false;
     }

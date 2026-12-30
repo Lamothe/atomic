@@ -1,7 +1,6 @@
 const { driveRequest } = require('./desktop-integration.cjs');
 
 const fileLimit = 32 * 1024 * 1024;
-const drivePath = 'My Drive / ATOMIC Browser Bookmarks';
 
 class BookmarkDrive {
   constructor(request = data => driveRequest('bookmark-drive', data, Math.ceil(fileLimit / 3) * 4 + 256, 25_000)) {
@@ -38,4 +37,4 @@ class BookmarkDrive {
   }
 }
 
-module.exports = { BookmarkDrive, drivePath, fileLimit };
+module.exports = { BookmarkDrive, fileLimit };
