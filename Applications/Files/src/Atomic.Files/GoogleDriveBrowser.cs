@@ -5,7 +5,7 @@ namespace Atomic.Files;
 // A provider for the regular Files view. Drive IDs never become local paths or GIO files.
 internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Action changed, Action returnToRoot) : IDisposable
 {
-    private static event Action<GoogleDriveBrowser>? AccountChanged;
+    internal static event Action<GoogleDriveBrowser>? AccountChanged;
     private readonly DesktopDriveClient client = new();
     private readonly CancellationTokenSource lifetime = new();
     private bool closed;
@@ -196,6 +196,7 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
             return;
         var rows = entries.Select(GoogleDriveItems.ToFileInfo).ToArray();
         Model.Splice(0, Model.GetNItems(), rows, (uint)rows.Length);
+        owner.DriveFolderLoaded(folderId, entries);
     }
 
     private void NotifyConnectionChanged()

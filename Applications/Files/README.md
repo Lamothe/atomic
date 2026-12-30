@@ -35,7 +35,9 @@ The available server protocols and remote file operations depend on the installe
 ## Google Drive without a mount
 
 Open **Google Drive** from the Files sidebar, the **Go To** menu, or the ATOMIC
-app launcher. Existing connections are **Limited access**: Google’s `drive.file`
+app launcher. Expand **Google Drive** in the sidebar to browse folders and
+subfolders; the tree follows the folder open in the current tab.
+Existing connections are **Limited access**: Google’s `drive.file`
 permission shows only items created by or explicitly authorised for the ATOMIC
 OAuth client. It is not an ATOMIC folder allow-list.
 

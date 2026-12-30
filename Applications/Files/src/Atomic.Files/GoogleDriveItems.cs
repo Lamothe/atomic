@@ -25,8 +25,9 @@ internal static class GoogleDriveItems
         return info;
     }
 
-    public static string Id(Gio.FileInfo entry) => entry.GetAttributeString(IdAttribute)
-        ?? throw new GoogleDriveException("The Google Drive file ID is unavailable.");
+    public static string? TryId(Gio.FileInfo entry) => entry.GetAttributeString(IdAttribute);
+
+    public static string Id(Gio.FileInfo entry) => TryId(entry) ?? throw new GoogleDriveException("The Google Drive file ID is unavailable.");
 
     public static bool IsDownloadable(Gio.FileInfo entry) => entry.GetFileType() == Gio.FileType.Regular &&
         entry.GetContentType() is { } type && !type.StartsWith("application/vnd.google-apps.", StringComparison.Ordinal);

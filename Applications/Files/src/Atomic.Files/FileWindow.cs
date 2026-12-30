@@ -1,3 +1,4 @@
+using Atomic.Drive;
 using System.Diagnostics;
 using Atomic.Shared.WindowChrome;
 
@@ -67,7 +68,8 @@ internal sealed class FileWindow
             desktopInterface.OnChanged += OnDesktopInterfaceChanged;
         }
 
-        tree = new FolderTree(preferences, location => Navigate(location), TransferDropped, OpenVolume, RemoveMount, ShowTreeContext);
+        tree = new FolderTree(preferences, location => Navigate(location), TransferDropped, OpenVolume, RemoveMount, ShowTreeContext, Notify);
+        GoogleDriveBrowser.AccountChanged += tree.ResetDrive;
         findFilters = new FindFiltersPopover(Window, ApplyFindFilters);
         back = Widgets.IconButton("go-previous-symbolic", "Back", () => Active?.Step(-1));
         forward = Widgets.IconButton("go-next-symbolic", "Forward", () => Active?.Step(1));
@@ -115,6 +117,8 @@ internal sealed class FileWindow
         Window.OnCloseRequest += (_, _) =>
         {
             closed = true;
+            GoogleDriveBrowser.AccountChanged -= tree.ResetDrive;
+            tree.Dispose();
             transferPanel.Dispose();
             transfers.Finished -= OnTransferFinished;
             CloseContext();
@@ -193,7 +197,7 @@ internal sealed class FileWindow
         forward.Sensitive = tab.CanForward;
         networkBar.Visible = location.HasUriScheme("network");
         findFilters.ContentMatching = !tab.IsGoogleDrive;
-        tree.Follow(location);
+        tree.Follow(tab.Current);
         UpdateCurrentFolderBookmark();
         UpdateSelection(tab);
     }
@@ -340,7 +344,10 @@ internal sealed class FileWindow
         ShowContext(relativeTo, x, y, model, actions);
     }
 
-    private void ShowTreeContext(Gtk.Widget relativeTo, double x, double y, Gio.FileInfo entry, bool root, SidebarMount? mount, bool bookmark)
+    internal void DriveFolderLoaded(string folder, GoogleDriveEntry[] entries) => tree.UpdateDriveFolder(folder, entries);
+
+    private void ShowTreeContext(Gtk.Widget relativeTo, double x, double y, Gio.FileInfo entry, bool root, SidebarMount? mount,
+        bool bookmark, BrowserLocation? driveLocation)
     {
         var file = mount?.Location ?? entry.GetAttributeObject(FileSystem.FileAttribute) as Gio.File;
         if (file?.HasUriScheme("trash") == true)
@@ -353,11 +360,11 @@ internal sealed class FileWindow
 
         var actions = Gio.SimpleActionGroup.New();
         var model = Gio.Menu.New();
-        if (file is not null && BrowserLocation.IsGoogleDriveRoot(file))
+        if (driveLocation is { } remote)
         {
-            Add(model, "Open", "open", () => Navigate(file));
-            Add(model, "Open in New Tab", "open-tab", () => NewTab(file));
-            if (tab.IsGoogleDrive)
+            Add(model, "Open", "open", () => Navigate(remote));
+            Add(model, "Open in New Tab", "open-tab", () => NewTab(remote));
+            if (root && tab.IsGoogleDrive)
                 model.AppendSection(null, DriveConnectionMenu(tab));
         }
         else if (mount?.UnmountedVolume is { } volume)

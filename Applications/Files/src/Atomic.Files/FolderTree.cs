@@ -1,3 +1,5 @@
+using Atomic.Drive;
+
 namespace Atomic.Files;
 
 internal sealed record SidebarMount(Gio.File? Location, string Name, Gio.Icon? Icon,
@@ -6,7 +8,7 @@ internal sealed record SidebarMount(Gio.File? Location, string Name, Gio.Icon? I
     public string Key => Location?.GetUri() ?? $"volume:{UnmountedVolume?.GetIdentifier("unix-device")}";
 }
 
-internal sealed class FolderTree
+internal sealed class FolderTree : IDisposable
 {
     private const string FolderAttributes = "standard::name,standard::type,standard::display-name," +
         "standard::is-hidden,standard::is-backup,standard::symbolic-icon";
@@ -21,7 +23,9 @@ internal sealed class FolderTree
     private readonly Gtk.ListView list;
     private readonly Dictionary<string, (Gio.ListModel Model, int Rows)> visibleChildren = [];
     private readonly Dictionary<Gtk.Widget, Action> unbindChildren = [];
-    private Gio.File? followed;
+    private readonly DesktopDriveClient driveClient = new();
+    private readonly DriveFolderTreeModel driveFolders;
+    private BrowserLocation? followed;
     private Dictionary<string, SidebarMount> mounts = [];
     private (string Key, string Name, bool CanRemove)[] storageRows = [];
     private (string Key, string Name, bool CanRemove)[] otherRows = [];
@@ -30,10 +34,12 @@ internal sealed class FolderTree
     private bool expandPath;
     private uint pendingReveal;
 
-    public FolderTree(Preferences preferences, Action<Gio.File> navigate, Action<Gio.File, Gio.File[], bool> transfer,
+    public FolderTree(Preferences preferences, Action<BrowserLocation> navigate, Action<Gio.File, Gio.File[], bool> transfer,
         Action<Gio.Volume> openVolume, Action<SidebarMount> removeMount,
-        Action<Gtk.Widget, double, double, Gio.FileInfo, bool, SidebarMount?, bool> showContext)
+        Action<Gtk.Widget, double, double, Gio.FileInfo, bool, SidebarMount?, bool, BrowserLocation?> showContext,
+        Action<string> notify)
     {
+        driveFolders = new DriveFolderTreeModel(ReadDriveFoldersAsync, notify);
         roots.Append(FileSystem.MakeEntry(FileSystem.Home, "Home", "user-home-symbolic", Gio.FileType.Directory));
         roots.Append(FileSystem.MakeEntry(Gio.FileHelper.NewForPath("/"), "File System",
             "drive-harddisk-symbolic", Gio.FileType.Directory));
@@ -46,11 +52,16 @@ internal sealed class FolderTree
         tree = Gtk.TreeListModel.New(roots, false, false, item =>
         {
             var entry = (Gio.FileInfo)item;
-            var location = LocationOf(entry);
-            if (!HasChildren(location) || IsBookmark(entry))
-                return null;
-
-            var model = visibleChildren.TryGetValue(location.GetUri(), out var children) ? children.Model : LoadChildren(location);
+            Gio.ListModel model;
+            if (DriveFolderId(entry) is { } folderId)
+                model = Gtk.SortListModel.New(Gtk.FilterListModel.New(driveFolders.Children(folderId), folders), names);
+            else
+            {
+                var location = LocationOf(entry);
+                if (!HasFileSystemChildren(location) || IsBookmark(entry))
+                    return null;
+                model = visibleChildren.TryGetValue(location.GetUri(), out var children) ? children.Model : LoadChildren(location);
+            }
             // GTK takes a reference to the returned model. GirCore leaves that reference to the callback.
             GObject.Internal.Object.Ref(((GObject.Object)model).Handle.DangerousGetHandle());
             return model;
@@ -84,7 +95,8 @@ internal sealed class FolderTree
                 rightClick.OnPressed += (_, args) =>
                 {
                     if (expander.ListRow is { } treeRow && treeRow.GetItem() is Gio.FileInfo entry)
-                        showContext(expander, args.X, args.Y, entry, treeRow.GetDepth() == 0, FindMount(entry), IsBookmark(entry));
+                        showContext(expander, args.X, args.Y, entry, treeRow.GetDepth() == 0, FindMount(entry), IsBookmark(entry),
+                            DriveLocationOf(treeRow));
                 };
                 expander.AddController(rightClick);
                 FileDragDrop.EnableDrop(expander, (_, _) =>
@@ -92,7 +104,7 @@ internal sealed class FolderTree
                     if (item.Item is not Gtk.TreeListRow treeRow || treeRow.GetItem() is not Gio.FileInfo entry)
                         return null;
                     var location = LocationOf(entry);
-                    return HasChildren(location) ? new FileDragDrop.Destination(location, expander) : null;
+                    return HasFileSystemChildren(location) ? new FileDragDrop.Destination(location, expander) : null;
                 }, transfer);
                 return expander;
             },
@@ -105,7 +117,10 @@ internal sealed class FolderTree
                     return;
                 var mount = FindMount(entry);
                 var location = LocationOf(entry);
-                BindChildren(expander, row, IsBookmark(entry) ? null : location);
+                if (DriveFolderId(entry) is { } folderId)
+                    BindDriveChildren(expander, row, folderId);
+                else
+                    BindChildren(expander, row, IsBookmark(entry) ? null : location);
                 Widgets.SetIcon(image, entry.GetSymbolicIcon(), "folder-symbolic");
                 label.SetText(entry.GetDisplayName());
                 expander.TooltipText = mount?.UnmountedVolume is not null
@@ -123,12 +138,14 @@ internal sealed class FolderTree
         list.SingleClickActivate = true;
         list.OnActivate += (_, args) =>
         {
-            if (tree.GetRow(args.Position)?.GetItem() is not Gio.FileInfo entry)
+            if (tree.GetRow(args.Position) is not { } row || row.GetItem() is not Gio.FileInfo entry)
                 return;
             if (FindMount(entry)?.UnmountedVolume is { } volume)
                 openVolume(volume);
+            else if (DriveLocationOf(row) is { } driveLocation)
+                navigate(driveLocation);
             else if (LocationOf(entry) is { } location)
-                navigate(location);
+                navigate(new BrowserLocation(location));
         };
         list.OnMap += (_, _) => QueueReveal();
         list.OnUnmap += (_, _) =>
@@ -147,7 +164,7 @@ internal sealed class FolderTree
 
     public Gtk.Widget Widget { get; }
 
-    private bool HasChildren([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Gio.File? location) =>
+    private bool HasFileSystemChildren([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Gio.File? location) =>
         location is not null && !location.Equal(trashLocation) && !BrowserLocation.IsGoogleDriveRoot(location);
 
     private Gio.ListModel LoadChildren(Gio.File location)
@@ -159,7 +176,7 @@ internal sealed class FolderTree
 
     private void BindChildren(Gtk.TreeExpander expander, Gtk.TreeListRow row, Gio.File? location)
     {
-        if (!HasChildren(location))
+        if (!HasFileSystemChildren(location))
         {
             expander.HideExpander = true;
             expander.ListRow = row;
@@ -188,11 +205,75 @@ internal sealed class FolderTree
         };
     }
 
-    public void Follow(Gio.File? location)
+    private void BindDriveChildren(Gtk.TreeExpander expander, Gtk.TreeListRow row, string folderId)
     {
-        if (location?.HasUriScheme("trash") == true)
-            location = trashLocation;
-        if (location is not null && followed is not null && location.Equal(followed))
+        expander.HideExpander = false;
+        expander.ListRow = row;
+        if (row.Expanded)
+            driveFolders.Load(folderId);
+        void Expanded(GObject.Object _, GObject.Object.NotifySignalArgs args)
+        {
+            if (args.Pspec.GetName() == "expanded" && row.Expanded)
+                driveFolders.Load(folderId, refresh: true);
+        }
+        row.OnNotify += Expanded;
+        unbindChildren[expander] = () => row.OnNotify -= Expanded;
+    }
+
+    private void ExpandDrive(Gtk.TreeListRow row)
+    {
+        row.Expanded = true;
+        // The branch may be outside the viewport and not yet bound to a widget.
+        if (row.GetItem() is Gio.FileInfo entry && DriveFolderId(entry) is { } id)
+            driveFolders.Load(id);
+    }
+
+    private static string? DriveFolderId(Gio.FileInfo entry) => GoogleDriveItems.TryId(entry) ??
+        (entry.GetAttributeObject(FileSystem.FileAttribute) is Gio.File file && BrowserLocation.IsGoogleDriveRoot(file) ? "root" : null);
+
+    private static BrowserLocation? DriveLocationOf(Gtk.TreeListRow row)
+    {
+        if (row.GetItem() is not Gio.FileInfo entry || DriveFolderId(entry) is not { } id)
+            return null;
+        if (row.GetParent() is not { } parent)
+            return new BrowserLocation(BrowserLocation.GoogleDriveRoot);
+        return DriveLocationOf(parent) is { } location
+            ? location with { DriveFolder = new DriveFolderLocation(id, entry.GetDisplayName(), location.DriveFolder) }
+            : null;
+    }
+
+    private async Task<GoogleDriveEntry[]> ReadDriveFoldersAsync(string folder, CancellationToken cancellation)
+    {
+        var readOnly = await driveClient.IsBrowseConnectedAsync(cancellation);
+        if (!readOnly && !await driveClient.IsConnectedAsync(cancellation))
+            return [];
+        return await driveClient.ListAsync(folder, cancellation, readOnly);
+    }
+
+    public void UpdateDriveFolder(string folder, GoogleDriveEntry[] entries) => driveFolders.Update(folder, entries);
+
+    public void ResetDrive(GoogleDriveBrowser _)
+    {
+        var root = DriveRootRow();
+        var wasOpen = root?.Expanded == true;
+        root?.SetExpanded(false);
+        driveFolders.Reset();
+        if (wasOpen && root is not null)
+            ExpandDrive(root);
+        QueueReveal();
+    }
+
+    public void Dispose()
+    {
+        driveFolders.Dispose();
+        driveClient.Dispose();
+    }
+
+    public void Follow(BrowserLocation location)
+    {
+        if (location.File.HasUriScheme("trash"))
+            location = new BrowserLocation(trashLocation);
+        if (followed is { } previous && location.SameAs(previous))
             return;
         followed = location;
         selection.Selected = uint.MaxValue;
@@ -222,7 +303,7 @@ internal sealed class FolderTree
             entry.SetAttributeBoolean(BookmarkAttribute, true);
             return entry;
         }).ToArray();
-        if (followed?.GetUri() is { } uri && bookmarks.Any(bookmark => bookmark.Uri == uri) &&
+        if (followed?.File.GetUri() is { } uri && bookmarks.Any(bookmark => bookmark.Uri == uri) &&
             !bookmarkRows.Any(bookmark => bookmark.Uri == uri))
             expandPath = true;
         var start = roots.GetNItems() - (uint)(detachableRows.Length + 1 + bookmarkRows.Length);
@@ -271,7 +352,7 @@ internal sealed class FolderTree
         ? mounts.GetValueOrDefault(key) : null;
 
     private Gio.File? LocationOf(Gio.FileInfo entry) => entry.HasAttribute(MountAttribute)
-        ? FindMount(entry)?.Location : FileSystem.FileOf(entry);
+        ? FindMount(entry)?.Location : entry.GetAttributeObject(FileSystem.FileAttribute) as Gio.File;
 
     private void QueueReveal()
     {
@@ -288,9 +369,65 @@ internal sealed class FolderTree
 
     private void Reveal()
     {
-        if (followed is null)
+        if (followed is not { } location)
             return;
+        if (location.IsGoogleDrive)
+            RevealDrive(location.DriveFolder);
+        else
+            RevealFileSystem(location.File);
+    }
 
+    private Gtk.TreeListRow? DriveRootRow() => tree.GetChildRow((uint)(storageRows.Length + 2 + otherRows.Length));
+
+    private void RevealDrive(DriveFolderLocation? folder)
+    {
+        if (DriveRootRow() is not { } row)
+            return;
+        if (folder is null)
+        {
+            if (expandPath)
+                ExpandDrive(row);
+            SelectRow(row);
+            return;
+        }
+
+        var path = new Stack<string>();
+        for (; folder is not null; folder = folder.Parent)
+            path.Push(folder.Id);
+        while (path.TryPop(out var id))
+        {
+            if (expandPath)
+                ExpandDrive(row);
+            var children = row.GetChildren();
+            Gtk.TreeListRow? next = null;
+            for (uint i = 0; children is not null && i < children.GetNItems(); i++)
+                if (row.GetChildRow(i) is { } child && child.GetItem() is Gio.FileInfo entry && GoogleDriveItems.TryId(entry) == id)
+                {
+                    next = child;
+                    break;
+                }
+            if (next is null)
+            {
+                // Select the nearest visible ancestor until an asynchronous branch loads.
+                selection.Selected = row.GetPosition();
+                return;
+            }
+            row = next;
+        }
+        SelectRow(row);
+    }
+
+    private void SelectRow(Gtk.TreeListRow row)
+    {
+        var position = row.GetPosition();
+        selection.Selected = position;
+        if (expandPath)
+            list.ScrollTo(position, Gtk.ListScrollFlags.None, null);
+        expandPath = false;
+    }
+
+    private void RevealFileSystem(Gio.File followed)
+    {
         Gtk.TreeListRow? parent = null;
         while (true)
         {
@@ -332,11 +469,7 @@ internal sealed class FolderTree
 
             if (followed.Equal(bestMatch))
             {
-                var position = match.GetPosition();
-                selection.Selected = position;
-                if (expandPath)
-                    list.ScrollTo(position, Gtk.ListScrollFlags.None, null);
-                expandPath = false;
+                SelectRow(match);
                 return;
             }
 
