@@ -107,7 +107,7 @@ fun display_password(prompt, count) {
     if (count > 40) count = 40;
     for (i = 0; i < count; i++) dots += "• ";
     if (count == 0) dots = "—";
-    center(entry_sprite, Image.Text(dots, 0.77, 0.98, 0.58, 1, font), 0.73, "text");
+    center(entry_sprite, Image.Text(dots, 0.208, 0.518, 0.894, 1, font), 0.73, "text");
     local.layout = Plymouth.GetKeyboardLayout();
     if (!layout) layout = "";
     if (Plymouth.GetCapslockState()) layout += "  Caps Lock is on";
@@ -119,7 +119,7 @@ fun display_password(prompt, count) {
 fun display_question(prompt, input) {
     prompt_text(prompt);
     if (!input || input == "") input = "—";
-    center(entry_sprite, Image.Text(input, 0.77, 0.98, 0.58, 1, font), 0.73, "text");
+    center(entry_sprite, Image.Text(input, 0.208, 0.518, 0.894, 1, font), 0.73, "text");
     layout_sprite.SetOpacity(0);
 }
 
