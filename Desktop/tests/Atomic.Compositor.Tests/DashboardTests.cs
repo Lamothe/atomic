@@ -47,7 +47,7 @@ public class DashboardTests
     [Theory]
     [InlineData(1, "Test")]
     [InlineData(2, "typing")]
-    public void SearchTextInkIsVerticallyCentred(int scale, string query)
+    public void SearchDrawsOnlyForAQuery_WithCentredLightTextOnDarkFill(int scale, string query)
     {
         const int width = 960, height = 540;
         var rasterWidth = width * scale;
@@ -57,14 +57,27 @@ public class DashboardTests
         var shell = new Shell { Dashboard = new Dashboard(() => []) };
         var dashboard = shell.Dashboard;
         dashboard.Open();
-        foreach (var letter in query) dashboard.AppendSearch(letter);
         dashboard.CaptureBackdrop(frame, rasterWidth, rasterHeight, stride, scale);
-        dashboard.Draw(frame, rasterWidth, rasterHeight, stride, scale, DamageRect.For(rasterWidth, rasterHeight), shell.Settings, null);
-        var box = dashboard.Layout(width, height).SearchField(true).Scaled(scale);
+        var box = dashboard.Layout(width, height).SearchBox.Scaled(scale);
+        var blankPixel = (box.Y + box.H / 2) * stride + (box.X + box.W / 2) * 4;
+        Draw();
+        var idle = frame[blankPixel];
+        Assert.NotEqual((byte)(Chrome.PanelControlBackground & 0xFF), idle);
+
+        foreach (var letter in query) dashboard.AppendSearch(letter);
+        Draw();
+        Assert.Equal((byte)(Chrome.PanelControlBackground & 0xFF), frame[blankPixel]);
         var inkRows = Enumerable.Range(box.Y, box.H).Where(row =>
-            Enumerable.Range(box.X + 44 * scale, 100 * scale).Any(x => frame[row * stride + x * 4] >= 100)).ToArray();
+            Enumerable.Range(box.X + 40 * scale, 100 * scale).Any(x => frame[row * stride + x * 4] >= 100)).ToArray();
         Assert.NotEmpty(inkRows);
         Assert.InRange(Math.Abs(inkRows[0] - box.Y - (box.Y + box.H - 1 - inkRows[^1])), 0, 2);
+
+        dashboard.ClearSearch();
+        Draw();
+        Assert.Equal(idle, frame[blankPixel]);
+
+        void Draw() => dashboard.Draw(frame, rasterWidth, rasterHeight, stride, scale,
+            DamageRect.For(rasterWidth, rasterHeight), shell.Settings, null);
     }
 
     [Theory]

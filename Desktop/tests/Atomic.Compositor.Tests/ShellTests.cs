@@ -1037,6 +1037,9 @@ public class ShellTests
         var dashboard = harness.Shell.Dashboard;
         Tap(InputConstants.KeyLeftMeta);
         var tile = layout.Tile(0);
+        var searchTile = (layout with { AppSearchActive = true }).Tile(0);
+        Assert.Equal(layout.SearchBox.Y, tile.Y);
+        Assert.True(searchTile.Y > layout.SearchBox.Y + layout.SearchBox.H);
         CompositorSessionTests.WaitFor(() => dashboard.AppAt(layout, tile.X + 1, tile.Y + 1), app => app == editor);
         var tab = layout.Tab(DashboardPage.Audio);
         harness.ClickAt(tab.X + 1, tab.Y + 1);
@@ -1050,7 +1053,9 @@ public class ShellTests
 
         Tap(19); // R
         Assert.Equal(DashboardPage.Applications, dashboard.Page);
-        Assert.Equal(reader, dashboard.AppAt(layout, tile.X + 1, tile.Y + 1));
+        Assert.True(dashboard.Searching);
+        Assert.Null(dashboard.AppAt(layout, tile.X + 1, tile.Y + 1));
+        Assert.Equal(reader, dashboard.AppAt(layout, searchTile.X + 1, searchTile.Y + 1));
         Tap(46); // C: no matches for "rc".
         Assert.Null(dashboard.SelectedApp(layout));
         Tap(InputConstants.KeyEnter);
@@ -1063,6 +1068,17 @@ public class ShellTests
         Assert.Equal(editor, dashboard.AppAt(layout, tile.X + 1, tile.Y + 1));
 
         Tap(19);
+        Tap(InputConstants.KeyBackspace);
+        Assert.False(dashboard.Searching);
+        Assert.Equal(editor, dashboard.AppAt(layout, tile.X + 1, tile.Y + 1));
+
+        Tap(19);
+        var clear = layout.ClearSearchButton;
+        harness.ClickAt(clear.X + clear.W / 2, clear.Y + clear.H / 2);
+        Assert.False(dashboard.Searching);
+        Assert.True(dashboard.IsOpen);
+
+        Tap(19);
         Tap(InputConstants.KeyRight);
         Assert.Equal(recorder, dashboard.SelectedApp(layout));
         Tap(InputConstants.KeyEnter);
@@ -1070,6 +1086,11 @@ public class ShellTests
         Assert.False(dashboard.IsOpen);
         Tap(InputConstants.KeyLeftMeta);
         Assert.False(dashboard.Searching);
+        var box = layout.SearchBox;
+        harness.ClickAt(box.X + box.W / 2, box.Y + box.H / 2);
+        Assert.True(dashboard.IsOpen);
+        Tap(InputConstants.KeyEsc);
+        Assert.False(dashboard.IsOpen);
 
         void Tap(ushort key)
         {

@@ -81,6 +81,14 @@ internal sealed partial class InputRouter
             var changed = oldTile.ToDamage(scale).Union(newTile.ToDamage(scale));
             _scene.MarkDirty(changed);
         }
+        if (dashboard.Searching && (!layout.Compact || dashboard.Page == DashboardPage.Applications))
+        {
+            var clear = layout.ClearSearchButton;
+            if (clear.Contains(previous.X, previous.Y) != clear.Contains(current.X, current.Y))
+            {
+                _scene.MarkDirty(clear.ToDamage(scale));
+            }
+        }
         if (dashboard.HitMenu(previous) != dashboard.HitMenu(current))
         {
             _scene.MarkDirty(dashboard.MenuBounds.ToDamage(scale));
