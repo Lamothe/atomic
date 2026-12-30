@@ -41,7 +41,7 @@ tray icon open the window. You can also launch it hidden with
 ATOMIC Home is quit or the user session is unavailable.
 
 The window refreshes device readings and automation status when opened or focused,
-and every 30 seconds while visible. Refreshing does not discard unsaved automation
+and every 10 minutes while visible. Refreshing does not discard unsaved automation
 edits, and polling pauses while the window is hidden.
 
 In **Automations**, add a rule, choose a local time and weekdays or a D-Bus signal,

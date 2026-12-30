@@ -1,6 +1,6 @@
 import { onMounted, onUnmounted } from "vue";
 
-const refreshIntervalMs = 30_000;
+const refreshIntervalMs = 10 * 60_000;
 
 declare global {
   interface Window {
