@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-rpm_file="${1:?Pass the atomic-desktop RPM.}"
+rpm_file="${1:?Pass the anchor RPM whose version names this advisory.}"
 repodata="${2:?Pass the directory containing repomd.xml.}"
 shift 2
 rpms=("$@")
@@ -11,11 +11,29 @@ rpms=("$@")
 read -r name epoch version release arch build_time < <(
     rpm -qp --queryformat '%{NAME} %{EPOCHNUM} %{VERSION} %{RELEASE} %{ARCH} %{BUILDTIME}\n' "$rpm_file"
 )
-[[ "$name" == atomic-desktop && -f "$repodata/repomd.xml" ]]
+[[ -f "$repodata/repomd.xml" ]]
+if [[ "$name" == atomic-desktop ]]; then
+    advisory_id="ATOMIC-$version-$release"
+    advisory_title="ATOMIC packages $version-$release"
+else
+    advisory_id="ATOMIC-$name-$version-$release"
+    advisory_title="$name $version-$release"
+fi
 revision="${version##*.}"
+# A single-package publish passes ATOMIC_UPDATEINFO_SINCE=<previous source
+# revision for that package> so its notes cover only the changes since the
+# last release of that package, not the last twenty suite commits.
+since_range=""
+if [[ -n "${ATOMIC_UPDATEINFO_SINCE:-}" ]] &&
+    git -C "$repo" rev-parse --verify --quiet "${ATOMIC_UPDATEINFO_SINCE}^{commit}" >/dev/null; then
+    since_range="${ATOMIC_UPDATEINFO_SINCE}.."
+fi
 if [[ "$revision" =~ ^[0-9a-f]{7,40}$ ]] &&
     until_revision="$(git -C "$repo" rev-parse --verify --quiet "$revision^{commit}")"; then
-    notes="$(git -C "$repo" log --first-parent -20 --format='• %s (%h)' "$until_revision" --)"
+    notes="$(git -C "$repo" log --first-parent -20 --format='• %s (%h)' "${since_range}${until_revision}" --)"
+    if [[ -z "$notes" ]]; then
+        notes="• $name $version-$release"
+    fi
     description='Changes in this update:'$'\n\n'"$notes"
 else
     printf 'Could not find source history for %s; publishing an advisory without a change list.\n' "$version" >&2
@@ -33,8 +51,8 @@ trap 'rm -f -- "$xml"' EXIT
 <?xml version="1.0" encoding="UTF-8"?>
 <updates>
   <update from="ATOMIC" status="stable" type="enhancement" version="1">
-    <id>ATOMIC-$version-$release</id>
-    <title>ATOMIC packages $version-$release</title>
+    <id>$advisory_id</id>
+    <title>$advisory_title</title>
     <issued date="$issued"/>
     <description>$description</description>
     <references/>

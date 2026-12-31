@@ -70,7 +70,29 @@ folder):
 ```
 
 An unsigned build is for local testing. The packages have the same source
-revision and include update notes for every RPM. Test a Desktop-only install
+revision and include update notes for every RPM.
+
+### Publish one application
+
+To update a single application without rebuilding and republishing the
+whole suite, pass `--only` with its build target or package name (Files is
+the tested pilot):
+
+```bash
+~/.local/bin/atomic-publish-rpm --only atomic-files
+./packaging/publish-rpm.sh --only files
+./scripts/build-suite.sh /path/to/stage files
+./packaging/build-rpm.sh /path/to/stage /path/to/rpms --only atomic-files
+```
+
+Only that target is staged, built and signed, and only its RPM is uploaded
+to a new release. Its repository entries are merged into the published
+metadata, so every other package keeps pointing at its existing release
+assets and no other machine is offered a spurious update. Machines see a
+normal RPM update for just that application. Publish a full suite instead
+when a change touches shared code (for example the Desktop Drive library
+used by Files, Browser and Desktop), or publish each affected application
+with `--only`. Test a Desktop-only install
 and a selective migration from the monolithic RPM in disposable Fedora
 containers before changing machines.
 

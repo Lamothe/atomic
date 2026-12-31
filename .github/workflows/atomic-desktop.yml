@@ -5,6 +5,12 @@ name: Build and publish ATOMIC RPMs
 # reproducible fallback, run on demand from the Actions tab.
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Publish only one application (e.g. atomic-files); leave empty for the full suite'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -24,7 +30,7 @@ jobs:
       - name: Install build tools
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-            dotnet-sdk-10.0 nodejs24 nodejs24-npm git curl unzip cpio \
+            dotnet-sdk-10.0 nodejs24 nodejs24-npm git curl unzip cpio libxml2 \
             desktop-file-utils rpm-build createrepo_c rpm-sign gnupg2 CuraEngine gh
 
       - name: Import signing key
@@ -55,4 +61,8 @@ jobs:
           ATOMIC_PUBLISH_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: |
           gh auth setup-git
-          ./packaging/publish-rpm.sh "$RUNNER_TEMP/atomic-stage"
+          if [[ -n "${{ inputs.only }}" ]]; then
+            ./packaging/publish-rpm.sh "$RUNNER_TEMP/atomic-stage" --only "${{ inputs.only }}"
+          else
+            ./packaging/publish-rpm.sh "$RUNNER_TEMP/atomic-stage"
+          fi

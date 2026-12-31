@@ -5,6 +5,14 @@ shopt -s nullglob dotglob
 
 stage="${1:?Pass the suite stage}"
 buildroot="${2:?Pass the RPM build root}"
+# Optional third argument: build only this package (see build-rpm.sh
+# --only). Empty installs every application, as in a full-suite build.
+only="${3:-}"
+case "$only" in
+    ""|atomic-desktop|atomic-electron|atomic-files|atomic-terminal|atomic-browser|atomic-downloader|atomic-studio|atomic-piano|atomic-videos|atomic-slicer|atomic-images|atomic-3d-viewer|atomic-comfyui-launcher|atomic-home|atomic-katana|atomic-updater) ;;
+    *) printf 'Unknown single-package selection: %s\n' "$only" >&2; exit 2 ;;
+esac
+want() { [[ -z "$only" || "$only" == "$1" ]]; }
 root=/usr/lib/atomic-suite
 staged_root=/usr/local/lib/atomic-suite/current
 
@@ -73,20 +81,48 @@ WRAPPER
     esac
 }
 
-install_app atomic-files Files native atomic-google-drive
-install_app atomic-terminal Terminal native
-install_app atomic-browser Browser shared
-install_app atomic-downloader Downloader shared
-install_app atomic-studio Studio shared
-install_app atomic-piano Piano native
-install_app atomic-videos Videos private
-install_app atomic-slicer Slicer shared
-install_app atomic-images Images native
-install_app atomic-3d-viewer Atomic3dViewer native
-install_app atomic-comfyui-launcher ComfyUILauncher native
-install_app atomic-home Home/Atomic.Home.Desktop shared
-install_app atomic-katana Katana/Atomic.Katana.Desktop shared
-install_app atomic-updater Updater native
+if want atomic-files; then
+    install_app atomic-files Files native atomic-google-drive
+fi
+if want atomic-terminal; then
+    install_app atomic-terminal Terminal native
+fi
+if want atomic-browser; then
+    install_app atomic-browser Browser shared
+fi
+if want atomic-downloader; then
+    install_app atomic-downloader Downloader shared
+fi
+if want atomic-studio; then
+    install_app atomic-studio Studio shared
+fi
+if want atomic-piano; then
+    install_app atomic-piano Piano native
+fi
+if want atomic-videos; then
+    install_app atomic-videos Videos private
+fi
+if want atomic-slicer; then
+    install_app atomic-slicer Slicer shared
+fi
+if want atomic-images; then
+    install_app atomic-images Images native
+fi
+if want atomic-3d-viewer; then
+    install_app atomic-3d-viewer Atomic3dViewer native
+fi
+if want atomic-comfyui-launcher; then
+    install_app atomic-comfyui-launcher ComfyUILauncher native
+fi
+if want atomic-home; then
+    install_app atomic-home Home/Atomic.Home.Desktop shared
+fi
+if want atomic-katana; then
+    install_app atomic-katana Katana/Atomic.Katana.Desktop shared
+fi
+if want atomic-updater; then
+    install_app atomic-updater Updater native
+fi
 
 # The Browser compatibility launcher is for source installs only.
 launchers[local.atomic.Browser]=1

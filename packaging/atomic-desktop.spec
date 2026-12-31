@@ -7,6 +7,9 @@
 # Fedora's Vulkan loader, and its adjacent libffmpeg is not a system dep.
 %global __provides_exclude_from ^%{atomic_root}/
 %global __requires_exclude ^libffmpeg[.]so[(]
+# atomic_only (passed by packaging/build-rpm.sh --only) limits the build to
+# one subpackage, for a single-application release. Unset builds the full
+# Desktop + applications set from one staged suite.
 
 Name:           atomic-desktop
 Version:        %{atomic_version}
@@ -57,6 +60,7 @@ Requires:       plymouth-scripts
 ATOMIC compositor, shell modules, on-screen keyboard, greeter and session
 services. ATOMIC applications are packaged separately.
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-electron"
 %package -n atomic-electron
 Summary:        Shared Electron runtime for ATOMIC applications
 Provides:       atomic-electron-abi = %{atomic_electron_version}
@@ -65,7 +69,9 @@ Requires:       libnotify
 Requires:       mesa-dri-drivers
 %description -n atomic-electron
 The pinned Electron runtime used by compatible ATOMIC applications.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-files"
 %package -n atomic-files
 Summary:        ATOMIC file manager
 Requires:       dotnet-runtime-10.0
@@ -80,7 +86,9 @@ Requires:       gstreamer1-plugin-libav
 Requires:       adwaita-icon-theme
 %description -n atomic-files
 Browse local files, network shares and Google Drive on ATOMIC Desktop.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-terminal"
 %package -n atomic-terminal
 Summary:        ATOMIC terminal emulator
 Requires:       dotnet-runtime-10.0
@@ -90,7 +98,9 @@ Requires:       vte291-gtk4
 Requires:       adwaita-mono-fonts
 %description -n atomic-terminal
 Native GTK terminal emulator with tabs and ATOMIC window controls.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-browser"
 %package -n atomic-browser
 Summary:        ATOMIC web browser
 Requires:       atomic-electron-abi = %{atomic_electron_version}
@@ -99,14 +109,18 @@ Requires:       libsecret
 %description -n atomic-browser
 Chromium-based browser with tracking protection, site customisation and
 optional ATOMIC Desktop integration.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-downloader"
 %package -n atomic-downloader
 Summary:        ATOMIC BitTorrent client
 Requires:       atomic-electron-abi = %{atomic_electron_version}
 Requires:       aspnetcore-runtime-10.0
 %description -n atomic-downloader
 Manage BitTorrent downloads and transfers.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-studio"
 %package -n atomic-studio
 Summary:        ATOMIC audio recorder and editor
 Requires:       atomic-electron-abi = %{atomic_electron_version}
@@ -115,7 +129,9 @@ Requires:       pipewire-utils
 Requires:       pulseaudio-utils
 %description -n atomic-studio
 Record and edit audio.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-piano"
 %package -n atomic-piano
 Summary:        ATOMIC piano practice
 Requires:       dotnet-runtime-10.0
@@ -124,7 +140,9 @@ Requires:       libadwaita
 Requires:       pulseaudio-utils
 %description -n atomic-piano
 Practise piano notes with live microphone feedback.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-videos"
 %package -n atomic-videos
 Summary:        ATOMIC video library and player
 Requires:       aspnetcore-runtime-10.0
@@ -137,14 +155,18 @@ Requires:       dnf5
 %description -n atomic-videos
 Play local films and television, with dedicated streaming views. Includes
 its own pinned runtime and provisions FFmpeg with libx264.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-slicer"
 %package -n atomic-slicer
 Summary:        ATOMIC 3D printing slicer
 Requires:       atomic-electron-abi = %{atomic_electron_version}
 Requires:       CuraEngine
 %description -n atomic-slicer
 Lay out STL models and export G-code for the Creality Ender-5 Pro.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-images"
 %package -n atomic-images
 Summary:        ATOMIC image and screenshot tools
 Requires:       dotnet-runtime-10.0
@@ -152,7 +174,9 @@ Requires:       gtk4
 Requires:       libadwaita
 %description -n atomic-images
 View, annotate and redact images, and capture screenshots on ATOMIC Desktop.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-3d-viewer"
 %package -n atomic-3d-viewer
 Summary:        ATOMIC 3D model viewer
 Requires:       dotnet-runtime-10.0
@@ -162,20 +186,26 @@ Requires:       mesa-dri-drivers
 Requires:       zenity
 %description -n atomic-3d-viewer
 View and render 3D models.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-comfyui-launcher"
 %package -n atomic-comfyui-launcher
 Summary:        ATOMIC ComfyUI launcher
 Requires:       xdg-utils
 %description -n atomic-comfyui-launcher
 Start a separately managed ComfyUI installation and open it in a browser.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-home"
 %package -n atomic-home
 Summary:        ATOMIC smart home controls
 Requires:       atomic-electron-abi = %{atomic_electron_version}
 Requires:       aspnetcore-runtime-10.0
 %description -n atomic-home
 Control IKEA Dirigera devices and manage home automations.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-katana"
 %package -n atomic-katana
 Summary:        ATOMIC Katana amplifier editor
 Requires:       atomic-electron-abi = %{atomic_electron_version}
@@ -183,7 +213,9 @@ Requires:       aspnetcore-runtime-10.0
 Requires:       alsa-lib
 %description -n atomic-katana
 Edit BOSS Katana Artist settings and manage presets.
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-updater"
 %package -n atomic-updater
 Summary:        ATOMIC RPM and fleet updater
 Requires:       dotnet-runtime-10.0
@@ -195,10 +227,12 @@ Requires:       openssh-clients
 Requires:       sudo
 %description -n atomic-updater
 Manage Fedora and ATOMIC RPM updates locally or across a fleet over SSH.
+%endif
 
 %install
 stage="%{atomic_stage}"
 source_dir="%{atomic_packaging}"
+%if "%{?atomic_only}" == ""
 payload="%{buildroot}%{desktop_payload}"
 mkdir -p "$payload/system" "%{buildroot}/usr/bin" "%{buildroot}%{_datadir}/wayland-sessions"
 for directory in session driver pin; do
@@ -234,12 +268,18 @@ for index in $(seq 0 34); do
 done
 install -Dm644 "%{atomic_boot_splash}/55-atomic-register.conf" \
     "%{buildroot}%{_datadir}/atomic/boot-splash/55-atomic-register.conf"
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-electron"
 cp -a "$stage/release/electron" "%{buildroot}%{atomic_root}/electron"
-bash "$source_dir/install-app-payloads.sh" "$stage" "%{buildroot}"
+%endif
+bash "$source_dir/install-app-payloads.sh" "$stage" "%{buildroot}" "%{?atomic_only}"
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-videos"
 install -Dm755 "$source_dir/atomic-videos-ffmpeg" "%{buildroot}%{_libexecdir}/atomic/atomic-videos-ffmpeg"
 install -Dm644 "$source_dir/%{ffmpeg_unit}" "%{buildroot}%{_unitdir}/%{ffmpeg_unit}"
+%endif
 
+%if "%{?atomic_only}" == ""
 %posttrans
 # Publish only a completed Desktop release for the running Drive supervisor.
 root=%{atomic_root}
@@ -253,7 +293,9 @@ if [ "$(readlink "$root/current")" = "releases/$release" ] &&
         rm -f -- "$marker"
     fi
 fi
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-videos"
 %post -n atomic-videos
 # Preserve the old service's opt-out when migrating from the monolith.
 if [ "$(readlink /etc/systemd/system/atomic-rpmfusion-ffmpeg.service)" = /dev/null ]; then
@@ -273,7 +315,9 @@ fi
 if [ "$1" -eq 0 ]; then
     systemctl --no-reload disable --now %{ffmpeg_unit} >/dev/null 2>&1 || :
 fi
+%endif
 
+%if "%{?atomic_only}" == ""
 %files
 %dir %{atomic_root}
 %dir %{atomic_root}/releases
@@ -286,10 +330,13 @@ fi
 %{_datadir}/plymouth/themes/atomic-register/
 /usr/bin/atomic-session
 /usr/bin/atomic-greeter
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-electron"
 %files -n atomic-electron
 %dir %{atomic_root}
 %{atomic_root}/electron/
+%endif
 
 %define app_files() %{expand:
 %dir %{atomic_root}
@@ -302,51 +349,79 @@ fi
 %{atomic_caps}/%{1}.capabilities
 }
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-files"
 %files -n atomic-files
 %app_files atomic-files
 %{_datadir}/applications/atomic-google-drive.desktop
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-terminal"
 %files -n atomic-terminal
 %app_files atomic-terminal
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-browser"
 %files -n atomic-browser
 %app_files atomic-browser
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-downloader"
 %files -n atomic-downloader
 %app_files atomic-downloader
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-studio"
 %files -n atomic-studio
 %app_files atomic-studio
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-piano"
 %files -n atomic-piano
 %app_files atomic-piano
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-videos"
 %files -n atomic-videos
 %app_files atomic-videos
 %dir %{_libexecdir}/atomic
 %{_libexecdir}/atomic/atomic-videos-ffmpeg
 %{_unitdir}/%{ffmpeg_unit}
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-slicer"
 %files -n atomic-slicer
 %app_files atomic-slicer
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-images"
 %files -n atomic-images
 %app_files atomic-images
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-3d-viewer"
 %files -n atomic-3d-viewer
 %app_files atomic-3d-viewer
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-comfyui-launcher"
 %files -n atomic-comfyui-launcher
 %app_files atomic-comfyui-launcher
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-home"
 %files -n atomic-home
 %app_files atomic-home
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-katana"
 %files -n atomic-katana
 %app_files atomic-katana
+%endif
 
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-updater"
 %files -n atomic-updater
 %app_files atomic-updater
+%endif
 
 %changelog
 * Thu Dec 31 2026 Michael Lamothe - %{atomic_version}-1
