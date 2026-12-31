@@ -75,16 +75,34 @@ public static class CloudVault
     private static readonly byte[] FormatV3Wrap = "ATOMIC vault version 3 wrap"u8.ToArray();
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Legacy login-only sync used by ATOMIC Browser. Secrets
-    /// already in the vault are preserved untouched.</summary>
-    public static LoginRecord[] Sync(CloudRequest request)
+    /// <summary>Legacy login-only sync. Preserves any other existing vault entries.</summary>
+    public static LoginRecord[] Sync(CloudRequest request) => SyncLogins(request, browserOnly: false);
+
+    /// <summary>Sync Browser’s dedicated vault, rejecting data outside of its login set.</summary>
+    public static LoginRecord[] SyncBrowser(CloudRequest request) => SyncLogins(request, browserOnly: true);
+
+    private static bool IsBrowserLogin(VaultEntry entry) => entry.Kind == VaultEntry.LoginKind && entry.IsAccessibleTo(BrowserAppId);
+
+    public static void VerifyBrowserVault(string directory, string credential) => RequireBrowserLogins(ReadEntries(directory, credential));
+
+    private static void RequireBrowserLogins(VaultEntry[] entries)
     {
-        var entries = SyncEntries(new VaultSyncRequest(request.Directory, request.Passphrase,
-            request.Local.Select(ToEntry).ToArray()));
-        return entries.Where(entry => entry.Kind == VaultEntry.LoginKind && entry.IsAccessibleTo(BrowserAppId)).Select(ToLogin).ToArray();
+        if (entries.Any(entry => !IsBrowserLogin(entry)))
+            throw new InvalidOperationException("This file contains entries outside the Browser vault.");
     }
 
-    public static VaultEntry[] SyncEntries(VaultSyncRequest request)
+    private static LoginRecord[] SyncLogins(CloudRequest request, bool browserOnly)
+    {
+        if (request.Local is null || request.Local.Any(record => record is null))
+            throw new InvalidOperationException("The encrypted vault contains unsupported entries.");
+        var entries = SyncEntries(new VaultSyncRequest(request.Directory, request.Passphrase,
+            request.Local.Select(ToEntry).ToArray()), browserOnly);
+        return entries.Where(IsBrowserLogin).Select(ToLogin).ToArray();
+    }
+
+    public static VaultEntry[] SyncEntries(VaultSyncRequest request) => SyncEntries(request, browserOnly: false);
+
+    private static VaultEntry[] SyncEntries(VaultSyncRequest request, bool browserOnly)
     {
         ValidateDirectory(request.Directory);
         ValidatePassphrase(request.Passphrase);
@@ -97,6 +115,7 @@ public static class CloudVault
         var (remote, masterKey, version, slots) = ReadInternal(filename, request.Passphrase);
         try
         {
+            if (browserOnly) RequireBrowserLogins(remote);
             var records = MergeEntries(remote, local);
             if (!records.SequenceEqual(remote) || version is 1 or 2)
             {

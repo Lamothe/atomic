@@ -95,15 +95,15 @@ Drag a bookmark or folder between tiles to reorder it. Drop it onto the center o
 
 Browser runs on other desktops and keeps its profile on this device by default.
 On ATOMIC Desktop, open **Browser → Settings → General**, turn on **Integrate
-with ATOMIC Desktop**, then close and reopen Browser. This is the only storage
-setting in Browser. Desktop decides whether to share bookmarks, site rules and
-saved logins. History, cookies and tabs always stay on this device.
+with ATOMIC Desktop**, then close and reopen Browser. This is the only sync
+switch in Browser. Desktop provides the Drive connection for bookmarks, site
+rules and the encrypted Browser vault. History, cookies and tabs stay local.
 
 Desktop automatically shares bookmarks and site rules when its Google Drive
 connection is active. Connect the same Google account with the
 same OAuth client in the [ATOMIC Desktop Google Drive app](../Files/README.md#google-drive-without-a-mount)
 on each device. Browser keeps edits locally when Drive is unavailable and tries
-again while open. Password sharing is configured by Desktop, not in Browser.
+again while open. Only Browser unlocks the Browser vault.
 
 Turn integration off and reopen Browser to keep every change on this device.
 Running on another desktop pauses integration even if the switch was left on.
@@ -133,18 +133,24 @@ If more than one account matches, use **Choose login** in the toolbar. The key
 button still opens the saved logins for the page. The old migration-only
 **Passwords** settings tab is no longer included; existing logins are kept.
 
-### Password sharing managed by Desktop
+### Browser vault on Drive
 
-In ATOMIC Desktop’s **Google Drive** app, connect your Google account and
-open **Folder Actions → Browser Password Sync…**. Enter the same vault
-passphrase on each device, once, in Desktop. If there is already an encrypted
-vault from an earlier Browser version, enter its existing passphrase.
+With Desktop integration on and Drive connected, use **Browser → Settings →
+General → Browser vault → Enter vault passphrase…** once per device. Use the
+same passphrase on every device and the original passphrase for an existing
+Browser vault. This is not your Google sign-in password.
 
-Desktop keeps the passphrase in the system keyring. When integrated Browser
-is open, Desktop automatically merges saved logins and deletions and sends
-only encrypted vault data to Google Drive. Without that Desktop policy,
-Browser still keeps a keyring-protected local vault. When available, the
-separate login-unlocked Desktop vault remains accessible to integrated Browser.
+Browser saves the passphrase in this device’s system keyring as **ATOMIC
+Browser — vault passphrase**. When upgrading from Desktop-managed password
+sync, Browser moves the existing credential to that entry after verifying the
+new copy. It does not re-encrypt or move the existing vault just to upgrade.
+
+Browser receives the complete encrypted vault file over the Desktop Drive
+connection and unlocks it locally. It merges saved logins and deletions and
+writes back only the encrypted file. Neither ATOMIC Files nor the Drive
+service receives the vault passphrase or decrypted logins. Browser keeps a
+keyring-protected copy on disk for offline and standalone use and does not
+contact the separate, legacy login-unlocked Desktop vault.
 
 ### Moving from a shared folder
 

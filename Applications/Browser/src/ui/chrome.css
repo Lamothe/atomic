@@ -180,13 +180,13 @@ main { min-height: calc(100vh - 102px); }
 .bookmark-entry[data-drop="after"]::after { inset-inline-end: -5px; }
 .bookmarks[data-drop="end"] { box-shadow: inset 0 -2px var(--accent); }
 .bookmarks-empty { margin: 12px 0 0; font-size: 12px; }
-#bookmark-dialog { width: min(360px, calc(100vw - 40px)); border: 1px solid var(--border); border-radius: 12px; padding: 18px; background: var(--bar); color: var(--text); }
-#bookmark-dialog::backdrop { background: #0008; }
-#bookmark-dialog h2 { margin: 0 0 16px; font-size: 16px; }
-#bookmark-dialog label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
+#bookmark-dialog, #browser-vault-dialog { width: min(360px, calc(100vw - 40px)); border: 1px solid var(--border); border-radius: 12px; padding: 18px; background: var(--bar); color: var(--text); }
+#bookmark-dialog::backdrop, #browser-vault-dialog::backdrop { background: #0008; }
+#bookmark-dialog h2, #browser-vault-dialog h2 { margin: 0 0 16px; font-size: 16px; }
+#bookmark-dialog label, #browser-vault-dialog label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
 #bookmark-address-field { margin-top: 12px; }
-#bookmark-dialog input { width: 100%; height: 36px; border: 1px solid var(--border); border-radius: 7px; padding: 0 10px; background: var(--input); color: var(--text); }
-#bookmark-dialog .actions { justify-content: flex-end; margin-top: 15px; }
+#bookmark-dialog input, #browser-vault-dialog input { width: 100%; height: 36px; border: 1px solid var(--border); border-radius: 7px; padding: 0 10px; background: var(--input); color: var(--text); }
+#bookmark-dialog .actions, #browser-vault-dialog .actions { justify-content: flex-end; margin-top: 15px; }
 #bookmark-delete-message { overflow-wrap: anywhere; }
 #bookmark-delete { margin-inline-end: auto; }
 .panel, .error-screen { width: min(840px, calc(100vw - 64px)); margin: 0 auto; padding: 38px 0 65px; }

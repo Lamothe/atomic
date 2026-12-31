@@ -397,7 +397,7 @@ function drawSettings(current) {
   $('desktop-integration').disabled = !integration.available && !integration.requested;
   const integrationStatus = integration.restart
     ? `Close and reopen Browser to ${integration.requested ? 'enable' : 'disable'} integration.`
-    : integration.active ? 'ATOMIC Desktop manages sharing. Set up or change your Drive connection in ATOMIC Desktop.'
+    : integration.active ? 'Set up or change your Google Drive connection in ATOMIC Files.'
     : integration.available ? 'Integration is off. Your Browser data stays on this device.'
     : 'Integration is unavailable outside ATOMIC Desktop. Your Browser data stays on this device.';
   const desktopStatus = $('desktop-integration-status');
@@ -413,6 +413,12 @@ function drawSettings(current) {
       return item;
     }));
   }
+  $('browser-vault-setup').hidden = !integration.active;
+  const vaultStatus = current.browserVaultConfigured === true ? 'Browser has a vault passphrase saved in your system keyring.'
+    : current.browserVaultConfigured === false ? 'Enter a vault passphrase once on this device to sync saved logins.'
+    : 'Browser is checking the system keyring.';
+  const vaultStatusLine = $('browser-vault-status');
+  if (vaultStatusLine.textContent !== vaultStatus) vaultStatusLine.textContent = vaultStatus;
   if (current.siteRuleRegistry) drawSiteRules(current.siteRuleRegistry);
   const exceptions = JSON.stringify(current.bypassedSites);
   if (exceptions !== renderedExceptions) {
@@ -779,6 +785,36 @@ $('desktop-integration').addEventListener('change', async event => {
   const control = event.currentTarget;
   if (await send('integration:set', control.checked) !== true) control.checked = state.desktopIntegration.requested;
 });
+const vaultDialog = $('browser-vault-dialog');
+const vaultForm = $('browser-vault-form');
+const vaultInput = $('browser-vault-passphrase');
+const vaultError = $('browser-vault-error');
+$('show-browser-vault-dialog').addEventListener('click', () => {
+  if (!state?.desktopIntegration?.active || vaultDialog.open) return;
+  vaultInput.value = '';
+  vaultError.textContent = '';
+  vaultDialog.showModal();
+});
+$('browser-vault-cancel').addEventListener('click', () => vaultDialog.close());
+vaultDialog.addEventListener('close', () => { vaultInput.value = ''; });
+vaultDialog.addEventListener('cancel', event => { if (vaultForm.inert) event.preventDefault(); });
+vaultForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (vaultForm.inert) return;
+  const passphrase = vaultInput.value;
+  vaultInput.value = '';
+  vaultError.textContent = '';
+  vaultForm.inert = true;
+  try {
+    if (await send('vault:passphrase', passphrase, message => { vaultError.textContent = message; })) {
+      vaultDialog.close();
+      notify('Vault passphrase saved in your system keyring.');
+    }
+  } finally {
+    vaultForm.inert = false;
+    if (vaultDialog.open) vaultInput.focus();
+  }
+});
 $('add-site-rule').addEventListener('click', () => openSiteRule());
 for (const id of ['site-rule-global', 'site-rule-blocking']) $(id).addEventListener('change', updateSiteRuleScope);
 $('site-rule-form').addEventListener('submit', event => {
@@ -802,7 +838,7 @@ $('mcp-config').addEventListener('click', async () => {
   notify('MCP client configuration copied.');
 });
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && state?.panel && !$('site-rule-editor').open) void send('panel', '');
+  if (event.key === 'Escape' && state?.panel && !$('site-rule-editor').open && !vaultDialog.open) void send('panel', '');
 });
 window.atomic.onState(render);
 window.atomic.onFocusFind(() => requestAnimationFrame(() => {

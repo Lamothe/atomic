@@ -21,7 +21,6 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
     public bool Ready => Connected == true && Error is null && !Busy && !closed;
     public bool CanWrite => Ready;
     public bool CanManageConnection => !closed && !Busy && Connected is not null;
-    public bool CanConfigurePasswordSync => CanManageConnection && Connected == true;
 
     public void Start()
     {
@@ -80,27 +79,6 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
         using var launch = owner.Window.GetDisplay().GetAppLaunchContext();
         if (!await FileApps.LaunchDefault(target, launch))
             throw new GoogleDriveException("Could not open the default web browser.");
-    }
-
-    public void ConfigurePasswordSync()
-    {
-        if (!CanConfigurePasswordSync)
-            return;
-        _ = RunAsync(async () =>
-        {
-            var policy = await client.GetPasswordPolicyAsync(lifetime.Token);
-            var (action, passphrase) = await owner.PromptPasswordSync(policy.Enabled);
-            if (action == "disable")
-            {
-                await client.DisablePasswordSyncAsync(lifetime.Token);
-                owner.Notify("Password sync is off on this device. Existing copies were kept.");
-            }
-            else if (passphrase is not null)
-            {
-                await client.SetPasswordSyncAsync(passphrase, lifetime.Token);
-                owner.Notify("ATOMIC Desktop will sync passwords when integrated Browser is open.");
-            }
-        });
     }
 
     public void TestConnection() => _ = RunAsync(async () =>

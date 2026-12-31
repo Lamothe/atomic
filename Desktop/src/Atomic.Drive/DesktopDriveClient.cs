@@ -70,35 +70,6 @@ public sealed class DesktopDriveClient : IDisposable
     }
 
     public Task DisconnectAsync(CancellationToken cancellation) => CommandAsync("/disconnect", cancellation);
-    public Task<DrivePasswordPolicy> GetPasswordPolicyAsync(CancellationToken cancellation, bool browser = false) =>
-        ReadAsync<DrivePasswordPolicy>(HttpMethod.Get, browser ? "/browser-sync/password-policy" : "/password-sync", cancellation);
-
-    public async Task SetPasswordSyncAsync(string passphrase, CancellationToken cancellation)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Put, "/password-sync")
-        {
-            Content = JsonContent.Create(new DrivePasswordSetup(passphrase)),
-        };
-        using var response = await SendAsync(request, cancellation);
-    }
-
-    public async Task DisablePasswordSyncAsync(CancellationToken cancellation)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Delete, "/password-sync");
-        using var response = await SendAsync(request, cancellation);
-    }
-
-    public async Task<DrivePasswordExchange> ExchangePasswordsAsync(Atomic.Vault.LoginRecord[] logins, CancellationToken cancellation)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/browser-sync/logins")
-        {
-            Content = JsonContent.Create(logins),
-        };
-        using var response = await SendAsync(request, cancellation);
-        return await response.Content.ReadFromJsonAsync<DrivePasswordExchange>(Json, cancellation)
-            ?? throw new GoogleDriveException("The Desktop password service did not return a result.");
-    }
-
     public Task ProbeAsync(CancellationToken cancellation) => CommandAsync("/probe", cancellation);
 
     public Task<GoogleDriveEntry[]> ListAsync(string folder, CancellationToken cancellation) =>

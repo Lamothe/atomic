@@ -6,6 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../../Applications/Shared/LinuxKeyring/SecretTool.cs" Link="SecretTool.cs" />
     <ProjectReference Include="../Atomic.Drive/Atomic.Drive.csproj" />
     <InternalsVisibleTo Include="Atomic.Drive.Tests" />
   </ItemGroup>

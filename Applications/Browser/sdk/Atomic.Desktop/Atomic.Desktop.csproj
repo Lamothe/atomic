@@ -3,7 +3,9 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../../Shared/LinuxKeyring/SecretTool.cs" Link="SecretTool.cs" />
     <ProjectReference Include="../Atomic.Vault/Atomic.Vault.csproj" />
     <ProjectReference Include="../../../../Desktop/src/Atomic.Drive/Atomic.Drive.csproj" />
+    <InternalsVisibleTo Include="Atomic.Drive.Tests" />
   </ItemGroup>
 </Project>

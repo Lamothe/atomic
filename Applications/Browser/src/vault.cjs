@@ -1,5 +1,4 @@
 const fs = require('node:fs');
-const net = require('node:net');
 const path = require('node:path');
 const { privateWrite } = require('./profile.cjs');
 const { webUrl } = require('./urls.cjs');
@@ -14,76 +13,8 @@ class Vault {
     this.keyring = keyring;
     this.writing = false;
     this.localRead = null;
-    this.brokerActive = false;
     this.desktopStatus = '';
-    this.brokerSnapshot = new Map();
-  }
-
-  brokerSocketPath() {
-    const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`;
-    return path.join(runtime, 'atomic-vault.sock');
-  }
-
-  brokerRequest(payload) {
-    return new Promise((resolve, reject) => {
-      const socketPath = this.brokerSocketPath();
-      if (!fs.existsSync(socketPath)) return reject(new Error('no vault broker'));
-      const socket = net.connect(socketPath);
-      let buffer = '';
-      socket.setTimeout(5000, () => socket.destroy(new Error('vault broker timeout')));
-      socket.on('connect', () => socket.write(JSON.stringify(payload) + '\n'));
-      socket.on('data', chunk => {
-        buffer += chunk;
-        const newline = buffer.indexOf('\n');
-        if (newline < 0) return;
-        socket.end();
-        try { resolve(JSON.parse(buffer.slice(0, newline))); } catch (error) { reject(error); }
-      });
-      socket.on('error', reject);
-      socket.on('end', () => reject(new Error('vault broker closed without a reply')));
-    });
-  }
-
-  // Load logins through the Desktop vault broker (unlocked at login by the
-  // greeter handover). Falls back to the local store when no broker is running. Returns true when broker entries were
-  // loaded into the local store.
-  async loadFromBroker() {
-    if (this.writing) return false;
-    this.writing = true;
-    try {
-      const registered = await this.brokerRequest({ op: 'register', appId: 'atomic-browser' });
-      if (!registered.ok) return false;
-      const list = await this.brokerRequest({ op: 'list' });
-      if (!list.ok || !Array.isArray(list.entries)) return false;
-      const entries = [];
-      for (const meta of list.entries) {
-        const got = await this.brokerRequest({ op: 'get', entryId: meta.id });
-        if (!got.ok) return false;
-        entries.push({ origin: meta.origin, username: meta.username, password: got.value, updated: meta.updated || 0 });
-      }
-      await this.saveLocal(mergeLogins((await this.read()) ?? [], entries));
-      this.brokerActive = true;
-      this.brokerSnapshot = new Map(entries.map(entry => [vaultKey(entry), entry]));
-      return true;
-    } catch {
-      return false;
-    } finally {
-      this.writing = false;
-    }
-  }
-
-  async pushToBroker(entries) {
-    for (const entry of entries) {
-      const key = vaultKey(entry);
-      const previous = this.brokerSnapshot.get(key);
-      if (previous && previous.password === entry.password && previous.updated === entry.updated) continue;
-      const response = await this.brokerRequest({ op: 'put', entry: {
-        id: '', kind: 'login', origin: entry.origin, username: entry.username,
-        password: entry.password, updated: entry.updated,
-        allowedApps: ['atomic-browser'],
-      } });
-      if (response.ok) this.brokerSnapshot.set(key, entry);
-    }
+    this.desktopConfigured = null;
   }
 
   async available() {
@@ -135,7 +66,7 @@ class Vault {
     return this.mutate(async () => {
       const entries = ((await this.read()) ?? []).map(entry => entry.origin === origin && entry.username === username
         ? { ...entry, updated: this.timestamp(entry), password: null } : entry);
-      await this.save(entries);
+      await this.saveLocal(entries);
     });
   }
 
@@ -153,11 +84,6 @@ class Vault {
     }
   }
 
-  async save(entries) {
-    await this.saveLocal(entries);
-    if (this.brokerActive) this.pushToBroker(entries).catch(() => {});
-  }
-
   async saveLocal(entries) {
     privateWrite(this.filename, await this.keyring.encrypt(JSON.stringify(entries)));
     this.cacheRead(Promise.resolve(entries));
@@ -168,37 +94,53 @@ class Vault {
     this.onDesktopChange = onChange;
     this.timer = setInterval(() => void this.syncDesktop(), 30_000);
     this.timer.unref();
-    void this.loadFromBroker().then(() => this.syncDesktop());
+    void this.syncDesktop();
   }
 
   stopDesktop() { clearInterval(this.timer); }
 
-  setDesktopStatus(status) {
-    if (this.desktopStatus === status) return;
+  setDesktopState(configured, status = '') {
+    if (this.desktopStatus === status && this.desktopConfigured === configured) return;
     this.desktopStatus = status;
+    this.desktopConfigured = configured;
     this.onDesktopChange?.();
+  }
+
+  async setVaultPassphrase(passphrase) {
+    if (!this.desktop) throw new Error('Enable ATOMIC Desktop integration to share Browser passwords.');
+    if (this.syncing) throw new Error('Wait for the current Browser vault sync to finish, then try again.');
+    this.syncing = true;
+    try {
+      const { configured } = await this.desktop.setVaultPassphrase(passphrase);
+      this.setDesktopState(configured);
+    } finally {
+      this.syncing = false;
+    }
+    void this.syncDesktop();
   }
 
   async syncDesktop() {
     if (!this.desktop || this.syncing || this.writing) return;
     this.syncing = true;
     try {
-      if (!(await this.desktop.passwordPolicy()).enabled) {
-        this.setDesktopStatus('');
+      const configured = this.desktopConfigured ?? (await this.desktop.vaultState()).configured;
+      if (!configured) {
+        this.setDesktopState(false);
         return;
       }
+      this.setDesktopState(true, this.desktopStatus);
       const { logins } = await this.desktop.exchangePasswords((await this.read()) ?? []);
       if (logins && !this.writing) {
         await this.mutate(async () => {
           const current = (await this.read()) ?? [];
-          // A local import or removal may have completed while Desktop was syncing.
+          // A local removal may have completed while Browser was syncing.
           const merged = mergeLogins(current, logins);
-          if (JSON.stringify(merged) !== JSON.stringify(current)) await this.save(merged);
+          if (JSON.stringify(merged) !== JSON.stringify(current)) await this.saveLocal(merged);
         });
       }
-      this.setDesktopStatus('');
+      this.setDesktopState(logins !== null);
     } catch (error) {
-      this.setDesktopStatus('Passwords: ' + error.message);
+      this.setDesktopState(this.desktopConfigured, 'Passwords: ' + error.message);
     } finally {
       this.syncing = false;
     }

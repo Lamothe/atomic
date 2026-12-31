@@ -52,8 +52,12 @@ class BrowserDrive {
     return this.request({ operation: 'write-rules', folder, revision, contents: Buffer.from(contents).toString('base64') });
   }
 
-  passwordPolicy() {
-    return this.request({ operation: 'password-policy' });
+  vaultState() {
+    return this.request({ operation: 'vault-state' });
+  }
+
+  setVaultPassphrase(passphrase) {
+    return this.request({ operation: 'vault-passphrase', passphrase });
   }
 
   exchangePasswords(local) {

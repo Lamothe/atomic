@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using Atomic.Vault;
 
 namespace Atomic.Drive;
 
@@ -21,10 +20,6 @@ public sealed record DriveSignIn(string? Url = null, string? Error = null, bool 
 public sealed record DriveFailure(string Error);
 public sealed record DriveBookmarkReplica(string Id, string Name, string? Version);
 public sealed record DriveBookmarkSet(string Folder, DriveBookmarkReplica[] Replicas);
-
-public sealed record DrivePasswordPolicy(bool Enabled);
-public sealed record DrivePasswordSetup(string Passphrase);
-public sealed record DrivePasswordExchange(LoginRecord[]? Logins);
 
 public sealed record DriveBrowserFile(string Folder, string? Revision, byte[]? Contents);
 

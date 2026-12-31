@@ -5,7 +5,4 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../../../Applications/Browser/sdk/Atomic.Vault/Atomic.Vault.csproj" />
-  </ItemGroup>
 </Project>

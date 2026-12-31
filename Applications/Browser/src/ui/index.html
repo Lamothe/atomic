@@ -124,9 +124,14 @@
           <div class="card-title"><span class="panel-icon" data-icon="cloud"></span><h2>Browser data</h2></div>
           <label class="autofill-option"><input id="desktop-integration" type="checkbox"> Integrate with ATOMIC Desktop</label>
           <p id="desktop-integration-status" class="fine-print" role="status"></p>
-          <p>Let ATOMIC Desktop manage bookmarks, site rules and passwords. When integration is off, Browser keeps them on this device. Browsing history and cookies always stay local.</p>
+          <p>Use ATOMIC Desktop to sync bookmarks, site rules and the encrypted Browser vault. When integration is off, Browser keeps them on this device. Browsing history and cookies always stay local.</p>
           <p class="fine-print">Site rules can include JavaScript. Only integrate with a Desktop Drive account you trust.</p>
           <ul id="desktop-integration-issues" class="fine-print" hidden></ul>
+          <div id="browser-vault-setup" hidden>
+            <h3>Browser vault</h3>
+            <p id="browser-vault-status" class="fine-print" role="status"></p>
+            <button id="show-browser-vault-dialog" class="quiet" type="button">Enter vault passphrase…</button>
+          </div>
         </article>
         <article class="card settings-card" data-card="privacy" hidden>
           <div class="card-title"><span class="panel-icon" data-icon="shield"></span><h2>Ad and tracker blocking</h2></div>
@@ -193,6 +198,18 @@
         </article>
       </div>
     </section>
+    <dialog id="browser-vault-dialog" class="card" aria-labelledby="browser-vault-title">
+      <form id="browser-vault-form">
+        <h2 id="browser-vault-title">Browser vault passphrase</h2>
+        <p>Use the same passphrase on each device. Browser keeps it in this device’s system keyring and sends only the encrypted vault to Drive.</p>
+        <label>Vault passphrase<input id="browser-vault-passphrase" type="password" minlength="12" maxlength="256" autocomplete="off" required></label>
+        <p id="browser-vault-error" class="fine-print" role="alert"></p>
+        <div class="actions">
+          <button id="browser-vault-cancel" class="quiet" type="button">Cancel</button>
+          <button class="primary" type="submit">Save passphrase</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="site-rule-editor" class="card" aria-labelledby="site-rule-editor-title">
       <form id="site-rule-form">
         <h2 id="site-rule-editor-title">Edit rule</h2>

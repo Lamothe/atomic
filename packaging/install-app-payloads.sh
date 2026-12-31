@@ -62,7 +62,7 @@ WRAPPER
     local cap="$buildroot/usr/share/atomic/capabilities/$id.capabilities"
     case "$id" in
         atomic-browser)
-            printf '%s\n' vault.logins.read vault.logins.write > "$cap"
+            printf '%s\n' '# Browser owns its vault and does not use the Desktop broker' > "$cap"
             # Electron's zip helper ships native modules for multiple
             # architectures. Only the Fedora x86-64 build belongs in the RPM.
             find "$target/Applications/Browser/node_modules/@electron-internal/extract-zip" \

@@ -81,24 +81,6 @@ internal sealed class GoogleDriveApi(HttpClient http, Func<CancellationToken, Ta
         await response.Content.CopyToAsync(destination, cancellation);
     }
 
-    public async Task<byte[]> DownloadBoundedAsync(string id, int limit, CancellationToken cancellation)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{Drive}/{Uri.EscapeDataString(id)}?alt=media");
-        using var response = await SendAsync(request, cancellation);
-        if (response.Content.Headers.ContentLength > limit)
-            throw new GoogleDriveException("The sync file is too large.");
-        await using var input = await response.Content.ReadAsStreamAsync(cancellation);
-        using var output = new MemoryStream();
-        var buffer = new byte[65536];
-        while (await input.ReadAsync(buffer, cancellation) is var length && length != 0)
-        {
-            if (output.Length + length > limit)
-                throw new GoogleDriveException("The sync file is too large.");
-            output.Write(buffer, 0, length);
-        }
-        return output.ToArray();
-    }
-
     internal async Task TrashTestFileAsync(string id, CancellationToken cancellation)
     {
         using var request = new HttpRequestMessage(HttpMethod.Patch, $"{Drive}/{Uri.EscapeDataString(id)}")

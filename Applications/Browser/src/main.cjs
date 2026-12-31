@@ -205,6 +205,11 @@ async function command(action, data) {
       browser.integration.set(data);
       browser.publish();
       return true;
+    case 'vault:passphrase':
+      if (browser.panel !== 'settings' || !browser.integration.active || typeof data !== 'string' ||
+          data.length < 12 || data.length > 256) throw new Error('Enter a vault passphrase of 12 to 256 characters in Browser settings.');
+      await vault.setVaultPassphrase(data);
+      return true;
     case 'site-rules:import': {
       const choice = await dialog.showOpenDialog(browser.window, {
         title: 'Import a trusted site rules file', properties: ['openFile'],

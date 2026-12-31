@@ -96,7 +96,11 @@ local directory. If the broker was previously using a mounted vault, copy the
 existing encrypted file to the local directory (owner-only permissions),
 without overwriting a different local vault, then sign out and back in to
 unlock it as before. Keep the old encrypted file until the new location is
-verified. Optional Browser password sharing is configured in Desktop’s
-Google Drive interface. It uses a separate encrypted login file in the
-Browser sync folder and is not a backup of general Desktop vault secrets. The RPM signing passphrase stays in Mercury’s local
-system keyring.
+verified. This legacy Desktop vault is separate from the Browser vault and
+is no longer accessed by Browser.
+
+Browser has its own encrypted login file in **My Drive → ATOMIC Browser
+Sync** and unlocks it locally using the passphrase saved in its system keyring
+entry. Desktop Drive transfers the encrypted file without receiving the key
+or plaintext. The Browser vault is not a backup of Desktop secrets. The RPM
+signing passphrase stays in Mercury’s local system keyring.

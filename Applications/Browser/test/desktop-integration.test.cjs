@@ -23,7 +23,7 @@ test('Desktop integration is opt-in, only active after reopening, and unavailabl
   assert.equal(new DesktopIntegration(preferences, true).active, false);
 });
 
-test('native Browser worker passes rules and logins to Desktop without a vault passphrase', { skip: process.platform !== 'linux' }, async t => {
+test('native Browser worker transfers rule files through Desktop', { skip: process.platform !== 'linux' }, async t => {
   const runtime = await fs.mkdtemp(path.join(os.tmpdir(), 'atomic-browser-drive-'));
   const socket = path.join(runtime, 'atomic-drive.sock');
   const previous = { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, ATOMIC_DESKTOP_CORE: process.env.ATOMIC_DESKTOP_CORE };
@@ -33,23 +33,6 @@ test('native Browser worker passes rules and logins to Desktop without a vault p
   let writes = 0;
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://atomic-drive');
-    if (url.pathname === '/browser-sync/password-policy') {
-      response.setHeader('Content-Type', 'application/json');
-      response.end(JSON.stringify({ enabled: true }));
-      return;
-    }
-    if (url.pathname === '/browser-sync/logins') {
-      assert.equal(request.method, 'POST');
-      const chunks = [];
-      for await (const chunk of request) chunks.push(chunk);
-      const logins = JSON.parse(Buffer.concat(chunks));
-      assert.ok(Array.isArray(logins));
-      assert.equal(logins[0].username, 'fixture-login');
-      assert.equal(url.search, '');
-      response.setHeader('Content-Type', 'application/json');
-      response.end(JSON.stringify({ logins }));
-      return;
-    }
     assert.equal(url.pathname, '/browser-sync/rules');
     const file = files.get(url.pathname);
     response.setHeader('X-Atomic-Folder', folder);
@@ -85,8 +68,5 @@ test('native Browser worker passes rules and logins to Desktop without a vault p
   await drive.writeRules(snapshot, rules);
   assert.equal((await drive.readRules(folder)).contents, rules);
 
-  const login = { origin: 'https://example.org', username: 'fixture-login', password: 'fixture-secret', updated: 10 };
-  assert.deepEqual(await drive.passwordPolicy(), { enabled: true });
-  assert.deepEqual(await drive.exchangePasswords([login]), { logins: [login] });
   assert.equal(writes, 1);
 });
