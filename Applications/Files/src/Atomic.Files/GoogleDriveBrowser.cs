@@ -10,19 +10,18 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
     private readonly CancellationTokenSource lifetime = new();
     private bool closed;
     private bool reloadPending;
-    private GoogleDriveAccess access;
+    public DriveStatus? Connection { get; private set; }
 
     public Gio.ListStore Model { get; } = Gio.ListStore.New(Gio.FileInfo.GetGType());
-    public bool? Connected { get; private set; }
-    public bool? PerFileConnected => access.LimitedConnected;
-    public bool ReadOnly => access.ReadOnly;
+    public bool? Connected => Connection?.Connected;
+    public bool CanReuseClient => Connection?.CanReuseClient == true;
     public bool Busy { get; private set; }
     public bool Loading { get; private set; }
     public string? Error { get; private set; }
     public bool Ready => Connected == true && Error is null && !Busy && !closed;
-    public bool CanWrite => Ready && access.CanWriteFiles;
-    public bool CanManageLimitedConnection => !closed && !Busy && Connected is not null && PerFileConnected is not null;
-    public bool CanConfigurePasswordSync => CanManageLimitedConnection && access.CanConfigurePasswords;
+    public bool CanWrite => Ready;
+    public bool CanManageConnection => !closed && !Busy && Connected is not null;
+    public bool CanConfigurePasswordSync => CanManageConnection && Connected == true;
 
     public void Start()
     {
@@ -32,8 +31,7 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
 
     public void Refresh() => _ = RunAsync(async () =>
     {
-        access = await GoogleDriveAccess.ReadAsync(client.IsBrowseConnectedAsync, client.IsConnectedAsync, lifetime.Token);
-        Connected = access.Connected;
+        Connection = await client.GetStatusAsync(lifetime.Token);
         if (Connected == true)
             await ReadFolderAsync();
         else if (!closed)
@@ -42,41 +40,22 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
 
     public void ChangeAccount() => _ = RunAsync(async () =>
     {
-        if (PerFileConnected == true)
+        if (Connected == true)
         {
             if (!await owner.Confirm("Disconnect Google Drive?",
-                "This removes the limited connection on this device, including access for integrated ATOMIC Browser data.", "Disconnect"))
+                "This disconnects Google Drive on this device, including Browser sync. Your Drive files and locally saved Browser data are kept.", "Disconnect"))
                 return;
             await client.DisconnectAsync(lifetime.Token);
         }
         else
         {
-            if (await ChooseClientAsync() is not { } path)
-                return;
-            await client.ConnectAsync(path, OpenSignInAsync, lifetime.Token);
-        }
-        NotifyConnectionChanged();
-    });
-
-    public void ChangeBrowseAccess() => _ = RunAsync(async () =>
-    {
-        if (ReadOnly)
-        {
-            if (!await owner.Confirm("Turn Off Read-only Browsing?",
-                "This removes Files’ read-only connection from this device. It doesn’t change Browser’s connection.", "Turn Off"))
-                return;
-            await client.DisconnectBrowseAsync(lifetime.Token);
-        }
-        else
-        {
-            if (!await owner.Confirm("Browse My Drive in ATOMIC Files?",
-                "Google will ask you to let Files list and download the contents of My Drive. Files can’t create folders, upload or replace files in this mode. ATOMIC Browser continues to use its own limited sync access.",
-                "Continue to Google"))
+            var choice = await owner.PromptDriveConnection(CanReuseClient);
+            if (choice == "cancel")
                 return;
             string? path = null;
-            if (PerFileConnected != true && (path = await ChooseClientAsync()) is null)
+            if (choice == "choose-client" && (path = await ChooseClientAsync()) is null)
                 return;
-            await client.ConnectBrowseAsync(path, OpenSignInAsync, lifetime.Token);
+            await client.ConnectAsync(path, OpenSignInAsync, lifetime.Token);
         }
         NotifyConnectionChanged();
     });
@@ -175,7 +154,7 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
         if (destination is null)
             return;
         var path = destination.GetPath() ?? throw new GoogleDriveException("Choose a local download destination.");
-        await client.DownloadAsync(GoogleDriveItems.Id(entry), path, lifetime.Token, readOnly: ReadOnly);
+        await client.DownloadAsync(GoogleDriveItems.Id(entry), path, lifetime.Token);
         owner.Notify("Download complete.");
     });
 
@@ -194,7 +173,7 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
         var path = Path.Combine(directory, GoogleDriveItems.DownloadName(entry.GetDisplayName()));
         try
         {
-            await client.DownloadAsync(GoogleDriveItems.Id(entry), path, lifetime.Token, readOnly: ReadOnly);
+            await client.DownloadAsync(GoogleDriveItems.Id(entry), path, lifetime.Token);
             lifetime.Token.ThrowIfCancellationRequested();
             owner.Notify("Opening a downloaded copy. Changes won’t sync to Drive.");
             owner.OpenFile(Gio.FileHelper.NewForPath(path), alwaysAsk, allowExecution: false);
@@ -214,7 +193,7 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
 
     private async Task ReadFolderAsync()
     {
-        var entries = await client.ListAsync(folderId, lifetime.Token, readOnly: ReadOnly);
+        var entries = await client.ListAsync(folderId, lifetime.Token);
         if (closed)
             return;
         var rows = entries.Select(GoogleDriveItems.ToFileInfo).ToArray();
@@ -244,7 +223,7 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
             returnToRoot();
             return;
         }
-        Connected = null;
+        Connection = null;
         Model.RemoveAll();
         if (Busy)
             reloadPending = true;

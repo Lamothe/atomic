@@ -18,11 +18,9 @@ try { ownership.Lock(0, 1); }
 catch (IOException) { return 1; }
 File.Delete(socket);
 
-// The service is launched from <release>/session/drive. Match apphosts from that release.
+// Resolve the actual worker path rather than the launcher or current symlink.
 var executable = File.ResolveLinkTarget("/proc/self/exe", returnFinalTarget: true)!.FullName;
-var applications = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(executable)!, "..", "..", "Applications"));
-var files = Path.Combine(applications, "Files", "Atomic.Files");
-var browser = Path.Combine(applications, "Browser", "sdk", "Atomic.Desktop", "bin", "Release", "net10.0", "Atomic.Desktop");
+var (files, browser) = DrivePeer.ApplicationPaths(executable);
 var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
 builder.Logging.ClearProviders(); // No local HTTP paths or auth data in the session log.
 builder.WebHost.ConfigureKestrel(options =>
@@ -49,13 +47,12 @@ using var http = new HttpClient(new SocketsHttpHandler
     PooledConnectionLifetime = TimeSpan.FromMinutes(5),
 }) { Timeout = TimeSpan.FromHours(1) };
 var session = new GoogleDriveSession(http, new GoogleDriveKeyring());
-var browseSession = new GoogleDriveSession(http, new GoogleDriveKeyring(DriveGrantPurpose.FilesReadOnly), DriveGrantPurpose.FilesReadOnly);
 await using var app = builder.Build();
 var google = new GoogleDriveApi(http, session.GetAccessTokenAsync);
 var drain = new DriveRequestDrain();
 app.Use(DrivePeer.RestrictAsync);
 app.Use(drain.InvokeAsync);
-DriveEndpoints.Map(app, session, google, browseSession, new GoogleDriveApi(http, browseSession.GetAccessTokenAsync));
+DriveEndpoints.Map(app, session, google);
 new BookmarkDrive(google).Map(app);
 var browserDrive = new BrowserDrive(google);
 browserDrive.Map(app);
@@ -87,6 +84,18 @@ return 0;
 internal static class DrivePeer
 {
     internal sealed record Access(bool BrowserOnly);
+
+    internal static (string Files, string Browser) ApplicationPaths(string workerPath)
+    {
+        const string rpmRoot = "/usr/lib/atomic-suite/";
+        var release = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(workerPath)!, "..", ".."));
+        var split = release.StartsWith(rpmRoot + "releases/atomic-desktop-", StringComparison.Ordinal);
+        var filesRoot = split ? rpmRoot + "apps/atomic-files" : release;
+        var browserRoot = split ? rpmRoot + "apps/atomic-browser" : release;
+        // Exact apphost paths in the root-owned RPM tree, or the matching source-install tree.
+        return (Path.Combine(filesRoot, "Applications", "Files", "Atomic.Files"),
+            Path.Combine(browserRoot, "Applications", "Browser", "sdk", "Atomic.Desktop", "bin", "Release", "net10.0", "Atomic.Desktop"));
+    }
 
     internal static Task RestrictAsync(HttpContext context, RequestDelegate next)
     {

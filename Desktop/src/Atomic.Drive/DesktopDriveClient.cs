@@ -35,20 +35,14 @@ public sealed class DesktopDriveClient : IDisposable
         }) { BaseAddress = new Uri("http://atomic-drive"), Timeout = TimeSpan.FromHours(1) };
     }
 
-    public async Task<bool> IsConnectedAsync(CancellationToken cancellation) =>
-        (await ReadAsync<DriveStatus>(HttpMethod.Get, "/status", cancellation)).Connected;
+    public Task<DriveStatus> GetStatusAsync(CancellationToken cancellation) =>
+        ReadAsync<DriveStatus>(HttpMethod.Get, "/status", cancellation);
 
-    public async Task<bool> IsBrowseConnectedAsync(CancellationToken cancellation) =>
-        (await ReadAsync<DriveStatus>(HttpMethod.Get, "/browse/status", cancellation)).Connected;
+    public async Task<bool> IsConnectedAsync(CancellationToken cancellation) => (await GetStatusAsync(cancellation)).Connected;
 
-    public Task ConnectAsync(string clientFile, Func<Uri, Task> launchBrowser, CancellationToken cancellation) =>
-        SignInAsync("/connect", clientFile, launchBrowser, cancellation);
-
-    public Task ConnectBrowseAsync(string? clientFile, Func<Uri, Task> launchBrowser, CancellationToken cancellation) =>
-        SignInAsync(clientFile is null ? "/browse/connect?reuseClient=true" : "/browse/connect", clientFile, launchBrowser, cancellation);
-
-    private async Task SignInAsync(string endpoint, string? clientFile, Func<Uri, Task> launchBrowser, CancellationToken cancellation)
+    public async Task ConnectAsync(string? clientFile, Func<Uri, Task> launchBrowser, CancellationToken cancellation)
     {
+        var endpoint = clientFile is null ? "/connect?reuseClient=true" : "/connect";
         await using var input = clientFile is null ? null : File.OpenRead(clientFile);
         if (input?.Length > DriveProtocol.MaxClientBytes)
             throw new GoogleDriveException("Choose the Desktop OAuth client JSON downloaded from Google Cloud.");
@@ -76,7 +70,6 @@ public sealed class DesktopDriveClient : IDisposable
     }
 
     public Task DisconnectAsync(CancellationToken cancellation) => CommandAsync("/disconnect", cancellation);
-    public Task DisconnectBrowseAsync(CancellationToken cancellation) => CommandAsync("/browse/disconnect", cancellation);
     public Task<DrivePasswordPolicy> GetPasswordPolicyAsync(CancellationToken cancellation, bool browser = false) =>
         ReadAsync<DrivePasswordPolicy>(HttpMethod.Get, browser ? "/browser-sync/password-policy" : "/password-sync", cancellation);
 
@@ -108,8 +101,8 @@ public sealed class DesktopDriveClient : IDisposable
 
     public Task ProbeAsync(CancellationToken cancellation) => CommandAsync("/probe", cancellation);
 
-    public Task<GoogleDriveEntry[]> ListAsync(string folder, CancellationToken cancellation, bool readOnly = false) =>
-        ReadAsync<GoogleDriveEntry[]>(HttpMethod.Get, $"{ReadPrefix(readOnly)}/files?parent={Escape(folder)}", cancellation);
+    public Task<GoogleDriveEntry[]> ListAsync(string folder, CancellationToken cancellation) =>
+        ReadAsync<GoogleDriveEntry[]>(HttpMethod.Get, $"/files?parent={Escape(folder)}", cancellation);
 
     public Task<DriveBookmarkSet> OpenBookmarksAsync(string? folder, CancellationToken cancellation) =>
         ReadAsync<DriveBookmarkSet>(HttpMethod.Post, folder is null ? "/bookmarks/open" : $"/bookmarks/open?folder={Escape(folder)}", cancellation);
@@ -196,7 +189,7 @@ public sealed class DesktopDriveClient : IDisposable
         using var response = await SendAsync(request, cancellation);
     }
 
-    public async Task DownloadAsync(string id, string destination, CancellationToken cancellation, bool readOnly = false)
+    public async Task DownloadAsync(string id, string destination, CancellationToken cancellation)
     {
         var fullPath = Path.GetFullPath(destination);
         if (File.Exists(fullPath))
@@ -205,7 +198,7 @@ public sealed class DesktopDriveClient : IDisposable
         var created = false;
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"{ReadPrefix(readOnly)}/files/{Escape(id)}");
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/files/{Escape(id)}");
             using var response = await SendAsync(request, cancellation);
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Options = FileOptions.Asynchronous };
             if (OperatingSystem.IsLinux())
@@ -260,7 +253,6 @@ public sealed class DesktopDriveClient : IDisposable
         }
     }
 
-    private static string ReadPrefix(bool readOnly) => readOnly ? "/browse" : "";
     private static string Escape(string value) => Uri.EscapeDataString(value);
     public void Dispose() => http.Dispose();
 }

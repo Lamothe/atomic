@@ -37,39 +37,31 @@ The available server protocols and remote file operations depend on the installe
 Open **Google Drive** from the Files sidebar, the **Go To** menu, or the ATOMIC
 app launcher. Expand **Google Drive** in the sidebar to browse folders and
 subfolders; the tree follows the folder open in the current tab.
-Existing connections are **Limited access**: Google’s `drive.file`
-permission shows only items created by or explicitly authorised for the ATOMIC
-OAuth client. It is not an ATOMIC folder allow-list.
+Choose **Connect Google Drive…** to read and write files in **My Drive** through
+one Google connection. ATOMIC doesn’t mount Drive. Google will ask you to
+approve access to list, read and change your files. If you connected an earlier
+version, choose **Reconnect Google Drive… → Continue to Google**. This can
+reuse the OAuth client already saved on this device, but requires new consent.
+Choose the same Google account to keep using your existing Browser sync files.
+The old permissions are not used once you update.
 
-To browse existing files and folders throughout **My Drive**:
+Browse the usual grid or list, including files that were not created by ATOMIC.
+Use **New Folder…**, **Upload…**, **Paste**, **Download…** and **Replace…**
+where Google gives your account permission. Opening a regular file opens a
+downloaded copy; edits to the copy can be uploaded with **Replace…**. Downloads
+don’t overwrite local files. Files opens Google Docs, Sheets, Slides and
+shortcuts in your browser. Find filters filenames in the current Drive folder.
+This is My Drive, not a separate view of Shared drives or Shared with me.
+**Test Connection…** uploads, downloads and trashes one dummy file.
 
-1. Choose **Folder Actions → Browse My Drive (Read-only)…** and approve the
-   new access in Google. If Files already has the limited connection, this
-   reuses its Desktop OAuth client; it does not replace the existing grant.
-2. Browse the usual grid or list. You can open downloaded copies of regular
-   files or open Google Docs, Sheets, Slides and shortcuts in your browser.
-   Find filters filenames in the current Drive folder. This is the **My Drive**
-   tree, not a separate view of Shared drives or Shared with me.
-3. **Turn Off Read-only Browsing…** clears only the saved read-only grant from
-   this device. Files returns to limited access if previously connected.
-   To revoke access from Google’s side, use your Google Account settings.
-   Browser sync can use only its dedicated Browser endpoints, never the
-   read-only grant, regardless of which mode Files displays.
-
-If setting up a new connection, first enable **Google Drive API** in [Google
-Cloud Console](https://console.cloud.google.com/), configure OAuth consent and
-create a **Desktop app** OAuth client. Add your account as a test user if the
-app is in testing. Download the JSON to supply to Files; do not commit or share
-it. If Google rejects the default browser for sign-in, try a supported browser
-such as Firefox or Chrome. Google classifies `drive.readonly` as a restricted
-scope; your project and account must be allowed to grant it. Google can expire
-external test-app grants; reconnect when prompted.
-
-Limited access supports **New Folder…**, **Upload…**, **Paste**, **Download…**
-and **Replace…** for authorised files and folders. Opening a regular file
-opens a downloaded copy; edits to the copy are not synced back. Downloads do
-not overwrite local files. **Test Connection…** uses one dummy file and is
-available in limited access only.
+If connecting for the first time, enable **Google Drive API** in
+[Google Cloud Console](https://console.cloud.google.com/), configure OAuth
+consent and create a **Desktop app** OAuth client. Add your account as a test
+user if the app is in testing. Choose the downloaded JSON in Files; do not
+commit or share it. The `drive` scope is restricted by Google, so your project
+and account must be allowed to grant it. If Google rejects the default browser
+for sign-in, try a supported browser such as Firefox or Chrome. Test-app grants
+can expire; reconnect when prompted.
 
 Files and [Browser sync](../Browser/README.md#atomic-desktop-integration)
 talk directly to the Drive service. Browser uses no mount to sync bookmarks,
@@ -81,11 +73,10 @@ still browse the legacy folder via **Home** or its path.
 ### Browser password sharing
 
 **Folder Actions → Browser Password Sync…** manages private password sharing
-for integrated ATOMIC Browser. It uses the separate **Limited Access**
-connection and is available even while Files is browsing My Drive read-only.
-Files still cannot upload or change files in its read-only view. Set a vault
-passphrase on the first device and enter the
-same passphrase on the others. An existing encrypted Browser vault on Drive
+for integrated ATOMIC Browser. It uses the same Desktop Drive connection, but
+Browser can only access its own ATOMIC sync files, not your other Drive files.
+Set a vault passphrase on the first device and enter the same passphrase on
+the others. An existing encrypted Browser vault on Drive
 requires its original passphrase. Keep it somewhere safe; it cannot be
 recovered from Drive.
 

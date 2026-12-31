@@ -25,6 +25,7 @@ public sealed class BrowserDriveTests
         const string vaultName = "atomic-vault.encrypted";
         var created = false;
         var duplicate = false;
+        var ordinaryFile = false;
         var writes = 0;
         byte[]? bytes = null;
         using var http = new HttpClient(new GoogleDriveTests.Stub(async (request, token) =>
@@ -66,8 +67,8 @@ public sealed class BrowserDriveTests
             GoogleDriveEntry[] files = HttpUtility.ParseQueryString(uri.Query)["q"] switch
             {
                 $"'root' in parents and trashed = false and name = '{BrowserDrive.FolderName}'" => created
-                    ? [new(folder, BrowserDrive.FolderName, GoogleDriveEntry.FolderType)] : [],
-                $"'{folder}' in parents and trashed = false and name = '{ruleName}'" => bytes is null ? [] : duplicate
+                    ? [new(folder, BrowserDrive.FolderName, GoogleDriveEntry.FolderType, IsAppAuthorised: true)] : [],
+                $"'{folder}' in parents and trashed = false and name = '{ruleName}'" => bytes is null ? [] : ordinaryFile ? [Entry() with { IsAppAuthorised = false }] : duplicate
                     ? [Entry(), Entry() with { Id = "other-file" }] : [Entry()],
                 $"'{folder}' in parents and trashed = false and name = '{vaultName}'" => [],
                 _ => throw new InvalidOperationException("Unexpected file query."),
@@ -87,13 +88,13 @@ public sealed class BrowserDriveTests
             app.Use(DrivePeer.RestrictAsync);
             var google = new GoogleDriveApi(http, _ => Task.FromResult("limited-token"));
             var session = new GoogleDriveSession(http, new GoogleDriveTests.MemoryGrantStore());
-            DriveEndpoints.Map(app, session, google, session, google);
+            DriveEndpoints.Map(app, session, google);
             new BrowserDrive(google).Map(app);
             await app.StartAsync(cancellation);
             using var browser = new DesktopDriveClient(browserSocket);
             using var fileManager = new DesktopDriveClient(filesSocket);
             await Assert.ThrowsAsync<GoogleDriveException>(() => fileManager.ReadBrowserFileAsync(BrowserFileKind.Vault, null, cancellation));
-            await Assert.ThrowsAsync<GoogleDriveException>(() => browser.ListAsync("root", cancellation, readOnly: true));
+            await Assert.ThrowsAsync<GoogleDriveException>(() => browser.ListAsync("root", cancellation));
             Assert.False(created);
             Assert.Equal(new DriveBrowserFile(folder, null, null), await browser.ReadBrowserFileAsync(BrowserFileKind.Rules, null, cancellation));
             var revision = await browser.WriteBrowserFileAsync(BrowserFileKind.Rules, folder, null, "one"u8.ToArray(), cancellation);
@@ -108,6 +109,10 @@ public sealed class BrowserDriveTests
             await browser.WriteBrowserFileAsync(BrowserFileKind.Rules, folder, snapshot.Revision, "two"u8.ToArray(), cancellation);
             await Assert.ThrowsAsync<GoogleDriveException>(() => browser.WriteBrowserFileAsync(BrowserFileKind.Rules, folder, revision, [2], cancellation));
             await Assert.ThrowsAsync<GoogleDriveException>(() => browser.ReadBrowserFileAsync(BrowserFileKind.Vault, folder, cancellation));
+            ordinaryFile = true;
+            await Assert.ThrowsAsync<GoogleDriveException>(() => browser.ReadBrowserFileAsync(BrowserFileKind.Rules, folder, cancellation));
+            await Assert.ThrowsAsync<GoogleDriveException>(() => browser.WriteBrowserFileAsync(BrowserFileKind.Rules, folder, revision, [2], cancellation));
+            ordinaryFile = false;
             duplicate = true;
             await Assert.ThrowsAsync<GoogleDriveException>(() => browser.ReadBrowserFileAsync(BrowserFileKind.Rules, folder, cancellation));
             Assert.Equal(2, writes);
@@ -115,7 +120,7 @@ public sealed class BrowserDriveTests
         }
         finally { root.Delete(recursive: true); }
 
-        GoogleDriveEntry Entry() => new("test-file", ruleName, "application/octet-stream", writes.ToString());
+        GoogleDriveEntry Entry() => new("test-file", ruleName, "application/octet-stream", writes.ToString(), IsAppAuthorised: true);
         static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
         static void WithAccess(ListenOptions listener, bool browser) => listener.Use(next => connection =>
         {

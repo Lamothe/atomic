@@ -25,6 +25,7 @@ public sealed class BookmarkDriveTests
         var socket = Path.Combine(root.FullName, "drive.sock");
         var folderCreated = false;
         var duplicateFolder = false;
+        var unrelatedFolder = false;
         var duplicateReplica = false;
         var uploads = 0;
         byte[]? bytes = null;
@@ -39,7 +40,7 @@ public sealed class BookmarkDriveTests
                 Assert.Equal(BookmarkDrive.FolderName, body.RootElement.GetProperty("name").GetString());
                 Assert.Equal("root", body.RootElement.GetProperty("parents")[0].GetString());
                 folderCreated = true;
-                return Json(new GoogleDriveEntry(folder, BookmarkDrive.FolderName, GoogleDriveEntry.FolderType));
+                return Json(new GoogleDriveEntry(folder, BookmarkDrive.FolderName, GoogleDriveEntry.FolderType, IsAppAuthorised: true));
             }
             if (request.Method == HttpMethod.Put)
             {
@@ -70,8 +71,9 @@ public sealed class BookmarkDriveTests
             var query = HttpUtility.ParseQueryString(uri.Query)["q"];
             if (query == $"'root' in parents and trashed = false and name = '{BookmarkDrive.FolderName}'")
             {
-                GoogleDriveEntry entry = new(folder, BookmarkDrive.FolderName, GoogleDriveEntry.FolderType);
-                return Json(new { files = !folderCreated ? [] : duplicateFolder ? [entry, entry with { Id = "another" }] : new[] { entry } });
+                GoogleDriveEntry entry = new(folder, BookmarkDrive.FolderName, GoogleDriveEntry.FolderType, IsAppAuthorised: true);
+                return Json(new { files = unrelatedFolder ? [entry with { Id = "unrelated-folder", IsAppAuthorised = false }] :
+                    !folderCreated ? [] : duplicateFolder ? [entry, entry with { Id = "another" }] : new[] { entry } });
             }
             var listing = $"'{folder}' in parents and trashed = false";
             Assert.True(query == listing || query == $"{listing} and name = '{replica}'", query);
@@ -99,18 +101,20 @@ public sealed class BookmarkDriveTests
         {
             await using var app = builder.Build();
             app.Use(DrivePeer.RestrictAsync);
-            var browse = new GoogleDriveSession(http, new GoogleDriveTests.MemoryGrantStore(), DriveGrantPurpose.FilesReadOnly);
-            DriveEndpoints.Map(app, new GoogleDriveSession(http, new GoogleDriveTests.MemoryGrantStore()), google,
-                browse, new GoogleDriveApi(http, browse.GetAccessTokenAsync));
+            DriveEndpoints.Map(app, new GoogleDriveSession(http, new GoogleDriveTests.MemoryGrantStore()), google);
             new BookmarkDrive(google).Map(app);
             await app.StartAsync(cancellation);
             using var client = new DesktopDriveClient(socket);
             await Assert.ThrowsAsync<GoogleDriveException>(() => client.IsConnectedAsync(cancellation));
-            await Assert.ThrowsAsync<GoogleDriveException>(() => client.ConnectBrowseAsync(null, _ => Task.CompletedTask, cancellation));
+            await Assert.ThrowsAsync<GoogleDriveException>(() => client.ConnectAsync(null, _ => Task.CompletedTask, cancellation));
             await Assert.ThrowsAsync<GoogleDriveException>(() => client.ListAsync("root", cancellation));
             await Assert.ThrowsAsync<GoogleDriveException>(() => client.DisconnectAsync(cancellation));
             await Assert.ThrowsAsync<GoogleDriveException>(() => client.OpenBookmarksAsync("not-the-folder", cancellation));
             Assert.False(folderCreated);
+            unrelatedFolder = true;
+            await Assert.ThrowsAsync<GoogleDriveException>(() => client.OpenBookmarksAsync(null, cancellation));
+            Assert.False(folderCreated);
+            unrelatedFolder = false;
             var opened = await client.OpenBookmarksAsync(null, cancellation);
             Assert.Equal(folder, opened.Folder);
             Assert.Empty(opened.Replicas);
@@ -131,7 +135,7 @@ public sealed class BookmarkDriveTests
         }
         finally { root.Delete(recursive: true); }
 
-        static GoogleDriveEntry Entry() => new(fileId, replica, "application/octet-stream", "8");
+        static GoogleDriveEntry Entry() => new(fileId, replica, "application/octet-stream", "8", IsAppAuthorised: true);
         static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
     }
 }

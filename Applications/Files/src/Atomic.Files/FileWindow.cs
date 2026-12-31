@@ -225,14 +225,13 @@ internal sealed class FileWindow
         };
 
         if (drive is { Connected: true, Busy: false })
-            label += drive.ReadOnly ? " · Read-only" : " · Limited access";
+            label += " · Google Drive";
         selectionStatus.SetText(label);
         var canOpen = count > 0 && (!tab.IsGoogleDrive || ready);
         Enable("open", canOpen);
         Enable("open-with", count == 1 && (tab.IsGoogleDrive ? ready && downloadable : !FileSystem.IsDirectory(entries[0])));
         Enable("open-tab", count == 1 && FileSystem.IsDirectory(entries[0]) && (!tab.IsGoogleDrive || ready));
-        Enable("drive-account", drive?.CanManageLimitedConnection == true);
-        Enable("drive-browse", drive is { Busy: false } && drive.Connected is not null);
+        Enable("drive-account", drive?.CanManageConnection == true);
         Enable("drive-test", canWrite);
         Enable("drive-password-sync", drive?.CanConfigurePasswordSync == true);
         Enable("drive-upload", canWrite);
@@ -735,7 +734,6 @@ internal sealed class FileWindow
         });
         Action("open-tab", () => Active?.OpenSelectedInNewTab());
         Action("drive-account", () => Active?.Drive?.ChangeAccount());
-        Action("drive-browse", () => Active?.Drive?.ChangeBrowseAccess());
         Action("drive-test", () => Active?.Drive?.TestConnection());
         Action("drive-password-sync", () => Active?.Drive?.ConfigurePasswordSync());
         Action("drive-upload", () => Active?.Drive?.UploadFromPicker());
@@ -905,18 +903,13 @@ internal sealed class FileWindow
     private static Gio.Menu DriveConnectionMenu(BrowserTab tab)
     {
         var menu = Gio.Menu.New();
-        if (tab.Drive is { } drive && drive.Connected is not null)
+        if (tab.Drive is { Connected: { } connected } drive)
         {
-            menu.Append(drive.ReadOnly ? "Turn Off Read-only Browsing…" : "Browse My Drive (Read-only)…", "win.drive-browse");
-            if (drive.PerFileConnected is { } limited)
+            menu.Append(connected ? "Disconnect Google Drive…" : drive.CanReuseClient ? "Reconnect Google Drive…" : "Connect Google Drive…", "win.drive-account");
+            if (connected)
             {
-                menu.Append(limited ? "Disconnect Limited Connection…" : "Connect with Limited Access…", "win.drive-account");
-                if (limited)
-                {
-                    menu.Append("Browser Password Sync…", "win.drive-password-sync");
-                    if (!drive.ReadOnly)
-                        menu.Append("Test Connection…", "win.drive-test");
-                }
+                menu.Append("Browser Password Sync…", "win.drive-password-sync");
+                menu.Append("Test Connection…", "win.drive-test");
             }
         }
         return menu;
@@ -1899,6 +1892,24 @@ internal sealed class FileWindow
         dialog.Present(Window);
         input.GrabFocus();
         input.SelectRegion(0, -1);
+        return result.Task;
+    }
+
+    internal Task<string> PromptDriveConnection(bool canReuseClient)
+    {
+        var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dialog = Adw.AlertDialog.New(canReuseClient ? "Reconnect Google Drive?" : "Connect Google Drive?",
+            "Google will ask you to let ATOMIC read and change files in My Drive. Browser sync still only accesses its own files. Use the same Google account as before to keep syncing your existing data.");
+        dialog.AddResponse("cancel", "Cancel");
+        dialog.AddResponse("choose-client", canReuseClient ? "Choose Another OAuth Client…" : "Choose OAuth Client…");
+        const string useSaved = "continue";
+        if (canReuseClient)
+            dialog.AddResponse(useSaved, "Continue to Google");
+        dialog.CloseResponse = "cancel";
+        dialog.DefaultResponse = canReuseClient ? useSaved : "choose-client";
+        dialog.SetResponseAppearance(dialog.DefaultResponse, Adw.ResponseAppearance.Suggested);
+        dialog.OnResponse += (_, args) => result.TrySetResult(args.Response);
+        dialog.Present(Window);
         return result.Task;
     }
 

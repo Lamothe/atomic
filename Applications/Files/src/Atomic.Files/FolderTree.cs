@@ -244,10 +244,9 @@ internal sealed class FolderTree : IDisposable
 
     private async Task<GoogleDriveEntry[]> ReadDriveFoldersAsync(string folder, CancellationToken cancellation)
     {
-        var readOnly = await driveClient.IsBrowseConnectedAsync(cancellation);
-        if (!readOnly && !await driveClient.IsConnectedAsync(cancellation))
+        if (!await driveClient.IsConnectedAsync(cancellation))
             return [];
-        return await driveClient.ListAsync(folder, cancellation, readOnly);
+        return await driveClient.ListAsync(folder, cancellation);
     }
 
     public void UpdateDriveFolder(string folder, GoogleDriveEntry[] entries) => driveFolders.Update(folder, entries);

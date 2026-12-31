@@ -345,16 +345,11 @@ internal sealed class BrowserTab
             var remote = new GoogleDriveBrowser(owner, Current.DriveFolder?.Id ?? "root", UpdateView,
                 () => Navigate(BrowserLocation.GoogleDriveRoot));
             driveBrowser = remote;
-            var buttons = Gtk.Box.New(Gtk.Orientation.Vertical, 8);
-            buttons.Halign = Gtk.Align.Center;
-            var browse = Gtk.Button.NewWithLabel("Browse My Drive (Read-only)…");
-            browse.AddCssClass("suggested-action");
-            browse.OnClicked += (_, _) => remote.ChangeBrowseAccess();
-            var limited = Gtk.Button.NewWithLabel("Connect with Limited Access…");
-            limited.OnClicked += (_, _) => remote.ChangeAccount();
-            buttons.Append(browse);
-            buttons.Append(limited);
-            connectDrive = buttons;
+            var connection = Gtk.Button.NewWithLabel("Connect Google Drive…");
+            connection.Halign = Gtk.Align.Center;
+            connection.AddCssClass("suggested-action");
+            connection.OnClicked += (_, _) => remote.ChangeAccount();
+            connectDrive = connection;
             filtered.Model = remote.Model;
             remote.Start();
             return;
@@ -508,9 +503,12 @@ internal sealed class BrowserTab
             }
             if (remote.Connected == false)
             {
-                if (connectDrive is not null)
-                    connectDrive.Sensitive = !remote.Busy;
-                SetStatus("Google Drive", "Browse My Drive read-only, or connect only to files authorised for ATOMIC.",
+                if (connectDrive is Gtk.Button connection)
+                {
+                    connection.Sensitive = !remote.Busy;
+                    connection.SetLabel(remote.CanReuseClient ? "Reconnect Google Drive…" : "Connect Google Drive…");
+                }
+                SetStatus("Google Drive", "Connect your Google account to read and write files in My Drive.",
                     BrowserLocation.GoogleDriveIcon, connectDrive);
                 return;
             }

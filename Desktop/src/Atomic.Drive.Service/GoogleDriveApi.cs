@@ -9,7 +9,7 @@ internal sealed class GoogleDriveApi(HttpClient http, Func<CancellationToken, Ta
 {
     private const string Drive = "https://www.googleapis.com/drive/v3/files";
     private const string Upload = "https://www.googleapis.com/upload/drive/v3/files";
-    private const string EntryFields = "id,name,mimeType,version,size,modifiedTime";
+    private const string EntryFields = "id,name,mimeType,version,size,modifiedTime,isAppAuthorized";
 
     public async Task<GoogleDriveEntry[]> ListAsync(string folder, CancellationToken cancellation, string? name = null)
     {

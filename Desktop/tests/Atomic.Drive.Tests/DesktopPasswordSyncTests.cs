@@ -59,7 +59,7 @@ public sealed class DesktopPasswordSyncTests
             GoogleDriveEntry[] files = query switch
             {
                 $"'root' in parents and trashed = false and name = '{BrowserDrive.FolderName}'" =>
-                    [new(folder, BrowserDrive.FolderName, GoogleDriveEntry.FolderType)],
+                    [new(folder, BrowserDrive.FolderName, GoogleDriveEntry.FolderType, IsAppAuthorised: true)],
                 _ when query == $"'{folder}' in parents and trashed = false and name = '{CloudVault.FileName}'" =>
                     encrypted is null ? [] : [File()],
                 _ => throw new InvalidOperationException("Unexpected vault query."),
@@ -79,7 +79,7 @@ public sealed class DesktopPasswordSyncTests
             app.Use(DrivePeer.RestrictAsync);
             var google = new GoogleDriveApi(http, _ => Task.FromResult("test-grant"));
             var session = new GoogleDriveSession(http, new GoogleDriveTests.MemoryGrantStore());
-            DriveEndpoints.Map(app, session, google, session, google);
+            DriveEndpoints.Map(app, session, google);
             new DesktopPasswordSync(new BrowserDrive(google), settings).Map(app);
             await app.StartAsync(token);
             using var browser = new DesktopDriveClient(browserSocket);
@@ -113,7 +113,7 @@ public sealed class DesktopPasswordSyncTests
         }
         finally { directory.Delete(recursive: true); }
 
-        GoogleDriveEntry File() => new("vault-file", CloudVault.FileName, "application/octet-stream", writes.ToString());
+        GoogleDriveEntry File() => new("vault-file", CloudVault.FileName, "application/octet-stream", writes.ToString(), IsAppAuthorised: true);
     }
 
     private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };

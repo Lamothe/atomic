@@ -100,7 +100,7 @@ setting in Browser. Desktop decides whether to share bookmarks, site rules and
 saved logins. History, cookies and tabs always stay on this device.
 
 Desktop automatically shares bookmarks and site rules when its Google Drive
-connection has **Limited access**. Connect the same Google account with the
+connection is active. Connect the same Google account with the
 same OAuth client in the [ATOMIC Desktop Google Drive app](../Files/README.md#google-drive-without-a-mount)
 on each device. Browser keeps edits locally when Drive is unavailable and tries
 again while open. Password sharing is configured by Desktop, not in Browser.
@@ -135,7 +135,7 @@ button still opens the saved logins for the page. The old migration-only
 
 ### Password sharing managed by Desktop
 
-In ATOMIC Desktop’s **Google Drive** app, connect with **Limited access** and
+In ATOMIC Desktop’s **Google Drive** app, connect your Google account and
 open **Folder Actions → Browser Password Sync…**. Enter the same vault
 passphrase on each device, once, in Desktop. If there is already an encrypted
 vault from an earlier Browser version, enter its existing passphrase.

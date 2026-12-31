@@ -7,14 +7,15 @@ public sealed class GoogleDriveException(string message) : Exception(message);
 
 public sealed record GoogleDriveEntry(string Id, string Name, string MimeType, string? Version = null,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] long? Size = null,
-    DateTimeOffset? ModifiedTime = null)
+    DateTimeOffset? ModifiedTime = null,
+    [property: JsonPropertyName("isAppAuthorized")] bool IsAppAuthorised = false)
 {
     public const string FolderType = "application/vnd.google-apps.folder";
     public bool IsFolder => MimeType == FolderType;
     public bool IsBinary => !MimeType.StartsWith("application/vnd.google-apps.", StringComparison.Ordinal);
 }
 
-public sealed record DriveStatus(bool Connected);
+public sealed record DriveStatus(bool Connected, bool CanReuseClient = false);
 public sealed record DriveFolder(string Parent, string Name);
 public sealed record DriveSignIn(string? Url = null, string? Error = null, bool Connected = false);
 public sealed record DriveFailure(string Error);

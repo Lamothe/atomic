@@ -106,9 +106,9 @@ public sealed class GoogleDriveTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OAuthCallbackRejectsInvalidStateAndBroaderScopes(bool browse)
+    [InlineData("https://www.googleapis.com/auth/drive.file")]
+    [InlineData("https://www.googleapis.com/auth/drive.readonly")]
+    public async Task OAuthCallbackRejectsInvalidStateAndNarrowerScopes(string grantedScope)
     {
         const string clientId = "12345678-fixture.apps.googleusercontent.com";
         const string secret = "not-a-real-client-secret";
@@ -128,16 +128,15 @@ public sealed class GoogleDriveTests
             var expected = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(Encoding.ASCII.GetBytes(form["code_verifier"]!)))
                 .TrimEnd('=').Replace('+', '-').Replace('/', '_');
             Assert.Equal(expected, challenge);
-            // The fake server attempts to return broader permissions. No keyring call may follow.
-            return Json(new { access_token = "fixture", token_type = "Bearer", expires_in = 3600, scope = "https://www.googleapis.com/auth/drive" });
+            return Json(new { access_token = "fixture", token_type = "Bearer", expires_in = 3600, scope = grantedScope, refresh_token = "not-usable" });
         }));
         var store = new MemoryGrantStore();
-        var oauth = new GoogleDriveSession(tokenEndpoint, store, browse ? DriveGrantPurpose.FilesReadOnly : DriveGrantPurpose.PerFile);
+        var oauth = new GoogleDriveSession(tokenEndpoint, store);
         var error = await Assert.ThrowsAsync<GoogleDriveException>(() => oauth.ConnectAsync(new GoogleDriveClient(clientId, secret), uri =>
         {
             Assert.Equal("accounts.google.com", uri.Host);
             var query = HttpUtility.ParseQueryString(uri.Query);
-            Assert.Equal(browse ? GoogleDriveSession.BrowseScope : GoogleDriveSession.Scope, query["scope"]);
+            Assert.Equal(GoogleDriveSession.Scope, query["scope"]);
             Assert.Equal("S256", query["code_challenge_method"]);
             Assert.DoesNotContain(secret, uri.AbsoluteUri, StringComparison.Ordinal);
             challenge = query["code_challenge"];
@@ -148,7 +147,7 @@ public sealed class GoogleDriveTests
             return Task.CompletedTask;
         }, cancellation.Token));
         await callback!;
-        Assert.Contains(browse ? "read-only Drive access" : "per-file Drive access", error.Message, StringComparison.Ordinal);
+        Assert.Contains("read and write access to Drive", error.Message, StringComparison.Ordinal);
         Assert.False(oauth.Connected);
         Assert.Null(store.Value);
 
@@ -198,6 +197,8 @@ public sealed class GoogleDriveTests
     internal sealed class MemoryGrantStore : IGoogleDriveGrantStore
     {
         public GoogleDriveGrant? Value { get; set; }
+        public GoogleDriveClient? LegacyClient { get; set; }
+        public Task<GoogleDriveClient?> LoadLegacyClientAsync(CancellationToken cancellation) => Task.FromResult(LegacyClient);
         public Task<GoogleDriveGrant?> LoadAsync(CancellationToken cancellation) => Task.FromResult(Value);
         public Task SaveAsync(GoogleDriveGrant grant, CancellationToken cancellation)
         {
@@ -207,6 +208,7 @@ public sealed class GoogleDriveTests
         public Task ClearAsync(CancellationToken cancellation)
         {
             Value = null;
+            LegacyClient = null;
             return Task.CompletedTask;
         }
     }

@@ -34,14 +34,9 @@ internal sealed record GoogleDriveClient(string ClientId, string ClientSecret)
 
 internal sealed record GoogleDriveGrant(GoogleDriveClient Client, string RefreshToken);
 
-internal enum DriveGrantPurpose { PerFile, FilesReadOnly }
-
-internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore store,
-    DriveGrantPurpose purpose = DriveGrantPurpose.PerFile)
+internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore store)
 {
-    internal const string Scope = "https://www.googleapis.com/auth/drive.file";
-    internal const string BrowseScope = "https://www.googleapis.com/auth/drive.readonly";
-    private string RequestedScope => purpose == DriveGrantPurpose.FilesReadOnly ? BrowseScope : Scope;
+    internal const string Scope = "https://www.googleapis.com/auth/drive";
     private const string TokenUrl = "https://oauth2.googleapis.com/token";
     private const string CallbackResponse = "You can close this tab and return to ATOMIC Desktop.";
 
@@ -50,9 +45,13 @@ internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore
     private GoogleDriveGrant? grant;
 
     public bool Connected => grant is not null;
-    internal GoogleDriveClient? OAuthClient => grant?.Client;
+    internal GoogleDriveClient? SavedClient { get; private set; }
 
-    public async Task RestoreAsync(CancellationToken cancellation) => grant = await store.LoadAsync(cancellation);
+    public async Task RestoreAsync(CancellationToken cancellation)
+    {
+        grant = await store.LoadAsync(cancellation);
+        SavedClient = grant?.Client ?? await store.LoadLegacyClientAsync(cancellation);
+    }
 
     public async Task ConnectAsync(GoogleDriveClient client, Func<Uri, Task> launchBrowser, CancellationToken cancellation)
     {
@@ -62,7 +61,7 @@ internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore
         var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var parameters = new Dictionary<string, string>
         {
-            ["client_id"] = client.ClientId, ["redirect_uri"] = redirect, ["response_type"] = "code", ["scope"] = RequestedScope,
+            ["client_id"] = client.ClientId, ["redirect_uri"] = redirect, ["response_type"] = "code", ["scope"] = Scope,
             ["state"] = state, ["code_challenge"] = challenge, ["code_challenge_method"] = "S256",
             ["access_type"] = "offline", ["prompt"] = "consent select_account", ["include_granted_scopes"] = "false",
         };
@@ -83,12 +82,13 @@ internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore
         var next = new GoogleDriveGrant(client, result.RefreshToken);
         await store.SaveAsync(next, cancellation);
         grant = next;
+        SavedClient = client;
         Cache(result);
     }
 
     public async Task<string> GetAccessTokenAsync(CancellationToken cancellation)
     {
-        var current = grant ?? throw new GoogleDriveException("Connect your Google account first.");
+        var current = grant ?? throw new GoogleDriveException("Connect Google Drive in ATOMIC Files first.");
         if (token is not null && DateTimeOffset.UtcNow < refreshAfter)
             return token.AccessToken;
         var result = await ExchangeAsync(current.Client, new Dictionary<string, string>
@@ -109,6 +109,7 @@ internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore
     {
         await store.ClearAsync(cancellation);
         grant = null;
+        SavedClient = null;
         token = null;
     }
 
@@ -131,10 +132,8 @@ internal sealed class GoogleDriveSession(HttpClient http, IGoogleDriveGrantStore
         var scopeRequired = parameters["grant_type"] == "authorization_code";
         if (result is null || string.IsNullOrEmpty(result.AccessToken) || result.ExpiresIn <= 0 ||
             !string.Equals(result.Type, "Bearer", StringComparison.OrdinalIgnoreCase) ||
-            ((scopeRequired || result.Scope is not null) && !string.Equals(result.Scope, RequestedScope, StringComparison.Ordinal)))
-            throw new GoogleDriveException(purpose == DriveGrantPurpose.FilesReadOnly
-                ? "Google did not grant the requested read-only Drive access."
-                : "Google did not grant the requested per-file Drive access.");
+            ((scopeRequired || result.Scope is not null) && result.Scope?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(Scope, StringComparer.Ordinal) != true))
+            throw new GoogleDriveException("Google did not grant read and write access to Drive. Reconnect and approve the requested access.");
         return result;
     }
 

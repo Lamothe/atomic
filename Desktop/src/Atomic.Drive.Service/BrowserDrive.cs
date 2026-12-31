@@ -52,24 +52,8 @@ internal sealed class BrowserDrive(GoogleDriveApi google)
     internal async Task<(GoogleDriveEntry Folder, GoogleDriveEntry? File)> LocateAsync(string? expectedFolder,
         string name, CancellationToken cancellation)
     {
-        var folders = await google.ListAsync("root", cancellation, FolderName);
-        if (folders.Length == 0 && expectedFolder is null)
-        {
-            await google.CreateFolderAsync("root", FolderName, cancellation);
-            folders = await google.ListAsync("root", cancellation, FolderName);
-        }
-        if (folders.Length > 1)
-            throw new GoogleDriveException($"More than one {FolderName} folder is visible. Keep only the intended folder in My Drive.");
-        if (folders is not [{ IsFolder: true } folder] || (expectedFolder is not null && folder.Id != expectedFolder))
-            throw new GoogleDriveException($"The original {FolderName} folder is unavailable. Check the Google account connected in ATOMIC Desktop.");
-
-        var files = await google.ListAsync(folder.Id, cancellation, name);
-        var file = files switch
-        {
-            [] => null,
-            [{ IsBinary: true } entry] => entry,
-            _ => throw new GoogleDriveException($"Google Drive contains a duplicate or unsupported {name} file."),
-        };
+        var folder = await DriveApplicationFiles.FindFolderAsync(google, FolderName, expectedFolder, cancellation);
+        var file = DriveApplicationFiles.FindFile(await google.ListAsync(folder.Id, cancellation, name), name);
         return (folder, file);
     }
 }
