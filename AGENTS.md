@@ -24,9 +24,11 @@ normal update for just the selected application. Without `--only`, the
 existing full-suite process publishes Desktop and all applications and
 replaces the repository metadata.
 
-Files is the tested pilot for this path. Use `--only` only when the
-change is confined to that application, including its private or internal
-code and assets.
+This path has been tested for every application target other than
+Desktop: each one builds singly with a payload identical to its
+full-build RPM, and Files was also published live as the pilot. Use
+`--only` only when the change is confined to that application, including
+its private or internal code and assets.
 
 Do not use `--only` merely because one application exposed the problem.
 If a change touches shared code or shared runtime behaviour, publish the

@@ -75,8 +75,8 @@ revision and include update notes for every RPM.
 ### Publish one application
 
 To update a single application without rebuilding and republishing the
-whole suite, pass `--only` with its build target or package name (Files is
-the tested pilot):
+whole suite, pass `--only` with its build target or package name (tested
+for every application target; Files was the live pilot):
 
 ```bash
 ~/.local/bin/atomic-publish-rpm --only atomic-files
