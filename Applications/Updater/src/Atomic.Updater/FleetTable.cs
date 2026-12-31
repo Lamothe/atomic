@@ -23,10 +23,8 @@ internal sealed class FleetTable
             if (!syncingHeader) SelectionRequested?.Invoke(selectAll.Active);
         };
         AddColumn("Computer", 150, row => row.Name, expand: true);
-        AddColumn("Updates", 208, row => row.Updates);
-        AddColumn("Connection", 106, row => row.Connection);
+        AddColumn("Status", 208, row => row.Status);
         AddColumn("OS", 84, row => row.OperatingSystem);
-        AddColumn("Access", 101, row => row.Access);
         AddColumn("CPU", 81, row => row.Cpu);
         AddColumn("GPU", 93, row => row.Gpu);
         AddColumn("Memory", 90, row => row.Memory);
@@ -115,9 +113,12 @@ internal sealed class FleetRow
 {
     private readonly Label caption = Cell("");
     private string? address;
-    private readonly CellStatus updates = new();
-    private readonly CellStatus connection = new();
-    private readonly CellStatus access = new();
+    private readonly CellStatus status = new();
+    private string? connectionDetail;
+    private string? updateDetail;
+    private ConnectionState connectionState;
+    private bool probingConnection;
+    private (string Text, string Tone, string? Glyph)? transientStatus;
     private readonly Button packageLink = new() { Valign = Align.Center, Hexpand = true, Visible = false };
     private readonly CellStatus packageSummary = new();
     private readonly Meter cpu = new();
@@ -131,6 +132,8 @@ internal sealed class FleetRow
     private FleetResult? lastAction;
     private string? progress;
     private bool changingUpdates;
+
+    private enum ConnectionState { NotChecked, Online, Local, LocalAlias, SshFailed, Unreachable, NotConfirmed, Restarting, NotResponding }
 
     public FleetRow(FleetComputer computer, Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>, bool> openPackages)
     {
@@ -162,22 +165,19 @@ internal sealed class FleetRow
             if (updateResult is { PendingPackages.Length: > 0 } result)
                 openPackages(Computer, result.PendingPackages, result.RestartToInstall);
         };
-        software.Append(updates.Widget);
+        software.Append(status.Widget);
         software.Append(packageLink);
-        Updates = software;
-        access.Show("—", "dim-label");
+        Status = software;
+        connectionState = computer.IsLocal ? ConnectionState.Local : ConnectionState.NotChecked;
         ApplyCaption();
         ShowUpdateStatus("Not checked", "dim-label");
-        connection.Show(computer.IsLocal ? "Local" : "Not checked", "dim-label");
     }
 
     public FleetComputer Computer { get; }
     public CheckButton Selected { get; }
     public Widget Name { get; }
-    public Widget Updates { get; }
-    public Widget Connection => connection.Widget;
+    public Widget Status { get; }
     public Label OperatingSystem { get; } = Cell("—");
-    public Widget Access => access.Widget;
     public Widget Cpu => cpu.Widget;
     public Widget Gpu => gpu.Widget;
     public Widget Memory => memory.Widget;
@@ -198,52 +198,95 @@ internal sealed class FleetRow
     public void BeginProbe(bool checkingConnection)
     {
         ProbeStarted = IsProbing = true;
+        probingConnection = checkingConnection && !Computer.IsLocal;
         updateResult = null;
-        ShowUpdateStatus("Checking…", "dim-label");
-        if (checkingConnection && !Computer.IsLocal) connection.Show("Connecting…", "dim-label");
+        updateDetail = null;
+        transientStatus = null;
+        RefreshStatus();
     }
 
-    public void EndProbe() => IsProbing = false;
+    public void EndProbe()
+    {
+        IsProbing = false;
+        RefreshStatus();
+    }
 
     public void RecordStatus(FleetResult result)
     {
         SetSnapshot(result.Status);
-        if (result.Status is null && result.Detail.Length > 0) connection.Widget.TooltipText = ShortDetail(result.Detail);
+        if (result.Status is null)
+        {
+            connectionDetail = ShortDetail(result.Detail);
+            if (!Computer.IsLocal) connectionState = ConnectionState.Unreachable;
+        }
         if (result.Outcome != FleetOutcome.Succeeded)
             ShowUpdateStatus("Not checked", "dim-label");
+        else RefreshStatus();
     }
 
     public void RecordUpdates(FleetResult result)
     {
         updateResult = result;
-        if (result.PendingPackages is { Length: > 0 } pending)
-        {
-            var atomic = pending.Count(package => package.IsAtomic);
-            var label = result.RestartToInstall ? "Restart to install" : FleetPackages.CountLabel(pending.Length);
-            if (!result.RestartToInstall && atomic > 0) label += $" · {atomic} ATOMIC";
-            packageSummary.Show(label, "warning", "software-update-available-symbolic");
-            packageLink.TooltipText = $"View {FleetPackages.CountLabel(pending.Length)} for {Computer.Endpoint}";
-            updates.Widget.Visible = false;
-            packageLink.Visible = true;
-        }
-        else if (result.RestartToInstall)
-        {
-            ShowUpdateStatus("Restart to install", "warning", "software-update-available-symbolic");
-            updates.Widget.TooltipText = result.Detail;
-        }
-        else if (IsUpToDate) ShowUpdateStatus("Up to date", "success", "object-select-symbolic");
-        else
-        {
-            ShowUpdateStatus("Check failed", "error", "dialog-warning-symbolic");
-            updates.Widget.TooltipText = ShortDetail(result.Detail) ?? result.Summary;
-        }
+        transientStatus = null;
+        updateDetail = result.RestartToInstall ? (result.Detail.Length > 0 ? result.Detail : null)
+            : IsUpToDate ? null : ShortDetail(result.Detail) ?? result.Summary;
+        RefreshStatus();
     }
 
     private void ShowUpdateStatus(string text, string colour, string? glyph = null)
     {
+        transientStatus = (text, colour, glyph);
+        RefreshStatus();
+    }
+
+    private void RefreshStatus()
+    {
+        switch (connectionState)
+        {
+            case ConnectionState.Unreachable: ShowStatus("Unreachable", "error", "dialog-warning-symbolic"); return;
+            case ConnectionState.SshFailed: ShowStatus("SSH failed", "error", "dialog-warning-symbolic"); return;
+            case ConnectionState.NotResponding: ShowStatus("Not responding", "error", "dialog-warning-symbolic"); return;
+            case ConnectionState.LocalAlias: ShowStatus("Local alias", "warning", "dialog-warning-symbolic"); return;
+            case ConnectionState.NotConfirmed: ShowStatus("Not confirmed", "warning", "dialog-warning-symbolic"); return;
+            case ConnectionState.Restarting: ShowStatus("Restarting…", "dim-label"); return;
+        }
+        if (IsProbing)
+        {
+            ShowStatus(probingConnection ? "Connecting…" : "Checking…", "dim-label");
+            return;
+        }
+        if (transientStatus is { } transient)
+        {
+            ShowStatus(transient.Text, transient.Tone, transient.Glyph);
+            return;
+        }
+        if (updateResult is { PendingPackages: { Length: > 0 } pending })
+        {
+            var atomic = pending.Count(package => package.IsAtomic);
+            var label = updateResult.RestartToInstall ? "Restart to install" : FleetPackages.CountLabel(pending.Length);
+            if (!updateResult.RestartToInstall && atomic > 0) label += $" · {atomic} ATOMIC";
+            packageSummary.Show(label, "warning", "software-update-available-symbolic");
+            packageLink.TooltipText = $"View {FleetPackages.CountLabel(pending.Length)} for {Computer.Endpoint}";
+            status.Widget.Visible = false;
+            packageLink.Visible = true;
+            return;
+        }
+        if (updateResult is { RestartToInstall: true })
+            ShowStatus("Restart to install", "warning", "software-update-available-symbolic");
+        else if (IsUpToDate) ShowStatus("Up to date", "success", "object-select-symbolic");
+        else if (updateResult is not null) ShowStatus("Check failed", "error", "dialog-warning-symbolic");
+        else if (connectionState == ConnectionState.Online) ShowStatus("Online", "success");
+        else if (connectionState == ConnectionState.Local) ShowStatus("Local", "dim-label");
+        else ShowStatus("Not checked", "dim-label");
+    }
+
+    private void ShowStatus(string text, string tone, string? glyph = null)
+    {
         packageLink.Visible = false;
-        updates.Widget.Visible = true;
-        updates.Show(text, colour, glyph);
+        status.Widget.Visible = true;
+        status.Show(text, tone, glyph);
+        var details = new[] { connectionDetail, updateDetail }.Where(detail => detail is { Length: > 0 }).Distinct().ToArray();
+        if (details.Length > 0) status.Widget.TooltipText = string.Join("\n", details);
     }
 
     public void Queue(FleetAction action)
@@ -278,9 +321,13 @@ internal sealed class FleetRow
             else ShowUpdateStatus("Status unknown", "warning", "dialog-warning-symbolic");
         }
         if (action is (FleetAction.Restart or FleetAction.UpdateAndRestart) && result.Outcome == FleetOutcome.Unconfirmed)
-            connection.Show("Not confirmed", "warning", "dialog-warning-symbolic");
+        {
+            connectionState = ConnectionState.NotConfirmed;
+            connectionDetail = ShortDetail(result.Detail) ?? result.Summary;
+        }
         if (Computer.IsLocal && action is (FleetAction.Restart or FleetAction.UpdateAndRestart) && result.Outcome == FleetOutcome.Succeeded)
-            connection.Show("Restarting…", "dim-label");
+            connectionState = ConnectionState.Restarting;
+        RefreshStatus();
         ApplyCaption();
     }
 
@@ -300,37 +347,24 @@ internal sealed class FleetRow
         snapshot = report;
         CanPoll = report?.IsManagementNode != true;
         telemetryInterrupted = false;
-        var (text, tone) = report switch
+        probingConnection = false;
+        connectionState = report switch
         {
-            { IsManagementNode: true } => ("Local alias", "warning"),
-            not null when Computer.IsLocal => ("Local", "dim-label"),
-            { SshVerified: true } => ("Online", "success"),
-            { Network: "SSH reachable" or "SSH port refused the connection" } => ("SSH failed", "error"),
-            _ => ("Unreachable", "error"),
+            { IsManagementNode: true } => ConnectionState.LocalAlias,
+            null => Computer.IsLocal ? ConnectionState.Local : ConnectionState.Unreachable,
+            _ when Computer.IsLocal => ConnectionState.Local,
+            { SshVerified: true } => ConnectionState.Online,
+            { Network: "SSH reachable" or "SSH port refused the connection" } => ConnectionState.SshFailed,
+            _ => ConnectionState.Unreachable,
         };
-        connection.Show(text, tone);
-        if (report is not null) connection.Widget.TooltipText = ShortDetail(report.Detail) ?? report.Network;
+        if (report is not null) connectionDetail = ShortDetail(report.Detail) ?? report.Network;
         address = report is { Addresses.Length: > 0 } ? report.Addresses[0] : null;
         if (report is { Addresses.Length: > 0 }) caption.TooltipText = string.Join("\n", report.Addresses);
         ApplyCaption();
         var os = report?.OperatingSystem?.Split(" (", 2, StringSplitOptions.None)[0];
         Apply(OperatingSystem, os?.Replace("Fedora Linux ", "Fedora ", StringComparison.Ordinal) ?? "—");
         OperatingSystem.TooltipText = report?.OperatingSystem ?? "OS version unavailable";
-        var warnings = new List<string>();
-        var sudoMissing = false;
-        if (report is not null && (Computer.IsLocal || report.SshVerified))
-        {
-            AddWarning(report.SudoUpdate, "DNF");
-            if (!Computer.IsLocal) AddWarning(report.SudoRestart, "restart");
-        }
-        access.Show(warnings.Count > 0 ? (sudoMissing ? "Sudo missing" : "Unverified") : "—", warnings.Count > 0 ? "warning" : "dim-label");
-        void AddWarning(bool? verified, string operation)
-        {
-            if (verified == true) return;
-            sudoMissing |= verified == false;
-            warnings.Add($"Passwordless sudo for {operation} {(verified == false ? "is unavailable" : "was not verified")}.");
-        }
-        access.Widget.TooltipText = warnings.Count > 0 ? string.Join('\n', warnings) : null;
+        RefreshStatus();
         SetResources(report?.Disks ?? [], report?.Memory);
     }
 
@@ -362,8 +396,8 @@ internal sealed class FleetRow
         {
             telemetryInterrupted = true;
             updateResult = null;
-            connection.Show("Not responding", "error");
-            connection.Widget.TooltipText = reason;
+            connectionState = ConnectionState.NotResponding;
+            connectionDetail = reason;
             ShowUpdateStatus("Not checked", "dim-label");
         }
     }

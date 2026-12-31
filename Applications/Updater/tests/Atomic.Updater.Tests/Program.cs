@@ -192,8 +192,8 @@ static async Task CheckFleetPage(Adw.Application app)
     var table = Find<ColumnView>(window, table => table.GetMapped());
     var columns = table.GetColumns();
     Assert(Enumerable.Range(0, (int)columns.GetNItems()).Select(i => ((ColumnViewColumn)columns.GetObject((uint)i)!).Title)
-        .SequenceEqual(["", "Computer", "Updates", "Connection", "OS", "Access", "CPU", "GPU", "Memory", "Disk"]),
-        "Fleet information is in an actual table with update status in its own prominent column.");
+        .SequenceEqual(["", "Computer", "Status", "OS", "CPU", "GPU", "Memory", "Disk"]),
+        "Fleet information is in an actual table with one merged Status column.");
     Assert(!Walk(window).OfType<Button>().Any(button => button.Label is "Check status" or "Check updates"),
         "Fleet uses one refresh control instead of separate check buttons.");
     var refresh = Find<Button>(window, button => button.Label == "Refresh" && button.GetMapped());
@@ -220,8 +220,8 @@ static async Task CheckFleetPage(Adw.Application app)
     osLabel.GetLayout().GetPixelSize(out _, out var bodyHeight);
     Assert(headingHeight <= bodyHeight && headingHeight * 4 >= bodyHeight * 3,
         $"Column headings stay close to body-text size ({headingHeight} vs {bodyHeight}).");
-    Assert(Walk(table).OfType<Label>().Count(l => l.Label_ == "Sudo missing") == 1,
-        "Only the host missing passwordless sudo shows a warning; local restart uses desktop authorisation.");
+    Assert(!Walk(table).OfType<Label>().Any(l => l.Label_ is "Sudo missing" or "Unverified" or "Online" or "Local"),
+        "There is no separate access or connection column: reachable computers show their update status, not their connection.");
     var frame = Find<ScrolledWindow>(window, scroll => scroll.HasCssClass("fleet-frame"));
     Assert(frame.GetParent() is Overlay { MarginStart: > 0 }, "The table is inset and framed.");
     await Task.Delay(100); // Allocations settle after the table rows bind.
@@ -247,7 +247,9 @@ static async Task CheckFleetPage(Adw.Application app)
     for (var tries = 0; !Walk(table).OfType<Label>().Any(l => l.Label_ == "Unreachable") && tries < 30; tries++)
         await Task.Delay(20);
     Find<Label>(table, l => l.Label_ == "Unreachable");
-    Find<Label>(table, l => l.Label_ == "Not checked");
+    Assert(Walk(table).OfType<Label>().Count(l => l.Label_ == "Unreachable") == 1 &&
+        !Walk(table).OfType<Label>().Any(l => l.Label_ == "Not checked"),
+        "An unreachable computer reports the connection failure in its Status, not a separate not-checked state.");
     Assert(!backend.Calls.Contains("check:beta"), "Unreachable hosts are not marked up to date and do not get another SSH attempt for RPMs.");
     Assert(!Walk(window).OfType<Button>().Any(b => b.TooltipText?.StartsWith("Details for ") == true), "No duplicated details dialog remains.");
     var disk = Find<Label>(table, l => l.Label_ == "90%");
