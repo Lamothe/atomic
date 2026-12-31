@@ -22,10 +22,9 @@ internal sealed class FleetTable
         {
             if (!syncingHeader) SelectionRequested?.Invoke(selectAll.Active);
         };
-        AddColumn("Computer", 126, row => row.Name, expand: true);
+        AddColumn("Computer", 150, row => row.Name, expand: true);
         AddColumn("Updates", 208, row => row.Updates);
         AddColumn("Connection", 106, row => row.Connection);
-        AddColumn("IP address", 123, row => row.Address);
         AddColumn("OS", 84, row => row.OperatingSystem);
         AddColumn("Access", 101, row => row.Access);
         AddColumn("CPU", 81, row => row.Cpu);
@@ -115,6 +114,7 @@ internal sealed class FleetTable
 internal sealed class FleetRow
 {
     private readonly Label caption = Cell("");
+    private readonly Label address = Cell("");
     private readonly CellStatus updates = new();
     private readonly CellStatus connection = new();
     private readonly CellStatus access = new();
@@ -143,9 +143,13 @@ internal sealed class FleetRow
         name.Valign = Align.Center;
         name.MarginTop = name.MarginBottom = 5;
         name.Append(hostname);
+        name.Append(address);
+        address.Visible = false;
         name.Append(caption);
         caption.AddCssClass("caption");
         caption.AddCssClass("dim-label");
+        address.AddCssClass("caption");
+        address.AddCssClass("dim-label");
         Name = name;
         var software = Box.New(Orientation.Horizontal, 0);
         software.Hexpand = true;
@@ -176,7 +180,6 @@ internal sealed class FleetRow
     public Widget Name { get; }
     public Widget Updates { get; }
     public Widget Connection => connection.Widget;
-    public Label Address { get; } = Cell("—");
     public Label OperatingSystem { get; } = Cell("—");
     public Widget Access => access.Widget;
     public Widget Cpu => cpu.Widget;
@@ -310,8 +313,13 @@ internal sealed class FleetRow
         };
         connection.Show(text, tone);
         if (report is not null) connection.Widget.TooltipText = ShortDetail(report.Detail) ?? report.Network;
-        Apply(Address, report?.Addresses.FirstOrDefault() ?? "—");
-        if (report is { Addresses.Length: > 0 }) Address.TooltipText = string.Join("\n", report.Addresses);
+        if (report is { Addresses.Length: > 0 })
+        {
+            address.Label_ = report.Addresses[0];
+            address.TooltipText = string.Join("\n", report.Addresses);
+            address.Visible = true;
+        }
+        else address.Visible = false;
         var os = report?.OperatingSystem?.Split(" (", 2, StringSplitOptions.None)[0];
         Apply(OperatingSystem, os?.Replace("Fedora Linux ", "Fedora ", StringComparison.Ordinal) ?? "—");
         OperatingSystem.TooltipText = report?.OperatingSystem ?? "OS version unavailable";

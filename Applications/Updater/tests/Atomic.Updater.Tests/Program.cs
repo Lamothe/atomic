@@ -192,7 +192,7 @@ static async Task CheckFleetPage(Adw.Application app)
     var table = Find<ColumnView>(window, table => table.GetMapped());
     var columns = table.GetColumns();
     Assert(Enumerable.Range(0, (int)columns.GetNItems()).Select(i => ((ColumnViewColumn)columns.GetObject((uint)i)!).Title)
-        .SequenceEqual(["", "Computer", "Updates", "Connection", "IP address", "OS", "Access", "CPU", "GPU", "Memory", "Disk"]),
+        .SequenceEqual(["", "Computer", "Updates", "Connection", "OS", "Access", "CPU", "GPU", "Memory", "Disk"]),
         "Fleet information is in an actual table with update status in its own prominent column.");
     Assert(!Walk(window).OfType<Button>().Any(button => button.Label is "Check status" or "Check updates"),
         "Fleet uses one refresh control instead of separate check buttons.");
@@ -211,6 +211,8 @@ static async Task CheckFleetPage(Adw.Application app)
         Find<Label>(table, l => l.Label_ == "Up to date").HasCssClass("success"),
         "Updates available and up to date are distinct, labelled states.");
     await Task.Delay(120); // Wait for GTK to apply styles and bind the first rows.
+    Assert(Walk(table).OfType<Label>().Count(l => l.Label_ == "192.0.2.15" && l.HasCssClass("caption")) >= 2,
+        "Each computer shows its IP address under its name in caption style, with no separate IP column.");
     var osLabel = Find<Label>(table, l => l.Label_ == "Fedora 45");
     var computerHeading = Find<Label>(table, label => label.Label_ == "Computer");
     computerHeading.GetLayout().GetPixelSize(out _, out var headingHeight);
