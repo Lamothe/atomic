@@ -572,7 +572,8 @@ internal sealed class Dashboard
         }
 
         var small = MemoryMarshal.AsBytes(samples.AsSpan());
-        new FrostedGlass(tinted: false).BlurBackdrop(small, smallWidth, smallHeight, radius: 5, dimming: 102);
+        // Each sample spans two logical pixels, so each blur pass has a 36-pixel logical radius.
+        new FrostedGlass(tinted: false).BlurBackdrop(small, smallWidth, smallHeight, radius: 18, dimming: 102);
         Blitter.Blit(_backdrop, width, height, width * 4, small, smallWidth, smallHeight, smallWidth * 4,
             ShmFormats.Xrgb8888, 0, 0, width, height);
     }

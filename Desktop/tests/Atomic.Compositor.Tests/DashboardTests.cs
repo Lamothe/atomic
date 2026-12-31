@@ -105,6 +105,31 @@ public class DashboardTests
         Assert.InRange(pixels[width / 2] & 0xFFu, 73u, 78u);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Backdrop_SoftensHighContrastEdgesAtBothScales(int scale)
+    {
+        var width = 256 * scale;
+        var height = 120 * scale;
+        var middle = width / 2;
+        var source = Enumerable.Range(0, width * height)
+            .Select(index => index % width < middle ? 0xFF000000u : 0xFFFFFFFFu).ToArray();
+        var backdrop = new uint[source.Length];
+        var dashboard = new Dashboard();
+        dashboard.CaptureBackdrop(System.Runtime.InteropServices.MemoryMarshal.AsBytes(source.AsSpan()),
+            width, height, width * 4, scale);
+        dashboard.DrawBackdrop(System.Runtime.InteropServices.MemoryMarshal.AsBytes(backdrop.AsSpan()),
+            width, height, width * 4, DamageRect.For(width, height));
+
+        var row = backdrop.AsSpan(height / 2 * width, width);
+        Assert.Equal(0xFF000000u, row[0]);
+        Assert.Equal(0xFF999999u, row[^1]);
+        // An edge should noticeably soften even 32 logical pixels away.
+        Assert.InRange(row[middle - 32 * scale] & 0xFFu, 15u, 38u);
+        Assert.InRange(row[middle + 32 * scale - 1] & 0xFFu, 115u, 138u);
+    }
+
     [Fact]
     public void Reload_ReplacesOnlyTheSelectedWidgetAndKeepsTheDashboardOpen()
     {
