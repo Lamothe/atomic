@@ -16,20 +16,24 @@ internal sealed class FleetPage
     private readonly SemaphoreSlim updateSlots = new(4);
     private readonly LocalModuleActions localModules;
     private DesktopModuleState? moduleState;
-    private readonly FleetTable table = new();
     private readonly Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>?, bool, bool> openPackages;
     private readonly List<FleetRow> rows = [];
+    private readonly ListBox computerList = new() { SelectionMode = SelectionMode.Single };
+    private readonly Box detailsHost = Box.New(Orientation.Vertical, 0);
+    private readonly Adw.NavigationSplitView split = Adw.NavigationSplitView.New();
     private readonly List<Button> actions = [];
+    private readonly List<Button> detailButtons = [];
+    private FleetRow? selectedRow;
     private readonly Label summary = Text("");
     private readonly Label setup = Text("");
     private readonly Button reload = new() { Label = "Reload modules", TooltipText = "Reload eligible modules on this computer", Visible = false };
     private readonly Button refresh = new() { Label = "Refresh", TooltipText = "Recheck status and updates for all computers" };
-    private readonly Button packages = new() { Label = "Packages", TooltipText = "Select one computer to manage its packages" };
+    private readonly Button packages = new() { Label = "Packages" };
+    private readonly Button backToList = new() { Label = "Computers", IconName = "go-previous-symbolic", Visible = false, Halign = Align.Start };
     private readonly Button manage = new() { Label = "Manage computers…" };
     private string? feedback;
     private bool localRestartRequested;
     private bool closed;
-    private bool changingSelection;
 
     public FleetPage(Adw.ApplicationWindow window, IFleetBackend backend, IDesktopModules desktopModules, FleetInventory inventory,
         Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>?, bool, bool> openPackages)
@@ -48,56 +52,66 @@ internal sealed class FleetPage
         fleetTitle.AddCssClass("fleet-title");
         tools.Append(fleetTitle);
         tools.Append(refresh);
-        tools.Append(packages);
         tools.Append(manage);
         setup.AddCssClass("dim-label");
         setup.MarginStart = setup.MarginEnd = 14;
         setup.MarginBottom = 8;
-        var tableScroll = new ScrolledWindow
+        computerList.AddCssClass("navigation-sidebar");
+        computerList.OnRowSelected += (_, args) =>
         {
-            HscrollbarPolicy = PolicyType.Automatic, VscrollbarPolicy = PolicyType.Automatic,
-            PropagateNaturalHeight = true, Child = table.View, Overflow = Overflow.Hidden,
+            var row = rows.FirstOrDefault(candidate => candidate.ListRow == args.Row);
+            if (row is not null && row != selectedRow) SelectRow(row);
         };
-        var tableFrame = table.PlaceSelectionHeader(tableScroll);
-        tableFrame.MarginStart = tableFrame.MarginEnd = 14;
-        tableFrame.MarginTop = 4;
-        tableFrame.MarginBottom = 12;
-        tableScroll.AddCssClass("fleet-frame");
+        var listScroll = new ScrolledWindow
+        {
+            HscrollbarPolicy = PolicyType.Never, VscrollbarPolicy = PolicyType.Automatic,
+            Vexpand = true, Child = computerList, PropagateNaturalHeight = true,
+        };
+        listScroll.AddCssClass("fleet-frame");
+        summary.MarginStart = summary.MarginEnd = 14;
+        summary.MarginTop = summary.MarginBottom = 8;
+        var sidebar = Box.New(Orientation.Vertical, 0);
+        sidebar.Append(listScroll);
+        sidebar.Append(summary);
+        var sidebarPage = new NavigationPage { Title = "Computers", Child = sidebar };
+        backToList.OnClicked += (_, _) => split.ShowContent = false;
+        split.OnNotify += (_, args) =>
+        {
+            if (args.Pspec.GetName() == "collapsed") backToList.Visible = split.Collapsed;
+        };
+        detailsHost.AddCssClass("fleet-details");
+        var detailsScroll = new ScrolledWindow
+        {
+            HscrollbarPolicy = PolicyType.Never, VscrollbarPolicy = PolicyType.Automatic,
+            Vexpand = true, Child = detailsHost,
+        };
+        var content = Box.New(Orientation.Vertical, 0);
+        content.Append(backToList);
+        content.Append(detailsScroll);
+        var contentPage = new NavigationPage { Title = "Computer details", Child = content };
+        split.Sidebar = sidebarPage;
+        split.Content = contentPage;
+        split.MinSidebarWidth = 250;
+        split.MaxSidebarWidth = 340;
+        split.Vexpand = true;
+        split.MarginStart = split.MarginEnd = 14;
+        split.MarginTop = 4;
+        split.MarginBottom = 12;
         var style = CssProvider.New();
-        style.LoadFromString($$"""
+        style.LoadFromString("""
             .fleet-title { font-size: 1.25em; }
             .fleet-frame { border: 1px solid alpha(currentColor, 0.20); border-radius: 12px; background-color: var(--view-bg-color); }
-            .fleet-frame columnview { background: transparent; }
-            .fleet-frame columnview > header { min-height: {{FleetTable.HeaderHeight}}px; background-color: alpha(currentColor, 0.055); }
-            .fleet-frame header > button, .fleet-frame header > button > box, .fleet-frame header > button label {
-                font-size: 1.10rem; font-weight: bold; color: var(--view-fg-color);
-            }
-            .fleet-frame button.fleet-package-link { padding: 0 4px; }
-            .fleet-frame progressbar.fleet-meter > trough { min-width: 7px; min-height: 26px; }
-            .fleet-frame progressbar.fleet-meter > trough > progress { min-width: 7px; min-height: 0; }
-            .fleet-frame .fleet-disk-full progress { background-color: var(--warning-color); }
+            .fleet-frame list { background: transparent; }
+            .fleet-details progressbar.fleet-meter > trough { min-width: 7px; min-height: 26px; }
+            .fleet-details progressbar.fleet-meter > trough > progress { min-width: 7px; min-height: 0; }
+            .fleet-details .fleet-disk-full progress { background-color: var(--warning-color); }
+            button.fleet-package-link { padding: 0 4px; }
             """);
         StyleContext.AddProviderForDisplay(window.GetDisplay(), style, 600);
-        var footer = Box.New(Orientation.Horizontal, 8);
-        footer.MarginTop = footer.MarginBottom = 10;
-        footer.MarginStart = footer.MarginEnd = 14;
-        summary.Hexpand = true;
-        summary.SetLines(2);
-        footer.Append(summary);
-        footer.Append(reload);
-        AddAction(footer, "Update", FleetAction.Update);
-        AddAction(footer, "Restart", FleetAction.Restart);
-        AddAction(footer, "Update then restart", FleetAction.UpdateAndRestart);
         var root = Box.New(Orientation.Vertical, 0);
         root.Append(tools);
         root.Append(setup);
-        root.Append(tableFrame);
-        // Give any unused height to the area outside the table, not its frame.
-        var spacer = Box.New(Orientation.Vertical, 0);
-        spacer.Vexpand = true;
-        root.Append(spacer);
-        root.Append(Separator.New(Orientation.Horizontal));
-        root.Append(footer);
+        root.Append(split);
         Page = root;
         Page.OnMap += (_, _) => StartPolling();
         Page.OnUnmap += (_, _) => StopPolling();
@@ -108,24 +122,16 @@ internal sealed class FleetPage
             feedback = null;
             StartProbes(rows);
         };
-        table.SelectionRequested += select =>
-        {
-            if (Busy || localRestartRequested || closed) return;
-            changingSelection = true;
-            try
-            {
-                foreach (var row in rows) row.Selected.Active = select;
-            }
-            finally { changingSelection = false; }
-            feedback = null;
-            UpdateActions();
-        };
         packages.OnClicked += (_, _) =>
         {
-            if (!packages.Sensitive || Busy || localRestartRequested) return;
-            var row = rows.Single(row => row.Selected.Active);
+            if (selectedRow is not { } row || !packages.Sensitive || Busy || localRestartRequested) return;
             this.openPackages(row.Computer, row.PendingPackages, row.RestartToInstall, false);
         };
+        AddAction("Update", FleetAction.Update);
+        AddAction("Restart", FleetAction.Restart);
+        AddAction("Update then restart", FleetAction.UpdateAndRestart);
+        detailButtons.Add(packages);
+        detailButtons.Add(reload);
         manage.OnClicked += async (_, _) => await ManageComputers();
         try { SetComputers(FleetInventory.Parse(inventory.Read())); }
         catch (Exception error) when (error is FormatException || FleetBatch.IsExpected(error))
@@ -255,26 +261,40 @@ internal sealed class FleetPage
 
     public void UpdateActions()
     {
-        var selected = rows.Where(row => row.Selected.Active).ToArray();
-        var local = selected.Any(row => row.Computer.IsLocal);
-        var waitingForProbe = selected.Any(row => row.IsProbing);
+        var selected = selectedRow;
+        var waitingForProbe = selected?.IsProbing == true;
         foreach (var button in actions)
-            button.Sensitive = !Busy && !waitingForProbe && !localRestartRequested && selected.Length > 0;
-        foreach (var row in rows) row.Selected.Sensitive = !Busy && !localRestartRequested;
-        table.SetHeaderSelection(selected.Length, rows.Count, !Busy && !localRestartRequested);
-        reload.Visible = !localRestartRequested && rows.Any(row => row.Computer.IsLocal && row.IsUpToDate && !row.IsProbing) &&
+            button.Sensitive = !Busy && !waitingForProbe && !localRestartRequested && selected is not null;
+        reload.Visible = !localRestartRequested && selected?.Computer.IsLocal == true && selected.IsUpToDate && !selected.IsProbing &&
             moduleState?.Pending.Any() == true;
         reload.Sensitive = !Busy;
-        packages.Sensitive = !Busy && !localRestartRequested && selected.Length == 1 && !waitingForProbe;
-        packages.TooltipText = selected.Length == 1 ? $"Manage packages on {selected[0].Computer.Endpoint}" : "Select one computer to manage its packages";
+        packages.Sensitive = !Busy && !localRestartRequested && selected is not null && !waitingForProbe;
+        packages.TooltipText = selected is { } current ? $"Manage packages on {current.Computer.Endpoint}" : "Select a computer to manage its packages";
         foreach (var row in rows) row.PackageNavigationEnabled = !Busy && !localRestartRequested && !row.IsProbing;
         manage.Sensitive = !Busy && !localRestartRequested;
         refresh.Sensitive = !Busy && !localRestartRequested && rows.Any(row => !row.IsProbing);
         summary.Label_ = Busy ? feedback ?? "Working…" : localRestartRequested ? "Restart requested for this computer."
-            : waitingForProbe ? "Checking the selected computers. Wait or deselect computers still being checked."
-            : feedback ?? (selected.Length == 0 ? FleetSummary() :
-                $"{selected.Length} selected{(local ? " · includes this computer" : " · this computer excluded")}");
+            : feedback ?? (selected is { IsProbing: true } probing ? $"Checking {probing.Computer.Endpoint}…" : FleetSummary());
         summary.TooltipText = feedback;
+    }
+
+    private void SelectRow(FleetRow row)
+    {
+        selectedRow = row;
+        while (detailsHost.GetFirstChild() is { } child) detailsHost.Remove(child);
+        detailsHost.Append(row.Details);
+        foreach (var button in detailButtons)
+        {
+            if (button.GetParent() is Box parent) parent.Remove(button);
+            else if (button.GetParent() is FlowBoxChild wrapper && wrapper.GetParent() is FlowBox flowParent)
+            {
+                wrapper.SetChild(null);
+                flowParent.Remove(wrapper);
+            }
+            row.Actions.Append(button);
+        }
+        split.ShowContent = true;
+        UpdateActions();
     }
 
     private async Task ReloadLocalModules()
@@ -310,38 +330,40 @@ internal sealed class FleetPage
         foreach (var computer in computers.Prepend(FleetComputer.Local))
         {
             if (!known.TryGetValue(computer, out var row))
-            {
                 row = new FleetRow(computer, (target, pending, prepared) => openPackages(target, pending, prepared, true));
-                row.Selected.OnToggled += (_, _) =>
-                {
-                    if (changingSelection) return;
-                    feedback = null;
-                    UpdateActions();
-                };
-            }
             rows.Add(row);
         }
-        table.SetRows(rows);
+        while (computerList.GetFirstChild() is { } child) computerList.Remove(child);
+        foreach (var row in rows) computerList.Append(row.ListRow);
         setup.Label_ = "Add remote computers by hostname, SSH alias or IP address.";
         setup.Visible = computers.Length == 0;
         feedback = null;
-        UpdateActions();
+        var selected = selectedRow is { } current && rows.Contains(current) ? current : rows.FirstOrDefault();
+        if (selected is not null && selected != selectedRow) SelectRow(selected);
+        else if (selected is not null) { computerList.SelectRow(selected.ListRow); UpdateActions(); }
+        else
+        {
+            selectedRow = null;
+            while (detailsHost.GetFirstChild() is { } child) detailsHost.Remove(child);
+            UpdateActions();
+        }
     }
 
-    private void AddAction(Box box, string label, FleetAction action)
+    private void AddAction(string label, FleetAction action)
     {
         var button = new Button { Label = label };
         button.OnClicked += async (_, _) => await Execute(action, label);
-        box.Append(button);
         actions.Add(button);
+        detailButtons.Add(button);
     }
 
     private async Task Execute(FleetAction action, string label)
     {
         if (Busy || localRestartRequested) return;
-        var selected = rows.Where(row => row.Selected.Active).ToDictionary(row => row.Computer);
-        var local = selected.Keys.Any(computer => computer.IsLocal);
-        if (selected.Count == 0 || selected.Values.Any(row => row.IsProbing)) return;
+        var target = selectedRow;
+        if (target is null || target.IsProbing) return;
+        var computer = target.Computer;
+        var local = computer.IsLocal;
         var updates = action is FleetAction.Update or FleetAction.UpdateAndRestart;
         var restarts = action is FleetAction.Restart or FleetAction.UpdateAndRestart;
         if (updates || restarts)
@@ -349,19 +371,13 @@ internal sealed class FleetPage
             var description = action switch
             {
                 FleetAction.Update => "Install available Fedora and ATOMIC RPM updates live using DNF.",
-                FleetAction.Restart => "Restart the selected computers. Already prepared or scheduled offline updates may run at boot. Save your work first.",
-                _ => "Install RPM updates live using DNF, then restart each computer only if its update succeeds, even if it was already up to date. Save your work first.",
+                FleetAction.Restart => "Restart this computer. Already prepared or scheduled offline updates may run at boot. Save your work first.",
+                _ => "Install RPM updates live using DNF, then restart this computer only if its update succeeds, even if it was already up to date. Save your work first.",
             };
-            if (updates && selected.Count > 1) description += " Updates start in parallel.";
-            if (restarts && selected.Keys.Count(computer => !computer.IsLocal) > 1)
-                description += " Selected remote computers may be offline at the same time.";
-            if (local && restarts && selected.Count > 1)
-                description += " This computer waits for the remote computers before restarting.";
-            var targets = string.Join('\n', selected.Keys.OrderBy(computer => computer.IsLocal)
-                .Select(computer => computer.IsLocal ? $"{computer.Host} (this computer)" : computer.Endpoint));
+            var targets = local ? $"{computer.Host} (this computer)" : computer.Endpoint;
             if (!await Confirm(label + "?", description + "\n\n" + targets, label, restarts)) return;
         }
-        if (Busy || localRestartRequested || closed || selected.Values.Any(row => row.IsProbing)) return;
+        if (Busy || localRestartRequested || closed || target.IsProbing) return;
         Busy = true;
         var completed = 0;
         var failed = 0;
@@ -371,15 +387,14 @@ internal sealed class FleetPage
         string? moduleFeedback = null;
         try
         {
-            foreach (var row in selected.Values) row.Queue(action);
-            feedback = $"{label} · 0 of {selected.Count} finished";
+            target.Queue(action);
+            feedback = $"{label} · 0 of 1 finished";
             UpdateActions();
-            await batch.Run(action, selected.Keys.ToArray(),
-                (computer, text) => selected[computer].Working(text),
-                (computer, result) =>
+            await batch.Run(action, [computer],
+                (ignored, text) => target.Working(text),
+                (ignoredComputer, result) =>
                 {
-                    var row = selected[computer];
-                    row.Complete(action, result);
+                    target.Complete(action, result);
                     completed++;
                     if (result.Outcome == FleetOutcome.Failed) failed++;
                     if (result.Outcome == FleetOutcome.Unconfirmed) unconfirmed++;
@@ -388,16 +403,16 @@ internal sealed class FleetPage
                         if (computer.IsLocal && restarts) localRestartRequested = true;
                         else if (computer.IsLocal)
                         {
-                            updatedLocal = row;
+                            updatedLocal = target;
                             updatedLocalStatus = result.Status;
                         }
                         else
                         {
-                            row.BeginProbe(checkingConnection: result.Status is null);
-                            _ = Probe(row, result.Status);
+                            target.BeginProbe(checkingConnection: result.Status is null);
+                            _ = Probe(target, result.Status);
                         }
                     }
-                    feedback = $"{label} · {completed} of {selected.Count} finished";
+                    feedback = $"{label} · {completed} of 1 finished";
                     UpdateActions();
                 });
             if (updatedLocal is not null)

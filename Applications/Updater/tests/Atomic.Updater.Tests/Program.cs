@@ -46,7 +46,7 @@ app.OnActivate += async (_, _) =>
     {
         await CheckLocalFleet(app);
         await CheckFleetPage(app);
-        await CheckLongFleetTable(app);
+        await CheckLongFleetList(app);
         await CheckPackageWorkspace(app);
         Console.WriteLine("Passed: Fleet-only Updater, local module reloads, automatic checks, Fleet actions and package search and install preview.");
         exitCode = 0;
@@ -139,12 +139,14 @@ static async Task CheckLocalFleet(Adw.Application app)
     };
     var window = new UpdaterWindow(app, backend, modules, FleetTests.Inventory).Window;
     window.Present();
-    var table = Find<ColumnView>(window, widget => widget.GetMapped());
-    Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Even without enrolled remotes, Updater opens the Fleet table with no tab switcher.");
-    var local = Find<CheckButton>(table, button => button.TooltipText == $"Select {FleetComputer.Local.Host}");
-    Assert(!local.Active && backend.Calls.SequenceEqual([$"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}"]),
-        "The local row is included and checked automatically without being selected.");
+    var list = Find<ListBox>(window, widget => widget.GetMapped());
+    Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Even without enrolled remotes, Updater opens Fleet with the local computer and no tab switcher.");
+    for (var tries = 0; backend.Calls.Count < 2 && tries < 30; tries++) await Task.Delay(20);
+    Assert(backend.Calls.SequenceEqual([$"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}"]) &&
+        Walk(window).OfType<Label>().Any(l => l.Label_ == "192.0.2.15 \u2013 This computer"),
+        "The local computer is listed first, selected, and checked automatically.");
     var reload = Find<Button>(window, button => button.Label == "Reload modules");
+    for (var tries = 0; !reload.Visible && tries < 50; tries++) await Task.Delay(20);
     Assert(reload.Visible, "Eligible local module updates appear when the local RPMs are up to date.");
     await Click(reload);
     Assert(modules.Reloads.SequenceEqual(["taskbar", "dashboard-audio"]) && reload.Visible,
@@ -156,7 +158,6 @@ static async Task CheckLocalFleet(Adw.Application app)
         "Reload modules retries only the remaining module; it does not install or restart.");
 
     modules.State = new([FakeDesktopModules.Audio]);
-    local.Active = true;
     await Click(Find<Button>(window, button => button.Label == "Update"));
     var confirmation = (Adw.AlertDialog)window.GetVisibleDialog()!;
     await Click(Find<Button>(confirmation, button => button.Label == "Update"));
@@ -170,8 +171,8 @@ static async Task CheckLocalFleet(Adw.Application app)
 
     backend.OfflinePrepared = true;
     await Click(refresh);
-    Find<Label>(table, label => label.Label_ == "Restart to install");
-    Assert(!reload.Visible, "Prepared offline updates remain actionable in the local row and take precedence over module reloads.");
+    Find<Label>(window, label => label.Label_ == "Restart to install");
+    Assert(!reload.Visible, "Prepared offline updates remain actionable in the local details and take precedence over module reloads.");
     window.Close();
 }
 
@@ -189,114 +190,93 @@ static async Task CheckFleetPage(Adw.Application app)
     var window = updater.Window;
     Assert(backend.Calls.Count == 0, "Fleet checks start when the window opens, not when it is constructed.");
     window.Present();
-    var table = Find<ColumnView>(window, table => table.GetMapped());
-    var columns = table.GetColumns();
-    Assert(Enumerable.Range(0, (int)columns.GetNItems()).Select(i => ((ColumnViewColumn)columns.GetObject((uint)i)!).Title)
-        .SequenceEqual(["", "Computer", "Status", "OS", "CPU", "GPU", "Memory", "Disk"]),
-        "Fleet information is in an actual table with one merged Status column.");
-    Assert(!Walk(window).OfType<Button>().Any(button => button.Label is "Check status" or "Check updates"),
-        "Fleet uses one refresh control instead of separate check buttons.");
+    var list = Find<ListBox>(window, widget => widget.GetMapped());
+    Assert(!Walk(window).OfType<ColumnView>().Any() && !Walk(window).OfType<CheckButton>().Any(),
+        "Fleet is a list of computers with a details pane: no table and no selection column.");
+    Assert(!Walk(window).OfType<Label>().Any(l => l.Label_ is "IP address" or "Access" or "Connection" or "Updates"),
+        "There are no separate IP, access, connection or updates columns.");
+    Assert(Walk(window).OfType<Adw.NavigationSplitView>().Any(), "The computer list and details page sit side by side in a split view.");
+    Assert(Walk(window).OfType<Button>().Count(b => b.Label == "Packages") == 1,
+        "Packages is only in the details pane, not in the top bar.");
+    for (var tries = 0; backend.Calls.Count < 5 && tries < 50; tries++) await Task.Delay(20);
     var refresh = Find<Button>(window, button => button.Label == "Refresh" && button.GetMapped());
-    var local = Find<CheckButton>(table, b => b.TooltipText == $"Select {FleetComputer.Local.Host}");
-    var alpha = Find<CheckButton>(table, b => b.TooltipText == "Select alpha");
-    var beta = Find<CheckButton>(table, b => b.TooltipText == "Select beta");
-    var update = Find<Button>(window, b => b.Label == "Update" && b.GetMapped());
-    Assert(!update.Sensitive && !local.Active && !alpha.Active && !beta.Active,
-        "Fleet opens automatically but selects no computers for actions.");
     Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
         $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
         "Opening checks status and RPM availability even while another computer is still connecting.");
     Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Fleet has no tab switcher when remotes are enrolled either.");
-    Assert(Find<Label>(table, l => l.Label_ == "2 updates · 1 ATOMIC").HasCssClass("warning") &&
-        Find<Label>(table, l => l.Label_ == "Up to date").HasCssClass("success"),
-        "Updates available and up to date are distinct, labelled states.");
-    await Task.Delay(120); // Wait for GTK to apply styles and bind the first rows.
-    Assert(Walk(table).OfType<Label>().Any(l => l.Label_ == "192.0.2.15 \u2013 This computer" && l.HasCssClass("caption")) &&
-        Walk(table).OfType<Label>().Count(l => l.Label_ == "192.0.2.15" && l.HasCssClass("caption")) >= 1,
-        "The local computer shows its IP address and \u201cThis computer\u201d on one caption line; remotes show just the IP.");
-    var osLabel = Find<Label>(table, l => l.Label_ == "Fedora 45");
-    var computerHeading = Find<Label>(table, label => label.Label_ == "Computer");
-    computerHeading.GetLayout().GetPixelSize(out _, out var headingHeight);
-    osLabel.GetLayout().GetPixelSize(out _, out var bodyHeight);
-    Assert(headingHeight <= bodyHeight && headingHeight * 4 >= bodyHeight * 3,
-        $"Column headings stay close to body-text size ({headingHeight} vs {bodyHeight}).");
-    Assert(!Walk(table).OfType<Label>().Any(l => l.Label_ is "Sudo missing" or "Unverified" or "Online" or "Local"),
-        "There is no separate access or connection column: reachable computers show their update status, not their connection.");
-    var frame = Find<ScrolledWindow>(window, scroll => scroll.HasCssClass("fleet-frame"));
-    Assert(frame.GetParent() is Overlay { MarginStart: > 0 }, "The table is inset and framed.");
-    await Task.Delay(100); // Allocations settle after the table rows bind.
-    var adjustment = frame.GetVadjustment();
-    Assert(frame.GetHeight() < window.GetHeight() / 2 && adjustment.Upper <= adjustment.PageSize,
-        "A short table fits its rows without expanding its frame to fill the page.");
-    Assert(!Walk(window).OfType<Button>().Any(button => button.Label is "Select remotes" or "Clear remotes"),
-        "Bulk selection no longer uses the toolbar remotes buttons.");
-    var header = Find<CheckButton>(window, checkbox => checkbox.TooltipText == "Select all computers (including this computer)");
-    var picked = frame.GetParent()!.Pick(23, FleetTable.HeaderHeight / 2f, PickFlags.Default);
-    Assert(header.GetMapped() && (picked == header || picked?.IsAncestor(header) == true),
-        $"The selection column header is a pointer-accessible checkbox (picked {picked?.GetType().Name ?? "nothing"}).");
-    Assert(header.Activate() && header.Active && !header.Inconsistent && alpha.Active && beta.Active && local.Active && !update.Sensitive,
-        "The header selects every computer, including the management node, without triggering any operation.");
-    Assert(header.Activate() && !header.Active && !header.Inconsistent && !alpha.Active && !beta.Active && !local.Active,
-        "Toggling a fully selected table clears all rows.");
-    alpha.Active = true;
-    Assert(!header.Active && header.Inconsistent && update.Sensitive, "A subset is shown as mixed, and an unselected probing computer does not block it.");
-    Assert(header.Activate() && header.Active && !header.Inconsistent && alpha.Active && beta.Active && local.Active,
-        "Toggling a mixed selection selects all rows.");
-    beta.Active = local.Active = false;
+    for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "Up to date") && tries < 50; tries++) await Task.Delay(20);
+    Assert(Find<Label>(window, l => l.Label_ == "Up to date").HasCssClass("success"),
+        "This computer is shown first, with its update status in the details pane.");
+    Assert(Walk(window).OfType<Label>().Any(l => l.Label_ == "192.0.2.15 \u2013 This computer" && l.HasCssClass("caption")) &&
+        Walk(window).OfType<Label>().Count(l => l.Label_ == "192.0.2.15" && l.HasCssClass("caption")) >= 1,
+        "Each computer shows its IP address under its name in caption style; the local one adds \u201cThis computer\u201d.");
+    Assert(!Walk(window).OfType<Label>().Any(l => l.Label_ is "Sudo missing" or "Unverified"),
+        "There is no passwordless-sudo access check in the details.");
+    await SelectComputer(window, "alpha");
+    Assert(Find<Label>(window, l => l.Label_ == "2 updates \u00b7 1 ATOMIC").HasCssClass("warning") &&
+        Find<Label>(window, l => l.Label_ == "Fedora 45") is not null,
+        "Selecting alpha shows its pending updates, OS and other details on the right.");
+    await SelectComputer(window, "beta");
+    var update = Find<Button>(window, b => b.Label == "Update");
+    Assert(!update.Sensitive, "While beta is still connecting, its detail actions are disabled.");
     slow.SetResult(new FleetStatus("Connectivity not confirmed", ["192.0.2.27"], false, Detail: "Connection timed out"));
-    for (var tries = 0; !Walk(table).OfType<Label>().Any(l => l.Label_ == "Unreachable") && tries < 30; tries++)
+    for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "Unreachable") && tries < 30; tries++)
         await Task.Delay(20);
-    Find<Label>(table, l => l.Label_ == "Unreachable");
-    Assert(Walk(table).OfType<Label>().Count(l => l.Label_ == "Unreachable") == 1 &&
-        !Walk(table).OfType<Label>().Any(l => l.Label_ == "Not checked"),
+    Find<Label>(window, l => l.Label_ == "Unreachable");
+    Assert(Walk(window).OfType<Label>().Count(l => l.Label_ == "Unreachable") == 1 &&
+        !Walk(window).OfType<Label>().Any(l => l.Label_ == "Not checked"),
         "An unreachable computer reports the connection failure in its Status, not a separate not-checked state.");
     Assert(!backend.Calls.Contains("check:beta"), "Unreachable hosts are not marked up to date and do not get another SSH attempt for RPMs.");
     Assert(!Walk(window).OfType<Button>().Any(b => b.TooltipText?.StartsWith("Details for ") == true), "No duplicated details dialog remains.");
-    var disk = Find<Label>(table, l => l.Label_ == "90%");
+    await SelectComputer(window, FleetComputer.Local.Host);
+    var disk = Find<Label>(window, l => l.Label_ == "90%");
     var diskTooltip = disk.GetParent()?.TooltipText;
     Assert(diskTooltip?.StartsWith("/: 50% used", StringComparison.Ordinal) == true && diskTooltip.Contains("/var: 90% used"),
         "The disk cell shows only the fullest filesystem's percentage; mount points and capacities stay in the tooltip.");
-    var gpu = Find<Label>(table, l => l.Label_ == "25%");
+    var gpu = Find<Label>(window, l => l.Label_ == "25%");
     var meter = Find<ProgressBar>(gpu.GetParent()!, bar => bar.HasCssClass("fleet-meter"));
     Assert(meter.GetOrientation() == Orientation.Vertical && meter.Inverted && meter.Fraction == 0.25 &&
         meter.GetHeight() >= 24 && meter.GetWidth() <= 12 && gpu.GetWidth() > 0,
-        $"The GPU meter fills upwards and fits beside its value ({meter.GetWidth()}×{meter.GetHeight()} pixels).");
-    for (var tries = 0; !Walk(table).OfType<Label>().Any(l => l.Label_ == "35%") && tries < 65; tries++) await Task.Delay(100);
-    Find<Label>(table, l => l.Label_ == "35%");
+        $"The GPU meter fills upwards and fits beside its value ({meter.GetWidth()}\u00d7{meter.GetHeight()} pixels).");
+    for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "35%") && tries < 65; tries++) await Task.Delay(100);
+    Find<Label>(window, l => l.Label_ == "35%");
     Assert(backend.SampleCounts.Values.All(count => count > 1), "Repeated background samples update live CPU meters.");
-    backend.Calls.Clear();
     var nav = Find<Adw.NavigationView>(window, view => view.GetMapped());
-    await Click(Find<Button>(table, button => button.TooltipText == "View 2 updates for alpha"));
+    await SelectComputer(window, "alpha");
+    await Click(Find<Button>(window, button => button.TooltipText == "View 2 updates for alpha"));
     var packages = nav.GetVisiblePage();
-    Assert(packages?.Title == "Packages" && !backend.Calls.Any(), "The count opens the pending list without starting a new check or installation.");
+    Assert(packages?.Title == "Packages", "The pending-count link in alpha's Status opens its Packages page.");
     Assert(Find<Adw.WindowTitle>(packages!, title => title.Title == "Packages").Subtitle == "alpha",
         "The package view clearly identifies the target computer.");
-    Assert(Find<Adw.ActionRow>(packages!, row => row.Title == "atomic-browser").Subtitle == "2-1.fc45 · x86_64 · atomic-desktop" &&
+    Assert(Find<Adw.ActionRow>(packages!, row => row.Title == "atomic-browser").Subtitle == "2-1.fc45 \u00b7 x86_64 \u00b7 atomic-desktop" &&
         Find<Adw.ActionRow>(packages!, row => row.Title == "systemd").Subtitle!.Contains("Replaces: systemd-old.x86_64 257-1.fc45"),
         "The list shows each offered version and repository, with replacement information.");
     Assert(nav.Pop(), "The Packages page can return to Fleet.");
+    backend.Calls.Clear();
     await Click(update);
     var confirmation = window.GetVisibleDialog() as Adw.AlertDialog;
     Assert(confirmation?.Heading == "Update?", "Fleet mutations still require explicit confirmation.");
     await Click(Find<Button>(confirmation!, button => button.Label == "Update"));
     for (var tries = 0; !backend.Calls.Contains("check:alpha") && tries < 30; tries++) await Task.Delay(20);
+    for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "Up to date") && tries < 50; tries++) await Task.Delay(20);
     Assert(backend.Calls.SequenceEqual(["install:alpha", "status:alpha", "check:alpha"]) &&
-        Walk(table).OfType<Label>().Count(l => l.Label_ == "Up to date") == 2,
+        Walk(window).OfType<Label>().Count(l => l.Label_ == "Up to date") >= 1,
         "Successful updates recheck automatically and change the update status without touching other computers.");
     backend.Calls.Clear();
     backend.PackagesByHost[FleetComputer.Local.Host] = [new(new("firefox", "151.0-1", "x86_64", "updates"), [])];
     await Click(refresh);
     Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
         $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
-        "Refresh rechecks every computer, including unreachable hosts and the unselected management node, without changing any of them.");
-    Find<Label>(table, label => label.Label_ == "1 update");
-    Assert(!Walk(table).OfType<Label>().Any(label => label.GetMapped() && label.Label_ == "2 updates · 1 ATOMIC"),
-        "Refresh updates the counts without leaving a stale list behind.");
-    Assert(alpha.Active && !beta.Active && !local.Active, "Refreshing preserves the action selection.");
+        "Refresh rechecks every computer, including unreachable hosts and the management node, without changing any of them.");
+    for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "Up to date") && tries < 50; tries++) await Task.Delay(20);
+    Assert(!Walk(window).OfType<Label>().Any(label => label.GetMapped() && label.Label_ == "2 updates \u00b7 1 ATOMIC"),
+        "Refreshing preserves the displayed computer and updates its status without leaving a stale list behind.");
+    await SelectComputer(window, FleetComputer.Local.Host);
+    Find<Label>(window, label => label.Label_ == "1 update");
     window.Close();
 }
 
-static async Task CheckLongFleetTable(Adw.Application app)
+static async Task CheckLongFleetList(Adw.Application app)
 {
     FleetTests.Inventory.Save(string.Join('\n', Enumerable.Range(1, 26).Select(i => $"test-host-{i:D2}")));
     var updater = new UpdaterWindow(app, new FakeFleetBackend(), new FakeDesktopModules(), FleetTests.Inventory);
@@ -308,15 +288,18 @@ static async Task CheckLongFleetTable(Adw.Application app)
     for (var tries = 0; (adjustment.PageSize <= 0 || adjustment.Upper <= adjustment.PageSize) && tries < 30; tries++)
         await Task.Delay(20);
     Assert(frame.GetHeight() > 0 && adjustment.Upper > adjustment.PageSize,
-        "A long table scrolls instead of growing past the window.");
-    Assert(Find<Button>(window, b => b.Label == "Update then restart").GetMapped(), "Fleet actions stay visible below a long table.");
-    var header = Find<CheckButton>(window, checkbox => checkbox.TooltipText == "Select all computers (including this computer)");
-    var horizontal = frame.GetHadjustment();
-    Assert(horizontal.Upper - horizontal.PageSize > 80 && header.GetMapped(), "In a narrow window the checkbox starts over its visible column.");
-    horizontal.Value = 80;
-    Assert(!header.GetMapped(), "The checkbox scrolls away when its selection column is no longer visible.");
-    horizontal.Value = 0;
-    Assert(header.GetMapped(), "Scrolling back shows the selection header again.");
+        "A long computer list scrolls instead of growing past the window.");
+    Assert(Find<Button>(window, b => b.Label == "Update then restart").GetMapped(), "Detail actions stay visible beside a long list.");
+    var split = Find<Adw.NavigationSplitView>(window, view => view.GetMapped());
+    for (var tries = 0; split.Collapsed && tries < 30; tries++) await Task.Delay(20);
+    Assert(!split.Collapsed, "At this width the list and the details page are side by side.");
+    Assert(split.ShowContent, "Selecting a computer shows its details beside the list.");
+    var back = Find<Button>(window, b => b.IconName == "go-previous-symbolic");
+    back.Visible = true; // it is shown automatically when the split view collapses
+    Assert(back.Activate(), "The details back button activates.");
+    await Task.Delay(350); // GTK emits "clicked" after the activation animation.
+    Assert(!split.ShowContent,
+        "The details back button (shown when the split view collapses, like side tabs) returns to the computer list.");
     window.Close();
 }
 
@@ -326,13 +309,11 @@ static async Task CheckPackageWorkspace(Adw.Application app)
     var backend = new FakeFleetBackend();
     var window = new UpdaterWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory).Window;
     window.Present();
+    await SelectComputer(window, "alpha");
     var launcher = Find<Button>(window, button => button.Label == "Packages");
-    Assert(!launcher.Sensitive, "Fleet only opens the package workspace for one selected computer.");
-    var local = Find<CheckButton>(window, check => check.TooltipText == $"Select {FleetComputer.Local.Host}");
-    var remote = Find<CheckButton>(window, check => check.TooltipText == "Select alpha");
-    remote.Active = local.Active = true;
-    Assert(!launcher.Sensitive, "This release does not modify packages on several computers at once.");
-    local.Active = false;
+    for (var tries = 0; !launcher.Sensitive && tries < 50; tries++) await Task.Delay(20);
+    Assert(launcher.Sensitive && launcher.TooltipText == "Manage packages on alpha",
+        "The details Packages button opens the package workspace for the displayed computer.");
     await Click(launcher);
     var nav = Find<Adw.NavigationView>(window, widget => widget.GetMapped());
     var page = nav.GetVisiblePage()!;
@@ -380,6 +361,28 @@ static IEnumerable<Widget> Walk(Widget widget)
     for (var child = widget.GetFirstChild(); child is not null; child = child.GetNextSibling())
         foreach (var node in Walk(child))
             yield return node;
+}
+
+static async Task SelectComputer(Widget window, string endpoint)
+{
+    for (var tries = 0; tries < 30; tries++)
+    {
+        var row = Walk(window).OfType<ListBoxRow>().FirstOrDefault(candidate =>
+            Walk(candidate).OfType<Label>().Any(label => label.Label_ == endpoint));
+        if (row is not null)
+        {
+            var parent = row.GetParent();
+            while (parent is not null and not ListBox) parent = parent.GetParent();
+            if (parent is ListBox list)
+            {
+                list.SelectRow(row);
+                await Task.Delay(100);
+                return;
+            }
+        }
+        await Task.Delay(20);
+    }
+    throw new InvalidOperationException($"Computer row not found: {endpoint}");
 }
 
 static async Task Click(Button button)

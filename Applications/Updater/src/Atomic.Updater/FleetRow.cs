@@ -3,116 +3,12 @@ using Gtk;
 
 namespace Atomic.Updater;
 
-internal sealed class FleetTable
-{
-    internal const int HeaderHeight = 34;
-    private const int SelectionWidth = 44;
-    private readonly CheckButton selectAll = new() { TooltipText = "Select all computers (including this computer)" };
-    private bool syncingHeader;
-    private readonly StringList items = StringList.New([]);
-    private IReadOnlyDictionary<string, FleetRow> rows = new Dictionary<string, FleetRow>();
-
-    public FleetTable()
-    {
-        View = ColumnView.New(NoSelection.New(items));
-        View.ShowRowSeparators = true;
-        View.ShowColumnSeparators = true;
-        AddColumn("", SelectionWidth, row => row.Selected);
-        selectAll.OnToggled += (_, _) =>
-        {
-            if (!syncingHeader) SelectionRequested?.Invoke(selectAll.Active);
-        };
-        AddColumn("Computer", 150, row => row.Name, expand: true);
-        AddColumn("Status", 208, row => row.Status);
-        AddColumn("OS", 84, row => row.OperatingSystem);
-        AddColumn("CPU", 81, row => row.Cpu);
-        AddColumn("GPU", 93, row => row.Gpu);
-        AddColumn("Memory", 90, row => row.Memory);
-        AddColumn("Disk", 104, row => row.Disk);
-    }
-
-    public ColumnView View { get; }
-
-    public event Action<bool>? SelectionRequested;
-
-    public Widget PlaceSelectionHeader(ScrolledWindow scroll)
-    {
-        // ColumnView only accepts text and menus in column headers. Overlay the
-        // checkbox over the fixed-width, untitled column without altering GTK internals.
-        var overlay = new Overlay { Child = scroll };
-        var corner = new Fixed { Halign = Align.Start, Valign = Align.Start, Overflow = Overflow.Hidden,
-            WidthRequest = SelectionWidth, HeightRequest = HeaderHeight };
-        corner.Put(selectAll, 0, 0);
-        overlay.AddOverlay(corner);
-        overlay.SetClipOverlay(corner, true);
-        var horizontal = scroll.GetHadjustment();
-        void AlignHeader()
-        {
-            // Do not leave an invisible keyboard target when its column is scrolled away.
-            corner.Visible = horizontal.Value < SelectionWidth;
-            if (!corner.Visible) return;
-            corner.WidthRequest = SelectionWidth - (int)horizontal.Value;
-            selectAll.Measure(Orientation.Horizontal, -1, out _, out var width, out _, out _);
-            selectAll.Measure(Orientation.Vertical, width, out _, out var height, out _, out _);
-            corner.Move(selectAll, 1 + (SelectionWidth - width) / 2d - horizontal.Value, (HeaderHeight - height) / 2d);
-        }
-        horizontal.OnValueChanged += (_, _) => AlignHeader();
-        overlay.OnMap += (_, _) => AlignHeader();
-        return overlay;
-    }
-
-    public void SetHeaderSelection(int selected, int total, bool enabled)
-    {
-        syncingHeader = true;
-        try
-        {
-            var allSelected = total > 0 && selected == total;
-            selectAll.Active = allSelected;
-            selectAll.Inconsistent = selected > 0 && !allSelected;
-            selectAll.Sensitive = enabled && total > 0;
-            selectAll.TooltipText = allSelected ? "Clear selection" : "Select all computers (including this computer)";
-        }
-        finally { syncingHeader = false; }
-    }
-
-    public void SetRows(IReadOnlyList<FleetRow> computers)
-    {
-        rows = computers.ToDictionary(row => row.Computer.Endpoint, StringComparer.Ordinal);
-        items.Splice(0, items.GetNItems(), computers.Select(row => row.Computer.Endpoint).ToArray());
-    }
-
-    private void AddColumn(string title, int width, Func<FleetRow, Widget> cell, bool expand = false)
-    {
-        var factory = SignalListItemFactory.New();
-        factory.OnSetup += (_, args) =>
-        {
-            var item = (ListItem)args.Object;
-            item.Activatable = false;
-            item.Child = Box.New(Orientation.Horizontal, 0);
-        };
-        factory.OnBind += (_, args) =>
-        {
-            if (args.Object is not ListItem { Child: Box holder, Item: StringObject key } ||
-                !rows.TryGetValue(key.GetString(), out var row)) return;
-            holder.Append(cell(row));
-        };
-        factory.OnUnbind += (_, args) =>
-        {
-            if (args.Object is ListItem { Child: Box holder } && holder.GetFirstChild() is { } child)
-                holder.Remove(child);
-        };
-        var column = ColumnViewColumn.New(title, factory);
-        column.FixedWidth = width;
-        column.Expand = expand;
-        column.Resizable = width >= 91;
-        View.AppendColumn(column);
-    }
-}
-
 internal sealed class FleetRow
 {
     private readonly Label caption = Cell("");
+    private readonly Label detailCaption = Cell("");
     private string? address;
+    private string? addressDetail;
     private readonly CellStatus status = new();
     private string? connectionDetail;
     private string? updateDetail;
@@ -138,7 +34,6 @@ internal sealed class FleetRow
     public FleetRow(FleetComputer computer, Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>, bool> openPackages)
     {
         Computer = computer;
-        Selected = new CheckButton { Halign = Align.Center, Valign = Align.Center, Hexpand = true, TooltipText = $"Select {computer.Endpoint}" };
         var hostname = Cell(computer.Endpoint);
         hostname.AddCssClass("heading");
         var name = Box.New(Orientation.Vertical, 1);
@@ -168,13 +63,39 @@ internal sealed class FleetRow
         software.Append(status.Widget);
         software.Append(packageLink);
         Status = software;
+        // The details pane shown on the right when this computer is selected in the list.
+        var detailName = Cell(computer.Endpoint);
+        detailName.AddCssClass("heading");
+        detailCaption.AddCssClass("caption");
+        detailCaption.AddCssClass("dim-label");
+        Details = Box.New(Orientation.Vertical, 10);
+        Details.MarginStart = Details.MarginEnd = 16;
+        Details.MarginTop = Details.MarginBottom = 14;
+        Details.Append(detailName);
+        Details.Append(detailCaption);
+        Details.Append(DetailRow("Status", Status));
+        Details.Append(DetailRow("OS", OperatingSystem));
+        Details.Append(DetailRow("CPU", cpu.Widget));
+        Details.Append(DetailRow("GPU", gpu.Widget));
+        Details.Append(DetailRow("Memory", memory.Widget));
+        Details.Append(DetailRow("Disk", disk.Widget));
+        Actions = FlowBox.New();
+        Actions.SelectionMode = SelectionMode.None;
+        Actions.Homogeneous = false;
+        Actions.RowSpacing = 8;
+        Actions.ColumnSpacing = 8;
+        Actions.MarginTop = 6;
+        Details.Append(Actions);
+        ListRow = new ListBoxRow { Child = Name, Activatable = true };
         connectionState = computer.IsLocal ? ConnectionState.Local : ConnectionState.NotChecked;
         ApplyCaption();
         ShowUpdateStatus("Not checked", "dim-label");
     }
 
     public FleetComputer Computer { get; }
-    public CheckButton Selected { get; }
+    public ListBoxRow ListRow { get; }
+    public Box Details { get; }
+    public FlowBox Actions { get; }
     public Widget Name { get; }
     public Widget Status { get; }
     public Label OperatingSystem { get; } = Cell("—");
@@ -336,10 +257,25 @@ internal sealed class FleetRow
         var suffix = progress ?? (lastAction is { Outcome: not FleetOutcome.Succeeded } action ? action.Summary
             : Computer.IsLocal ? "This computer" : null);
         var text = address is { } ip ? suffix is { } status ? $"{ip} \u2013 {status}" : ip : suffix ?? "";
-        Apply(caption, text);
-        if (lastAction is { Outcome: not FleetOutcome.Succeeded } failed)
-            caption.TooltipText = ShortDetail(failed.Detail) ?? failed.Summary;
-        caption.Visible = text.Length > 0;
+        foreach (var label in new[] { caption, detailCaption })
+        {
+            Apply(label, text);
+            label.Visible = text.Length > 0;
+        }
+        var tooltip = lastAction is { Outcome: not FleetOutcome.Succeeded } failed
+            ? ShortDetail(failed.Detail) ?? failed.Summary : addressDetail;
+        if (tooltip is not null) { caption.TooltipText = tooltip; detailCaption.TooltipText = tooltip; }
+    }
+
+    private static Box DetailRow(string title, Widget value)
+    {
+        var row = Box.New(Orientation.Horizontal, 12);
+        var heading = new Label { Label_ = title, Xalign = 0, WidthRequest = 64, Valign = Align.Center };
+        heading.AddCssClass("dim-label");
+        value.Hexpand = true;
+        row.Append(heading);
+        row.Append(value);
+        return row;
     }
 
     private void SetSnapshot(FleetStatus? report)
@@ -359,7 +295,7 @@ internal sealed class FleetRow
         };
         if (report is not null) connectionDetail = ShortDetail(report.Detail) ?? report.Network;
         address = report is { Addresses.Length: > 0 } ? report.Addresses[0] : null;
-        if (report is { Addresses.Length: > 0 }) caption.TooltipText = string.Join("\n", report.Addresses);
+        addressDetail = report is { Addresses.Length: > 0 } ? string.Join("\n", report.Addresses) : null;
         ApplyCaption();
         var os = report?.OperatingSystem?.Split(" (", 2, StringSplitOptions.None)[0];
         Apply(OperatingSystem, os?.Replace("Fedora Linux ", "Fedora ", StringComparison.Ordinal) ?? "—");
