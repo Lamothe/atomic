@@ -6,7 +6,25 @@ For RPM building and publishing, follow `packaging/README.md`.
 ## Single-application RPM updates
 
 `packaging/publish-rpm.sh --only <target|package>` publishes one
-application RPM without rebuilding the whole suite. Use it only when the
+application RPM without rebuilding the whole suite. From a clean
+`origin/main` checkout on Mercury, the normal command is:
+
+```bash
+~/.local/bin/atomic-publish-rpm --only atomic-files
+```
+
+`--only` accepts either the build target (`files`) or the package name
+(`atomic-files`). The publisher resolves it through
+`Applications/Updater/targets.tsv`, stages only that target, builds and
+signs only its RPM, and uploads only that RPM to a new
+`atomic-rpms-<version-release>` GitHub release. It then merges that
+package's metadata into the published repository, so every other package
+keeps pointing at its existing release assets and machines are offered a
+normal update for just the selected application. Without `--only`, the
+existing full-suite process publishes Desktop and all applications and
+replaces the repository metadata.
+
+Files is the tested pilot for this path. Use `--only` only when the
 change is confined to that application, including its private or internal
 code and assets.
 
