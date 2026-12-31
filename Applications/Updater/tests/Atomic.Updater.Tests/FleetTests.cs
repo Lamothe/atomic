@@ -31,6 +31,7 @@ internal static class FleetTests
             results["restart-failed"].Summary == "Updates completed · Restart failed", "Update and restart outcomes stay distinct per host.");
 
         await CheckParallelOperations();
+        await CheckPackageManagement(computers[1]);
         const string largeOutput = "BEGIN { for (i = 0; i < 40000; i++) printf \"x\" }";
         var captured = await FleetProcess.Run("/usr/bin/awk", [largeOutput], TimeSpan.FromSeconds(5), structuredOutput: true);
         var logTail = await FleetProcess.Run("/usr/bin/awk", [largeOutput], TimeSpan.FromSeconds(5));
@@ -116,6 +117,56 @@ internal static class FleetTests
         Assert(arguments[^1].Contains("df -Pk / /home /var ") && !arguments[^1].Contains(" /boot "),
             "Fleet measures root, home and var without checking the boot filesystem.");
         Console.WriteLine("Passed: Fleet inventory, command handling, status and telemetry parsing, and batch safeguards.");
+    }
+
+    private static async Task CheckPackageManagement(FleetComputer computer)
+    {
+        const string list = """
+            {
+                "installed_packages":[{"name":"bash","evr":"5.3-1","arch":"x86_64","repository":"fedora"}],
+                "available_packages":[{"name":"bash","evr":"5.4-1","arch":"x86_64","repository":"updates"},
+                    {"name":"bash-devel","evr":"5.3-1","arch":"x86_64","repository":"updates"}]
+            }
+            """;
+        const string transaction = """
+            {"rpms":[
+                {"nevra":"bash-devel-5.3-1.x86_64","action":"Install","reason":"User","repo_id":"@stored_transaction(updates)"},
+                {"nevra":"bash-headers-5.3-1.noarch","action":"Install","reason":"Dependency","repo_id":"@stored_transaction(fedora)"},
+                {"nevra":"bash-obsolete-1-2.noarch","action":"Replaced","reason":"User","repo_id":"@System"}],
+             "version":"1.0"}
+            """;
+        var args = Array.Empty<string>();
+        var response = new FleetProcessResult(0, list, "");
+        var commandCount = 0;
+        var backend = new FedoraFleet((_, arguments, _, _) =>
+        {
+            commandCount++;
+            args = arguments.ToArray();
+            return Task.FromResult(response);
+        }, () => Task.CompletedTask);
+        var installed = await backend.SearchPackages(computer, "bash", installed: true);
+        Assert(installed.Single().Name == "bash" && args[^1].Contains("list --json --installed"), "Installed search uses the target’s installed RPMs.");
+        var candidates = await backend.SearchPackages(computer, "bash", installed: false);
+        Assert(candidates.Single().Name == "bash-devel" && args[^1].Contains("list --json --") && !args[^1].Contains("sudo"),
+            "Available search offers only not-yet-installed matches from the target’s repositories.");
+        try { await backend.SearchPackages(computer, "a; echo x", false); throw new Exception("Expected validation failure."); }
+        catch (IOException) { }
+        Assert(commandCount == 2, "Shell syntax is rejected before running package search.");
+        response = new(0, transaction, "");
+        var plan = await backend.PreviewInstall(computer, candidates[0]);
+        Assert(plan.Changes is [{ Action: "Install", Reason: "User" }, { Reason: "Dependency" }, { Action: "Replaced" }] &&
+            plan.Digest.Length == 64 && args[^1].Contains("--store=") && args[^1].Contains("--from-repo=") && !args[^1].Contains("sudo"),
+            "Preview resolves exact versions, dependencies and removals without an installation or elevated permissions.");
+        try { _ = PackageManagement.ParsePlan(candidates[0], transaction.Replace("@stored_transaction(updates)", "@stored_transaction(other)")); throw new Exception("Expected a mismatched repository to fail."); }
+        catch (IOException) { }
+        response = new(55, "", "The package transaction changed.");
+        var rejected = await backend.InstallPackage(computer, plan);
+        Assert(rejected.Outcome == FleetOutcome.Failed && rejected.Summary.Contains("changed") &&
+            args[^1].IndexOf("sha256sum", StringComparison.Ordinal) < args[^1].IndexOf(" replay ", StringComparison.Ordinal) &&
+            args[^1].Contains(plan.Digest) && args[^1].Contains("localpkg_gpgcheck=1") && !args[^1].Contains("--ignore-extras"),
+            "Replay requires the confirmed transaction and verifies signatures without ignoring changes.");
+        response = new(255, "", "SSH disconnected");
+        Assert((await backend.InstallPackage(computer, plan)).Outcome == FleetOutcome.Unconfirmed, "A dropped connection does not report a successful install.");
     }
 
     private static async Task CheckParallelOperations()
@@ -215,16 +266,37 @@ internal static class FleetTests
         return passed.All(ok => ok) ? 0 : 1;
     }
 
+    public static async Task<int> CheckRealPackagePreview(string endpoint, string name)
+    {
+        var computer = endpoint == "local" ? FleetComputer.Local : FleetInventory.Parse(endpoint).Single();
+        var manager = new FedoraFleet(FleetProcess.Run, () => throw new InvalidOperationException("This test must not restart anything."));
+        var installed = await manager.SearchPackages(computer, "bash", installed: true);
+        Assert(installed.Any(package => package.Name == "bash"), $"{computer.Endpoint} supplies its installed package information.");
+        var available = await manager.SearchPackages(computer, name, installed: false);
+        var chosen = available.FirstOrDefault(package => package.Name == name) ??
+            throw new IOException($"{name} is not available to install on {computer.Endpoint}. Choose a package that is not already installed.");
+        var preview = await manager.PreviewInstall(computer, chosen);
+        var replay = await manager.PreviewInstall(computer, chosen);
+        Assert(preview.Digest == replay.Digest, "Repeated resolution of an unchanged plan yields the same digest.");
+        Assert(!(await manager.SearchPackages(computer, name, installed: true)).Any(package => package.Name == name),
+            "Preparing a plan leaves the package uninstalled.");
+        Console.WriteLine($"{computer.Endpoint}: {preview.Changes.Length} proposed changes for {chosen.Name} {chosen.Version} from {chosen.Repository}.");
+        foreach (var change in preview.Changes) Console.WriteLine($"  {change.Action}: {change.Identity} ({change.Reason})");
+        return 0;
+    }
+
     private static void Assert(bool predicate, string message)
     {
         if (!predicate) throw new InvalidOperationException(message);
     }
 }
 
-internal sealed class FakeFleetBackend : IFleetBackend
+internal sealed class FakeFleetBackend : IFleetBackend, IFleetPackageManager
 {
     public ConcurrentQueue<string> Calls { get; } = new();
     public bool OfflinePrepared { get; set; }
+    public bool DemoPackageInstalled { get; private set; }
+    private static readonly FleetPackage DemoPackage = new("demo-package", "1.2-3", "x86_64", "updates");
     public Dictionary<string, FleetPackageUpdate[]> PackagesByHost { get; } = [];
     public Dictionary<FleetComputer, int> SampleCounts { get; } = [];
     public Func<FleetComputer, Task<FleetStatus>?>? InspectOverride { get; init; }
@@ -268,6 +340,26 @@ internal sealed class FakeFleetBackend : IFleetBackend
             "unconfirmed" => new(FleetOutcome.Unconfirmed, "Update not confirmed"),
             _ => new(FleetOutcome.Succeeded, "Update completed"),
         });
+    }
+
+    public Task<FleetPackage[]> SearchPackages(FleetComputer computer, string term, bool installed)
+    {
+        Calls.Enqueue($"search:{computer.Host}:{term}:{installed}");
+        return Task.FromResult(DemoPackageInstalled == installed ? new[] { DemoPackage } : []);
+    }
+
+    public Task<FleetInstallPlan> PreviewInstall(FleetComputer computer, FleetPackage package)
+    {
+        Calls.Enqueue($"preview:{computer.Host}:{package.Name}");
+        return Task.FromResult(new FleetInstallPlan(package, "demo", [new("demo-package-1.2-3.x86_64", "Install", "User"),
+            new("demo-library-4.0-1.x86_64", "Install", "Dependency")]));
+    }
+
+    public Task<FleetResult> InstallPackage(FleetComputer computer, FleetInstallPlan plan)
+    {
+        Calls.Enqueue($"package-install:{computer.Host}:{plan.Package.Name}");
+        DemoPackageInstalled = true;
+        return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, $"Installed {plan.Package.Name}."));
     }
 
     public Task<FleetResult> Restart(FleetComputer computer, Action<string> progress)

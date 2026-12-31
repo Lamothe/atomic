@@ -31,6 +31,9 @@ if (args.Contains("--check-modules"))
 if (args.Length > 0 && args[0] == "--check-fleet")
     return await FleetTests.CheckReal(args[1..]);
 
+if (args is ["--check-package-preview", var endpoint, var name])
+    return await FleetTests.CheckRealPackagePreview(endpoint, name);
+
 await FleetTests.CheckBackend();
 CheckModuleStatus();
 CheckDnfHistory();
@@ -44,7 +47,8 @@ app.OnActivate += async (_, _) =>
         await CheckLocalFleet(app);
         await CheckFleetPage(app);
         await CheckLongFleetTable(app);
-        Console.WriteLine("Passed: Fleet-only Updater, local module reloads, automatic checks and Fleet actions.");
+        await CheckPackageWorkspace(app);
+        Console.WriteLine("Passed: Fleet-only Updater, local module reloads, automatic checks, Fleet actions and package search and install preview.");
         exitCode = 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); }
@@ -308,6 +312,53 @@ static async Task CheckLongFleetTable(Adw.Application app)
     Assert(!header.GetMapped(), "The checkbox scrolls away when its selection column is no longer visible.");
     horizontal.Value = 0;
     Assert(header.GetMapped(), "Scrolling back shows the selection header again.");
+    window.Close();
+}
+
+static async Task CheckPackageWorkspace(Adw.Application app)
+{
+    FleetTests.Inventory.Save("alpha\n");
+    var backend = new FakeFleetBackend();
+    var window = new UpdaterWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory).Window;
+    window.Present();
+    var launcher = Find<Button>(window, button => button.Label == "Packages");
+    Assert(!launcher.Sensitive, "Fleet only opens the package workspace for one selected computer.");
+    var local = Find<CheckButton>(window, check => check.TooltipText == $"Select {FleetComputer.Local.Host}");
+    var remote = Find<CheckButton>(window, check => check.TooltipText == "Select alpha");
+    remote.Active = local.Active = true;
+    Assert(!launcher.Sensitive, "This release does not modify packages on several computers at once.");
+    local.Active = false;
+    await Click(launcher);
+    var nav = Find<Adw.NavigationView>(window, widget => widget.GetMapped());
+    var page = nav.GetVisiblePage()!;
+    Assert(Find<Adw.WindowTitle>(page, title => title.Title == "Packages").Subtitle == "alpha" &&
+        Find<ToggleButton>(page, button => button.Label == "Available").Active,
+        "An up-to-date computer can open Packages directly in Available.");
+    var entry = Find<Entry>(page, _ => true);
+    entry.SetText("demo");
+    var search = Find<Button>(page, button => button.Label == "Search");
+    await Click(search);
+    Assert(Find<Adw.ActionRow>(page, row => row.Title == "demo-package").Subtitle == "1.2-3 · x86_64 · updates" &&
+        backend.Calls.Contains("search:alpha:demo:False"), "Search shows versions from the selected computer.");
+    var install = Find<Button>(page, button => button.Label == "Install…");
+    await Click(install);
+    var dialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
+    Assert(dialog.Heading == "Install demo-package?" &&
+        Find<Label>(dialog, label => label.Label_ == "Install: demo-library-4.0-1.x86_64 (Dependency)").GetMapped() &&
+        !backend.Calls.Any(call => call.StartsWith("package-install:")), "Preview shows dependency changes and does not install.");
+    await Click(Find<Button>(dialog, button => button.Label == "Cancel"));
+    Assert(!backend.DemoPackageInstalled, "Cancelling leaves the package uninstalled.");
+    await Click(install);
+    dialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
+    await Click(Find<Button>(dialog, button => button.Label == "Install"));
+    Assert(backend.DemoPackageInstalled && backend.Calls.Count(call => call.StartsWith("package-install:")) == 1 &&
+        backend.Calls.Count(call => call == "check:alpha") == 2 && !backend.Calls.Any(call => call.StartsWith("restart:")),
+        "Confirmation installs only on the target, refreshes that Fleet row, and does not restart anything.");
+    Find<Label>(page, label => label.Label_ == "Installed demo-package.");
+    await Click(Find<ToggleButton>(page, button => button.Label == "Installed"));
+    await Click(search);
+    Find<Adw.ActionRow>(page, row => row.Title == "demo-package");
+    Assert(!Walk(page).OfType<Button>().Any(button => button.Label == "Install…"), "Installed RPMs are read-only here.");
     window.Close();
 }
 

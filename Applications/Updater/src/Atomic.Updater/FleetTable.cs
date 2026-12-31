@@ -183,6 +183,9 @@ internal sealed class FleetRow
     public Widget Gpu => gpu.Widget;
     public Widget Memory => memory.Widget;
     public Widget Disk => disk.Widget;
+    public FleetPackageUpdate[]? PendingPackages => updateResult?.PendingPackages;
+    public bool RestartToInstall => updateResult?.RestartToInstall == true;
+    public bool PackageNavigationEnabled { set => packageLink.Sensitive = value; }
     public bool CanPoll { get; private set; }
     public bool Polling { get; set; }
     public long NextPoll { get; private set; }

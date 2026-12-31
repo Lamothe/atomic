@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Atomic.Updater;
 
-internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : IFleetBackend
+internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : IFleetBackend, IFleetPackageManager
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan UpdateCheckTimeout = TimeSpan.FromMinutes(10);
@@ -104,6 +104,65 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         {
             return new(FleetOutcome.Failed, "Couldn’t check for updates", "DNF did not return a readable pending package list.");
         }
+    }
+
+    public async Task<FleetPackage[]> SearchPackages(FleetComputer computer, string term, bool installed)
+    {
+        if (!PackageManagement.SearchTerm().IsMatch(term)) throw new IOException("Enter at least two characters from a package name.");
+        var filter = installed ? "--installed " : "";
+        var response = await Shell(computer, $"exec /usr/bin/dnf --quiet --assumeyes --setopt='*.skip_if_unavailable=False' list --json {filter}-- '*{term}*'",
+            UpdateCheckTimeout, structuredOutput: true);
+        return PackageManagement.ParseSearch(Structured(response, "Couldn’t search for packages."), term, installed);
+    }
+
+    public async Task<FleetInstallPlan> PreviewInstall(FleetComputer computer, FleetPackage package)
+    {
+        var response = await Shell(computer, ForMutation(computer, OfflineGuard + "\n" + StoreInstall(package) + "\n" +
+            "if [ ! -s \"$work/plan/transaction.json\" ]; then echo 'No installation was proposed. The package may already be installed.' >&2; exit 54; fi\n" +
+            "/usr/bin/cat \"$work/plan/transaction.json\""), UpdateCheckTimeout, structuredOutput: true);
+        return PackageManagement.ParsePlan(package, Structured(response, "Couldn’t prepare the install."));
+    }
+
+    public async Task<FleetResult> InstallPackage(FleetComputer computer, FleetInstallPlan plan)
+    {
+        if (plan.Digest.Length != 64 || plan.Digest.Any(character => !char.IsAsciiHexDigitLower(character)))
+            throw new IOException("Invalid package preview. Search again.");
+        var apply = $$"""
+            if ! printf '%s  %s\n' '{{plan.Digest}}' "$work/plan/transaction.json" | /usr/bin/sha256sum --status --check -; then
+                echo 'The package transaction changed. Review a new preview before installing.' >&2
+                exit 55
+            fi
+            {{OfflineGuard}}
+            /usr/bin/sudo -n -k /usr/bin/dnf --assumeyes --setopt='*.skip_if_unavailable=False' --setopt=gpgcheck=1 --setopt='*.gpgcheck=1' --setopt=localpkg_gpgcheck=1 replay "$work/plan"
+            """;
+        var response = await Shell(computer, ForMutation(computer, OfflineGuard + "\n" + StoreInstall(plan.Package) + "\n" + apply), Timeout.InfiniteTimeSpan);
+        return response.ExitCode switch
+        {
+            0 => new(FleetOutcome.Succeeded, $"Installed {plan.Package.Name}.", response.Log),
+            55 => new(FleetOutcome.Failed, "The package transaction changed. Review a new preview before installing.", response.Error.Trim()),
+            255 when !computer.IsLocal => new(FleetOutcome.Unconfirmed, "SSH connection lost. Installation could not be confirmed.", response.Log),
+            _ => new(FleetOutcome.Failed, "Couldn’t install the package.", response.Log),
+        };
+    }
+
+    private static string StoreInstall(FleetPackage package)
+    {
+        var identity = PackageManagement.ExactPackage(package);
+        // DNF writes a transaction and package payloads without changing the
+        // system. Both preview and apply clean these private temporary files.
+        return $$"""
+            work=$(/usr/bin/mktemp -d) || exit 1
+            trap '/usr/bin/rm -rf -- "$work"' EXIT
+            if ! /usr/bin/dnf --quiet --assumeyes --setopt='*.skip_if_unavailable=False' --setopt=gpgcheck=1 --setopt='*.gpgcheck=1' install --store="$work/plan" --from-repo='{{package.Repository}}' -- '{{identity}}' >&2; then exit 54; fi
+            """;
+    }
+
+    private static string Structured(FleetProcessResult response, string message)
+    {
+        if (response.ExitCode != 0)
+            throw new IOException(FleetRow.ShortDetail(response.Error) ?? message);
+        if (response.OutputTruncated) throw new IOException("DNF returned more package data than Updater can read. Try a narrower search.");
+        return response.Output;
     }
 
     public async Task<FleetResult> Install(FleetComputer computer)

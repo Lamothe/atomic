@@ -44,7 +44,7 @@ internal static class FleetPackages
             .ThenBy(entry => entry.Package.Version, StringComparer.Ordinal).ToArray();
     }
 
-    private static FleetPackage ParsePackage(JsonElement row)
+    internal static FleetPackage ParsePackage(JsonElement row)
     {
         if (row.ValueKind != JsonValueKind.Object) throw InvalidList();
         var repository = row.TryGetProperty("repository", out var field) && field.ValueKind == JsonValueKind.String

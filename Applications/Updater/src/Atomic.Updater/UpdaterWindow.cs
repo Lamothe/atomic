@@ -17,11 +17,17 @@ internal sealed class UpdaterWindow
         Window.SetDefaultSize(1280, 600);
         Window.SetSizeRequest(440, 420);
         var navigation = new NavigationView();
-        var fleet = new FleetPage(Window, backend, desktopModules, inventory,
-            (computer, updates, prepared) => navigation.Push(PackagesPage.Create(computer, updates, prepared)));
+        PackagesPage? packages = null;
+        FleetPage? fleet = null;
+        fleet = new FleetPage(Window, backend, desktopModules, inventory, (computer, updates, prepared, openUpdates) =>
+        {
+            if (fleet is null || fleet.Busy || packages?.Page == navigation.GetVisiblePage()) return;
+            packages = new PackagesPage(Window, computer, backend as IFleetPackageManager, updates, prepared, openUpdates, fleet.RefreshComputer);
+            navigation.Push(packages.Page);
+        });
         Window.OnCloseRequest += (_, _) =>
         {
-            if (fleet.Busy) return true;
+            if (fleet.Busy || packages?.Busy == true) return true;
             fleet.StopProbes();
             return false;
         };

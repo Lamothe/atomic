@@ -21,8 +21,8 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
   selects the management computer. Only its restart waits for remote work.
 - The **Updates** column shows the pending RPM count and how many are ATOMIC
   components. Click the count to open **Packages** for that computer and see
-  the offered versions, repositories and replacements. The list is read-only;
-  routine updates still use **Update** or **Update then restart** in Fleet.
+  the offered versions, repositories and replacements. Routine updates still
+  use **Update** or **Update then restart** in Fleet.
   A failed check never shows as up to date. **Access**
   flags unavailable passwordless sudo; SSH failures appear under **Connection**.
   Hover over a warning for the reason. Network reachability is measured through
@@ -49,6 +49,18 @@ a login, or configure an alias in `~/.ssh/config`. The list is saved in
   only after the remote operations finish. One failure does not stop the rest
   of the batch. Fleet verifies remote restarts using SSH and a new boot ID. An interrupted or unconfirmed operation is never retried
   automatically. Hover over an error in the table for the reason.
+
+### Search and install packages
+
+Select one computer and click **Packages** to open **Available**, even if that
+computer is up to date. Use **Installed** to search its installed RPMs. Search
+matches part of a package name against the selected computer’s RPM database or
+enabled repositories. Click **Install…** beside an available package to preview
+its DNF transaction, including dependencies and replacements. The preview may
+download packages but does not install anything. After confirmation, Updater
+rechecks the transaction, refuses changes to the reviewed plan and only replays
+it with signature checking enabled. Installation does not restart the computer.
+Package removal and multi-computer installation are not available yet.
 
 Fleet uses the existing OpenSSH configuration and only connects to trusted
 SSH host keys. Establish trust interactively before adding a new computer;
@@ -88,4 +100,11 @@ To check actual Fleet endpoints without installing or restarting anything:
 
 ```sh
 dotnet run --project Applications/Updater/tests/Atomic.Updater.Tests -- --check-fleet host1 user@host2
+```
+
+To exercise live package searches and a read-only install preview on the local
+computer or an SSH endpoint, pass a package which is not already installed:
+
+```sh
+dotnet run --project Applications/Updater/tests/Atomic.Updater.Tests -- --check-package-preview local ripgrep
 ```

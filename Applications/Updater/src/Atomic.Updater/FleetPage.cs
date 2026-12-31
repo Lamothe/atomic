@@ -17,13 +17,14 @@ internal sealed class FleetPage
     private readonly LocalModuleActions localModules;
     private DesktopModuleState? moduleState;
     private readonly FleetTable table = new();
-    private readonly Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>, bool> openPackages;
+    private readonly Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>?, bool, bool> openPackages;
     private readonly List<FleetRow> rows = [];
     private readonly List<Button> actions = [];
     private readonly Label summary = Text("");
     private readonly Label setup = Text("");
     private readonly Button reload = new() { Label = "Reload modules", TooltipText = "Reload eligible modules on this computer", Visible = false };
     private readonly Button refresh = new() { Label = "Refresh", TooltipText = "Recheck status and updates for all computers" };
+    private readonly Button packages = new() { Label = "Packages", TooltipText = "Select one computer to manage its packages" };
     private readonly Button manage = new() { Label = "Manage computers…" };
     private string? feedback;
     private bool localRestartRequested;
@@ -31,7 +32,7 @@ internal sealed class FleetPage
     private bool changingSelection;
 
     public FleetPage(Adw.ApplicationWindow window, IFleetBackend backend, IDesktopModules desktopModules, FleetInventory inventory,
-        Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>, bool> openPackages)
+        Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>?, bool, bool> openPackages)
     {
         this.window = window;
         this.inventory = inventory;
@@ -47,6 +48,7 @@ internal sealed class FleetPage
         fleetTitle.AddCssClass("fleet-title");
         tools.Append(fleetTitle);
         tools.Append(refresh);
+        tools.Append(packages);
         tools.Append(manage);
         setup.AddCssClass("dim-label");
         setup.MarginStart = setup.MarginEnd = 14;
@@ -118,6 +120,12 @@ internal sealed class FleetPage
             feedback = null;
             UpdateActions();
         };
+        packages.OnClicked += (_, _) =>
+        {
+            if (!packages.Sensitive || Busy || localRestartRequested) return;
+            var row = rows.Single(row => row.Selected.Active);
+            this.openPackages(row.Computer, row.PendingPackages, row.RestartToInstall, false);
+        };
         manage.OnClicked += async (_, _) => await ManageComputers();
         try { SetComputers(FleetInventory.Parse(inventory.Read())); }
         catch (Exception error) when (error is FormatException || FleetBatch.IsExpected(error))
@@ -147,6 +155,8 @@ internal sealed class FleetPage
         closed = true;
         StopPolling();
     }
+
+    public void RefreshComputer(FleetComputer computer) => StartProbes(rows.Where(row => row.Computer == computer));
 
     private void StartPolling()
     {
@@ -255,6 +265,9 @@ internal sealed class FleetPage
         reload.Visible = !localRestartRequested && rows.Any(row => row.Computer.IsLocal && row.IsUpToDate && !row.IsProbing) &&
             moduleState?.Pending.Any() == true;
         reload.Sensitive = !Busy;
+        packages.Sensitive = !Busy && !localRestartRequested && selected.Length == 1 && !waitingForProbe;
+        packages.TooltipText = selected.Length == 1 ? $"Manage packages on {selected[0].Computer.Endpoint}" : "Select one computer to manage its packages";
+        foreach (var row in rows) row.PackageNavigationEnabled = !Busy && !localRestartRequested && !row.IsProbing;
         manage.Sensitive = !Busy && !localRestartRequested;
         refresh.Sensitive = !Busy && !localRestartRequested && rows.Any(row => !row.IsProbing);
         summary.Label_ = Busy ? feedback ?? "Working…" : localRestartRequested ? "Restart requested for this computer."
@@ -298,7 +311,7 @@ internal sealed class FleetPage
         {
             if (!known.TryGetValue(computer, out var row))
             {
-                row = new FleetRow(computer, openPackages);
+                row = new FleetRow(computer, (target, pending, prepared) => openPackages(target, pending, prepared, true));
                 row.Selected.OnToggled += (_, _) =>
                 {
                     if (changingSelection) return;
