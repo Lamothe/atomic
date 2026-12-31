@@ -4,7 +4,11 @@ on:
   push:
     branches: [main]
     paths:
-      - "packaging/**"
+      - "packaging/build-repo.sh"
+      - "packaging/signing.sh"
+      - "packaging/atomic-fedora-dependencies.spec"
+      - "packaging/vendor/**"
+      - "packaging/RPM-GPG-KEY-*"
       - "install.sh"
       - ".github/workflows/package-repo.yml"
   workflow_dispatch:
@@ -62,7 +66,7 @@ jobs:
           rm -rf pages/repodata pages/atomic-fedora-dependencies-*.noarch.rpm pages/rpmfusion-*-release-*.noarch.rpm
           cp build/atomic-repo/*.noarch.rpm pages/
           cp -a build/atomic-repo/repodata pages/
-          cp packaging/RPM-GPG-KEY-atomic packaging/RPM-GPG-KEY-rpmfusion-*-fedora-* packaging/atomic.repo pages/
+          cp packaging/RPM-GPG-KEY-atomic packaging/RPM-GPG-KEY-rpmfusion-*-fedora-* pages/
           cd pages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

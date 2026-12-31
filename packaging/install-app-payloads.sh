@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Prepare each RPM's application tree from the common source-build stage.
+set -euo pipefail
+shopt -s nullglob dotglob
+
+stage="${1:?Pass the suite stage}"
+buildroot="${2:?Pass the RPM build root}"
+root=/usr/lib/atomic-suite
+staged_root=/usr/local/lib/atomic-suite/current
+
+declare -A payloads=([Shared]=1)
+declare -A launchers=() entries=()
+
+install_app() {
+    local id="$1" payload="$2" runtime="$3" entry path dest
+    shift 3
+    local app="$root/apps/$id"
+    local target="$buildroot$app"
+    mkdir -p "$target/bin" "$target/Applications" "$buildroot/usr/share/atomic/capabilities" \
+        "$buildroot/usr/share/applications" "$buildroot/usr/bin"
+    payloads[${payload%%/*}]=1
+    mkdir -p "$(dirname "$target/Applications/$payload")"
+    cp -a "$stage/release/Applications/$payload" "$target/Applications/$payload"
+    case "$runtime" in
+        shared|private) cp -a "$stage/release/Applications/Shared" "$target/Applications/Shared" ;;
+        native) ;;
+        *) return 1 ;;
+    esac
+    if [[ "$runtime" == shared ]]; then
+        ln -s ../../electron "$target/electron"
+    fi
+
+    test -x "$stage/release/bin/$id"
+    install -m 755 "$stage/release/bin/$id" "$target/bin/$id"
+    launchers[$id]=1
+    cat > "$buildroot/usr/bin/$id" <<WRAPPER
+#!/usr/bin/bash
+exec "$app/bin/$id" "\$@"
+WRAPPER
+    chmod 755 "$buildroot/usr/bin/$id"
+
+    for entry in "$id" "$@"; do
+        entries[$entry.desktop]=1
+        dest="$buildroot/usr/share/applications/$entry.desktop"
+        sed "s|$staged_root/|$app/|g" "$stage/system/applications/$entry.desktop" > "$dest"
+        desktop-file-validate "$dest"
+        # Check the main Exec and TryExec, plus desktop actions. Launchers
+        # resolve against this app's root rather than the Desktop release.
+        while IFS='=' read -r key path; do
+            case "$key" in
+                Exec|TryExec)
+                    path="${path%% *}"
+                    [[ "$path" == "$app/"* && -x "$buildroot$path" ]] || {
+                        printf '%s: bad launcher: %s\n' "$entry" "$path" >&2
+                        return 1
+                    }
+                    ;;
+            esac
+        done < "$dest"
+    done
+
+    local cap="$buildroot/usr/share/atomic/capabilities/$id.capabilities"
+    case "$id" in
+        atomic-browser)
+            printf '%s\n' vault.logins.read vault.logins.write > "$cap"
+            # Electron's zip helper ships native modules for multiple
+            # architectures. Only the Fedora x86-64 build belongs in the RPM.
+            find "$target/Applications/Browser/node_modules/@electron-internal/extract-zip" \
+                -maxdepth 1 -name 'index.*.node' ! -name 'index.linux-x64-gnu.node' -delete
+            ;;
+        atomic-terminal) printf '%s\n' vault.secrets.rpm-signing-passphrase.read > "$cap" ;;
+        *) printf '%s\n' '# no vault access' > "$cap" ;;
+    esac
+}
+
+install_app atomic-files Files native atomic-google-drive
+install_app atomic-terminal Terminal native
+install_app atomic-browser Browser shared
+install_app atomic-downloader Downloader shared
+install_app atomic-studio Studio shared
+install_app atomic-piano Piano native
+install_app atomic-videos Videos private
+install_app atomic-slicer Slicer shared
+install_app atomic-images Images native
+install_app atomic-3d-viewer Atomic3dViewer native
+install_app atomic-comfyui-launcher ComfyUILauncher native
+install_app atomic-home Home/Atomic.Home.Desktop shared
+install_app atomic-katana Katana/Atomic.Katana.Desktop shared
+install_app atomic-updater Updater native
+
+# The Browser compatibility launcher is for source installs only.
+launchers[local.atomic.Browser]=1
+check_stage() {
+    local -n known="$1"
+    shift
+    local path
+    for path in "$@"; do
+        [[ ${known[${path##*/}]+present} ]] || {
+            printf 'Unpackaged stage entry: %s\n' "$path" >&2
+            return 1
+        }
+    done
+}
+check_stage launchers "$stage/release/bin/"*
+check_stage entries "$stage/system/applications/"*
+check_stage payloads "$stage/release/Applications/"*

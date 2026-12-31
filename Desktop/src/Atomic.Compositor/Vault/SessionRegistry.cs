@@ -14,7 +14,6 @@ internal sealed record RegisteredApp(int Pid, string AppId, string ExePath, stri
 internal sealed class SessionRegistry(IProcessInfo processInfo, Func<string, bool>? trustedExe = null)
 {
     private readonly ConcurrentDictionary<int, RegisteredApp> _byPid = new();
-    private readonly Func<string, bool> _trustedExe = trustedExe ?? AppIdentity.IsTrustedExe;
 
     internal bool TryRegister(int pid, string claimedAppId, out RegisteredApp? registered, out string error)
     {
@@ -25,13 +24,14 @@ internal sealed class SessionRegistry(IProcessInfo processInfo, Func<string, boo
             error = "process not found";
             return false;
         }
-        var derived = AppIdentity.DeriveAppId(exePath, processInfo.GetCmdLine(pid));
+        var cmdLine = processInfo.GetCmdLine(pid);
+        var derived = AppIdentity.DeriveAppId(exePath, cmdLine);
         if (derived != claimedAppId)
         {
             error = $"executable does not belong to {claimedAppId}";
             return false;
         }
-        if (!_trustedExe(exePath))
+        if (!(trustedExe?.Invoke(exePath) ?? AppIdentity.IsTrustedExe(exePath, claimedAppId, cmdLine)))
         {
             error = "executable is not a trusted ATOMIC build";
             return false;
@@ -73,7 +73,7 @@ internal sealed class SessionRegistry(IProcessInfo processInfo, Func<string, boo
     internal void Unregister(int pid) => _byPid.TryRemove(pid, out _);
 }
 
-/// <summary>Per-application capabilities shipped in the atomic-desktop RPM
+/// <summary>Per-application capabilities shipped in app RPMs
 /// under /usr/share/atomic/capabilities/&lt;app-id&gt;.capabilities.</summary>
 internal sealed class VaultCapabilities(IReadOnlyDictionary<string, string[]> byApp)
 {

@@ -15,15 +15,15 @@ plan; see [Current storage](#current-storage) for the shipped paths.
 
 ## Distribution and trust
 
-- The ATOMIC suite is moving to a single signed RPM
-  (`atomic-desktop`, name TBC), built and signed with the ATOMIC
-  package signing key and published through the ATOMIC package
-  repository (see `README.md` in this directory).
-- A capabilities file per application ships inside the signed RPM
-  (path TBC), declaring which vault entries that application may read.
+- ATOMIC Desktop, its apps and the shared Electron runtime are signed
+  and published as separate RPMs in one release (see `README.md`).
+- Each app RPM owns its capability file in
+  `/usr/share/atomic/capabilities/`, declaring what the app may read.
+  The broker checks ownership of the native executable or of both the
+  shared Electron executable and the packaged app it loads.
   Package signature plus rpmdb file hashes cover it; no separate
   manifest artefact is needed.
-- ATOMIC applications are only ever launched by ATOMIC Desktop.
+- Vault access still requires a connection to the ATOMIC Desktop broker.
   Before launching an application Desktop:
   1. resolves the binary's owning package in rpmdb and checks it is
      the signed ATOMIC package;
@@ -80,19 +80,8 @@ plan; see [Current storage](#current-storage) for the shipped paths.
    (schema v2) with migration and tests. Done 26 December 2026:
    format v2 envelopes, v1 files migrate on read, the legacy login
    sync is preserved for Browser, and `vault-sync` exposes entries.
-3. Ship per-application capability files and move suite packaging to
-   the single signed RPM. Started 26 December 2026: `atomic-desktop.spec`
-   and `build-rpm.sh` package a staged suite tree (tested end-to-end
-   signing on a Terminal-only stage), capability files ship inside the
-   RPM, and the RPM coexists with Updater installs under
-   `/usr/lib/atomic-suite/`. CI builds the full suite in a Fedora
-   container, signs the RPM (210 MB, 696 MB payload) and publishes it
-   as a GitHub Release asset (GitHub's 100 MB git file limit rules out
-   committing it to gh-pages), with signed metadata on Pages using a
-   createrepo location prefix pointing at the release asset. Primary publishing is local via `publish-rpm.sh` on Mercury
-   (CI workflow retained as manual fallback). Remaining:
-   install and prove the RPM on a machine (log out/in), then flip
-   machines from Updater-built installs to the RPM.
+3. Ship per-application capability files in their respective signed
+   RPMs, with the desktop and app packages published together.
 4. Add the Desktop broker protocol and session registry (hash at
    launch, PID tracking).
 5. Integrate Browser logins, then move local secret use (for example

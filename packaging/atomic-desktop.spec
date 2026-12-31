@@ -1,68 +1,230 @@
-# ATOMIC Desktop suite as a single signed RPM.
-#
-# The payload is a staged suite tree produced by scripts/build-suite.sh:
-#   <stage>/release/   suite payload (bin/, Applications/, electron/, ...)
-#   <stage>/system/    generated .desktop files and session helpers
-# packaging/build-rpm.sh supplies the stage, boot splash source and version.
-#
-# First step scope: the RPM installs alongside the existing Updater
-# installs (system-wide under /usr/lib/atomic-suite) and does not yet
-# replace them. Per-application capability files are installed under
-# /usr/share/atomic/capabilities/ for the Desktop vault gatekeeper
-# (see vault-design.md).
+# A single source and staged build produce Desktop and optional app RPMs.
+%global atomic_root /usr/lib/atomic-suite
+%global atomic_caps %{_datadir}/atomic/capabilities
+%global desktop_payload %{atomic_root}/releases/%{name}-%{version}-%{release}
+%global ffmpeg_unit atomic-videos-ffmpeg.service
+# Bundled libraries are private. In particular Electron must not provide
+# Fedora's Vulkan loader, and its adjacent libffmpeg is not a system dep.
+%global __provides_exclude_from ^%{atomic_root}/
+%global __requires_exclude ^libffmpeg[.]so[(]
+
 Name:           atomic-desktop
 Version:        %{atomic_version}
 Release:        1%{?dist}
-Summary:        ATOMIC Desktop and applications
+Summary:        ATOMIC Wayland desktop environment
 License:        Proprietary
 URL:            https://github.com/Lamothe/atomic
 BuildArch:      x86_64
-Requires:       atomic-fedora-dependencies
-# Declared here as well as in atomic-fedora-dependencies so that
-# installing atomic-desktop directly always brings in RPM Fusion Free
-# and Nonfree. The ATOMIC repository publishes vendored
-# rpmfusion-*-release packages so these resolve in the same
-# transaction on any machine with the ATOMIC repository enabled. The
-# RPM Fusion FFmpeg is guaranteed by atomic-rpmfusion-ffmpeg.service
-# from atomic-fedora-dependencies, not by a hard Requires here (see
-# atomic-fedora-dependencies.spec).
-Requires:       rpmfusion-free-release
-Requires:       rpmfusion-nonfree-release
-# Fedora Server may only have the text Plymouth renderer. Install what
-# Register needs without changing which splash is selected.
+# Replaced by per-package runtime requirements when opting into the split repo.
+Obsoletes:      atomic-fedora-dependencies < 1.1
+Requires:       aspnetcore-runtime-10.0
+Requires:       greetd
+Requires:       dbus-tools
+Requires:       gtk4
+Requires:       fontconfig
+Requires:       mesa-dri-drivers
+Requires:       mesa-libEGL
+Requires:       libglvnd-gles
+Requires:       mesa-libgbm
+Requires:       google-noto-sans-fonts
+Requires:       google-noto-sans-mono-fonts
+Requires:       adwaita-icon-theme
+Requires:       xorg-x11-server-Xwayland
+Requires:       xwayland-satellite
+Requires:       pipewire
+Requires:       pipewire-pulseaudio
+Requires:       pipewire-utils
+Requires:       wireplumber
+Requires:       pulseaudio-utils
+Requires:       xdg-desktop-portal-gtk
+Requires:       gnome-keyring
+Requires:       gnome-keyring-pam
+Requires:       libsecret
+Requires:       lxqt-policykit
+Requires:       qt6-qtwayland
+Requires:       zenity
+Requires:       desktop-file-utils
+Requires:       xdg-utils
+Requires:       curl
+Requires:       openssh-clients
+Requires:       sudo
 Requires:       plymouth-graphics-libs
 Requires:       plymouth-plugin-script >= 26.134.222
 Requires:       plymouth-plugin-label
 Requires:       plymouth-scripts
-Requires:       fontconfig
-Requires:       libsecret
-Requires:       aspnetcore-runtime-10.0
-Requires:       openssh-clients
-Requires:       sudo
-# Files uses the registered GStreamer thumbnailer, including on Fedora Server.
+
+%description
+ATOMIC compositor, shell modules, on-screen keyboard, greeter and session
+services. ATOMIC applications are packaged separately.
+
+%package -n atomic-electron
+Summary:        Shared Electron runtime for ATOMIC applications
+Provides:       atomic-electron-abi = %{atomic_electron_version}
+Requires:       gtk3
+Requires:       libnotify
+Requires:       mesa-dri-drivers
+%description -n atomic-electron
+The pinned Electron runtime used by compatible ATOMIC applications.
+
+%package -n atomic-files
+Summary:        ATOMIC file manager
+Requires:       dotnet-runtime-10.0
+Requires:       gtk4
+Requires:       libadwaita
+Requires:       gvfs
+Requires:       gvfs-smb
+Requires:       gvfs-fuse
 Requires:       gnome-desktop4
 Requires:       gst-thumbnailers
 Requires:       gstreamer1-plugin-libav
+Requires:       adwaita-icon-theme
+%description -n atomic-files
+Browse local files, network shares and Google Drive on ATOMIC Desktop.
 
-%description
-ATOMIC Desktop environment and application suite, installed system-wide
-from the ATOMIC package repository.
+%package -n atomic-terminal
+Summary:        ATOMIC terminal emulator
+Requires:       dotnet-runtime-10.0
+Requires:       gtk4
+Requires:       libadwaita
+Requires:       vte291-gtk4
+Requires:       adwaita-mono-fonts
+%description -n atomic-terminal
+Native GTK terminal emulator with tabs and ATOMIC window controls.
+
+%package -n atomic-browser
+Summary:        ATOMIC web browser
+Requires:       atomic-electron-abi = %{atomic_electron_version}
+Requires:       dotnet-runtime-10.0
+Requires:       libsecret
+%description -n atomic-browser
+Chromium-based browser with tracking protection, site customisation and
+optional ATOMIC Desktop integration.
+
+%package -n atomic-downloader
+Summary:        ATOMIC BitTorrent client
+Requires:       atomic-electron-abi = %{atomic_electron_version}
+Requires:       aspnetcore-runtime-10.0
+%description -n atomic-downloader
+Manage BitTorrent downloads and transfers.
+
+%package -n atomic-studio
+Summary:        ATOMIC audio recorder and editor
+Requires:       atomic-electron-abi = %{atomic_electron_version}
+Requires:       aspnetcore-runtime-10.0
+Requires:       pipewire-utils
+Requires:       pulseaudio-utils
+%description -n atomic-studio
+Record and edit audio.
+
+%package -n atomic-piano
+Summary:        ATOMIC piano practice
+Requires:       dotnet-runtime-10.0
+Requires:       gtk4
+Requires:       libadwaita
+Requires:       pulseaudio-utils
+%description -n atomic-piano
+Practise piano notes with live microphone feedback.
+
+%package -n atomic-videos
+Summary:        ATOMIC video library and player
+Requires:       aspnetcore-runtime-10.0
+Requires:       gtk3
+Requires:       libnotify
+Requires:       mesa-dri-drivers
+Requires:       rpmfusion-free-release
+Requires:       systemd
+Requires:       dnf5
+%description -n atomic-videos
+Play local films and television, with dedicated streaming views. Includes
+its own pinned runtime and provisions FFmpeg with libx264.
+
+%package -n atomic-slicer
+Summary:        ATOMIC 3D printing slicer
+Requires:       atomic-electron-abi = %{atomic_electron_version}
+Requires:       CuraEngine
+%description -n atomic-slicer
+Lay out STL models and export G-code for the Creality Ender-5 Pro.
+
+%package -n atomic-images
+Summary:        ATOMIC image and screenshot tools
+Requires:       dotnet-runtime-10.0
+Requires:       gtk4
+Requires:       libadwaita
+%description -n atomic-images
+View, annotate and redact images, and capture screenshots on ATOMIC Desktop.
+
+%package -n atomic-3d-viewer
+Summary:        ATOMIC 3D model viewer
+Requires:       dotnet-runtime-10.0
+Requires:       gtk4
+Requires:       libadwaita
+Requires:       mesa-dri-drivers
+Requires:       zenity
+%description -n atomic-3d-viewer
+View and render 3D models.
+
+%package -n atomic-comfyui-launcher
+Summary:        ATOMIC ComfyUI launcher
+Requires:       xdg-utils
+%description -n atomic-comfyui-launcher
+Start a separately managed ComfyUI installation and open it in a browser.
+
+%package -n atomic-home
+Summary:        ATOMIC smart home controls
+Requires:       atomic-electron-abi = %{atomic_electron_version}
+Requires:       aspnetcore-runtime-10.0
+%description -n atomic-home
+Control IKEA Dirigera devices and manage home automations.
+
+%package -n atomic-katana
+Summary:        ATOMIC Katana amplifier editor
+Requires:       atomic-electron-abi = %{atomic_electron_version}
+Requires:       aspnetcore-runtime-10.0
+Requires:       alsa-lib
+%description -n atomic-katana
+Edit BOSS Katana Artist settings and manage presets.
+
+%package -n atomic-updater
+Summary:        ATOMIC RPM and fleet updater
+Requires:       dotnet-runtime-10.0
+Requires:       gtk4
+Requires:       libadwaita
+Requires:       PackageKit
+Requires:       dnf5
+Requires:       openssh-clients
+Requires:       sudo
+%description -n atomic-updater
+Manage Fedora and ATOMIC RPM updates locally or across a fleet over SSH.
 
 %install
 stage="%{atomic_stage}"
-payload="%{buildroot}/usr/lib/atomic-suite/releases/%{name}-%{version}-%{release}"
+source_dir="%{atomic_packaging}"
+payload="%{buildroot}%{desktop_payload}"
+mkdir -p "$payload/system" "%{buildroot}/usr/bin" "%{buildroot}%{_datadir}/wayland-sessions"
+for directory in session driver pin; do
+    cp -a "$stage/release/$directory" "$payload/"
+done
+for helper in atomic-askpass atomic-login-pin atomic-web-browser; do
+    install -m 755 "$stage/system/$helper" "$payload/system/$helper"
+done
+ln -s "releases/%{name}-%{version}-%{release}" "%{buildroot}%{atomic_root}/current"
+# Owned by RPM but published only by the completed transaction scriptlet.
+install -m 644 /dev/null "%{buildroot}%{atomic_root}/drive-release"
 
-mkdir -p "$payload" \
-    "%{buildroot}/usr/lib/atomic-suite" \
-    "%{buildroot}/usr/share/applications" \
-    "%{buildroot}/usr/share/wayland-sessions" \
-    "%{buildroot}/usr/share/atomic/capabilities" \
-    "%{buildroot}/usr/bin"
+# Do not select the greeter, boot target or Plymouth theme in an RPM transaction.
+sed -e 's|/usr/local/lib/atomic-suite/current|%{atomic_root}/current|g' \
+    -e 's|/usr/local/bin/atomic-session|/usr/bin/atomic-session|g' \
+    "$stage/system/atomic.desktop" > "%{buildroot}%{_datadir}/wayland-sessions/atomic.desktop"
+for launcher in atomic-session atomic-greeter; do
+    cat > "%{buildroot}/usr/bin/$launcher" <<WRAPPER
+#!/usr/bin/bash
+set -euo pipefail
+export ATOMIC_COMPOSITOR_PATH="%{atomic_root}/current/session/Atomic.Compositor"
+exec "%{atomic_root}/current/session/$launcher" "\$@"
+WRAPPER
+    chmod 755 "%{buildroot}/usr/bin/$launcher"
+done
 
-cp -a "$stage/release/." "$payload/"
-
-# The dracut snippet is a template: do not rebuild any initramfs or
-# add any host boot configuration during an RPM transaction.
 register="%{atomic_boot_splash}/atomic-register"
 theme_dir="%{buildroot}%{_datadir}/plymouth/themes/atomic-register"
 install -d "$theme_dir"
@@ -73,114 +235,119 @@ done
 install -Dm644 "%{atomic_boot_splash}/55-atomic-register.conf" \
     "%{buildroot}%{_datadir}/atomic/boot-splash/55-atomic-register.conf"
 
-# Browser's bundled extract-zip ships prebuilt native modules for every
-# platform; rpm's ELF scanner turns the foreign ones (aarch64, armhf,
-# musl, ...) into unsatisfiable requirements. Keep only linux-x64-gnu.
-find "$payload/Applications/Browser/node_modules/@electron-internal/extract-zip" \
-    -maxdepth 1 -name 'index.*.node' ! -name 'index.linux-x64-gnu.node' -delete 2>/dev/null || true
-ln -s "releases/%{name}-%{version}-%{release}" "%{buildroot}/usr/lib/atomic-suite/current"
-# Owned by RPM but only published by the completed transaction scriptlet.
-install -m 644 /dev/null "%{buildroot}/usr/lib/atomic-suite/drive-release"
-
-# System helpers staged by build_desktop (not under release/).
-mkdir -p "$payload/system"
-for helper in atomic-askpass atomic-login-pin atomic-web-browser; do
-    if [ -f "$stage/system/$helper" ]; then
-        install -m 755 "$stage/system/$helper" "$payload/system/$helper"
-    fi
-done
-
-# Application launchers: point the generated desktop files at the RPM
-# install root (/usr/lib/... instead of /usr/local/lib/...).
-for desktop in "$stage"/system/applications/*.desktop; do
-    [ -e "$desktop" ] || continue
-    sed 's|/usr/local/lib/atomic-suite/current|/usr/lib/atomic-suite/current|g' \
-        "$desktop" > "%{buildroot}/usr/share/applications/$(basename "$desktop")"
-done
-
-# Wayland session entry, generating a minimal one for staged trees
-# built without the desktop target.
-if [ -f "$stage/system/atomic.desktop" ]; then
-    sed -e 's|/usr/local/lib/atomic-suite/current|/usr/lib/atomic-suite/current|g' \
-        -e 's|/usr/local/bin/atomic-session|/usr/bin/atomic-session|g' \
-        "$stage/system/atomic.desktop" \
-        > "%{buildroot}/usr/share/wayland-sessions/atomic.desktop"
-else
-    cat > "%{buildroot}/usr/share/wayland-sessions/atomic.desktop" <<'SESSION'
-[Desktop Entry]
-Name=ATOMIC
-Comment=ATOMIC Desktop session
-Exec=/usr/bin/atomic-session
-TryExec=/usr/bin/atomic-session
-Type=Application
-SESSION
-fi
-
-# Session wrappers (system RPM session; the per-user Updater session
-# override in install-system.sh does not apply here).
-for launcher in atomic-session atomic-greeter; do
-    cat > "%{buildroot}/usr/bin/$launcher" <<WRAPPER
-#!/usr/bin/env bash
-set -euo pipefail
-export ATOMIC_COMPOSITOR_PATH="/usr/lib/atomic-suite/current/session/Atomic.Compositor"
-exec "/usr/lib/atomic-suite/current/session/$launcher" "\$@"
-WRAPPER
-    chmod 755 "%{buildroot}/usr/bin/$launcher"
-done
-
-# Per-application vault capabilities. Written only for applications
-# actually present in this build; empty means no vault access.
-write_capabilities() {
-    app="$1"
-    [ -f "%{buildroot}/usr/share/applications/$app.desktop" ] || return 0
-    shift
-    printf '%s\n' "$@" > "%{buildroot}/usr/share/atomic/capabilities/$app.capabilities"
-}
-write_capabilities atomic-browser vault.logins.read vault.logins.write
-write_capabilities atomic-terminal vault.secrets.rpm-signing-passphrase.read
-for desktop in "%{buildroot}/usr/share/applications"/atomic-*.desktop; do
-    [ -e "$desktop" ] || continue
-    app="$(basename "$desktop" .desktop)"
-    [ -f "%{buildroot}/usr/share/atomic/capabilities/$app.capabilities" ] || \
-        write_capabilities "$app" "# no vault access"
-done
-
-%files
-%dir /usr/lib/atomic-suite
-/usr/lib/atomic-suite/current
-/usr/lib/atomic-suite/releases
-%ghost /usr/lib/atomic-suite/drive-release
-/usr/share/applications/
-/usr/share/wayland-sessions/
-/usr/share/atomic/capabilities/
-%{_datadir}/atomic/boot-splash/
-%{_datadir}/plymouth/themes/atomic-register/
-/usr/bin/atomic-session
-/usr/bin/atomic-greeter
-
-%post
-update-desktop-database /usr/share/applications 2>/dev/null || :
+cp -a "$stage/release/electron" "%{buildroot}%{atomic_root}/electron"
+bash "$source_dir/install-app-payloads.sh" "$stage" "%{buildroot}"
+install -Dm755 "$source_dir/atomic-videos-ffmpeg" "%{buildroot}%{_libexecdir}/atomic/atomic-videos-ffmpeg"
+install -Dm644 "$source_dir/%{ffmpeg_unit}" "%{buildroot}%{_unitdir}/%{ffmpeg_unit}"
 
 %posttrans
-# A running session must not restart its Drive worker from a partial payload.
-# Publish a completed release atomically, after the RPM transaction has installed it.
-root=/usr/lib/atomic-suite
+# Publish only a completed Desktop release for the running Drive supervisor.
+root=%{atomic_root}
 release=%{name}-%{version}-%{release}
 if [ "$(readlink "$root/current")" = "releases/$release" ] &&
    [ -x "$root/releases/$release/session/drive/Atomic.Drive.Service" ]; then
     if marker=$(mktemp "$root/.drive-release.XXXXXXXX"); then
-        if printf '%s\n' "$release" > "$marker" && chmod 644 "$marker"; then
+        if printf '%%s\n' "$release" > "$marker" && chmod 644 "$marker"; then
             mv -fT -- "$marker" "$root/drive-release"
         fi
         rm -f -- "$marker"
     fi
 fi
 
-%postun
-update-desktop-database /usr/share/applications 2>/dev/null || :
+%post -n atomic-videos
+# Preserve the old service's opt-out when migrating from the monolith.
+if [ "$(readlink /etc/systemd/system/atomic-rpmfusion-ffmpeg.service)" = /dev/null ]; then
+    systemctl mask %{ffmpeg_unit} >/dev/null 2>&1 || :
+else
+    systemctl enable %{ffmpeg_unit} >/dev/null 2>&1 || :
+fi
+
+%posttrans -n atomic-videos
+# The service's DNF command waits for this transaction to finish. For
+# offline updates the enabled unit runs at the next normal boot instead.
+if [ -d /run/systemd/system ]; then
+    systemctl start --no-block %{ffmpeg_unit} >/dev/null 2>&1 || :
+fi
+
+%preun -n atomic-videos
+if [ "$1" -eq 0 ]; then
+    systemctl --no-reload disable --now %{ffmpeg_unit} >/dev/null 2>&1 || :
+fi
+
+%files
+%dir %{atomic_root}
+%dir %{atomic_root}/releases
+%dir %{_datadir}/atomic
+%{desktop_payload}/
+%{atomic_root}/current
+%ghost %{atomic_root}/drive-release
+%{_datadir}/wayland-sessions/atomic.desktop
+%{_datadir}/atomic/boot-splash/
+%{_datadir}/plymouth/themes/atomic-register/
+/usr/bin/atomic-session
+/usr/bin/atomic-greeter
+
+%files -n atomic-electron
+%dir %{atomic_root}
+%{atomic_root}/electron/
+
+%define app_files() %{expand:
+%dir %{atomic_root}
+%dir %{atomic_root}/apps
+%dir %{_datadir}/atomic
+%dir %{atomic_caps}
+%{atomic_root}/apps/%{1}/
+/usr/bin/%{1}
+%{_datadir}/applications/%{1}.desktop
+%{atomic_caps}/%{1}.capabilities
+}
+
+%files -n atomic-files
+%app_files atomic-files
+%{_datadir}/applications/atomic-google-drive.desktop
+
+%files -n atomic-terminal
+%app_files atomic-terminal
+
+%files -n atomic-browser
+%app_files atomic-browser
+
+%files -n atomic-downloader
+%app_files atomic-downloader
+
+%files -n atomic-studio
+%app_files atomic-studio
+
+%files -n atomic-piano
+%app_files atomic-piano
+
+%files -n atomic-videos
+%app_files atomic-videos
+%dir %{_libexecdir}/atomic
+%{_libexecdir}/atomic/atomic-videos-ffmpeg
+%{_unitdir}/%{ffmpeg_unit}
+
+%files -n atomic-slicer
+%app_files atomic-slicer
+
+%files -n atomic-images
+%app_files atomic-images
+
+%files -n atomic-3d-viewer
+%app_files atomic-3d-viewer
+
+%files -n atomic-comfyui-launcher
+%app_files atomic-comfyui-launcher
+
+%files -n atomic-home
+%app_files atomic-home
+
+%files -n atomic-katana
+%app_files atomic-katana
+
+%files -n atomic-updater
+%app_files atomic-updater
 
 %changelog
-* Sat Dec 26 2026 Michael Lamothe - %{atomic_version}-1
-- Initial release: ATOMIC suite staged by build-suite.sh, installed
-  system-wide alongside Updater installs, with per-application vault
-  capability files.
+* Thu Dec 31 2026 Michael Lamothe - %{atomic_version}-1
+- Package the Desktop and each optional application separately.

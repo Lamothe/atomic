@@ -1,0 +1,26 @@
+#!/usr/bin/bash
+# Fedora's ffmpeg-free cannot coexist with RPM Fusion's ffmpeg. Only Videos
+# needs the latter; keep dependency resolution out of the RPM scriptlet.
+set -euo pipefail
+has_encoder() {
+    ffmpeg -hide_banner -h encoder=libx264 2>/dev/null | grep '^Encoder libx264 ' >/dev/null
+}
+has_encoder && exit 0
+
+if rpm -q ffmpeg-free >/dev/null; then
+    dnf -y swap --setopt=install_weak_deps=False ffmpeg-free ffmpeg --allowerasing
+else
+    dnf -y install --setopt=install_weak_deps=False ffmpeg --allowerasing
+fi
+# Do not remove working codecs automatically if Videos is later removed.
+dnf -y mark user ffmpeg || :
+
+# Repair installed dependencies with files missing from disk, if any.
+for lib in $(ldd /usr/bin/ffmpeg 2>/dev/null | awk '/not found/{print $1}'); do
+    dnf -y install --setopt=install_weak_deps=False "$lib" || :
+    provider=$(dnf repoquery --latest-limit 1 --queryformat '%{name}' --whatprovides "$lib()(64bit)" 2>/dev/null | head -n 1) || :
+    if [[ -n "$provider" ]]; then
+        dnf -y reinstall --setopt=install_weak_deps=False "$provider" || :
+    fi
+done
+has_encoder || { printf 'ATOMIC Videos: FFmpeg still lacks libx264.\n' >&2; exit 1; }

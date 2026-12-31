@@ -1,0 +1,14 @@
+[Unit]
+Description=Ensure RPM Fusion FFmpeg (libx264) for ATOMIC Videos
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/atomic/atomic-videos-ffmpeg
+Restart=on-failure
+RestartSec=60
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

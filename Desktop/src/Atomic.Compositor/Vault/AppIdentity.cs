@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 
@@ -12,7 +11,7 @@ namespace Atomic.Desktop.Compositor.Vault;
 /// </summary>
 internal static class AppIdentity
 {
-    private static readonly ConcurrentDictionary<string, bool> PackageOwnership = new(StringComparer.Ordinal);
+    private const string RpmRoot = "/usr/lib/atomic-suite/";
 
     private static readonly Dictionary<string, string> PayloadDirs = new(StringComparer.Ordinal)
     {
@@ -48,22 +47,38 @@ internal static class AppIdentity
         return null;
     }
 
-    /// <summary>
-    /// An executable is trusted when it is owned by the signed
-    /// atomic-desktop RPM, comes from a per-user Updater release tree,
-    /// or (only with ATOMIC_VAULT_ALLOW_DEV=1) from a dev build.
-    /// </summary>
-    internal static bool IsTrustedExe(string exePath)
+    internal static bool IsTrustedExe(string exePath, string appId, string[] cmdLine)
     {
+        if (exePath.StartsWith(RpmRoot, StringComparison.Ordinal))
+            return IsTrustedRpm(exePath, appId, cmdLine, PackageOwner);
+        // Do not treat unrecognised suite paths as a development build.
         if (exePath.Contains("/atomic-suite/", StringComparison.Ordinal))
-            return PackageOwnership.GetOrAdd(exePath, static path => OwnsPackageIsAtomicDesktop(path));
+            return false;
         if (exePath.Contains("/atomic/updater/", StringComparison.Ordinal))
             return true;
         return Environment.GetEnvironmentVariable("ATOMIC_VAULT_ALLOW_DEV") == "1" &&
             exePath.Contains("/Projects/atomic/", StringComparison.Ordinal);
     }
 
-    private static bool OwnsPackageIsAtomicDesktop(string exePath)
+    internal static bool IsTrustedRpm(string exePath, string appId, string[] cmdLine, Func<string, string?> packageOwner)
+    {
+        if (exePath.StartsWith(RpmRoot + "releases/atomic-desktop-", StringComparison.Ordinal))
+            return packageOwner(exePath) == "atomic-desktop";
+
+        var appRoot = RpmRoot + $"apps/{appId}/Applications/";
+        if (exePath.StartsWith(appRoot, StringComparison.Ordinal))
+            return packageOwner(exePath) == appId;
+
+        // The runtime is shared, but the app it actually loads must be owned
+        // by its own RPM. Do not infer identity from an arbitrary later arg.
+        if (exePath != RpmRoot + "electron/electron" || packageOwner(exePath) != "atomic-electron")
+            return false;
+        var project = cmdLine.Skip(1).FirstOrDefault(arg => !arg.StartsWith('-'));
+        return project is not null && project.StartsWith(appRoot, StringComparison.Ordinal) &&
+            FromPath(project) == appId && packageOwner(Path.Combine(project, "package.json")) == appId;
+    }
+
+    private static string? PackageOwner(string exePath)
     {
         try
         {
@@ -81,14 +96,13 @@ internal static class AppIdentity
             if (!process.WaitForExit(5000))
             {
                 process.Kill(entireProcessTree: true);
-                return false;
+                return null;
             }
-            return process.ExitCode == 0 &&
-                process.StandardOutput.ReadToEnd().Trim() == "atomic-desktop";
+            return process.ExitCode == 0 ? process.StandardOutput.ReadToEnd().Trim() : null;
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            return false;
+            return null;
         }
     }
 

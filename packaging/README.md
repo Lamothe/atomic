@@ -1,113 +1,86 @@
-# ATOMIC package repository
+# ATOMIC RPMs for Fedora
 
-`atomic-fedora-dependencies` is a metapackage declaring every Fedora
-package ATOMIC needs. Install it and `dnf autoremove` keeps those
-packages; publish a newer version and `dnf upgrade` delivers dependency
-changes.
+ATOMIC uses one source checkout and publishes one signed release containing
+separate RPMs. Install `atomic-desktop` for the Wayland compositor, shell
+modules, greeter, on-screen keyboard and desktop services. Choose the apps
+separately; there is no all-apps metapackage. An app does not install the
+desktop automatically, although some features need an ATOMIC session.
 
-The repository is a static `createrepo_c` tree served by GitHub Pages
-from the `gh-pages` branch at <https://lamothe.github.io/atomic/>.
+## Fresh install
 
-## Build
-
-```bash
-./packaging/build-repo.sh            # unsigned, into build/atomic-repo/
-ATOMIC_REPO_GPG_KEY_ID=<keyid> ATOMIC_REPO_GPG_PASSPHRASE_FILE=<passphrase-file> ./packaging/build-repo.sh
-```
-
-## Publish (maintainer)
-
-1. Build (signed) as above.
-2. Update the `gh-pages` branch with the contents of `build/atomic-repo/`
-   (including `repodata/` and, once created, `RPM-GPG-KEY-atomic`,
-   `RPM-GPG-KEY-rpmfusion-*-fedora-*` and `atomic.repo`).
-3. Enable GitHub Pages for the `gh-pages` branch in repository settings.
-
-## Use on a machine
+On x86-64 Fedora 45, install the repository configuration and choose the
+packages to install. For example:
 
 ```bash
-sudo cp packaging/atomic.repo /etc/yum.repos.d/atomic.repo
-sudo dnf install -y atomic-fedora-dependencies
-sudo dnf install -y atomic-desktop
+curl -fsSLo /tmp/atomic.repo https://lamothe.github.io/atomic/atomic.repo
+sudo install -m 644 /tmp/atomic.repo /etc/yum.repos.d/atomic.repo
+sudo dnf install atomic-desktop atomic-files atomic-browser
 ```
 
-RPM Fusion is guaranteed in two parts, neither of which assumes the
-machine already has anything:
+A desktop-only installation is `sudo dnf install atomic-desktop`. Installing
+the Desktop RPM does not select the greeter, change the default boot target,
+or select the [ATOMIC Register splash](../Desktop/docs/boot-splash.md).
+`install.sh` remains a separate, full-suite build-from-source path; do not
+use it to manage an RPM installation.
 
-1. `rpmfusion-free-release` and `rpmfusion-nonfree-release` are hard
-   requirements of both packages above, and the ATOMIC repository
-   publishes vendored copies from [vendor](vendor/) (currently the
-   45-4 builds from `download1.rpmfusion.org`, SHA-256 `6f7f61e7…ab75`
-   and `cb9f9b90…c0f6`, verified 28 December 2026 with `rpm -K`
-   against the RPM Fusion keys; `build-repo.sh` re-signs its copies
-   with the ATOMIC key, payloads unchanged). dnf therefore resolves
-   them in the same transaction on a fresh machine, with an older
-   `atomic.repo`, or after RPM Fusion was removed. Installing them
-   enables the RPM Fusion repositories. `atomic.repo` also enables
-   those repositories directly, verified with the hosted RPM Fusion
-   keys (`RPM-GPG-KEY-rpmfusion-*-fedora-$releasever` on the same
-   GitHub Pages site); copying the current file is still the
-   documented setup, but ATOMIC no longer depends on a machine
-   already having it. When targeting a new Fedora release, host the
-   matching key files and replace the vendored packages.
+`atomic-electron` is installed automatically for the apps that share it. Videos
+has its own runtime and owns `atomic-videos-ffmpeg.service`: that service
+checks for H.264 encoding and installs the RPM Fusion FFmpeg if needed. It
+starts after a live transaction or on the next boot and retries failures
+(`journalctl -u atomic-videos-ffmpeg`). Mask that service to opt out. Removing
+Videos stops and disables the service but does not switch back to Fedora's
+FFmpeg. The ATOMIC support repository provides vendored RPM Fusion release
+RPMs; only Videos requires the Free release RPM.
 
-2. The RPM Fusion FFmpeg (with H.264) is guaranteed by
-   `atomic-rpmfusion-ffmpeg.service`, shipped and enabled by
-   `atomic-fedora-dependencies`. It cannot be a hard requirement: it
-   only resolves once RPM Fusion is enabled, and it conflicts with
-   Fedora's `ffmpeg-free`. The service runs after installation and at
-   every boot; when `ffmpeg` already provides `libx264` it exits
-   quietly, otherwise it performs the same swap `install.sh` does and
-   retries on failure (`journalctl -u atomic-rpmfusion-ffmpeg`).
-   Removing RPM Fusion or FFmpeg therefore self-heals at the next
-   boot or ATOMIC update — no machine state is assumed. Mask the
-   service (`systemctl mask atomic-rpmfusion-ffmpeg.service`) to opt
-   out deliberately. Until the service succeeds, ATOMIC Videos may
-   lack H.264 encoding.
+## Migrate an all-in-one RPM installation
 
-`install.sh` still installs the same packages directly and marks them
-`user` as a fallback for machines without the repository.
+Machines using the old `[atomic-desktop]` repository do not receive the split
+as an ordinary update. Choose the apps first, close them, and then intentionally
+replace your existing `atomic.repo` using the fresh-install commands above
+(without running the example `dnf install`). The new configuration points to
+`[atomic-rpms]`. If you configured the old repository in a separate file,
+disable that entry too.
 
-## atomic-desktop RPM
-
-`atomic-desktop.spec` packages a staged suite tree from
-`scripts/build-suite.sh` as the single signed ATOMIC RPM, installed
-system-wide under `/usr/lib/atomic-suite/` (alongside Updater installs
-for now), with per-application vault capability files under
-`/usr/share/atomic/capabilities/` (see `vault-design.md`).
-
-The RPM also ships the [ATOMIC Register boot splash](../Desktop/docs/boot-splash.md)
-as an opt-in Plymouth theme for Fedora, including Fedora Server.
+Upgrade the desktop and install the selected apps in **one DNF transaction**.
+For example, preview the following transaction. Substitute the apps you want
+to keep, then omit `--assumeno` to apply it after reviewing the changes:
 
 ```bash
-./scripts/build-suite.sh /path/to/stage            # full suite
-ATOMIC_REPO_GPG_KEY_ID=<keyid> ATOMIC_REPO_GPG_PASSPHRASE_FILE=<passphrase-file> \
-    ./packaging/build-rpm.sh /path/to/stage
+sudo dnf --assumeno do --action=upgrade atomic-desktop \
+    --action=install atomic-files atomic-terminal
 ```
 
-The resulting RPM is added to the same repository directory as the
-dependencies metapackage.
+The transaction replaces the legacy `atomic-fedora-dependencies` metapackage.
+It leaves user data and configuration in place. After migration, sign out and
+back in to start the new compositor and reopen your apps. There is no module
+reload that can switch the running compositor to the new RPM release. Review
+`dnf autoremove --assumeno` separately if you want to remove unused dependencies.
 
-Measured 26 December 2026 on Mercury: the full staged suite payload
-is 696 MB installed and the resulting RPM is 210 MB, well within
-GitHub Pages' 1 GB site limit (the suite was 1.8 GB installed before
-the Electron sharing, ONNX removal and framework-dependent .NET
-pruning). Publishing can therefore use the same Pages repository.
+ATOMIC Updater can manage Fedora and ATOMIC RPM updates on other computers
+over SSH. Managed computers do not need their own copy of Updater.
 
-## Publishing the suite RPM from Mercury (primary path)
+## Build and publish
+
+Build the suite once and package its staged output (use an empty output
+folder):
 
 ```bash
-./packaging/publish-rpm.sh   # build, sign, GitHub Release, Pages metadata
+./scripts/build-suite.sh /path/to/stage
+./packaging/build-rpm.sh /path/to/stage /path/to/rpms
 ```
 
-Local publishing uses GPG on Mercury. Unlock the signing key at the GPG
-prompt when needed; no Google Drive mount or passphrase file is required.
-Keep private signing-key backups offline and separate from the passphrase.
+An unsigned build is for local testing. The packages have the same source
+revision and include update notes for every RPM. Test a Desktop-only install
+and a selective migration from the monolithic RPM in disposable Fedora
+containers before changing machines.
 
-The GitHub Actions workflow (`atomic-desktop.yml`) is a manual-dispatch
-fallback that produces the same outputs.
+On the publishing machine, use `~/.local/bin/atomic-publish-rpm` from a clean `origin/main`
+checkout. The helper signs with the local key via the login keyring. The RPMs
+are GitHub Release assets; `gh-pages` hosts their signed metadata under
+`atomic-rpms/`. The manual workflow `atomic-desktop.yml` calls the same
+publisher. The old `atomic-desktop/` channel and its release assets are
+retained so existing machines can opt in at their own pace.
 
-Both publishing paths include an `updateinfo` advisory in the signed ATOMIC
-Desktop repository metadata. ATOMIC Updater and DNF use it to show recent
-changes for the offered RPM. The advisory is generated from the source
-revision embedded in that RPM’s version, not from the checkout’s current tip.
+`build-repo.sh` maintains the separate legacy/support repository at the Pages
+root, including the old dependency metapackage and the vendored RPM Fusion
+release packages. It does not publish app RPMs.

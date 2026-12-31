@@ -58,6 +58,9 @@ build_desktop() {
 # The desktop Electron apps share the runtime locked by Slicer.
 stage_electron() {
     if [[ -x "$release/electron/electron" ]]; then
+        [[ "$(cat "$release/electron/version")" == "$2" ]] || {
+            printf '%s needs Electron %s.\n' "$1" "$2" >&2; return 1;
+        }
         return
     fi
     local src="$1" runtime="$1/node_modules/electron/dist"

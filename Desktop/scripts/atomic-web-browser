@@ -5,6 +5,7 @@ set -euo pipefail
 # retired: preferring them here would keep launching a stale browser
 # after a system update.
 for system_browser in \
+    /usr/bin/atomic-browser \
     /usr/lib/atomic-suite/current/bin/atomic-browser \
     /usr/local/lib/atomic-suite/current/bin/atomic-browser; do
     if [[ -x "$system_browser" ]]; then exec "$system_browser" "$@"; fi

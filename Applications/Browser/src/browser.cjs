@@ -356,7 +356,8 @@ class Browser {
   openMagnet(link) {
     if (process.platform === 'linux') {
       const data = process.env.XDG_DATA_HOME || path.join(homedir(), '.local', 'share');
-      const launcher = [path.join(data, 'atomic/updater/current/downloader/bin/atomic-downloader'),
+      const launcher = ['/usr/bin/atomic-downloader', '/usr/lib/atomic-suite/current/bin/atomic-downloader',
+        path.join(data, 'atomic/updater/current/downloader/bin/atomic-downloader'),
         '/usr/local/lib/atomic-suite/current/bin/atomic-downloader'].find(file => {
         try { accessSync(file, constants.X_OK); return true; } catch { return false; }
       });

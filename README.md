@@ -2,6 +2,12 @@
 
 This repository is the canonical source for the ATOMIC Desktop Environment and its applications. Each project has its own build and run instructions.
 
+## Install ATOMIC RPMs on Fedora
+
+Use the [ATOMIC RPM repository](packaging/README.md) to install the desktop
+and only the applications you want. The instructions below are for building
+the full suite from source instead.
+
 ## Install from Fedora Server
 
 On an x86-64 Fedora Server machine with network access, sign in with the regular account that will use ATOMIC. Install Git if needed, clone this repository over HTTPS — the public repository needs no GitHub key — and run the installer from the checkout.
@@ -15,7 +21,7 @@ cd atomic
 
 Reboot when the installer finishes to sign in through the ATOMIC greeter. Use `./install.sh` to install or rebuild the suite while keeping the current boot target and login manager. Use `./install.sh --stage /tmp/atomic-stage` to build a standalone install tree with the prerequisites already available.
 
-The installer builds the current checkout as your user, including local changes, and switches the installed launchers to the completed build under `/usr/local/lib/atomic-suite`. For a full install, it stages the build under `/var/tmp` by default rather than the RAM-backed `/tmp`; set `TMPDIR` to use a different directory. A full install sets ATOMIC Browser as the installing user’s default for HTTP and HTTPS links. It provisions .NET 10, Node.js 24, the Fedora desktop prerequisites, and Slicer's CuraEngine with its printer definitions. The installer also installs RPM Fusion Free and Nonfree. ATOMIC Videos uses FFmpeg with H.264 encoding from RPM Fusion Free if the system is missing that encoder; installing the `atomic-desktop` RPM likewise installs RPM Fusion Free and Nonfree through its declared requirements and ensures the RPM Fusion FFmpeg with its setup service (see [packaging](packaging/README.md)). Its installed profile reads `settings.local.json` from `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/atomic-videos`.
+The installer builds the current checkout as your user, including local changes, and switches the installed launchers to the completed build under `/usr/local/lib/atomic-suite`. For a full install, it stages the build under `/var/tmp` by default rather than the RAM-backed `/tmp`; set `TMPDIR` to use a different directory. A full install sets ATOMIC Browser as the installing user’s default for HTTP and HTTPS links. It provisions .NET 10, Node.js 24, the Fedora desktop prerequisites, and Slicer's CuraEngine with its printer definitions. The installer also installs RPM Fusion Free and Nonfree. ATOMIC Videos uses FFmpeg with H.264 encoding from RPM Fusion Free if the system is missing that encoder. In the split RPMs, this setup belongs to `atomic-videos` rather than Desktop. Its installed profile reads `settings.local.json` from `${XDG_CONFIG_HOME:-$HOME/.config}/atomic/atomic-videos`.
 
 ATOMIC does not use Python or provision ComfyUI. The Fedora installer does not request Python directly, but Fedora packages such as GTK 4 and libinput can still pull it in as a system dependency. [Set up ComfyUI separately](Applications/ComfyUILauncher/README.md) if you want to use its launcher.
 
@@ -23,7 +29,7 @@ The greeter uses Fedora's `greetd` and PAM. **Ctrl+Alt+Esc** opens the text logi
 
 ATOMIC starts the Fedora `lxqt-policykit` agent at login so desktop apps can ask for administrator authorisation. On an existing installation, sign out and back in after upgrading to start the agent.
 
-Open **ATOMIC Updater** to build and publish updates for individual ATOMIC apps or the full suite. See [ATOMIC Updater](Applications/Updater/README.md) for setup on an existing installation.
+Open **ATOMIC Updater** to manage installed Fedora and ATOMIC RPM updates. See [ATOMIC Updater](Applications/Updater/README.md) for setup on an existing installation.
 
 The `atomic-desktop` RPM also includes an optional [ATOMIC boot splash](Desktop/docs/boot-splash.md).
 
