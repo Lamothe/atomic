@@ -211,8 +211,9 @@ static async Task CheckFleetPage(Adw.Application app)
         Find<Label>(table, l => l.Label_ == "Up to date").HasCssClass("success"),
         "Updates available and up to date are distinct, labelled states.");
     await Task.Delay(120); // Wait for GTK to apply styles and bind the first rows.
-    Assert(Walk(table).OfType<Label>().Count(l => l.Label_ == "192.0.2.15" && l.HasCssClass("caption")) >= 2,
-        "Each computer shows its IP address under its name in caption style, with no separate IP column.");
+    Assert(Walk(table).OfType<Label>().Any(l => l.Label_ == "192.0.2.15 \u2013 This computer" && l.HasCssClass("caption")) &&
+        Walk(table).OfType<Label>().Count(l => l.Label_ == "192.0.2.15" && l.HasCssClass("caption")) >= 1,
+        "The local computer shows its IP address and \u201cThis computer\u201d on one caption line; remotes show just the IP.");
     var osLabel = Find<Label>(table, l => l.Label_ == "Fedora 45");
     var computerHeading = Find<Label>(table, label => label.Label_ == "Computer");
     computerHeading.GetLayout().GetPixelSize(out _, out var headingHeight);

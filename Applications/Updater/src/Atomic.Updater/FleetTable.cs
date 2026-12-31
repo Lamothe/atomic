@@ -114,7 +114,7 @@ internal sealed class FleetTable
 internal sealed class FleetRow
 {
     private readonly Label caption = Cell("");
-    private readonly Label address = Cell("");
+    private string? address;
     private readonly CellStatus updates = new();
     private readonly CellStatus connection = new();
     private readonly CellStatus access = new();
@@ -143,13 +143,9 @@ internal sealed class FleetRow
         name.Valign = Align.Center;
         name.MarginTop = name.MarginBottom = 5;
         name.Append(hostname);
-        name.Append(address);
-        address.Visible = false;
         name.Append(caption);
         caption.AddCssClass("caption");
         caption.AddCssClass("dim-label");
-        address.AddCssClass("caption");
-        address.AddCssClass("dim-label");
         Name = name;
         var software = Box.New(Orientation.Horizontal, 0);
         software.Hexpand = true;
@@ -290,8 +286,9 @@ internal sealed class FleetRow
 
     private void ApplyCaption()
     {
-        var text = progress ?? (lastAction is { Outcome: not FleetOutcome.Succeeded } action ? action.Summary
-            : Computer.IsLocal ? "This computer" : "");
+        var suffix = progress ?? (lastAction is { Outcome: not FleetOutcome.Succeeded } action ? action.Summary
+            : Computer.IsLocal ? "This computer" : null);
+        var text = address is { } ip ? suffix is { } status ? $"{ip} \u2013 {status}" : ip : suffix ?? "";
         Apply(caption, text);
         if (lastAction is { Outcome: not FleetOutcome.Succeeded } failed)
             caption.TooltipText = ShortDetail(failed.Detail) ?? failed.Summary;
@@ -313,13 +310,9 @@ internal sealed class FleetRow
         };
         connection.Show(text, tone);
         if (report is not null) connection.Widget.TooltipText = ShortDetail(report.Detail) ?? report.Network;
-        if (report is { Addresses.Length: > 0 })
-        {
-            address.Label_ = report.Addresses[0];
-            address.TooltipText = string.Join("\n", report.Addresses);
-            address.Visible = true;
-        }
-        else address.Visible = false;
+        address = report is { Addresses.Length: > 0 } ? report.Addresses[0] : null;
+        if (report is { Addresses.Length: > 0 }) caption.TooltipText = string.Join("\n", report.Addresses);
+        ApplyCaption();
         var os = report?.OperatingSystem?.Split(" (", 2, StringSplitOptions.None)[0];
         Apply(OperatingSystem, os?.Replace("Fedora Linux ", "Fedora ", StringComparison.Ordinal) ?? "—");
         OperatingSystem.TooltipText = report?.OperatingSystem ?? "OS version unavailable";
