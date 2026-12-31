@@ -231,10 +231,10 @@ internal sealed class FileWindow
         Enable("open", canOpen);
         Enable("open-with", count == 1 && (tab.IsGoogleDrive ? ready && downloadable : !FileSystem.IsDirectory(entries[0])));
         Enable("open-tab", count == 1 && FileSystem.IsDirectory(entries[0]) && (!tab.IsGoogleDrive || ready));
-        Enable("drive-account", drive is { Busy: false, ReadOnly: false } && drive.Connected is not null);
+        Enable("drive-account", drive?.CanManageLimitedConnection == true);
         Enable("drive-browse", drive is { Busy: false } && drive.Connected is not null);
         Enable("drive-test", canWrite);
-        Enable("drive-password-sync", canWrite);
+        Enable("drive-password-sync", drive?.CanConfigurePasswordSync == true);
         Enable("drive-upload", canWrite);
         Enable("drive-download", ready && downloadable);
         Enable("drive-replace", canWrite && downloadable);
@@ -908,13 +908,14 @@ internal sealed class FileWindow
         if (tab.Drive is { } drive && drive.Connected is not null)
         {
             menu.Append(drive.ReadOnly ? "Turn Off Read-only Browsing…" : "Browse My Drive (Read-only)…", "win.drive-browse");
-            if (!drive.ReadOnly)
+            if (drive.PerFileConnected is { } limited)
             {
-                menu.Append(drive.PerFileConnected ? "Disconnect Limited Connection…" : "Connect with Limited Access…", "win.drive-account");
-                if (drive.PerFileConnected)
+                menu.Append(limited ? "Disconnect Limited Connection…" : "Connect with Limited Access…", "win.drive-account");
+                if (limited)
                 {
                     menu.Append("Browser Password Sync…", "win.drive-password-sync");
-                    menu.Append("Test Connection…", "win.drive-test");
+                    if (!drive.ReadOnly)
+                        menu.Append("Test Connection…", "win.drive-test");
                 }
             }
         }
@@ -1525,7 +1526,9 @@ internal sealed class FileWindow
         var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         if (!Path.IsPathFullyQualified(dataHome ?? ""))
             dataHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share");
-        return GLib.Functions.FindProgramInPath(Path.Combine(dataHome!, "atomic/updater/current/terminal/bin/atomic-terminal")) ??
+        return GLib.Functions.FindProgramInPath("/usr/bin/atomic-terminal") ??
+            GLib.Functions.FindProgramInPath("/usr/lib/atomic-suite/current/bin/atomic-terminal") ??
+            GLib.Functions.FindProgramInPath(Path.Combine(dataHome!, "atomic/updater/current/terminal/bin/atomic-terminal")) ??
             GLib.Functions.FindProgramInPath("/usr/local/lib/atomic-suite/current/bin/atomic-terminal") ??
             GLib.Functions.FindProgramInPath(Path.Combine(dataHome!, "atomic/updater/current/terminal/bin/local.atomic.Terminal")) ??
             GLib.Functions.FindProgramInPath("/usr/local/lib/atomic-suite/current/bin/local.atomic.Terminal") ??

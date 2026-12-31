@@ -81,8 +81,10 @@ still browse the legacy folder via **Home** or its path.
 ### Browser password sharing
 
 **Folder Actions → Browser Password Sync…** manages private password sharing
-for integrated ATOMIC Browser. This is a Desktop setting, available with
-**Limited access**. Set a vault passphrase on the first device and enter the
+for integrated ATOMIC Browser. It uses the separate **Limited Access**
+connection and is available even while Files is browsing My Drive read-only.
+Files still cannot upload or change files in its read-only view. Set a vault
+passphrase on the first device and enter the
 same passphrase on the others. An existing encrypted Browser vault on Drive
 requires its original passphrase. Keep it somewhere safe; it cannot be
 recovered from Drive.

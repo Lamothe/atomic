@@ -10,16 +10,19 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
     private readonly CancellationTokenSource lifetime = new();
     private bool closed;
     private bool reloadPending;
+    private GoogleDriveAccess access;
 
     public Gio.ListStore Model { get; } = Gio.ListStore.New(Gio.FileInfo.GetGType());
     public bool? Connected { get; private set; }
-    public bool PerFileConnected { get; private set; }
-    public bool ReadOnly { get; private set; }
+    public bool? PerFileConnected => access.LimitedConnected;
+    public bool ReadOnly => access.ReadOnly;
     public bool Busy { get; private set; }
     public bool Loading { get; private set; }
     public string? Error { get; private set; }
     public bool Ready => Connected == true && Error is null && !Busy && !closed;
-    public bool CanWrite => Ready && !ReadOnly;
+    public bool CanWrite => Ready && access.CanWriteFiles;
+    public bool CanManageLimitedConnection => !closed && !Busy && Connected is not null && PerFileConnected is not null;
+    public bool CanConfigurePasswordSync => CanManageLimitedConnection && access.CanConfigurePasswords;
 
     public void Start()
     {
@@ -29,9 +32,8 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
 
     public void Refresh() => _ = RunAsync(async () =>
     {
-        ReadOnly = await client.IsBrowseConnectedAsync(lifetime.Token);
-        PerFileConnected = !ReadOnly && await client.IsConnectedAsync(lifetime.Token);
-        Connected = PerFileConnected || ReadOnly;
+        access = await GoogleDriveAccess.ReadAsync(client.IsBrowseConnectedAsync, client.IsConnectedAsync, lifetime.Token);
+        Connected = access.Connected;
         if (Connected == true)
             await ReadFolderAsync();
         else if (!closed)
@@ -40,7 +42,7 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
 
     public void ChangeAccount() => _ = RunAsync(async () =>
     {
-        if (PerFileConnected)
+        if (PerFileConnected == true)
         {
             if (!await owner.Confirm("Disconnect Google Drive?",
                 "This removes the limited connection on this device, including access for integrated ATOMIC Browser data.", "Disconnect"))
@@ -72,7 +74,7 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
                 "Continue to Google"))
                 return;
             string? path = null;
-            if (!PerFileConnected && (path = await ChooseClientAsync()) is null)
+            if (PerFileConnected != true && (path = await ChooseClientAsync()) is null)
                 return;
             await client.ConnectBrowseAsync(path, OpenSignInAsync, lifetime.Token);
         }
@@ -101,21 +103,26 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
             throw new GoogleDriveException("Could not open the default web browser.");
     }
 
-    public void ConfigurePasswordSync() => RunWhenReady(async () =>
+    public void ConfigurePasswordSync()
     {
-        var policy = await client.GetPasswordPolicyAsync(lifetime.Token);
-        var (action, passphrase) = await owner.PromptPasswordSync(policy.Enabled);
-        if (action == "disable")
+        if (!CanConfigurePasswordSync)
+            return;
+        _ = RunAsync(async () =>
         {
-            await client.DisablePasswordSyncAsync(lifetime.Token);
-            owner.Notify("Password sync is off on this device. Existing copies were kept.");
-        }
-        else if (passphrase is not null)
-        {
-            await client.SetPasswordSyncAsync(passphrase, lifetime.Token);
-            owner.Notify("ATOMIC Desktop will sync passwords when integrated Browser is open.");
-        }
-    });
+            var policy = await client.GetPasswordPolicyAsync(lifetime.Token);
+            var (action, passphrase) = await owner.PromptPasswordSync(policy.Enabled);
+            if (action == "disable")
+            {
+                await client.DisablePasswordSyncAsync(lifetime.Token);
+                owner.Notify("Password sync is off on this device. Existing copies were kept.");
+            }
+            else if (passphrase is not null)
+            {
+                await client.SetPasswordSyncAsync(passphrase, lifetime.Token);
+                owner.Notify("ATOMIC Desktop will sync passwords when integrated Browser is open.");
+            }
+        });
+    }
 
     public void TestConnection() => _ = RunAsync(async () =>
     {
