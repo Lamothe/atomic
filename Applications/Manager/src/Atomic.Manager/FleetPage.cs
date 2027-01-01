@@ -364,11 +364,6 @@ internal sealed class FleetPage
             FleetAction.Restart => "Restart this computer. Already prepared or scheduled offline updates may run at boot. Save your work first.",
             _ => "Install RPM updates live using DNF, then restart this computer only if its update succeeds, even if it was already up to date. Save your work first.",
         };
-        if (action != FleetAction.Restart)
-        {
-            var endpoint = computer.IsLocal ? $"{computer.Host} (this computer)" : computer.Endpoint;
-            description += "\n\n" + endpoint;
-        }
         if (!await Confirm(label + "?", description, label, restarts) ||
             !rows.Contains(target) || !CanExecute(target, action)) return;
 

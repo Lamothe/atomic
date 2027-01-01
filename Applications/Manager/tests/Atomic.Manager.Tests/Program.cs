@@ -51,8 +51,8 @@ app.OnActivate += async (_, _) =>
         await CheckFleetPage(app);
         await CheckConcurrentUpdates(app);
         await CheckHiddenNightlyRun(app);
-        await CheckLongFleetList(app);
         await CheckPackageWorkspace(app);
+        await CheckLongFleetList(app);
         Console.WriteLine("Passed: Fleet-only Manager, local module reloads, automatic checks, Fleet actions and package listing, filtering, install and removal.");
         exitCode = 0;
     }
@@ -271,14 +271,17 @@ static async Task CheckFleetPage(Adw.Application app)
         Find<Adw.ActionRow>(window, row => row.Title == "systemd").Subtitle!.Contains("Replaces: systemd-old.x86_64 257-1.fc45"),
         "The embedded RPM list shows offered versions, repositories, and replacements.");
     var more = Find<MenuButton>(window, button => button.IconName == "view-more-symbolic");
-    more.Popup();
-    await Click(Find<Button>(more.Popover!, button => button.Label == "Restart…"));
-    var restart = window.GetVisibleDialog() as Adw.AlertDialog;
-    Assert(restart is { Heading: "Restart?", Body: not null } &&
-        restart.Body.EndsWith("Save your work first.", StringComparison.Ordinal) &&
-        !restart.Body.Contains("alpha", StringComparison.Ordinal),
-        "The Restart confirmation shows the warning without the selected computer name.");
-    await Click(Find<Button>(restart!, button => button.Label == "Cancel"));
+    foreach (var action in new[] { "Restart", "Update then restart" })
+    {
+        for (var tries = 0; (!more.GetMapped() || window.GetVisibleDialog() is not null) && tries < 30; tries++)
+            await Task.Delay(20);
+        more.Popup();
+        await Click(Find<Button>(more.Popover!, button => button.Label == action + "…"));
+        var restart = window.GetVisibleDialog() as Adw.AlertDialog;
+        Assert(restart?.Heading == action + "?" && restart.Body?.EndsWith("Save your work first.", StringComparison.Ordinal) == true,
+            $"The {action} confirmation shows the warning without a computer name.");
+        await Click(Find<Button>(restart!, button => button.Label == "Cancel"));
+    }
     backend.Calls.Clear();
     await Click(update);
     var confirmation = window.GetVisibleDialog() as Adw.AlertDialog;
@@ -322,7 +325,8 @@ static async Task CheckConcurrentUpdates(Adw.Application app)
         for (var tries = 0; !update.IsSensitive() && tries < 30; tries++) await Task.Delay(20);
         await Click(update);
         var dialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
-        Assert(dialog.Body?.EndsWith(target, StringComparison.Ordinal) == true, "Confirmation identifies the selected update target.");
+        Assert(dialog.Body == "Install available Fedora and ATOMIC RPM updates live using DNF.",
+            "The Update confirmation describes the action without a computer name.");
         await Click(Find<Button>(dialog, button => button.Label == "Update"));
     }
     try
@@ -475,7 +479,7 @@ static async Task CheckPackageWorkspace(Adw.Application app)
     var install = Find<Button>(page, button => button.Label == "Install…");
     await Click(install);
     var dialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
-    Assert(dialog.Heading == "Install demo-package?" &&
+    Assert(dialog.Heading == "Install demo-package?" && dialog.Body == "Review the changes DNF proposes." &&
         Find<Label>(dialog, label => label.Label_ == "Install: demo-library-4.0-1.x86_64 (Dependency)").GetMapped() &&
         !backend.Calls.Any(call => call.StartsWith("package-install:")), "Preview shows dependency changes and does not install.");
     await Click(Find<Button>(dialog, button => button.Label == "Cancel"));
@@ -502,7 +506,9 @@ static async Task CheckPackageWorkspace(Adw.Application app)
     var remove = Find<Button>(page, button => button.TooltipText?.StartsWith("Preview removal of demo-package ") == true);
     await Click(remove);
     dialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
-    Assert(dialog.Heading == "Remove demo-package?" && dialog.GetResponseAppearance("apply") == Adw.ResponseAppearance.Destructive &&
+    Assert(dialog.Heading == "Remove demo-package?" &&
+        dialog.Body == "Review the packages that will be removed. Other packages that depend on this one may also be removed." &&
+        dialog.GetResponseAppearance("apply") == Adw.ResponseAppearance.Destructive &&
         Find<Label>(dialog, label => label.Label_ == "Remove: demo-addon-1-1.noarch (Dependency)").GetMapped(),
         "Removal previews dependent RPMs and requires destructive confirmation.");
     await Click(Find<Button>(dialog, button => button.Label == "Cancel"));

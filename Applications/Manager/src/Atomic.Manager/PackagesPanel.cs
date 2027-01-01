@@ -294,8 +294,8 @@ internal sealed class PackagesPanel
         var remove = plan.Operation == PackageOperation.Remove;
         var action = remove ? "Remove" : "Install";
         var body = remove
-            ? $"Review the packages that will be removed from {computer.Endpoint}. Other packages that depend on this one may also be removed."
-            : $"Review the changes DNF proposes for {computer.Endpoint}.";
+            ? "Review the packages that will be removed. Other packages that depend on this one may also be removed."
+            : "Review the changes DNF proposes.";
         var dialog = Adw.AlertDialog.New($"{action} {plan.Package.Name}?", body);
         var list = Box.New(Orientation.Vertical, 7);
         list.MarginStart = list.MarginEnd = 8;
