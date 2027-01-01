@@ -418,10 +418,22 @@ internal sealed class Shell
         return (layout with { Battery = Bar.BatteryHover(layout.Clock, clock) }).SlideDown(DockSlideOffset);
     }
 
-    internal DockLabel? HoverLabel(BarLayout layout, (int X, int Y)? pointer, int width) =>
-        DockVisible && DockSlideOffset == 0 && DockMenu is null && TaskbarPress is null && !Switcher.IsOpen &&
-        !ConfirmDialog.IsOpen && pointer is { } point && layout.HoveredIcon(point) is { } icon
-            ? DockLabel.Create(icon.Anchor, icon.Name, width) : null;
+    internal DockLabel? HoverLabel(BarLayout layout, (int X, int Y)? pointer, int width)
+    {
+        if (!DockVisible || DockSlideOffset != 0 || DockMenu is not null || TaskbarPress is not null || Switcher.IsOpen ||
+            ConfirmDialog.IsOpen || pointer is not { } point)
+        {
+            return null;
+        }
+
+        if (layout.HoveredIcon(point) is { } item)
+        {
+            return DockLabel.Create(item.Anchor, item.Name, width);
+        }
+
+        return layout.Clock.Contains(point.X, point.Y)
+            ? DockLabel.Create(layout.Clock, Bar.FormatFullDate(DateTime.Today), width) : null;
+    }
 
     /// <summary>
     /// Draws the taskbar and, when open, the settings panel. Width and

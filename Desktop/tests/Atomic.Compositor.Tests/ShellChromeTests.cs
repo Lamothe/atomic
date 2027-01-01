@@ -88,6 +88,13 @@ public class ShellChromeTests
     }
 
     [Fact]
+    public void FormatFullDate_ShowsWeekdayDayMonthAndYear()
+    {
+        Assert.Equal("Friday, 30 October 2026", Bar.FormatFullDate(new DateTime(2026, 10, 30, 9, 16, 0)));
+        Assert.Equal("Saturday, 2 January 2027", Bar.FormatFullDate(new DateTime(2027, 1, 2, 21, 5, 0)));
+    }
+
+    [Fact]
     public void ClockString_MatchesThePinnedFace()
     {
         Assert.StartsWith(Bar.FormatClock(DateTime.Now), Bar.ClockString());
@@ -135,12 +142,13 @@ public class ShellChromeTests
         var clock = (layout.Clock.X + layout.Clock.W / 2, battery.Y);
 
         Assert.Equal("89%", shell.HoverLabel(layout, battery, width)?.Text);
-        Assert.Null(shell.HoverLabel(layout, clock, width));
+        Assert.Equal(Bar.FormatFullDate(DateTime.Today), shell.HoverLabel(layout, clock, width)?.Text);
         Assert.NotEqual(layout.HoverBounds(battery), layout.HoverBounds(clock));
         Assert.Null(shell.HoverLabel(layout, null, width));
 
         var noBattery = shell.ComputeBarLayout(shell.Taskbar.Module, width, height, "Jan 2 21:05", []);
-        Assert.Null(shell.HoverLabel(noBattery, (noBattery.Clock.X + Bar.Pad, battery.Y), width));
+        Assert.Equal(Bar.FormatFullDate(DateTime.Today),
+            shell.HoverLabel(noBattery, (noBattery.Clock.X + Bar.Pad, battery.Y), width)?.Text);
     }
 
     [Fact]

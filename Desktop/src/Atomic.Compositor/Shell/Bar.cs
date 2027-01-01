@@ -158,6 +158,9 @@ internal static class Bar
     internal static string FormatClock(DateTime moment) =>
         moment.ToString("MMM d H:mm", CultureInfo.InvariantCulture);
 
+    internal static string FormatFullDate(DateTime moment) =>
+        moment.ToString("dddd, d MMMM yyyy", CultureInfo.InvariantCulture);
+
     /// <summary>The square side of an icon box: the inner bar height.</summary>
     internal static int IconBoxSize => Shell.BarHeight - BottomGap - 12;
 

@@ -178,10 +178,11 @@ the display's IP-control pre-shared key (Settings, Network & Internet, Home
 network, IP control, Authentication = Pre-Shared Key). Without a
 `PreSharedKey`, wake leaves the picture mode as the display chose it.
 
-Tap Super or click the taskbar clock to open or close the Dashboard. Start
-typing to search installed apps by name or launcher ID. Use the arrow keys
-and Enter, or click a result to launch it. Escape clears the search before
-closing the Dashboard. Right-click an app and choose **Add to taskbar** to pin it.
+Hover over the taskbar clock to see the full date. Tap Super or click the
+clock to open or close the Dashboard. Start typing to search installed apps
+by name or launcher ID. Use the arrow keys and Enter, or click a result to
+launch it. Escape clears the search before closing the Dashboard. Right-click
+an app and choose **Add to taskbar** to pin it.
 
 In the Dashboard’s **Display** section, choose the resolution and refresh rate or set
 **Desktop scale**. Scale applies to the whole desktop on that display, including
