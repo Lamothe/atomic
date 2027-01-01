@@ -59,7 +59,9 @@ GLib.Functions.SetApplicationName("ATOMIC Manager");
 const string applicationId = "atomic.manager";
 if (Environment.GetEnvironmentVariable("ATOMIC_START_AT_LOGIN") == "1" && rest is not ["--quit"])
     rest = ["--start-hidden"];
-var app = Adw.Application.New(applicationId, Gio.ApplicationFlags.HandlesCommandLine);
+var hiddenLaunch = rest is ["--start-hidden"];
+var quitLaunch = rest is ["--quit"];
+var app = Adw.Application.New(applicationId, Gio.ApplicationFlags.DefaultFlags);
 ManagerWindow? manager = null;
 uint timer = 0;
 app.OnStartup += (_, _) =>
@@ -74,23 +76,26 @@ app.OnShutdown += (_, _) =>
     if (timer != 0) GLib.Source.Remove(timer);
     manager?.Stop();
 };
-app.OnActivate += (_, _) => (manager ??= new ManagerWindow(app)).Window.Present();
-app.OnCommandLine += (sender, args) =>
+app.OnActivate += (_, _) =>
 {
-    var command = args.CommandLine;
-    var arguments = command.GetArguments(out _).Skip(1).ToArray();
-    if (arguments is ["--start-hidden"]) return 0;
-    if (arguments is ["--quit"])
-    {
-        if (manager?.Busy == true)
-        {
-            command.PrintLiteral("ATOMIC Manager is still running an operation. Try again when it finishes.\n");
-            return 1;
-        }
-        app.Quit();
-        return 0;
-    }
-    app.Activate();
-    return 0;
+    if (hiddenLaunch) { hiddenLaunch = false; return; }
+    (manager ??= new ManagerWindow(app)).Window.Present();
 };
-return app.RunWithSynchronizationContext([applicationId, .. rest]);
+var quit = Gio.SimpleAction.New("quit", null);
+quit.OnActivate += (_, _) =>
+{
+    if (manager?.Busy != true) app.Quit();
+};
+app.AddAction(quit);
+app.Register(null);
+if (quitLaunch)
+{
+    if (app.IsRemote)
+    {
+        app.ActivateAction("quit", null);
+        app.GetDbusConnection()?.FlushSync(null);
+    }
+    return 0;
+}
+if (app.IsRemote) return hiddenLaunch ? 0 : app.Run([applicationId]);
+return app.RunWithSynchronizationContext([applicationId]);
