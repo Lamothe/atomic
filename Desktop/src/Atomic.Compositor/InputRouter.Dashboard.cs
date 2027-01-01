@@ -93,10 +93,6 @@ internal sealed partial class InputRouter
         {
             _scene.MarkDirty(dashboard.MenuBounds.ToDamage(scale));
         }
-        if (dashboard.WeatherLinkAt(layout, previous.X, previous.Y) != dashboard.WeatherLinkAt(layout, current.X, current.Y))
-        {
-            _scene.MarkDirty(layout.Weather.ToDamage(scale));
-        }
         if (dashboard.CalendarHover(layout, previous) != dashboard.CalendarHover(layout, current))
         {
             _scene.MarkDirty(layout.Calendar.ToDamage(scale));

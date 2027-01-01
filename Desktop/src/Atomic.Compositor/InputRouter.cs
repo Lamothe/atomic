@@ -1946,6 +1946,13 @@ internal sealed partial class InputRouter
             return;
         }
 
+        if (layout.WeatherLinkAt(x, y) is { } weatherLink)
+        {
+            if (shell.Dashboard.IsOpen) CloseDashboard(shell);
+            shell.Windows?.Launch(["xdg-open", weatherLink]);
+            return;
+        }
+
         if (DockPress.At(layout, (x, y)) is { } press)
         {
             var label = shell.HoverLabel(layout, (x, y), _scene.OutputSize.Width);

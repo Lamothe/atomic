@@ -8,6 +8,7 @@ internal sealed record PinnedButton(Rect Rect, PinnedLauncher Launcher, bool Run
 
 internal sealed record BarLayout(Rect Bounds, Rect Clock, PinnedButton[] Pinned, (Rect Rect, BarTask Task)[] Tasks)
 {
+    internal (Rect Bounds, WeatherTile Tile)? Weather { get; init; }
     internal (Rect Anchor, string Name)? Battery { get; init; }
 
     internal BarLayout SlideDown(int offset)
@@ -22,15 +23,24 @@ internal sealed record BarLayout(Rect Bounds, Rect Clock, PinnedButton[] Pinned,
             Pinned.Select(button => button with { Rect = Move(button.Rect) }).ToArray(),
             Tasks.Select(button => (Move(button.Rect), button.Task)).ToArray())
         {
+            Weather = Weather is { } weather ? (Move(weather.Bounds), weather.Tile) : null,
             Battery = Battery is { } battery ? (Move(battery.Anchor), battery.Name) : null,
         };
     }
+
+    internal string? WeatherLinkAt(int x, int y) =>
+        Weather is { } weather && weather.Bounds.Contains(x, y) ? TaskbarWeather.BomUrl : null;
 
     internal Rect HoverBounds((int X, int Y) pointer) =>
         HoveredIcon(pointer)?.Anchor ?? (Clock.Contains(pointer.X, pointer.Y) ? Clock : default);
 
     internal (Rect Anchor, string Name)? HoveredIcon((int X, int Y) pointer)
     {
+        if (Weather is { } weather && weather.Bounds.Contains(pointer.X, pointer.Y))
+        {
+            return (weather.Bounds, weather.Tile.Tooltip);
+        }
+
         if (Battery is { } battery && battery.Anchor.Contains(pointer.X, pointer.Y))
         {
             return battery;

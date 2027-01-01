@@ -9,19 +9,30 @@ namespace Atomic.Desktop.Compositor;
 internal sealed class TaskbarImplementation : ITaskbarModule
 {
     private readonly TaskbarIcons _icons;
+    private readonly TaskbarWeather _weather;
     private readonly TaskbarHoverAnimation _hover = new();
     private ISettingsPanel? _settings;
     private int _hoverFramePending;
 
     // The host wires the panel's redraw callback to the scene for this module generation.
-    public TaskbarImplementation() => _icons = new(redrawPinned: () => _settings?.Dirty?.Invoke());
+    public TaskbarImplementation()
+    {
+        _weather = new TaskbarWeather();
+        _weather.Dirty = () => _settings?.Dirty?.Invoke();
+        _icons = new(redrawPinned: () => _settings?.Dirty?.Invoke());
+    }
 
-    public string ClockString() => Bar.ClockString();
+    public string ClockString()
+    {
+        // Scanout checks the clock periodically even when the dock is hidden.
+        if (_settings?.Dirty is not null) _ = _weather.RefreshAsync();
+        return Bar.ClockString();
+    }
 
     internal Func<long> Now { get; set; } = () => Environment.TickCount64;
 
     public BarLayout ComputeLayout(int width, int height, string clock, IReadOnlyList<BarTask> tasks,
-        IReadOnlyList<PinnedLauncher> pinned) => Bar.ComputeLayout(width, height, clock, tasks, pinned);
+        IReadOnlyList<PinnedLauncher> pinned) => Bar.ComputeLayout(width, height, clock, tasks, pinned, _weather.Tile);
 
     public void Draw(Span<byte> pixels, int width, int height, int stride, int scale, BarLayout layout,
         string clock, SurfaceHandler? focused, (int X, int Y)? pointer, int pressedPin, FrostedGlass glass)

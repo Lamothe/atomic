@@ -3,7 +3,7 @@ namespace Atomic.Desktop.Compositor;
 /// <summary>Shared paint inputs. The dashboard owns user state independently of a widget's loaded code.</summary>
 internal readonly record struct DashboardWidgetFrame(
     int Width, int Height, int Stride, int Scale, DamageRect Damage, DashboardLayout Layout, (int X, int Y)? Pointer,
-    DashboardAppsFrame Apps, WeatherView Weather, DashboardCalendar Calendar,
+    DashboardAppsFrame Apps, DashboardCalendar Calendar,
     ISettingsPanel Settings, Rect AudioPanel, DashboardDisplay Display, Rect DisplayPanel);
 
 internal readonly record struct DashboardAppsFrame(

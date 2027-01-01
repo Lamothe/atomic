@@ -31,7 +31,7 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
 
     public void Draw(Span<byte> pixels, in DashboardWidgetFrame frame)
     {
-        var (width, height, stride, scale, damage, _, _, state, _, _, _, _, _, _) = frame;
+        var (width, height, stride, scale, damage, _, _, state, _, _, _, _, _) = frame;
         var grid = state.Grid;
         var layout = grid.Layout;
         var panel = layout.Applications;
@@ -88,7 +88,7 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
     {
         var box = layout.SearchBox;
         var clear = layout.ClearSearchButton;
-        var (width, height, stride, scale, damage, _, pointer, _, _, _, _, _, _, _) = frame;
+        var (width, height, stride, scale, damage, _, pointer, _, _, _, _, _, _) = frame;
         var radius = box.H / 2;
         Chrome.BlendRoundedRect(pixels, stride, box, radius, 0xFF57575E, scale, damage);
         Chrome.BlendRoundedRect(pixels, stride, new Rect(box.X + 1, box.Y + 1, box.W - 2, box.H - 2),
@@ -160,7 +160,7 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
 
     private static void DrawAppTile(Span<byte> pixels, in DashboardWidgetFrame frame, DashboardApp app, Rect tile, bool selected)
     {
-        var (width, height, stride, scale, damage, _, pointer, state, _, _, _, _, _, _) = frame;
+        var (width, height, stride, scale, damage, _, pointer, state, _, _, _, _, _) = frame;
         var hover = pointer is { } mouse && tile.Contains(mouse.X, mouse.Y);
         if (hover || selected)
         {
@@ -191,7 +191,7 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
 
     private static void DrawMenuRow(Span<byte> pixels, in DashboardWidgetFrame frame, Rect row, string label, bool enabled)
     {
-        var (width, height, stride, scale, damage, _, pointer, _, _, _, _, _, _, _) = frame;
+        var (width, height, stride, scale, damage, _, pointer, _, _, _, _, _, _) = frame;
         if (enabled && pointer is { } mouse && row.Contains(mouse.X, mouse.Y))
         {
             Chrome.BlendRoundedRect(pixels, stride, new Rect(row.X + 2, row.Y + 2, row.W - 4, row.H - 4),

@@ -143,7 +143,7 @@ From the repository root, run `dotnet run --project tools/Atomic.Driver -- modul
 to compare the active and installed build IDs on the current desktop. Run
 `dotnet run --project tools/Atomic.Driver -- reload taskbar` to reload the
 taskbar. Use `reload dashboard` for all dashboard widgets, or use a widget ID
-such as `reload dashboard-weather` to reload just that widget.
+such as `reload dashboard-calendar` to reload just that widget.
 
 Use `scripts/deploy.sh --window-chrome` to publish title-bar drawing, button
 placement and hit targets. Choose **Reload modules** in
@@ -222,10 +222,10 @@ The greeter keypad responds as soon as you touch it.
 
 ### Local weather
 
-The Dashboard’s **Weather** card shows Amaroo, Canberra, Australia. Forecasts
-refresh while the Dashboard is open. Forecast data comes from
-[Open-Meteo](https://open-meteo.com/), with a link to the Bureau of Meteorology
-forecast for Amaroo.
+The taskbar shows Amaroo’s current temperature in Celsius and a conditions
+icon next to the clock. Hover to see the conditions and today’s minimum and
+maximum; click to open the Bureau of Meteorology forecast for Amaroo.
+The taskbar refreshes its data from [Open-Meteo](https://open-meteo.com/).
 
 ### Customising pinned launchers
 

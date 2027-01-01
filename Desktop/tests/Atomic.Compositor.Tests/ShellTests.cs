@@ -97,7 +97,7 @@ public class ShellTests
         harness.MapWindow(8, 11, 12, title: "Hello");
         var surface = harness.MappedSurface(8);
 
-        var layout = Bar.ComputeLayout(1920, 1080, Bar.ClockString(), harness.Scene.TaskWindows());
+        var layout = harness.Shell.ComputeBarLayout(1920, 1080, harness.Scene.TaskWindows());
         var rect = layout.Tasks.Single().Rect;
         harness.ClickAt(rect.X + (rect.W / 2), rect.Y + (rect.H / 2));
 
@@ -161,7 +161,7 @@ public class ShellTests
         harness.CollectUntilRoundTrip();
 
         // A full click on a task button: consumed both ways.
-        var layout = Bar.ComputeLayout(1920, 1080, Bar.ClockString(), harness.Scene.TaskWindows());
+        var layout = harness.Shell.ComputeBarLayout(1920, 1080, harness.Scene.TaskWindows());
         var rect = layout.Tasks.Single().Rect;
         harness.ClickAt(rect.X + (rect.W / 2), rect.Y + (rect.H / 2));
         Assert.DoesNotContain(harness.CollectUntilRoundTrip(), e => e.EventName == "button");
@@ -1415,10 +1415,25 @@ public class ShellTests
     }
 
     [Fact]
+    public void WeatherButton_OpensAmarooForecastWithoutTogglingDashboard()
+    {
+        using var harness = new Harness();
+        var windows = new FakeWindowRegistry();
+        harness.Shell.Windows = windows;
+        var layout = harness.Shell.ComputeBarLayout(1920, 1080, []);
+        var box = layout.Weather!.Value.Bounds;
+
+        harness.ClickAt(box.X + box.W / 2, box.Y + box.H / 2);
+
+        Assert.Equal(["xdg-open", TaskbarWeather.BomUrl], Assert.Single(windows.Launched));
+        Assert.False(harness.Shell.Dashboard.IsOpen);
+    }
+
+    [Fact]
     public void ClockButton_TogglesDashboardWithSettings()
     {
         using var harness = new Harness();
-        var layout = Bar.ComputeLayout(1920, 1080, Bar.ClockString(), []);
+        var layout = harness.Shell.ComputeBarLayout(1920, 1080, []);
 
         harness.ClickAt(layout.Clock.X + (layout.Clock.W / 2), layout.Clock.Y + (layout.Clock.H / 2));
         Assert.True(harness.Shell.Dashboard.IsOpen);
@@ -1435,7 +1450,7 @@ public class ShellTests
     public void DashboardFooter_ClickKeepsSettingsOpen()
     {
         using var harness = new Harness();
-        var layout = Bar.ComputeLayout(1920, 1080, Bar.ClockString(), []);
+        var layout = harness.Shell.ComputeBarLayout(1920, 1080, []);
         harness.ClickAt(layout.Clock.X + (layout.Clock.W / 2), layout.Clock.Y + (layout.Clock.H / 2));
 
         var row = DashboardPower.Button(DashboardLayout.Create(1920, 1080), 1080, 1);
@@ -1450,7 +1465,7 @@ public class ShellTests
     public void SettingsPanel_EscCloses()
     {
         using var harness = new Harness();
-        var clock = Bar.ComputeLayout(1920, 1080, Bar.ClockString(), []).Clock;
+        var clock = harness.Shell.ComputeBarLayout(1920, 1080, []).Clock;
         harness.ClickAt(clock.X + (clock.W / 2), clock.Y + (clock.H / 2));
 
         harness.Press(InputConstants.KeyEsc);
@@ -1462,7 +1477,7 @@ public class ShellTests
     public void VTReset_ReleasesASettingsSliderDrag()
     {
         using var harness = new Harness();
-        var layout = Bar.ComputeLayout(1920, 1080, Bar.ClockString(), []);
+        var layout = harness.Shell.ComputeBarLayout(1920, 1080, []);
         harness.ClickAt(layout.Clock.X + (layout.Clock.W / 2), layout.Clock.Y + (layout.Clock.H / 2));
         var panel = harness.Shell.Dashboard.AudioPanel(harness.Shell.Dashboard.Layout(1920, 1080), harness.Shell.Settings);
         var track = Assert.IsType<SettingsPanel>(harness.Shell.Settings).MicrophoneTrackRect(panel);
@@ -1486,7 +1501,7 @@ public class ShellTests
         harness.MapWindow(8, 11, 12, appId: "test-app");
         var surface = harness.MappedSurface(8);
 
-        var layout = Bar.ComputeLayout(1920, 1080, Bar.ClockString(), harness.Scene.TaskWindows(), harness.Shell.Pinned);
+        var layout = harness.Shell.ComputeBarLayout(1920, 1080, harness.Scene.TaskWindows());
         var rect = layout.Pinned[0].Rect;
         harness.ClickAt(rect.X + (rect.W / 2), rect.Y + (rect.H / 2));
 
@@ -1501,7 +1516,7 @@ public class ShellTests
         harness.Shell.Windows = fake;
         harness.Shell.Pinned = [Pin("Test", ["test-app"], ["test-app", "--flag"])];
 
-        var layout = Bar.ComputeLayout(1920, 1080, Bar.ClockString(), harness.Scene.TaskWindows(), harness.Shell.Pinned);
+        var layout = harness.Shell.ComputeBarLayout(1920, 1080, harness.Scene.TaskWindows());
         var rect = layout.Pinned[0].Rect;
         harness.ClickAt(rect.X + (rect.W / 2), rect.Y + (rect.H / 2));
 

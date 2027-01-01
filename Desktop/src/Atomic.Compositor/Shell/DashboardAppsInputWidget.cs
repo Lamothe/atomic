@@ -99,11 +99,6 @@ internal sealed partial class AppsWidget
                 input.LaunchApp(app);
             }
         }
-        else if (left && dashboard.WeatherLinkAt(layout, x, y) is { } weatherLink)
-        {
-            input.Close();
-            shell.Windows?.Launch(["xdg-open", weatherLink]);
-        }
         else if (outsideWidgets)
         {
             input.Close();
@@ -172,7 +167,7 @@ internal sealed partial class AppsWidget
 
     private static bool ContainsWidget(DashboardLayout layout, int x, int y) =>
         layout.Applications.Contains(x, y) || layout.Tabs.Contains(x, y) ||
-        (!layout.Compact && (layout.Weather.Contains(x, y) || layout.Calendar.Contains(x, y) ||
+        (!layout.Compact && (layout.Calendar.Contains(x, y) ||
             layout.Audio.Contains(x, y) || layout.Display.Contains(x, y)));
 
     private static DashboardAppMenu AppMenu(DashboardInputContext input, int x, int y, DashboardApp app)

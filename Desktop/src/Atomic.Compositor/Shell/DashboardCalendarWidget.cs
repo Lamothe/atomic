@@ -12,7 +12,7 @@ internal sealed class CalendarWidget : IDashboardWidget
 {
     public void Draw(Span<byte> pixels, in DashboardWidgetFrame frame)
     {
-        var (_, _, stride, scale, damage, layout, pointer, _, _, _, _, _, _, _) = frame;
+        var (_, _, stride, scale, damage, layout, pointer, _, _, _, _, _, _) = frame;
         var bounds = layout.Calendar;
         var panel = Dashboard.CalendarPanel(bounds);
         DrawGlass(pixels, stride, scale, panel, damage);

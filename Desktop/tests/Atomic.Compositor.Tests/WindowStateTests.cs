@@ -621,7 +621,7 @@ public class WindowStateTests
         harness.RoundTrip();
         Assert.True(surface.Hidden);
 
-        var layout = Bar.ComputeLayout(1920, 1080, Bar.ClockString(), harness.Scene.TaskWindows());
+        var layout = harness.Scene.Shell!.ComputeBarLayout(1920, 1080, harness.Scene.TaskWindows());
         var rect = layout.Tasks.Single().Rect;
         harness.Router.PlaceCursor(1920 / 2, 1080 - 1);
         harness.ClickAt(rect.X + (rect.W / 2), rect.Y + (rect.H / 2));

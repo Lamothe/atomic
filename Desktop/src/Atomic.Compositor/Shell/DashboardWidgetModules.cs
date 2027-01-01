@@ -30,19 +30,18 @@ internal sealed class DashboardWidgetModules
     private const string AssemblyName = "Atomic.DashboardWidgets";
     private const string WidgetNamespace = "Atomic.Desktop.DashboardWidgets";
     internal const string AssemblyFile = AssemblyName + ".dll";
-    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", "dashboard", "v13", AssemblyFile);
+    internal static string PublishedPath(string directory) => Path.Combine(directory, "modules", "dashboard", "v14", AssemblyFile);
 
     internal static IReadOnlyList<(DashboardPage Page, string Id, string Label)> Entries { get; } =
     [
         (DashboardPage.Applications, "dashboard-apps", "App grid"),
-        (DashboardPage.Weather, "dashboard-weather", "Weather"),
         (DashboardPage.Calendar, "dashboard-calendar", "Calendar"),
         (DashboardPage.Display, "dashboard-display", "Display"),
         (DashboardPage.Audio, "dashboard-audio", "Audio"),
     ];
 
     private volatile DashboardWidgetSet _active = new([
-        new(new AppsWidget()), new(new WeatherWidget()), new(new CalendarWidget()), new(new DisplayWidget()), new(new AudioWidget()),
+        new(new AppsWidget()), new(new CalendarWidget()), new(new DisplayWidget()), new(new AudioWidget()),
     ]);
     private readonly string?[] _lastReload = new string?[DashboardLayout.TabCount];
     private string? _path;

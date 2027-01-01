@@ -21,6 +21,7 @@ internal static class Bar
     private const int BottomGap = 10;
     private const int SideGap = 12;
     private const int CornerRadius = 16;
+    private const int WeatherIconGap = 6;
     private const int BatteryIconSize = 16;
     private const int BatteryIconGap = 5;
     private const char BatterySeparator = '\t';
@@ -173,7 +174,7 @@ internal static class Bar
     }
 
     /// <summary>Packs launchers, unpinned windows and the clock into a centred dock.</summary>
-    internal static BarLayout ComputeLayout(int width, int height, string clock, IReadOnlyList<BarTask> tasks, IReadOnlyList<PinnedLauncher>? pinned = null)
+    internal static BarLayout ComputeLayout(int width, int height, string clock, IReadOnlyList<BarTask> tasks, IReadOnlyList<PinnedLauncher>? pinned = null, WeatherTile? weather = null)
     {
         var inset = Math.Min(SideGap, width / 8);
         var maxWidth = width - (2 * inset);
@@ -184,6 +185,15 @@ internal static class Bar
             ShellText.Measure(face, ShellText.BarEm).Width + batterySpace + (2 * Pad));
         var buttonWidth = IconBoxSize + PinGap;
         var available = maxWidth - (2 * padding) - clockWidth;
+        var weatherWidth = 0;
+        var temperatureWidth = weather is null ? 0 : Math.Max(ShellText.Measure("−99°", ShellText.BarEm).Width,
+            ShellText.Measure(weather.Temperature, ShellText.BarEm).Width);
+        var desiredWeatherWidth = 2 * Pad + WeatherIcons.Size + WeatherIconGap + temperatureWidth;
+        if (weather is not null && available >= desiredWeatherWidth + (tasks.Count + (pinned?.Count ?? 0) > 0 ? buttonWidth : 0))
+        {
+            weatherWidth = desiredWeatherWidth;
+            available -= weatherWidth;
+        }
         var occupied = 0;
         var pins = new List<PinnedButton>();
         var taskButtons = new List<(Rect Rect, BarTask Task)>();
@@ -220,13 +230,17 @@ internal static class Bar
             occupied += buttonWidth;
         }
 
-        var barWidth = occupied + clockWidth + (2 * padding);
+        var barWidth = occupied + weatherWidth + clockWidth + (2 * padding);
         var bounds = new Rect((width - barWidth) / 2, height - Shell.BarHeight, barWidth, Shell.BarHeight - BottomGap);
         var contentX = bounds.X + padding;
-        var clockRect = new Rect(contentX + occupied, innerY, clockWidth, IconBoxSize);
+        var clockRect = new Rect(contentX + occupied + weatherWidth, innerY, clockWidth, IconBoxSize);
         return new BarLayout(bounds, clockRect,
             pins.Select(pin => pin with { Rect = pin.Rect with { X = pin.Rect.X + contentX } }).ToArray(),
-            taskButtons.Select(button => (button.Rect with { X = button.Rect.X + contentX }, button.Task)).ToArray());
+            taskButtons.Select(button => (button.Rect with { X = button.Rect.X + contentX }, button.Task)).ToArray())
+        {
+            Weather = weather is not null && weatherWidth > 0
+                ? (new Rect(clockRect.X - weatherWidth, innerY, weatherWidth, IconBoxSize), weather) : null,
+        };
     }
 
     internal static void Draw(Span<byte> pixels, int width, int height, int stride, int scale, BarLayout layout, string clock,
@@ -277,6 +291,22 @@ internal static class Bar
         }
         ShellText.DrawText(pixels, clipW, clipH, stride, face, clockX * scale,
             clockY * scale, TextColour, ShellText.BarEm, scale);
+
+        if (layout.Weather is { } weather)
+        {
+            var (box, tile) = weather;
+            if (pointer is { } point && box.Contains(point.X, point.Y))
+            {
+                SettingsPalette.Fill(pixels, clipW, clipH, stride, box, 10, light ? 0x29FFFFFF : ClockHoverColour, scale);
+            }
+            var label = tile.Temperature;
+            var textWidth = ShellText.Measure(label, ShellText.BarEm).Width;
+            var x = box.X + (box.W - WeatherIcons.Size - WeatherIconGap - textWidth) / 2;
+            WeatherIcons.Draw(pixels, clipW, clipH, stride, scale, x, box.Y + (box.H - WeatherIcons.Size) / 2,
+                tile.Forecast?.Condition.Glyph ?? WeatherGlyph.Unknown);
+            ShellText.DrawText(pixels, clipW, clipH, stride, label, (x + WeatherIcons.Size + WeatherIconGap) * scale,
+                clockY * scale, TextColour, ShellText.BarEm, scale);
+        }
 
         for (var i = 0; i < layout.Pinned.Length; i++)
         {

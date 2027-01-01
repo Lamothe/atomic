@@ -31,7 +31,7 @@ public class DashboardTests
     {
         var layout = DashboardLayout.Create(width, height);
         Assert.False(layout.Compact);
-        Assert.Equal(layout.Weather.Y, layout.Applications.Y);
+        Assert.Equal(layout.Calendar.Y, layout.Applications.Y);
         var power = DashboardPower.Button(layout, height, 2);
         var bottom = power.Y + power.H;
         Assert.Equal(bottom, layout.Applications.Y + layout.Applications.H);
@@ -148,7 +148,7 @@ public class DashboardTests
         Assert.Equal((layout.Calendar.X, layout.Calendar.W), (card.X, card.W));
         Assert.Equal(layout.Audio.Y, card.Y);
         Assert.All(DashboardWidgetModules.Entries, entry => Assert.True(original.Generation(entry.Page).Context?.IsCollectible));
-        Assert.Equal(5, DashboardWidgetModules.Entries.Select(entry => original.Generation(entry.Page).Context).Distinct().Count());
+        Assert.Equal(4, DashboardWidgetModules.Entries.Select(entry => original.Generation(entry.Page).Context).Distinct().Count());
         shell.Dashboard.Open(DashboardPage.Audio);
         shell.Settings.InDashboard = true;
         shell.Settings.Toggle();
@@ -159,7 +159,7 @@ public class DashboardTests
         Assert.StartsWith("Calendar reloaded", result);
 
         Assert.NotSame(original[DashboardPage.Calendar], widgets.Active[DashboardPage.Calendar]);
-        Assert.Same(original[DashboardPage.Weather], widgets.Active[DashboardPage.Weather]);
+        Assert.Same(original[DashboardPage.Display], widgets.Active[DashboardPage.Display]);
         Assert.Same(originalSettings, shell.Settings);
         Assert.Same(taskbar, shell.Taskbar);
         Assert.True(shell.Dashboard.IsOpen);
@@ -516,36 +516,6 @@ public class DashboardTests
         dashboard.MoveAppSection("WORK", 1);
         Assert.Equal(["Media", "WORK"], DashboardAppSections.Read(path).Select(section => section.Name));
         Assert.Equal(["editor.desktop"], dashboard.AppSections[1].AppIds);
-    }
-
-    [Fact]
-    public void Weather_ReadsLocalConditionsAndTodaysRange()
-    {
-        var forecast = DashboardWeather.ReadForecast("""
-            {
-              "current":{"temperature_2m":19.4,"apparent_temperature":17.8,"weather_code":80,"is_day":1},
-              "daily":{"temperature_2m_max":[24.2],"temperature_2m_min":[13.1]}
-            }
-            """);
-        Assert.Equal("Showers", forecast.Conditions);
-        Assert.Equal("19°", WeatherForecast.Degrees(forecast.Temperature));
-        Assert.Equal(24.2, forecast.High);
-        Assert.Equal(13.1, forecast.Low);
-    }
-
-    [Fact]
-    public async Task Weather_UsesAmaroo()
-    {
-        var forecast = new WeatherForecast(20, 19, 25, 12, 0, true);
-        var weather = new DashboardWeather(location =>
-        {
-            Assert.Equal(DashboardWeather.DefaultLocation, location);
-            return Task.FromResult(forecast);
-        });
-
-        await weather.RefreshAsync();
-
-        Assert.Equal(new WeatherView("Amaroo, Canberra, Australia", forecast, "", DashboardWeather.DefaultLocation.BomUrl), weather.View);
     }
 
     private sealed class TempDirectories : IDisposable

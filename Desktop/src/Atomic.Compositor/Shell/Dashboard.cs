@@ -5,16 +5,15 @@ using static Atomic.Desktop.Compositor.DashboardWidgetChrome;
 
 namespace Atomic.Desktop.Compositor;
 
-internal enum DashboardPage { Applications, Weather, Calendar, Display, Audio }
+internal enum DashboardPage { Applications, Calendar, Display, Audio }
 
-internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, Rect Weather, Rect Calendar,
+internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, Rect Calendar,
     Rect Display, Rect Audio, Rect Tabs)
 {
     internal const int GridPadding = 8;
     private const int MinimumGridRowHeight = 102;
-    internal const int TabCount = 5;
+    internal const int TabCount = 4;
     private const int CalendarCardHeight = 232;
-    internal const int WeatherCardHeight = 180;
     private const int SearchHeight = 40;
     private const int MaximumSearchWidth = 440;
 
@@ -70,16 +69,16 @@ internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, R
         var available = height - Shell.BarHeight - 16 - margin;
         // Keep the wide layout while its cards fit. On a shorter workspace
         // (such as 1080p at 125%), trade extra spacing for room before using tabs.
-        const int cardsHeight = WeatherCardHeight + CalendarCardHeight + DashboardDisplay.HomeHeight +
+        const int cardsHeight = CalendarCardHeight + DashboardDisplay.HomeHeight +
             SettingsPanel.DashboardHeight + DashboardPower.Height;
         const int roomyPadding = 24;
         const int roomyGap = 12;
         const int minimumPadding = 10;
         const int minimumGap = 8;
-        var roomy = available >= cardsHeight + 2 * roomyPadding + 4 * roomyGap;
+        var roomy = available >= cardsHeight + 2 * roomyPadding + 3 * roomyGap;
         var verticalPadding = roomy ? roomyPadding : minimumPadding;
-        var sectionGap = roomy ? roomyGap : Math.Clamp((available - cardsHeight - 2 * verticalPadding) / 4, minimumGap, roomyGap);
-        var compact = width < 850 || available < cardsHeight + 2 * verticalPadding + 4 * sectionGap;
+        var sectionGap = roomy ? roomyGap : Math.Clamp((available - cardsHeight - 2 * verticalPadding) / 3, minimumGap, roomyGap);
+        var compact = width < 850 || available < cardsHeight + 2 * verticalPadding + 3 * sectionGap;
         var glass = new Rect(margin, margin, Math.Max(0, width - 2 * margin),
             Math.Max(0, available - (compact ? 38 : 0)));
 
@@ -93,7 +92,7 @@ internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, R
             // scale picker remains accessible even on small touchscreens.
             var displayArea = body.H < DashboardDisplay.HomeHeight
                 ? body with { H = Math.Max(body.H, height - Shell.BarHeight - (veryShort ? 2 : 8) - body.Y) } : body;
-            return new(glass, body, body, body, displayArea, body, tabs);
+            return new(glass, body, body, displayArea, body, tabs);
         }
 
         const int sidebar = 350;
@@ -101,14 +100,13 @@ internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, R
         var left = (width - contentWidth) / 2;
         var top = glass.Y + verticalPadding;
         var apps = new Rect(left, top, contentWidth - sidebar - 24, glass.H - 2 * verticalPadding);
-        var weather = new Rect(apps.X + apps.W + 24, top, sidebar, WeatherCardHeight);
-        var calendar = new Rect(weather.X, weather.Y + weather.H + sectionGap, sidebar, CalendarCardHeight);
+        var calendar = new Rect(apps.X + apps.W + 24, top, sidebar, CalendarCardHeight);
         var displayY = calendar.Y + calendar.H + sectionGap;
         var sidebarBottom = apps.Y + apps.H - DashboardPower.Height - sectionGap;
-        var display = new Rect(weather.X, displayY, sidebar, DashboardDisplay.HomeHeight);
+        var display = new Rect(calendar.X, displayY, sidebar, DashboardDisplay.HomeHeight);
         var audioY = displayY + display.H + sectionGap;
-        var audio = new Rect(weather.X, audioY, sidebar, sidebarBottom - audioY);
-        return new(glass, apps, weather, calendar, display, audio, default);
+        var audio = new Rect(calendar.X, audioY, sidebar, sidebarBottom - audioY);
+        return new(glass, apps, calendar, display, audio, default);
     }
 
     internal int DisplayHeightLimit => Compact ? Display.H : Display.H + Audio.H - SettingsPanel.DashboardHeight;
@@ -150,17 +148,13 @@ internal sealed class Dashboard
     private int _hoverGeneration;
     private long _hoverStarted;
 
-    internal Dashboard(Func<DashboardApp[]>? installed = null, DashboardWeather? weather = null,
-        string? appSectionsPath = null)
+    internal Dashboard(Func<DashboardApp[]>? installed = null, string? appSectionsPath = null)
     {
         _icon = Icon;
         _installed = installed ?? (() => DashboardApp.Installed(DesktopLocator.DefaultSearchDirs()));
         _appSectionsPath = appSectionsPath ?? DashboardAppSections.DefaultPath();
-        Weather = weather ?? new DashboardWeather();
-        Weather.Dirty = Notify;
     }
 
-    internal DashboardWeather Weather { get; }
     internal DashboardCalendar Calendar { get; } = new();
     internal DashboardDisplay Display { get; } = new();
     internal DashboardLayout Layout(int width, int height) => DashboardLayout.Create(width, height).WithDisplayHeight(Display.Height);
@@ -198,7 +192,6 @@ internal sealed class Dashboard
             Interlocked.Increment(ref _opening);
             _open = true;
         }
-        Weather.Refresh();
         RefreshApps();
     }
 
@@ -469,21 +462,6 @@ internal sealed class Dashboard
         return grid.AppAt(SelectedIndex(grid, FirstAppRow(grid)));
     }
 
-    internal string? WeatherLinkAt(DashboardLayout layout, int x, int y)
-    {
-        if (layout.Compact && Page != DashboardPage.Weather)
-        {
-            return null;
-        }
-        var view = Weather.View;
-        if (view.BomUrl is not null && WeatherLink(layout.Weather, right: true).Contains(x, y))
-        {
-            return view.BomUrl;
-        }
-        return view.Forecast is not null && WeatherLink(layout.Weather, right: false).Contains(x, y)
-            ? "https://open-meteo.com/" : null;
-    }
-
     internal Rect AudioPanel(DashboardLayout layout, ISettingsPanel settings) =>
         ScrollPanel(layout.Audio, settings.PanelRect(default, layout.Audio.W, layout.Audio.H).H, Volatile.Read(ref _audioScroll));
 
@@ -592,7 +570,6 @@ internal sealed class Dashboard
         {
             return;
         }
-        Weather.Refresh();
 
         var page = Page;
         if (layout.Compact && damage.Intersects(layout.Tabs.ToDamage(scale)))
@@ -615,10 +592,9 @@ internal sealed class Dashboard
         var appGrid = AppGrid(layout);
         var firstAppRow = FirstAppRow(appGrid);
         var frame = new DashboardWidgetFrame(width, height, stride, scale, damage, layout, pointer,
-            new(appGrid, firstAppRow, SelectedIndex(appGrid, firstAppRow), _menu, _icon), Weather.View, Calendar,
+            new(appGrid, firstAppRow, SelectedIndex(appGrid, firstAppRow), _menu, _icon), Calendar,
             settings, AudioPanel(layout, settings), Display, DisplayPanel(layout));
         Paint(active, DashboardPage.Applications, layout.Applications, pixels, frame, page);
-        Paint(active, DashboardPage.Weather, layout.Weather, pixels, frame, page);
         Paint(active, DashboardPage.Calendar, layout.Calendar, pixels, frame, page);
         Paint(active, DashboardPage.Display, layout.Display, pixels, frame, page);
         if (settings.IsOpen)
@@ -646,16 +622,6 @@ internal sealed class Dashboard
 
     internal bool PressCalendar(DashboardLayout layout, int x, int y) =>
         CalendarVisible(layout) && Calendar.Click(CalendarPanel(layout.Calendar), x, y);
-
-    internal static Rect WeatherCard(Rect bounds) => bounds with { H = Math.Min(bounds.H, DashboardLayout.WeatherCardHeight) };
-
-    internal static Rect WeatherLink(Rect box, bool right)
-    {
-        var card = WeatherCard(box);
-        if (card.H < 140) return default;
-        var width = Math.Max(0, card.W - 48) / 2;
-        return new(card.X + 24 + (right ? width : 0), card.Y + card.H - 32, width, 22);
-    }
 
     private IconImage? Icon(string icon, int size)
     {

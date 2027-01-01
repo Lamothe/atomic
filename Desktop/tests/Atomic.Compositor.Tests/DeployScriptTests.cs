@@ -38,11 +38,11 @@ public sealed class DeployScriptTests : IDisposable
         File.Copy(Path.Combine(RepoFiles.Root, "scripts", "atomic-session"), Path.Combine(scripts, "atomic-session"));
         File.Copy(Path.Combine(RepoFiles.Root, "scripts", "atomic.desktop"), Path.Combine(scripts, "atomic.desktop"));
         var taskbarBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "publish-taskbar.sh"));
-        Assert.Equal("0040FB30A2510F92BF669DF53681ED2181136DFA7AB35A190FAD92D8740F88A4",
+        Assert.Equal("BB5C4E3AC17AE607C071FC0075025A2FABA02804CA442ACD764A54A106715E37",
             Convert.ToHexString(SHA256.HashData(taskbarBytes)));
         WriteExecutable(Path.Combine(scripts, "publish-taskbar.sh"), System.Text.Encoding.UTF8.GetString(taskbarBytes));
         var dashboardBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "publish-dashboard.sh"));
-        Assert.Equal("A382B4CA63107E936548F08E80F89AF878C85D50D5710A9FC71079B98303006B",
+        Assert.Equal("E481F1CB854426A1B930698CD9221FA0C163907C902795F49A350477EF0C7394",
             Convert.ToHexString(SHA256.HashData(dashboardBytes)));
         WriteExecutable(Path.Combine(scripts, "publish-dashboard.sh"), System.Text.Encoding.UTF8.GetString(dashboardBytes));
         var chromeBytes = File.ReadAllBytes(Path.Combine(RepoFiles.Root, "scripts", "publish-window-chrome.sh"));
