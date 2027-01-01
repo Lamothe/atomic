@@ -42,7 +42,7 @@ public sealed class GoogleDriveTransfersTests
     }
 
     [Fact]
-    public async Task FolderDropPlansNestedAndEmptyFoldersAlongsideRegularFiles()
+    public async Task UploadPlanPreservesNestedAndEmptyFoldersAlongsideRegularFiles()
     {
         var folder = Directory.CreateTempSubdirectory();
         try
@@ -57,7 +57,7 @@ public sealed class GoogleDriveTransfersTests
             using var directory = Gio.FileHelper.NewForPath(root.FullName);
             using var file = Gio.FileHelper.NewForPath(standalone);
 
-            var items = await GoogleDriveTransfers.PlanDropUploadAsync([directory, file], CancellationToken.None);
+            var items = await GoogleDriveTransfers.PlanUploadAsync([directory, file], CancellationToken.None);
             Assert.Collection(items,
                 item =>
                 {
@@ -74,7 +74,7 @@ public sealed class GoogleDriveTransfersTests
 
             Directory.CreateSymbolicLink(Path.Combine(child.FullName, "loop"), root.FullName);
             var error = await Assert.ThrowsAsync<GoogleDriveException>(() =>
-                GoogleDriveTransfers.PlanDropUploadAsync([directory, file], CancellationToken.None));
+                GoogleDriveTransfers.PlanUploadAsync([directory, file], CancellationToken.None));
             Assert.Contains("loop", error.Message);
         }
         finally { folder.Delete(recursive: true); }

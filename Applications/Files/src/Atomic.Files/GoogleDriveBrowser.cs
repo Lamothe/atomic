@@ -117,11 +117,8 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
             await UploadAsync([file], target is null ? null : GoogleDriveItems.Id(target));
     });
 
-    public void Upload(Gio.File[] files) => RunWhenReady(() => UploadAsync(files, null));
-
     private async Task UploadAsync(Gio.File[] files, string? replace)
     {
-        // Check every source first; do not silently skip folders or move the originals.
         var paths = await GoogleDriveTransfers.UploadPathsAsync(files, lifetime.Token);
         reloadPending = true;
         await GoogleDriveTransfers.UploadAsync(client, folderId, paths, replace, lifetime.Token);

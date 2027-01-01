@@ -1449,6 +1449,11 @@ internal sealed class FileWindow
             return;
         }
 
+        await TransferWithDriveAsync(destination, sources);
+    }
+
+    private async Task TransferWithDriveAsync(BrowserLocation destination, FileDragDrop.Sources sources)
+    {
         using var cancellation = new CancellationTokenSource();
         void CancelOnAccountChange(GoogleDriveBrowser _) => cancellation.Cancel();
         GoogleDriveBrowser.AccountChanged += CancelOnAccountChange;
@@ -1459,13 +1464,13 @@ internal sealed class FileWindow
             switch (sources)
             {
                 case FileDragDrop.FileSources(var uploads) when destination.IsGoogleDrive:
-                    var items = await GoogleDriveTransfers.PlanDropUploadAsync(uploads, cancellation.Token);
+                    var items = await GoogleDriveTransfers.PlanUploadAsync(uploads, cancellation.Token);
                     var folderId = destination.DriveFolder?.Id ?? "root";
                     var hasFolders = items.Any(item => item is GoogleDriveTransfers.UploadFolder);
                     Notify("Uploading to Google Drive…");
                     try
                     {
-                        await GoogleDriveTransfers.UploadDropAsync(client, folderId, items, cancellation.Token);
+                        await GoogleDriveTransfers.UploadItemsAsync(client, folderId, items, cancellation.Token);
                         Notify(items is [GoogleDriveTransfers.UploadFolder] ? "Folder uploaded." :
                             items.Length == 1 ? "File uploaded." : $"{items.Length} items uploaded.");
                     }
@@ -1510,7 +1515,8 @@ internal sealed class FileWindow
         if (mutating || Active is not { } tab || tab.IsVirtual && tab.Drive?.CanWrite != true)
             return;
         var drive = tab.Drive;
-        var destination = tab.Location;
+        var connection = drive?.Connection;
+        var destination = tab.Current;
         try
         {
             var (locations, move) = await clipboard.Read();
@@ -1524,12 +1530,12 @@ internal sealed class FileWindow
             if (drive is not null)
             {
                 if (move)
-                    Notify("Copy the files instead of cutting them to upload to Google Drive.");
-                else
-                    drive.Upload(locations);
+                    Notify("Use Copy instead of Cut to upload to Google Drive.");
+                else if (drive.CanWrite && ReferenceEquals(drive.Connection, connection))
+                    await TransferWithDriveAsync(destination, new FileDragDrop.FileSources(locations));
                 return;
             }
-            await RunFileOperation(tab, () => transfers.Run(locations, destination, move,
+            await RunFileOperation(tab, () => transfers.Run(locations, destination.File, move,
                 move ? () => clipboard.ClearMove(locations) : null));
         }
         catch (Exception error) { Notify(error.Message); }

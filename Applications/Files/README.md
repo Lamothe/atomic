@@ -51,8 +51,9 @@ where Google gives your account permission. Opening a regular file opens a
 downloaded copy; edits to the copy can be uploaded with **Replace…**. Downloads
 don’t overwrite local files. Files opens Google Docs, Sheets, Slides and
 shortcuts in your browser. Find filters filenames in the current Drive folder.
-Drag local files or folders onto Google Drive to upload copies. Folder drops
-preserve subfolders, including empty ones, and don't follow symbolic links.
+Drag local files or folders onto Google Drive, or copy them and choose **Paste**
+in a Drive folder. Both upload copies, preserve subfolders (including empty
+ones), and don't follow symbolic links. **Cut** is not supported for uploads.
 Each uploaded folder is a new copy, not a merge into an existing folder with
 the same name. To download, drag regular Drive files onto a local folder in
 ATOMIC Files. Downloads don't overwrite existing local files. Drive folders

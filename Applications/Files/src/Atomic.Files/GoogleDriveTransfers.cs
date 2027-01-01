@@ -36,7 +36,7 @@ internal static class GoogleDriveTransfers
         }
     }
 
-    public static async Task<UploadItem[]> PlanDropUploadAsync(Gio.File[] sources, CancellationToken cancellation)
+    public static async Task<UploadItem[]> PlanUploadAsync(Gio.File[] sources, CancellationToken cancellation)
     {
         using var gioCancellation = Gio.Cancellable.New();
         using var registration = cancellation.Register(gioCancellation.Cancel);
@@ -71,15 +71,15 @@ internal static class GoogleDriveTransfers
         return new UploadFolder(name, children.ToArray());
     }
 
-    public static async Task UploadDropAsync(DesktopDriveClient client, string parent, UploadItem[] items,
+    public static async Task UploadItemsAsync(DesktopDriveClient client, string parent, UploadItem[] items,
         CancellationToken cancellation)
     {
-        // Create folders first so an older Desktop service rejects folder drops before any files are uploaded.
+        // Create folders first so an older Desktop service rejects folder uploads before any files are uploaded.
         foreach (var folder in items.OfType<UploadFolder>())
         {
             cancellation.ThrowIfCancellationRequested();
             var id = await client.CreateFolderWithIdAsync(parent, folder.Name, cancellation);
-            await UploadDropAsync(client, id, folder.Children, cancellation);
+            await UploadItemsAsync(client, id, folder.Children, cancellation);
         }
         foreach (var file in items.OfType<UploadFile>())
         {
