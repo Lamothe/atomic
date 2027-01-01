@@ -384,12 +384,14 @@ public sealed partial class Scene
             var scale = Math.Max(1, Scale);
             var dock = DamageRect.Empty;
             var panel = DamageRect.Empty;
+            var audioPanel = false;
             if (shell is { DockOnScreen: true, LastBarLayout: { } layout })
             {
                 dock = layout.Bounds.ToDamage(scale);
                 if (shell.FloatingSettings is { } settings)
                 {
                     panel = shell.FloatingSettingsBounds(settings, layout, width / scale, height / scale).ToDamage(scale);
+                    audioPanel = ReferenceEquals(settings, shell.OutputAudio);
                 }
             }
             var keyboard = shell.Keyboard.IsOpen
@@ -403,8 +405,10 @@ public sealed partial class Scene
                 var spread = destination[i].Inflate(FrostedGlass.BlurRadius * scale);
                 // Dock drawing advances all hover animations together. Repaint
                 // the whole dock so the scanout cannot mix two animation steps.
-                var dockDamage = spread.Inflate(DesktopBackdropBlur.LogicalReach * scale).Intersects(dock) ? dock : DamageRect.Empty;
-                _damage.Add(destination[i].Union(dockDamage).Union(spread.Intersect(panel)).Union(spread.Intersect(keyboard)));
+                var taskbarSpread = spread.Inflate(DesktopBackdropBlur.LogicalReach * scale);
+                var dockDamage = taskbarSpread.Intersects(dock) ? dock : DamageRect.Empty;
+                var panelDamage = (audioPanel ? taskbarSpread : spread).Intersect(panel);
+                _damage.Add(destination[i].Union(dockDamage).Union(panelDamage).Union(spread.Intersect(keyboard)));
             }
 
             return _damage.Take(width, height, destination);
@@ -1496,20 +1500,26 @@ public sealed partial class Scene
             // the pointer has been drawn. Clip blur work to the damaged area.
             if (dockVisible)
             {
-                var dockCost = PrepareDockGlass(dockGlass, pixels, width, height, stride, scale, layout.Bounds, region,
+                var dockCost = PrepareTaskbarGlass(dockGlass, pixels, width, height, stride, scale, layout.Bounds, region,
                     desktopIsUncovered: dashboardWeight == 0);
                 cost = new RenderCost(cost.BackgroundPixels + dockCost.BackgroundPixels,
                     cost.SurfacePixels + dockCost.SurfacePixels, Math.Max(cost.Surfaces, dockCost.Surfaces));
             }
+            FrostedGlass? panelGlass = null;
             if (panel is { } settings)
             {
-                var panelCost = PrepareGlass(shell.SettingsGlass, pixels, width, height, stride, scale, settings, region);
+                var outputAudio = ReferenceEquals(floatingSettings, shell.OutputAudio);
+                panelGlass = outputAudio ? shell.OutputAudioGlass : shell.SettingsGlass;
+                var panelCost = outputAudio
+                    ? PrepareTaskbarGlass(panelGlass, pixels, width, height, stride, scale, settings, region,
+                        desktopIsUncovered: dashboardWeight == 0)
+                    : PrepareGlass(panelGlass, pixels, width, height, stride, scale, settings, region);
                 cost = new RenderCost(cost.BackgroundPixels + panelCost.BackgroundPixels,
                     cost.SurfacePixels + panelCost.SurfacePixels, Math.Max(cost.Surfaces, panelCost.Surfaces));
             }
 
             shell.Draw(taskbar, pixels, width / scale, height / scale, stride, scale, clock, tasks, layout,
-                dockVisible, dockGlass, floatingSettings, panel, FocusedWindow, region, pointer);
+                dockVisible, dockGlass, floatingSettings, panel, panelGlass, FocusedWindow, region, pointer);
         }
         if (shell?.AudioDeviceMenu(width / scale, height / scale) is { } devices)
         {
@@ -1768,9 +1778,9 @@ public sealed partial class Scene
 
     private byte[] _glassBackdrop = [];
 
-    private readonly DesktopBackdropBlur _dockBackdropBlur = new();
+    private readonly DesktopBackdropBlur _taskbarBackdropBlur = new();
 
-    private RenderCost PrepareDockGlass(FrostedGlass glass, ReadOnlySpan<byte> pixels,
+    private RenderCost PrepareTaskbarGlass(FrostedGlass glass, ReadOnlySpan<byte> pixels,
         int width, int height, int stride, int scale, Rect bounds, in DamageRect region, bool desktopIsUncovered)
     {
         var dock = bounds.ToDamage(scale);
@@ -1782,7 +1792,7 @@ public sealed partial class Scene
         }
 
         // Take the same live desktop sample whether the Dashboard is open or not.
-        // Keep the sample relative to the whole dock so partial paints use the same grid and padding.
+        // Keep the sample relative to the whole panel so partial paints use the same grid and padding.
         var sample = DesktopBackdropBlur.SampleRegion(dock, width, height, scale);
         var backdrop = GlassBackdrop(stride, height);
         var cost = default(RenderCost);
@@ -1797,7 +1807,7 @@ public sealed partial class Scene
         }
 
         var slice = backdrop[(sample.Y * stride + sample.X * 4)..];
-        _dockBackdropBlur.Apply(slice, sample.W, sample.H, stride, scale, slice, stride);
+        _taskbarBackdropBlur.Apply(slice, sample.W, sample.H, stride, scale, slice, stride);
         glass.Prepare(backdrop, width, height, stride, FrostedGlass.BlurRadius * scale, area);
         return cost;
     }

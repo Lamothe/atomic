@@ -744,6 +744,42 @@ public class DamageTests
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void OutputAudioPopupUsesTheSameGlassAsTheTaskbar(int scale)
+    {
+        const int width = 640, height = 400;
+        using var harness = new Harness(width, height, scale);
+        var scene = harness.Scene;
+        var shell = new Shell(volumeControl: new UnavailableAudio());
+        scene.Shell = shell;
+        scene.Cursor = (0, 0);
+        var rasterWidth = width * scale;
+        var rasterHeight = height * scale;
+        var stride = rasterWidth * 4;
+        var full = DamageRect.For(rasterWidth, rasterHeight);
+        var wallpaper = Frame(scene, rasterWidth, rasterHeight);
+        new DesktopBackdropBlur().Apply(wallpaper, rasterWidth, rasterHeight, stride, scale, wallpaper, stride);
+
+        shell.UpdateDockReveal(height - 1, height);
+        shell.OutputAudio.Toggle();
+        var actual = Frame(scene, rasterWidth, rasterHeight);
+        var bounds = shell.FloatingSettingsBounds(shell.OutputAudio, shell.LastBarLayout!, width, height);
+        var expectedGlass = new FrostedGlass(tinted: false, lightFinish: true);
+        expectedGlass.Prepare(wallpaper, rasterWidth, rasterHeight, stride, FrostedGlass.BlurRadius * scale, bounds.ToDamage(scale));
+        expectedGlass.Draw(wallpaper, stride, bounds, Chrome.PanelRadius, scale, full);
+
+        // Compare pixels inside the glass but above the label and slider.
+        for (var y = (bounds.Y + 3) * scale; y < (bounds.Y + 6) * scale; y++)
+        {
+            var offset = y * stride + (bounds.X + 24) * scale * 4;
+            var length = (bounds.W - 48) * scale * 4;
+            Assert.True(actual.AsSpan(offset, length).SequenceEqual(wallpaper.AsSpan(offset, length)), $"Glass differs on row {y}");
+        }
+        shell.OutputAudio.Close();
+    }
+
     private sealed class UnavailableAudio : IVolumeControl
     {
         public AudioLevel? ReadLevel(AudioEndpoint endpoint) => null;

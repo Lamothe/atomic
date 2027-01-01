@@ -279,7 +279,9 @@ internal sealed class Shell
 
     internal void RunDashboardPowerAction(int index) => DashboardPower.Invoke(_systemActions, index);
 
-    internal FrostedGlass DockGlass { get; } = new(tinted: false, lightFinish: true);
+    private static FrostedGlass CreateTaskbarGlass() => new(tinted: false, lightFinish: true);
+    internal FrostedGlass DockGlass { get; } = CreateTaskbarGlass();
+    internal FrostedGlass OutputAudioGlass { get; } = CreateTaskbarGlass();
     internal FrostedGlass SettingsGlass { get; } = new(tinted: false);
     internal Dashboard Dashboard { get; init; } = new();
     internal OnScreenKeyboard Keyboard { get; } = new();
@@ -476,7 +478,7 @@ internal sealed class Shell
     /// physical scanout. The pointer drives hover highlighting.
     /// </summary>
     internal void Draw(TaskbarGeneration taskbar, Span<byte> pixels, int width, int height, int stride, int scale, string clock,
-        IReadOnlyList<BarTask> tasks, BarLayout layout, bool dockVisible, FrostedGlass dockGlass, ISettingsPanel? floatingSettings, Rect? settingsPanel, SurfaceHandler? focused,
+        IReadOnlyList<BarTask> tasks, BarLayout layout, bool dockVisible, FrostedGlass dockGlass, ISettingsPanel? floatingSettings, Rect? settingsPanel, FrostedGlass? panelGlass, SurfaceHandler? focused,
         in DamageRect damage, (int X, int Y)? pointer)
     {
         if (dockVisible && dockGlass.HasDamage)
@@ -489,9 +491,9 @@ internal sealed class Shell
             }
         }
 
-        if (settingsPanel is { } panel && SettingsGlass.HasDamage)
+        if (settingsPanel is { } panel && panelGlass is { HasDamage: true })
         {
-            floatingSettings?.Draw(pixels, stride, scale, panel, pointer, SettingsGlass);
+            floatingSettings?.Draw(pixels, stride, scale, panel, pointer, panelGlass);
         }
 
         DockMenu?.Draw(pixels, stride, scale, pointer);
