@@ -6,6 +6,24 @@ internal static class ManagerStyle
 {
     private static readonly HashSet<Gdk.Display> StyledDisplays = [];
 
+    // Match the charcoal surfaces used by ATOMIC Browser and Terminal while
+    // keeping libadwaita's native controls, semantic colours and focus states.
+    private const string AtomicDark = """
+        window, popover {
+            --window-bg-color: #151515;
+            --window-fg-color: #ededed;
+            --view-bg-color: #111111;
+            --headerbar-bg-color: #121212;
+            --headerbar-backdrop-color: #121212;
+            --sidebar-bg-color: #1e1e1e;
+            --sidebar-backdrop-color: #1e1e1e;
+            --card-bg-color: #252525;
+            --dialog-bg-color: #252525;
+            --popover-bg-color: #252525;
+        }
+        .manager-actions { background-color: var(--sidebar-bg-color); }
+        """;
+
     public static void Install(Gdk.Display display)
     {
         if (!StyledDisplays.Add(display)) return;
@@ -31,6 +49,25 @@ internal static class ManagerStyle
             .manager-graph.disk drawingarea { color: #087e9e; }
             .manager-graph.disk.warning drawingarea { color: var(--warning-color); }
             """);
-        StyleContext.AddProviderForDisplay(display, style, 600);
+        const uint applicationPriority = 600;
+        StyleContext.AddProviderForDisplay(display, style, applicationPriority);
+
+        var darkPalette = CssProvider.New();
+        darkPalette.LoadFromString(AtomicDark);
+        var theme = Adw.StyleManager.GetForDisplay(display);
+        var paletteApplied = false;
+        void SyncPalette()
+        {
+            var useAtomicDark = theme.Dark && !theme.HighContrast;
+            if (useAtomicDark == paletteApplied) return;
+            if (useAtomicDark) StyleContext.AddProviderForDisplay(display, darkPalette, applicationPriority);
+            else StyleContext.RemoveProviderForDisplay(display, darkPalette);
+            paletteApplied = useAtomicDark;
+        }
+        theme.OnNotify += (_, args) =>
+        {
+            if (args.Pspec.GetName() is "dark" or "high-contrast") SyncPalette();
+        };
+        SyncPalette();
     }
 }
