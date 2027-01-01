@@ -15,8 +15,7 @@ internal static class ManagerStyle
             .manager-computer-list { background: transparent; padding: 6px; }
             .manager-computer-list row { border-radius: 10px; margin: 2px; }
             .manager-identity { min-height: 50px; padding: 2px 6px; }
-            .manager-sidebar-footer, .manager-actions { padding: 10px 12px; }
-            .manager-sidebar-footer { border-top: 1px solid alpha(currentColor, .10); }
+            .manager-sidebar-controls, .manager-actions { padding: 10px 12px; }
             .manager-details { padding: 18px; }
             .manager-banner { padding: 14px 16px; border-radius: 14px; background: var(--card-bg-color); }
             .manager-banner.success { background: linear-gradient(105deg, alpha(var(--success-color), .16), alpha(var(--success-color), .045)), var(--card-bg-color); }

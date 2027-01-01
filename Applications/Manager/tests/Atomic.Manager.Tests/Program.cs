@@ -299,6 +299,12 @@ static async Task CheckLongFleetList(Adw.Application app)
     for (var tries = 0; split.Collapsed && tries < 30; tries++) await Task.Delay(20);
     Assert(!split.Collapsed, "At this width the list and the details page are side by side.");
     Assert(split.ShowContent, "Selecting a computer shows its details beside the list.");
+    var sidebar = split.Sidebar!;
+    var details = split.Content!;
+    Assert(!Walk(sidebar).OfType<Adw.ToolbarView>().Any() &&
+        Find<Box>(details, box => box.HasCssClass("manager-actions")).GetMapped() &&
+        Find<Button>(sidebar, button => button.Label == "Manage computers…").GetMapped(),
+        "Only the details pane has a bottom toolbar; Manage computers remains part of the sidebar.");
     window.Close();
     var narrowWindow = new ManagerWindow(app, new FakeFleetBackend(), new FakeDesktopModules(), FleetTests.Inventory).Window;
     narrowWindow.SetDefaultSize(560, 480);
@@ -310,6 +316,11 @@ static async Task CheckLongFleetList(Adw.Application app)
     Assert(narrowSplit.ShowContent, "Choosing a computer in the narrow view opens its details.");
     await Click(Find<Button>(narrowWindow, b => b.TooltipText == "Back to computer list"));
     Assert(!narrowSplit.ShowContent, "The narrow-view back button returns to the computer list.");
+    var compactActions = Find<Box>(narrowSplit.Content!, box => box.HasCssClass("manager-actions"));
+    for (var tries = 0; compactActions.GetMapped() && tries < 40; tries++) await Task.Delay(20);
+    Assert(!compactActions.GetMapped() &&
+        Find<Button>(narrowSplit.Sidebar!, button => button.Label == "Manage computers…").GetMapped(),
+        "The details status bar is hidden on the compact computer list.");
     narrowWindow.Close();
 }
 

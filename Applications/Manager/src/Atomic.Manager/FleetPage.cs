@@ -58,15 +58,16 @@ internal sealed class FleetPage
             Vexpand = true, Child = computerList,
         };
         listScroll.AddCssClass("manager-list-scroll");
-        var sidebar = new ToolbarView { Content = listScroll };
+        var sidebar = Box.New(Orientation.Vertical, 0);
         sidebar.AddCssClass("manager-sidebar");
+        sidebar.Append(listScroll);
         setup.AddCssClass("dim-label");
         var management = Box.New(Orientation.Vertical, 8);
-        management.AddCssClass("manager-sidebar-footer");
+        management.AddCssClass("manager-sidebar-controls");
         management.Append(setup);
         management.Append(manage);
         manage.AddCssClass("flat");
-        sidebar.AddBottomBar(management);
+        sidebar.Append(management);
         manage.OnClicked += async (_, _) => await ManageComputers();
 
         var detailsScroll = new ScrolledWindow
