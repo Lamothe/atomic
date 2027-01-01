@@ -51,7 +51,7 @@ public class TaskbarWeatherTests
         Assert.Equal(layout.Clock.Y, box.Y);
         Assert.Equal(box, layout.HoverBounds((box.X, box.Y)));
         Assert.Equal((box, "Sunny · Min 12° / Max 25°"), layout.HoveredIcon((box.X, box.Y)));
-        Assert.Equal("https://www.bom.gov.au/places/act/amaroo/forecast/", layout.WeatherLinkAt(box.X, box.Y));
+        Assert.Equal("https://www.bom.gov.au/location/australia/australian-capital-territory/australian-capital-territory/bnsw_pt027-canberra", layout.WeatherLinkAt(box.X, box.Y));
         Assert.Null(layout.WeatherLinkAt(layout.Clock.X, layout.Clock.Y));
         Assert.Null(Bar.ComputeLayout(100, 480, clock, [], weather: tile).Weather);
     }

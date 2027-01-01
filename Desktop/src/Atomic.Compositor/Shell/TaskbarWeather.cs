@@ -5,7 +5,7 @@ namespace Atomic.Desktop.Compositor;
 
 internal sealed class TaskbarWeather(Func<Task<WeatherForecast>>? fetch = null, TimeProvider? time = null)
 {
-    internal const string BomUrl = "https://www.bom.gov.au/places/act/amaroo/forecast/";
+    internal const string BomUrl = "https://www.bom.gov.au/location/australia/australian-capital-territory/australian-capital-territory/bnsw_pt027-canberra";
     private const string ForecastUrl = "https://api.open-meteo.com/v1/forecast?latitude=-35.1696&longitude=149.128" +
         "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min" +
         "&temperature_unit=celsius&forecast_days=1&timezone=Australia%2FSydney";

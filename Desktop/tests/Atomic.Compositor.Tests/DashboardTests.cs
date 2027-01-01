@@ -130,6 +130,36 @@ public class DashboardTests
         Assert.InRange(row[middle + 32 * scale - 1] & 0xFFu, 115u, 138u);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DashboardAudioKeepsTaskbarRedrawConnected(bool loadBeforeAttachingScene)
+    {
+        var taskbarPath = Path.Combine(AppContext.BaseDirectory, TaskbarGeneration.AssemblyFile);
+        var dashboardPath = Path.Combine(AppContext.BaseDirectory, DashboardWidgetModules.AssemblyFile);
+        var shell = new Shell(taskbarPath: taskbarPath);
+        if (loadBeforeAttachingScene) shell.ConfigureDashboardWidgets(dashboardPath);
+        var scene = new Scene { Shell = shell };
+        if (!loadBeforeAttachingScene) shell.ConfigureDashboardWidgets(dashboardPath);
+
+        var audio = shell.Settings;
+        var taskbar = shell.Taskbar;
+        Assert.NotSame(taskbar.Settings, audio);
+        Assert.NotNull(taskbar.Settings.Dirty);
+        Assert.Equal(audio.Dirty, taskbar.Settings.Dirty);
+
+        shell.ReloadDashboardWidgets(DashboardPage.Audio);
+        Assert.Null(audio.Dirty);
+        Assert.Equal(shell.Settings.Dirty, taskbar.Settings.Dirty);
+        shell.ReloadTaskbar();
+        Assert.Null(taskbar.Settings.Dirty);
+        Assert.Equal(shell.Settings.Dirty, shell.Taskbar.Settings.Dirty);
+        Assert.NotNull(shell.Taskbar.Settings.Dirty);
+
+        shell.Taskbar.Context?.Unload();
+        shell.Dashboard.Widgets.Unload();
+    }
+
     [Fact]
     public void Reload_ReplacesOnlyTheSelectedWidgetAndKeepsTheDashboardOpen()
     {

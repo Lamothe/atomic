@@ -130,7 +130,10 @@ internal sealed class Shell
             next.Toggle();
         }
         next.Dirty = previous.Dirty;
-        previous.Dirty = null;
+        if (previous != _taskbar.Settings)
+        {
+            previous.Dirty = null;
+        }
         previous.Close();
     }
 

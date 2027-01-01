@@ -224,7 +224,7 @@ The greeter keypad responds as soon as you touch it.
 
 The taskbar shows Amaroo’s current temperature in Celsius and a conditions
 icon next to the clock. Hover to see the conditions and today’s minimum and
-maximum; click to open the Bureau of Meteorology forecast for Amaroo.
+maximum; click to open the Bureau of Meteorology forecast for Canberra.
 The taskbar refreshes its data from [Open-Meteo](https://open-meteo.com/).
 
 ### Customising pinned launchers

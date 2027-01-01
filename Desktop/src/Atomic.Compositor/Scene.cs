@@ -829,6 +829,9 @@ public sealed partial class Scene
             if (value is not null)
             {
                 value.DockSlideOffset = AnimateShell ? Atomic.Desktop.Compositor.Shell.BarHeight : 0;
+                // Dashboard Audio can supply the visible settings panel, but the taskbar
+                // still uses its own panel's callback to redraw weather and icons.
+                value.Taskbar.Settings.Dirty = MarkDirty;
                 value.Settings.Dirty = MarkDirty;
                 value.Dashboard.Dirty = () =>
                 {
