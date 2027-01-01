@@ -74,56 +74,41 @@ public class QuickSettingsTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void OutputSelectorExpandsInlineAndRefreshesTheSelectedDevice(bool taskbar)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void DeviceDropdownOverlaysThePanelWithoutMovingEitherSlider(bool taskbar, bool microphone)
     {
         var audio = new SelectableDevices();
+        var endpoint = microphone ? AudioEndpoint.Input : AudioEndpoint.Output;
+        var other = microphone ? AudioEndpoint.Output : AudioEndpoint.Input;
         var panel = new SettingsPanel(new FakeSystemActions(), audio, outputOnly: taskbar) { InDashboard = !taskbar };
         panel.Toggle();
         try
         {
             var main = panel.PanelRect(Clock, OutputWidth, OutputHeight);
-            var selector = panel.OutputSelectorRect(main);
-            Assert.True(selector.Y > panel.VolumeTrackRect(main).Y);
-            Press(panel, selector);
-            var expanded = CompositorSessionTests.WaitFor(() => panel.PanelRect(Clock, OutputWidth, OutputHeight),
-                bounds => bounds.H == main.H + 76);
-            var list = panel.OutputListRect(expanded);
-            Assert.True(list.Y > panel.VolumeTrackRect(expanded).Y);
-            Press(panel, AudioDevicePicker.InlineChoiceRect(list, 1));
-            CompositorSessionTests.WaitFor(() => panel.Level(AudioEndpoint.Output).Percent == 73 &&
-                panel.PanelRect(Clock, OutputWidth, OutputHeight) == main, ready => ready);
-            Assert.Equal("usb", audio.Active(AudioEndpoint.Output));
-            Assert.Equal("built-in", audio.Active(AudioEndpoint.Input));
+            var track = microphone ? panel.MicrophoneTrackRect(main) : panel.VolumeTrackRect(main);
+            var button = panel.DeviceButtonRect(main, endpoint);
+            Assert.Equal(track.Y + track.H / 2, button.Y + button.H / 2);
+            Assert.True(button.X > track.X + track.W);
+            Press(panel, button);
+            var menu = CompositorSessionTests.WaitFor(() => panel.DeviceMenuBounds(main, OutputWidth, OutputHeight - Shell.BarHeight),
+                bounds => bounds.H == 100);
+            Assert.Equal(main, panel.PanelRect(Clock, OutputWidth, OutputHeight));
+            Assert.True(menu.Y + menu.H < button.Y || menu.Y > button.Y + button.H);
+            var target = AudioDevicePicker.ChoiceRect(menu, 1);
+            panel.PressDeviceMenu(menu, target.X + target.W / 2, target.Y + target.H / 2);
+            CompositorSessionTests.WaitFor(() => panel.Level(endpoint).Percent == 73 &&
+                panel.DeviceMenuBounds(main, OutputWidth, OutputHeight - Shell.BarHeight) == default, ready => ready);
+            Assert.Equal(main, panel.PanelRect(Clock, OutputWidth, OutputHeight));
+            Assert.Equal("usb", audio.Active(endpoint));
+            Assert.Equal("built-in", audio.Active(other));
             if (taskbar) Assert.Equal(0, audio.InputReads);
-        }
-        finally
-        {
-            panel.Close();
-        }
-    }
 
-    [Fact]
-    public void DashboardInputPickerStillSelectsMicrophoneIndependently()
-    {
-        var audio = new SelectableDevices();
-        var panel = new SettingsPanel(new FakeSystemActions(), audio) { InDashboard = true };
-        panel.Toggle();
-        try
-        {
-            var main = panel.PanelRect(Clock, OutputWidth, OutputHeight);
-            Press(panel, panel.DeviceButtonRect(main, AudioEndpoint.Input));
-            var menu = CompositorSessionTests.WaitFor(() => panel.PanelRect(Clock, OutputWidth, OutputHeight),
-                bounds => bounds.H == 132);
-            Press(panel, AudioDevicePicker.ChoiceRect(menu, 1));
-            CompositorSessionTests.WaitFor(() => panel.MicrophonePercent == 73 &&
-                panel.PanelRect(Clock, OutputWidth, OutputHeight).H == menu.H, ready => ready);
-            Assert.Equal("usb", audio.Active(AudioEndpoint.Input));
-            Assert.Equal("built-in", audio.Active(AudioEndpoint.Output));
+            Press(panel, button);
             Assert.True(panel.HandleKey(InputConstants.KeyEsc));
             Assert.True(panel.IsOpen);
-            Assert.Equal(main, panel.PanelRect(Clock, OutputWidth, OutputHeight));
+            Assert.Equal(default, panel.DeviceMenuBounds(main, OutputWidth, OutputHeight - Shell.BarHeight));
         }
         finally
         {

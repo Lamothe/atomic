@@ -27,7 +27,7 @@ internal static class Bar
     private const char BatterySeparator = '\t';
 
     private const int MaxLabelWidth = 196;
-    internal const int Pad = 8;
+    internal const int Pad = 5;
 
     /// <summary>
     /// Gap between pinned buttons and around their group. The icon sits
@@ -188,7 +188,7 @@ internal static class Bar
             ShellText.Measure(face, ShellText.BarEm).Width + batterySpace + (2 * Pad));
         var buttonWidth = IconBoxSize + PinGap;
         var available = maxWidth - (2 * padding) - clockWidth;
-        const int volumeButtonWidth = 34;
+        const int volumeButtonWidth = 30;
         var minimumAppSpace = tasks.Count > 0 || pinned?.Count > 0 ? buttonWidth : 0;
         var volumeWidth = showVolume && available >= volumeButtonWidth + minimumAppSpace ? volumeButtonWidth : 0;
         available -= volumeWidth;
@@ -217,8 +217,9 @@ internal static class Bar
         foreach (var pin in pinned.Take(pinCount))
         {
             var running = tasks.Any(task => PinnedMatch.Matches(task.AppId, pin.MatchKeys));
-            pins.Add(new PinnedButton(new Rect(occupied, innerY, IconBoxSize, IconBoxSize), pin, running));
-            occupied += buttonWidth;
+            var cellWidth = pin.IsKeyboard ? IconBoxSize - 6 : IconBoxSize;
+            pins.Add(new PinnedButton(new Rect(occupied, innerY, cellWidth, IconBoxSize), pin, running));
+            occupied += cellWidth + PinGap;
         }
 
         foreach (var task in tasks)
@@ -406,7 +407,7 @@ internal static class Bar
         {
             PowerIcons.Draw(pixels, clipW, clipH, stride, PowerGlyph.Keyboard,
                 resting.X + resting.W / 2, resting.Y + resting.H / 2, TextColour, 1,
-                PowerIcons.GlyphSize * scale + box.W - resting.W);
+                28 * scale + box.W - resting.W);
             return;
         }
         var zoomed = box.W != resting.W;

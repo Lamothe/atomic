@@ -783,7 +783,7 @@ public class ShellTests
         var last = layout.Pinned[^1].Rect;
         primary.Router.PlaceCursor(first.X + first.W / 2, first.Y + first.H / 2);
         primary.Press(InputConstants.ButtonLeft);
-        primary.MovePointer(last.X - first.X, 0);
+        primary.MovePointer(last.X + last.W / 2 - (first.X + first.W / 2), 0);
         var press = Assert.IsType<DockPress>(primary.Shell.TaskbarPress);
         Assert.True(press.Dragging);
         var drop = Assert.IsType<DockDrop>(press.DropAt(layout, primary.Router.Cursor));
@@ -1451,11 +1451,40 @@ public class ShellTests
             new InputEvent(0, 0, InputConstants.EventRelative, InputConstants.RelativeWheel, notches));
     }
 
+    [Fact]
+    public void TaskbarDeviceDropdownPaintsAndReceivesClicksAboveItsPanel()
+    {
+        using var harness = new Harness(volumeControl: new WheelVolumeControl());
+        var shell = harness.Shell;
+        harness.RevealDock();
+        harness.RenderFrame();
+        var layout = shell.LastBarLayout!;
+        Click(layout.Volume);
+        var panel = shell.FloatingSettingsBounds(shell.OutputAudio, layout, 1920, 1080);
+        var before = harness.RenderFrame();
+        Click(shell.OutputAudio.DeviceButtonRect(panel, AudioEndpoint.Output));
+        var menu = CompositorSessionTests.WaitFor(() => shell.AudioDeviceMenu(1920, 1080), value => value?.Bounds.H == 66);
+        var row = AudioDevicePicker.ChoiceRect(menu!.Value.Bounds, 0);
+        Assert.True(row.Y < panel.Y);
+        var after = harness.RenderFrame();
+        Assert.NotEqual(PixelAt(before, 1920 * 4, row.X + 7, row.Y + 7),
+            PixelAt(after, 1920 * 4, row.X + 7, row.Y + 7));
+        Click(row);
+        Assert.Null(shell.AudioDeviceMenu(1920, 1080));
+        Assert.True(shell.OutputAudio.IsOpen);
+        Assert.Equal(panel, shell.FloatingSettingsBounds(shell.OutputAudio, layout, 1920, 1080));
+        shell.OutputAudio.Close();
+
+        void Click(Rect rect) => harness.ClickAt(rect.X + rect.W / 2, rect.Y + rect.H / 2);
+    }
+
     private sealed class WheelVolumeControl : IVolumeControl
     {
         private volatile int _percent = 50;
         internal int Percent => _percent;
         public AudioLevel? ReadLevel(AudioEndpoint endpoint) => new(_percent, false);
+        public AudioDevice[] ReadDevices(AudioEndpoint endpoint) =>
+            [new AudioDevice(1, "speakers", "Speakers", true)];
         public bool SetPercent(AudioEndpoint endpoint, int percent)
         {
             Assert.Equal(AudioEndpoint.Output, endpoint);

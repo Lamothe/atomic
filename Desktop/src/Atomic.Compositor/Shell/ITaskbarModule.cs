@@ -41,6 +41,10 @@ internal interface ISettingsPanel
     Rect PanelRect(Rect clock, int outputWidth, int outputHeight);
     bool HandlePointer(int x, int y, Rect clock, int outputWidth, int outputHeight, bool pressed);
     bool HandlePointer(int x, int y, Rect panel, bool pressed);
+    Rect DeviceMenuBounds(Rect panel, int width, int height) => default;
+    void PressDeviceMenu(Rect bounds, int x, int y) { }
+    bool CloseDeviceMenu() => false;
+    void DrawDeviceMenu(Span<byte> pixels, int stride, int scale, Rect bounds, (int X, int Y)? pointer, in DamageRect damage) { }
     void PointerReleased();
     void PointerMoved(int x, Rect clock, int outputWidth, int outputHeight);
     void PointerMoved(int x, Rect panel);

@@ -89,6 +89,28 @@ internal sealed class Shell
     internal Rect FloatingSettingsBounds(ISettingsPanel panel, BarLayout layout, int width, int height) =>
         panel.PanelRect(ReferenceEquals(panel, OutputAudio) && layout.Volume.W > 0 ? layout.Volume : layout.Clock, width, height);
 
+    internal (ISettingsPanel Settings, Rect Controls, Rect Bounds)? AudioDeviceMenu(int width, int height)
+    {
+        ISettingsPanel? settings;
+        Rect panel;
+        if (Dashboard.IsOpen)
+        {
+            var layout = Dashboard.Layout(width, height);
+            if (layout.Compact && Dashboard.Page != DashboardPage.Audio) return null;
+            settings = Settings;
+            panel = Dashboard.AudioPanel(layout, settings);
+        }
+        else if (FloatingSettings is { } floating && LastBarLayout is { } bar)
+        {
+            settings = floating;
+            panel = FloatingSettingsBounds(settings, bar, width, height);
+        }
+        else return null;
+
+        var bounds = settings.DeviceMenuBounds(panel, width, Math.Max(0, height - BarHeight));
+        return bounds.W > 0 ? (settings, panel, bounds) : null;
+    }
+
     internal TaskbarGeneration Taskbar => _taskbar;
     internal bool CanReloadTaskbar => _taskbarPath is not null;
     internal IWindowChromeModule WindowChromeModule => _windowChrome?.Module ?? WindowChrome.BuiltIn;
@@ -257,8 +279,7 @@ internal sealed class Shell
 
     internal void RunDashboardPowerAction(int index) => DashboardPower.Invoke(_systemActions, index);
 
-    internal FrostedGlass DockGlass { get; } = new();
-    internal FrostedGlass DashboardDockGlass { get; } = new(tinted: false, lightFinish: true);
+    internal FrostedGlass DockGlass { get; } = new(tinted: false, lightFinish: true);
     internal FrostedGlass SettingsGlass { get; } = new(tinted: false);
     internal Dashboard Dashboard { get; init; } = new();
     internal OnScreenKeyboard Keyboard { get; } = new();

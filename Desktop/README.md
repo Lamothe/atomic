@@ -225,10 +225,10 @@ The greeter keypad responds as soon as you touch it.
 
 Click the speaker to open the output volume slider. Scroll over the speaker
 icon to adjust the volume in 5% steps. Its sound waves reflect the volume,
-and it shows a cross when muted. Select **Output device** to see and switch
-outputs without leaving the slider. The Dashboard uses the same inline
-output selector; neither panel has a mute button. The Taskbar popup contains
-no microphone controls.
+and it shows a cross when muted. The down arrow beside **Output volume** opens
+the device list over the panel without moving the slider. The Dashboard has
+the same dropdown for **Output volume** and **Microphone**. Neither panel has
+a mute button; the Taskbar popup contains no microphone controls.
 
 ### Local weather
 

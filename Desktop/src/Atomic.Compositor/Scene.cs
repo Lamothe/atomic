@@ -957,6 +957,11 @@ public sealed partial class Scene
                                     shell.HoverLabel(layout, value, OutputSize.Width)?.Bounds ?? default, scale);
                             }
                         }
+                        if (shell.AudioDeviceMenu(OutputSize.Width, OutputSize.Height) is { } devices &&
+                            (devices.Bounds.Contains(previous.X, previous.Y) || devices.Bounds.Contains(value.X, value.Y)))
+                        {
+                            _damage.Add(devices.Bounds.ToDamage(scale));
+                        }
                         if (shell.DockMenu is { } menu)
                         {
                             DamageHoverChange(menu.HoverBounds(previous), menu.HoverBounds(value), scale);
@@ -1485,7 +1490,7 @@ public sealed partial class Scene
             var panel = floatingSettings is not null
                 ? shell.FloatingSettingsBounds(floatingSettings, layout, width / scale, height / scale) : (Rect?)null;
             var dockVisible = dockOnScreen || panel.HasValue;
-            var dockGlass = dashboardWeight == 256 ? shell.DashboardDockGlass : shell.DockGlass;
+            var dockGlass = shell.DockGlass;
 
             // Sample the freshly composited desktop, before either panel or
             // the pointer has been drawn. Clip blur work to the damaged area.
@@ -1505,6 +1510,10 @@ public sealed partial class Scene
 
             shell.Draw(taskbar, pixels, width / scale, height / scale, stride, scale, clock, tasks, layout,
                 dockVisible, dockGlass, floatingSettings, panel, FocusedWindow, region, pointer);
+        }
+        if (shell?.AudioDeviceMenu(width / scale, height / scale) is { } devices)
+        {
+            devices.Settings.DrawDeviceMenu(pixels, stride, scale, devices.Bounds, pointer, region);
         }
         DrawFullscreenControls(pixels, stride, scale, region);
         shell?.Notifications.Draw(pixels, width, height, stride, scale, region, inDashboard: dashboardOpen);

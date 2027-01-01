@@ -833,7 +833,8 @@ internal sealed partial class InputRouter
         }
 
         var (width, height) = _scene.OutputSize;
-        if (shell.Notifications.Hit(width, x, y) || shell.DockMenu?.Bounds.Contains(x, y) == true ||
+        if (shell.AudioDeviceMenu(width, height)?.Bounds.Contains(x, y) == true ||
+            shell.Notifications.Hit(width, x, y) || shell.DockMenu?.Bounds.Contains(x, y) == true ||
             _scene.FullscreenControlAt(x, y) is not null)
         {
             return true;
@@ -1178,6 +1179,17 @@ internal sealed partial class InputRouter
             return;
         }
 
+        if (pressed && _shell?.AudioDeviceMenu(_scene.OutputSize.Width, _scene.OutputSize.Height) is { } devices)
+        {
+            if (code == InputConstants.ButtonLeft && devices.Bounds.Contains(_cursorX, _cursorY))
+                devices.Settings.PressDeviceMenu(devices.Bounds, _cursorX, _cursorY);
+            else if (!devices.Bounds.Contains(_cursorX, _cursorY))
+                devices.Settings.CloseDeviceMenu();
+            _chromePressConsumedButtons.Add(code);
+            _scene.MarkDirty();
+            return;
+        }
+
         // The settings panel is drawn over the taskbar and owns all presses
         // in its bounds. Its sliders may continue a drag outside it.
         if (pressed && _shell is { Dashboard.IsOpen: true } dashboardShell && PressDashboard(dashboardShell, code))
@@ -1506,6 +1518,14 @@ internal sealed partial class InputRouter
             menuShell.TaskbarPress = null;
             menuShell.UpdateDockReveal(_cursorY, _scene.OutputSize.Height);
             _scene.MarkDirty();
+            _consumedKeys.Add(e.Code);
+            return;
+        }
+
+        if (pressed && e.Code == InputConstants.KeyEsc &&
+            _shell?.AudioDeviceMenu(_scene.OutputSize.Width, _scene.OutputSize.Height) is { } devices)
+        {
+            devices.Settings.CloseDeviceMenu();
             _consumedKeys.Add(e.Code);
             return;
         }
@@ -2145,6 +2165,9 @@ internal sealed partial class InputRouter
         {
             return;
         }
+
+        if (_shell?.AudioDeviceMenu(_scene.OutputSize.Width, _scene.OutputSize.Height)?.Bounds.Contains(_cursorX, _cursorY) == true)
+            return;
 
         var dialogProcess = _scene.DashboardDialogProcess;
         if (dialogProcess == 0 && _shell is { Dashboard.IsOpen: true, Screenshot.IsSelecting: false } shell)
