@@ -158,29 +158,51 @@ internal static class FleetTests
             args = arguments.ToArray();
             return Task.FromResult(response);
         }, () => Task.CompletedTask);
-        var installed = await backend.SearchPackages(computer, "bash", installed: true);
-        Assert(installed.Single().Name == "bash" && args[^1].Contains("list --json --installed"), "Installed search uses the target’s installed RPMs.");
-        var candidates = await backend.SearchPackages(computer, "bash", installed: false);
+        var installed = await backend.ListInstalledPackages(computer);
+        Assert(installed.Single().Name == "bash" && args[^1].Contains("list --json --installed") && args[^1].Contains("disablerepo"), "Installed search uses the target’s installed RPMs.");
+        var candidates = await backend.SearchAvailablePackages(computer, "bash");
         Assert(candidates.Single().Name == "bash-devel" && args[^1].Contains("list --json --") && !args[^1].Contains("sudo"),
             "Available search offers only not-yet-installed matches from the target’s repositories.");
-        try { await backend.SearchPackages(computer, "a; echo x", false); throw new Exception("Expected validation failure."); }
+        try { await backend.SearchAvailablePackages(computer, "a; echo x"); throw new Exception("Expected validation failure."); }
         catch (IOException) { }
         Assert(commandCount == 2, "Shell syntax is rejected before running package search.");
         response = new(0, transaction, "");
-        var plan = await backend.PreviewInstall(computer, candidates[0]);
+        var plan = await backend.PreviewPackage(computer, candidates[0], PackageOperation.Install);
         Assert(plan.Changes is [{ Action: "Install", Reason: "User" }, { Reason: "Dependency" }, { Action: "Replaced" }] &&
             plan.Digest.Length == 64 && args[^1].Contains("--store=") && args[^1].Contains("--from-repo=") && !args[^1].Contains("sudo"),
             "Preview resolves exact versions, dependencies and removals without an installation or elevated permissions.");
-        try { _ = PackageManagement.ParsePlan(candidates[0], transaction.Replace("@stored_transaction(updates)", "@stored_transaction(other)")); throw new Exception("Expected a mismatched repository to fail."); }
+        try { _ = PackageManagement.ParsePlan(candidates[0], PackageOperation.Install, transaction.Replace("@stored_transaction(updates)", "@stored_transaction(other)")); throw new Exception("Expected a mismatched repository to fail."); }
         catch (IOException) { }
         response = new(55, "", "The package transaction changed.");
-        var rejected = await backend.InstallPackage(computer, plan);
+        var rejected = await backend.ApplyPackage(computer, plan);
         Assert(rejected.Outcome == FleetOutcome.Failed && rejected.Summary.Contains("changed") &&
             args[^1].IndexOf("sha256sum", StringComparison.Ordinal) < args[^1].IndexOf(" replay ", StringComparison.Ordinal) &&
             args[^1].Contains(plan.Digest) && args[^1].Contains("localpkg_gpgcheck=1") && !args[^1].Contains("--ignore-extras"),
             "Replay requires the confirmed transaction and verifies signatures without ignoring changes.");
         response = new(255, "", "SSH disconnected");
-        Assert((await backend.InstallPackage(computer, plan)).Outcome == FleetOutcome.Unconfirmed, "A dropped connection does not report a successful install.");
+        Assert((await backend.ApplyPackage(computer, plan)).Outcome == FleetOutcome.Unconfirmed, "A dropped connection does not report a successful install.");
+
+        const string removal = """
+            {"rpms":[
+                {"nevra":"example-5.3-1.x86_64","action":"Remove","reason":"User","repo_id":"@System"},
+                {"nevra":"example-addon-1-1.noarch","action":"Remove","reason":"Dependency","repo_id":"@System"}],
+             "version":"1.0"}
+            """;
+        var selected = new FleetPackage("example", "0:5.3-1", "x86_64", "@commandline");
+        response = new(0, removal, "");
+        var removalPlan = await backend.PreviewPackage(computer, selected, PackageOperation.Remove);
+        Assert(removalPlan.Changes.Length == 2 && args[^1].Contains("remove --no-autoremove --store=") &&
+            args[^1].Contains("example-0:5.3-1.x86_64") && !args[^1].Contains("sudo") && !args[^1].Contains("--from-repo"),
+            "Preview lists dependants and targets the installed NEVRA without requiring its originating repository.");
+        foreach (var invalid in new[] { removal.Replace("example-5.3-1", "example-5.4-1"), removal.Replace("Remove", "Install") })
+        {
+            try { _ = PackageManagement.ParsePlan(selected, PackageOperation.Remove, invalid); throw new Exception("Expected an invalid removal to fail."); }
+            catch (IOException) { }
+        }
+        Assert((await backend.ApplyPackage(computer, removalPlan)).Summary == "Removed example." &&
+            args[^1].Contains(removalPlan.Digest) && args[^1].Contains("clean_requirements_on_remove=False") &&
+            !args[^1].Contains("--ignore-extras") && !args[^1].Contains("--ignore-installed"),
+            "Removal replays the reviewed transaction without allowing extra or mismatched packages.");
     }
 
     private static async Task CheckParallelOperations()
@@ -284,18 +306,31 @@ internal static class FleetTests
     {
         var computer = endpoint == "local" ? FleetComputer.Local : FleetInventory.Parse(endpoint).Single();
         var manager = new FedoraFleet(FleetProcess.Run, () => throw new InvalidOperationException("This test must not restart anything."));
-        var installed = await manager.SearchPackages(computer, "bash", installed: true);
+        var installed = await manager.ListInstalledPackages(computer);
         Assert(installed.Any(package => package.Name == "bash"), $"{computer.Endpoint} supplies its installed package information.");
-        var available = await manager.SearchPackages(computer, name, installed: false);
+        var available = await manager.SearchAvailablePackages(computer, name);
         var chosen = available.FirstOrDefault(package => package.Name == name) ??
             throw new IOException($"{name} is not available to install on {computer.Endpoint}. Choose a package that is not already installed.");
-        var preview = await manager.PreviewInstall(computer, chosen);
-        var replay = await manager.PreviewInstall(computer, chosen);
+        var preview = await manager.PreviewPackage(computer, chosen, PackageOperation.Install);
+        var replay = await manager.PreviewPackage(computer, chosen, PackageOperation.Install);
         Assert(preview.Digest == replay.Digest, "Repeated resolution of an unchanged plan yields the same digest.");
-        Assert(!(await manager.SearchPackages(computer, name, installed: true)).Any(package => package.Name == name),
+        Assert(!(await manager.ListInstalledPackages(computer)).Any(package => package.Name == name),
             "Preparing a plan leaves the package uninstalled.");
         Console.WriteLine($"{computer.Endpoint}: {preview.Changes.Length} proposed changes for {chosen.Name} {chosen.Version} from {chosen.Repository}.");
         foreach (var change in preview.Changes) Console.WriteLine($"  {change.Action}: {change.Identity} ({change.Reason})");
+        return 0;
+    }
+
+    public static async Task<int> CheckRealRemovalPreview(string endpoint, string name)
+    {
+        var computer = endpoint == "local" ? FleetComputer.Local : FleetInventory.Parse(endpoint).Single();
+        var manager = new FedoraFleet(FleetProcess.Run, () => throw new InvalidOperationException("This test must not restart anything."));
+        var installed = await manager.ListInstalledPackages(computer);
+        var chosen = installed.First(package => package.Name == name);
+        var plan = await manager.PreviewPackage(computer, chosen, PackageOperation.Remove);
+        Assert((await manager.ListInstalledPackages(computer)).Contains(chosen), "A removal preview leaves the selected package installed.");
+        Console.WriteLine($"{computer.Endpoint}: {installed.Length} installed packages; {plan.Changes.Length} changes in the removal preview.");
+        foreach (var change in plan.Changes) Console.WriteLine($"  {change.Action}: {change.Identity} ({change.Reason})");
         return 0;
     }
 
@@ -356,24 +391,33 @@ internal sealed class FakeFleetBackend : IFleetBackend, IFleetPackageManager
         });
     }
 
-    public Task<FleetPackage[]> SearchPackages(FleetComputer computer, string term, bool installed)
+    public Task<FleetPackage[]> ListInstalledPackages(FleetComputer computer)
     {
-        Calls.Enqueue($"search:{computer.Host}:{term}:{installed}");
-        return Task.FromResult(DemoPackageInstalled == installed ? new[] { DemoPackage } : []);
+        Calls.Enqueue($"installed:{computer.Host}");
+        FleetPackage baseline = new("foundational-rpm", "2.0-1", "noarch", "@commandline");
+        return Task.FromResult<FleetPackage[]>(DemoPackageInstalled ? [DemoPackage, baseline] : [baseline]);
     }
 
-    public Task<FleetInstallPlan> PreviewInstall(FleetComputer computer, FleetPackage package)
+    public Task<FleetPackage[]> SearchAvailablePackages(FleetComputer computer, string term)
     {
-        Calls.Enqueue($"preview:{computer.Host}:{package.Name}");
-        return Task.FromResult(new FleetInstallPlan(package, "demo", [new("demo-package-1.2-3.x86_64", "Install", "User"),
-            new("demo-library-4.0-1.x86_64", "Install", "Dependency")]));
+        Calls.Enqueue($"search:{computer.Host}:{term}");
+        return Task.FromResult(DemoPackageInstalled ? [] : new[] { DemoPackage });
     }
 
-    public Task<FleetResult> InstallPackage(FleetComputer computer, FleetInstallPlan plan)
+    public Task<FleetPackagePlan> PreviewPackage(FleetComputer computer, FleetPackage package, PackageOperation operation)
     {
-        Calls.Enqueue($"package-install:{computer.Host}:{plan.Package.Name}");
-        DemoPackageInstalled = true;
-        return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, $"Installed {plan.Package.Name}."));
+        Calls.Enqueue($"preview:{operation}:{computer.Host}:{package.Name}");
+        var changes = operation == PackageOperation.Install
+            ? new FleetPackageChange[] { new("demo-package-1.2-3.x86_64", "Install", "User"), new("demo-library-4.0-1.x86_64", "Install", "Dependency") }
+            : [new("demo-package-1.2-3.x86_64", "Remove", "User"), new("demo-addon-1-1.noarch", "Remove", "Dependency")];
+        return Task.FromResult(new FleetPackagePlan(package, operation, "demo", changes));
+    }
+
+    public Task<FleetResult> ApplyPackage(FleetComputer computer, FleetPackagePlan plan)
+    {
+        Calls.Enqueue($"package-{(plan.Operation == PackageOperation.Install ? "install" : "remove")}:{computer.Host}:{plan.Package.Name}");
+        DemoPackageInstalled = plan.Operation == PackageOperation.Install;
+        return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, $"{(DemoPackageInstalled ? "Installed" : "Removed")} {plan.Package.Name}."));
     }
 
     public Task<FleetResult> Restart(FleetComputer computer, Action<string> progress)

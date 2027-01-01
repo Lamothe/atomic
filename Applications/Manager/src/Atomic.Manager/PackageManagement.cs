@@ -7,13 +7,16 @@ namespace Atomic.Manager;
 
 internal sealed record FleetPackageChange(string Identity, string Action, string Reason);
 
-internal sealed record FleetInstallPlan(FleetPackage Package, string Digest, FleetPackageChange[] Changes);
+internal enum PackageOperation { Install, Remove }
+
+internal sealed record FleetPackagePlan(FleetPackage Package, PackageOperation Operation, string Digest, FleetPackageChange[] Changes);
 
 internal interface IFleetPackageManager
 {
-    Task<FleetPackage[]> SearchPackages(FleetComputer computer, string term, bool installed);
-    Task<FleetInstallPlan> PreviewInstall(FleetComputer computer, FleetPackage package);
-    Task<FleetResult> InstallPackage(FleetComputer computer, FleetInstallPlan plan);
+    Task<FleetPackage[]> ListInstalledPackages(FleetComputer computer);
+    Task<FleetPackage[]> SearchAvailablePackages(FleetComputer computer, string term);
+    Task<FleetPackagePlan> PreviewPackage(FleetComputer computer, FleetPackage package, PackageOperation operation);
+    Task<FleetResult> ApplyPackage(FleetComputer computer, FleetPackagePlan plan);
 }
 
 internal static partial class PackageManagement
@@ -27,10 +30,10 @@ internal static partial class PackageManagement
     [GeneratedRegex(@"\A(?:[0-9]+:)?[a-zA-Z0-9._+~^]+-[a-zA-Z0-9._+~^]+\z", RegexOptions.CultureInvariant)]
     private static partial Regex Evr();
 
-    public static string ExactPackage(FleetPackage package)
+    public static string ExactPackage(FleetPackage package, PackageOperation operation)
     {
         if (!Identifier().IsMatch(package.Name) || !Identifier().IsMatch(package.Architecture) ||
-            !Identifier().IsMatch(package.Repository) || !Evr().IsMatch(package.Version))
+            (operation == PackageOperation.Install && !Identifier().IsMatch(package.Repository)) || !Evr().IsMatch(package.Version))
             throw new IOException("DNF returned an invalid package identity.");
         return $"{package.Name}-{package.Version}.{package.Architecture}";
     }
@@ -60,9 +63,9 @@ internal static partial class PackageManagement
             .ThenBy(package => package.Name, StringComparer.OrdinalIgnoreCase).ThenBy(package => package.Architecture, StringComparer.Ordinal).ToArray();
     }
 
-    public static FleetInstallPlan ParsePlan(FleetPackage package, string json)
+    public static FleetPackagePlan ParsePlan(FleetPackage package, PackageOperation operation, string json)
     {
-        var identity = ExactPackage(package);
+        var identity = ExactPackage(package, operation);
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || Read(root, "version") != "1.0" ||
@@ -76,15 +79,21 @@ internal static partial class PackageManagement
             var nevra = Read(rpm, "nevra");
             var action = Read(rpm, "action");
             var reason = Read(rpm, "reason");
+            var repo = Read(rpm, "repo_id");
+            if (operation == PackageOperation.Remove && (action != "Remove" || repo != "@System"))
+                throw new IOException("DNF proposed changes other than removing installed packages.");
             if (action is not ("Install" or "Upgrade" or "Downgrade" or "Reinstall" or "Remove" or "Replaced" or "Reason Change"))
                 throw InvalidList();
-            includesRequest |= action == "Install" && (nevra == identity ||
-                package.Version.StartsWith("0:", StringComparison.Ordinal) && nevra == $"{package.Name}-{package.Version[2..]}.{package.Architecture}") &&
-                Read(rpm, "repo_id") == $"@stored_transaction({package.Repository})";
+            var matchesIdentity = nevra == identity || package.Version.StartsWith("0:", StringComparison.Ordinal) &&
+                nevra == $"{package.Name}-{package.Version[2..]}.{package.Architecture}";
+            includesRequest |= matchesIdentity && (operation == PackageOperation.Remove
+                ? action == "Remove" : action == "Install" && repo == $"@stored_transaction({package.Repository})");
             changes.Add(new(nevra, action, reason));
         }
-        if (!includesRequest) throw new IOException("The selected package is no longer installable at that version. Search again.");
-        return new(package, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json))), changes.ToArray());
+        if (!includesRequest) throw new IOException(operation == PackageOperation.Remove
+            ? "The selected package version is no longer installed. Refresh the list."
+            : "The selected package is no longer installable at that version. Search again.");
+        return new(package, operation, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json))), changes.ToArray());
     }
 
     private static string Read(JsonElement row, string key) => row.ValueKind == JsonValueKind.Object &&

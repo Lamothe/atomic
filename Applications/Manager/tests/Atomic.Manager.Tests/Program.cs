@@ -34,6 +34,9 @@ if (args.Length > 0 && args[0] == "--check-fleet")
 if (args is ["--check-package-preview", var endpoint, var name])
     return await FleetTests.CheckRealPackagePreview(endpoint, name);
 
+if (args is ["--check-removal-preview", var removalEndpoint, var removalName])
+    return await FleetTests.CheckRealRemovalPreview(removalEndpoint, removalName);
+
 await FleetTests.CheckBackend();
 CheckModuleStatus();
 CheckDnfHistory();
@@ -48,7 +51,7 @@ app.OnActivate += async (_, _) =>
         await CheckFleetPage(app);
         await CheckLongFleetList(app);
         await CheckPackageWorkspace(app);
-        Console.WriteLine("Passed: Fleet-only Manager, local module reloads, automatic checks, Fleet actions and package search and install preview.");
+        Console.WriteLine("Passed: Fleet-only Manager, local module reloads, automatic checks, Fleet actions and package listing, filtering, install and removal.");
         exitCode = 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); }
@@ -164,7 +167,7 @@ static async Task CheckLocalFleet(Adw.Application app)
     Assert(backend.Calls.Contains($"install:{FleetComputer.Local.Host}") && modules.Reloads[^1] == "dashboard-audio",
         "Updating this computer from Fleet retains automatic module reload for the running release.");
 
-    var refresh = Find<Button>(window, button => button.IconName == "view-refresh-symbolic");
+    var refresh = Find<Button>(window, button => button.TooltipText == "Recheck status and updates for all computers");
     modules.State = new([FakeDesktopModules.Taskbar], SessionSuperseded: true);
     await Click(refresh);
     Assert(!reload.Visible, "Modules in a superseded compositor session cannot be reloaded.");
@@ -201,7 +204,7 @@ static async Task CheckFleetPage(Adw.Application app)
         Find<Label>(window, l => l.Label_ == "Packages").GetMapped(),
         "Manager has no maximise control or Computers heading, and packages are part of the details.");
     for (var tries = 0; backend.Calls.Count < 5 && tries < 50; tries++) await Task.Delay(20);
-    var refresh = Find<Button>(window, button => button.IconName == "view-refresh-symbolic" && button.GetMapped());
+    var refresh = Find<Button>(window, button => button.TooltipText == "Recheck status and updates for all computers" && button.GetMapped());
     Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
         $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
         "Opening checks status and RPM availability even while another computer is still connecting.");
@@ -319,13 +322,13 @@ static async Task CheckPackageWorkspace(Adw.Application app)
     await SelectComputer(window, "alpha");
     var page = Find<Box>(window, box => box.HasCssClass("manager-details"));
     await Click(Find<ToggleButton>(page, button => button.Label == "Available"));
-    for (var tries = 0; !Find<Entry>(page, _ => true).Sensitive && tries < 50; tries++) await Task.Delay(20);
-    var entry = Find<Entry>(page, _ => true);
+    for (var tries = 0; !Find<Entry>(page, entry => entry.PlaceholderText == "Search by package name").Sensitive && tries < 50; tries++) await Task.Delay(20);
+    var entry = Find<Entry>(page, entry => entry.PlaceholderText == "Search by package name");
     entry.SetText("demo");
     var search = Find<Button>(page, button => button.Label == "Search");
     await Click(search);
     Assert(Find<Adw.ActionRow>(page, row => row.Title == "demo-package").Subtitle == "1.2-3 · x86_64 · updates" &&
-        backend.Calls.Contains("search:alpha:demo:False"), "Search shows versions from the selected computer.");
+        backend.Calls.Contains("search:alpha:demo"), "Search shows versions from the selected computer.");
     var install = Find<Button>(page, button => button.Label == "Install…");
     await Click(install);
     var dialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
@@ -342,9 +345,33 @@ static async Task CheckPackageWorkspace(Adw.Application app)
         "Confirmation installs only on the target, refreshes that Fleet row, and does not restart anything.");
     Find<Label>(page, label => label.Label_ == "Installed demo-package.");
     await Click(Find<ToggleButton>(page, button => button.Label == "Installed"));
-    await Click(search);
-    Find<Adw.ActionRow>(page, row => row.Title == "demo-package");
-    Assert(!Walk(page).OfType<Button>().Any(button => button.Label == "Install…"), "Installed RPMs are read-only here.");
+    Find<Label>(page, label => label.Label_ == "2 installed packages");
+    Find<Label>(page, label => label.Label_ == "foundational-rpm");
+    Find<Label>(page, label => label.Label_ == "demo-package");
+    Assert(backend.Calls.Count(call => call == "installed:alpha") == 1, "Installed loads the complete list on entry without a search term.");
+    var filter = Find<Entry>(page, entry => entry.PlaceholderText == "Filter installed packages");
+    filter.SetText("missing");
+    Find<Label>(page, label => label.Label_ == "No installed packages match.");
+    filter.SetText("DEMO");
+    Find<Label>(page, label => label.Label_ == "1 of 2 installed packages");
+    Assert(backend.Calls.Count(call => call == "installed:alpha") == 1, "Filtering is local and case-insensitive.");
+    var remove = Find<Button>(page, button => button.TooltipText?.StartsWith("Preview removal of demo-package ") == true);
+    await Click(remove);
+    dialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
+    Assert(dialog.Heading == "Remove demo-package?" && dialog.GetResponseAppearance("apply") == Adw.ResponseAppearance.Destructive &&
+        Find<Label>(dialog, label => label.Label_ == "Remove: demo-addon-1-1.noarch (Dependency)").GetMapped(),
+        "Removal previews dependent RPMs and requires destructive confirmation.");
+    await Click(Find<Button>(dialog, button => button.Label == "Cancel"));
+    Assert(backend.DemoPackageInstalled && !backend.Calls.Any(call => call.StartsWith("package-remove:")), "Cancel does not apply the removal.");
+    await Click(remove);
+    dialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
+    await Click(Find<Button>(dialog, button => button.Label == "Remove"));
+    Assert(!backend.DemoPackageInstalled && backend.Calls.Count(call => call == "package-remove:alpha:demo-package") == 1 &&
+        backend.Calls.Count(call => call == "installed:alpha") == 2, "Only the selected host is changed, and the Installed list reloads.");
+    Find<Label>(page, label => label.Label_ == "Removed demo-package.");
+    Find<Label>(page, label => label.Label_ == "No installed packages match.");
+    filter.SetText("");
+    Find<Label>(page, label => label.Label_ == "1 installed package");
     window.Close();
 }
 

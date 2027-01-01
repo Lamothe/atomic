@@ -24,7 +24,7 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         """;
     private const string OfflineGuard = """
         if [ -e /system-update ] || [ -L /system-update ] || [ -e /etc/system-update ] || [ -L /etc/system-update ] || [ -s /var/lib/PackageKit/prepared-update ]; then
-            echo 'An offline update is prepared or scheduled. Finish it before installing live updates. Use Restart for prepared local or already scheduled updates.' >&2
+            echo 'An offline update is prepared or scheduled. Finish it before changing packages. Use Restart for prepared local or already scheduled updates.' >&2
             exit 52
         fi
         """;
@@ -106,54 +106,68 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         }
     }
 
-    public async Task<FleetPackage[]> SearchPackages(FleetComputer computer, string term, bool installed)
+    public async Task<FleetPackage[]> ListInstalledPackages(FleetComputer computer)
+    {
+        var response = await Shell(computer, "exec /usr/bin/dnf --quiet --disablerepo='*' list --json --installed",
+            ProbeTimeout, structuredOutput: true);
+        return PackageManagement.ParseSearch(Structured(response, "Couldn’t list installed packages."), "", installed: true);
+    }
+
+    public async Task<FleetPackage[]> SearchAvailablePackages(FleetComputer computer, string term)
     {
         if (!PackageManagement.SearchTerm().IsMatch(term)) throw new IOException("Enter at least two characters from a package name.");
-        var filter = installed ? "--installed " : "";
-        var response = await Shell(computer, $"exec /usr/bin/dnf --quiet --assumeyes --setopt='*.skip_if_unavailable=False' list --json {filter}-- '*{term}*'",
+        var response = await Shell(computer, $"exec /usr/bin/dnf --quiet --assumeyes --setopt='*.skip_if_unavailable=False' list --json -- '*{term}*'",
             UpdateCheckTimeout, structuredOutput: true);
-        return PackageManagement.ParseSearch(Structured(response, "Couldn’t search for packages."), term, installed);
+        return PackageManagement.ParseSearch(Structured(response, "Couldn’t search for packages."), term, installed: false);
     }
 
-    public async Task<FleetInstallPlan> PreviewInstall(FleetComputer computer, FleetPackage package)
+    public async Task<FleetPackagePlan> PreviewPackage(FleetComputer computer, FleetPackage package, PackageOperation operation)
     {
-        var response = await Shell(computer, ForMutation(computer, OfflineGuard + "\n" + StoreInstall(package) + "\n" +
-            "if [ ! -s \"$work/plan/transaction.json\" ]; then echo 'No installation was proposed. The package may already be installed.' >&2; exit 54; fi\n" +
+        var response = await Shell(computer, ForMutation(computer, OfflineGuard + "\n" + StoreTransaction(package, operation) + "\n" +
             "/usr/bin/cat \"$work/plan/transaction.json\""), UpdateCheckTimeout, structuredOutput: true);
-        return PackageManagement.ParsePlan(package, Structured(response, "Couldn’t prepare the install."));
+        return PackageManagement.ParsePlan(package, operation, Structured(response, "Couldn’t prepare the package transaction."));
     }
 
-    public async Task<FleetResult> InstallPackage(FleetComputer computer, FleetInstallPlan plan)
+    public async Task<FleetResult> ApplyPackage(FleetComputer computer, FleetPackagePlan plan)
     {
         if (plan.Digest.Length != 64 || plan.Digest.Any(character => !char.IsAsciiHexDigitLower(character)))
-            throw new IOException("Invalid package preview. Search again.");
+            throw new IOException("Invalid package preview. Create a new preview.");
+        const string changed = "The package transaction changed. Review a new preview before continuing.";
+        var remove = plan.Operation == PackageOperation.Remove;
+        var replayOptions = remove ? "--disablerepo='*' --setopt=clean_requirements_on_remove=False"
+            : "--setopt='*.skip_if_unavailable=False' --setopt=gpgcheck=1 --setopt='*.gpgcheck=1' --setopt=localpkg_gpgcheck=1";
         var apply = $$"""
             if ! printf '%s  %s\n' '{{plan.Digest}}' "$work/plan/transaction.json" | /usr/bin/sha256sum --status --check -; then
-                echo 'The package transaction changed. Review a new preview before installing.' >&2
+                echo '{{changed}}' >&2
                 exit 55
             fi
             {{OfflineGuard}}
-            /usr/bin/sudo -n -k /usr/bin/dnf --assumeyes --setopt='*.skip_if_unavailable=False' --setopt=gpgcheck=1 --setopt='*.gpgcheck=1' --setopt=localpkg_gpgcheck=1 replay "$work/plan"
+            /usr/bin/sudo -n -k /usr/bin/dnf --assumeyes {{replayOptions}} replay "$work/plan"
             """;
-        var response = await Shell(computer, ForMutation(computer, OfflineGuard + "\n" + StoreInstall(plan.Package) + "\n" + apply), Timeout.InfiniteTimeSpan);
+        var response = await Shell(computer, ForMutation(computer, OfflineGuard + "\n" + StoreTransaction(plan.Package, plan.Operation) + "\n" + apply), Timeout.InfiniteTimeSpan);
         return response.ExitCode switch
         {
-            0 => new(FleetOutcome.Succeeded, $"Installed {plan.Package.Name}.", response.Log),
-            55 => new(FleetOutcome.Failed, "The package transaction changed. Review a new preview before installing.", response.Error.Trim()),
-            255 when !computer.IsLocal => new(FleetOutcome.Unconfirmed, "SSH connection lost. Installation could not be confirmed.", response.Log),
-            _ => new(FleetOutcome.Failed, "Couldn’t install the package.", response.Log),
+            0 => new(FleetOutcome.Succeeded, $"{(remove ? "Removed" : "Installed")} {plan.Package.Name}.", response.Log),
+            55 => new(FleetOutcome.Failed, changed, response.Error.Trim()),
+            255 when !computer.IsLocal => new(FleetOutcome.Unconfirmed, $"SSH connection lost. {(remove ? "Removal" : "Installation")} could not be confirmed.", response.Log),
+            _ => new(FleetOutcome.Failed, $"Couldn’t {(remove ? "remove" : "install")} the package.", response.Log),
         };
     }
 
-    private static string StoreInstall(FleetPackage package)
+    private static string StoreTransaction(FleetPackage package, PackageOperation operation)
     {
-        var identity = PackageManagement.ExactPackage(package);
-        // DNF writes a transaction and package payloads without changing the
-        // system. Both preview and apply clean these private temporary files.
+        var identity = PackageManagement.ExactPackage(package, operation);
+        var command = operation == PackageOperation.Remove
+            ? "--disablerepo='*' remove --no-autoremove"
+            : "--setopt='*.skip_if_unavailable=False' --setopt=gpgcheck=1 --setopt='*.gpgcheck=1' install";
+        var repository = operation == PackageOperation.Install ? $"--from-repo='{package.Repository}' " : "";
+        // --store resolves a transaction without applying it. For removal,
+        // keep unused dependencies; DNF still reports required dependent removals.
         return $$"""
             work=$(/usr/bin/mktemp -d) || exit 1
             trap '/usr/bin/rm -rf -- "$work"' EXIT
-            if ! /usr/bin/dnf --quiet --assumeyes --setopt='*.skip_if_unavailable=False' --setopt=gpgcheck=1 --setopt='*.gpgcheck=1' install --store="$work/plan" --from-repo='{{package.Repository}}' -- '{{identity}}' >&2; then exit 54; fi
+            if ! /usr/bin/dnf --quiet --assumeyes {{command}} --store="$work/plan" {{repository}}-- '{{identity}}' >&2; then exit 54; fi
+            if [ ! -s "$work/plan/transaction.json" ]; then echo 'DNF did not propose a package transaction.' >&2; exit 54; fi
             """;
     }
 

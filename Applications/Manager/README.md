@@ -52,18 +52,20 @@ writes the new path.
   interrupted or unconfirmed operation is never retried automatically. Hover
   over an error in the details for the reason.
 
-### Search and install packages
+### List, install and remove packages
 
-Select a computer, then choose **Available** in its **Packages** section,
-even if that computer is up to date. Use **Installed** to search
-its installed RPMs. Search matches part of a package name against that
-computer’s RPM database or
-enabled repositories. Click **Install…** beside an available package to preview
-its DNF transaction, including dependencies and replacements. The preview may
-download packages but does not install anything. After confirmation, Manager
-rechecks the transaction, refuses changes to the reviewed plan and only replays
-it with signature checking enabled. Installation does not restart the computer.
-Package removal and multi-computer installation are not available yet.
+Select a computer, then choose **Installed** in its **Packages** section to
+see every installed RPM. Type part of a package name to filter the list. Use
+**Remove…** to review the exact RPM and any dependent packages DNF would
+remove, then confirm. DNF’s protected-package rules still apply, and unused
+dependencies are not automatically removed.
+
+Use **Available** to search enabled repositories for a package to install.
+Click **Install…** to preview the DNF transaction, including dependencies and
+replacements. The preview may download packages but does not install anything.
+Manager rechecks the transaction before applying it, refuses changes to the
+reviewed plan, and verifies signatures for installs. Installs and removals
+apply only to the selected computer and do not restart it.
 
 Fleet uses the existing OpenSSH configuration and only connects to trusted
 SSH host keys. Establish trust interactively before adding a new computer;
@@ -110,4 +112,10 @@ computer or an SSH endpoint, pass a package which is not already installed:
 
 ```sh
 dotnet run --project Applications/Manager/tests/Atomic.Manager.Tests -- --check-package-preview local ripgrep
+```
+
+To preview a real removal without applying it, choose an installed package:
+
+```sh
+dotnet run --project Applications/Manager/tests/Atomic.Manager.Tests -- --check-removal-preview local 7zip
 ```
