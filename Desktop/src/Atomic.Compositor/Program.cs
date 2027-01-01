@@ -341,7 +341,7 @@ internal static class Program
         try
         {
             sessionSwitch.Attach(device, scanouts, input);
-            launchPreferences.Launch(primary.Shell.Pinned, primary.Shell.Windows!);
+            launchPreferences.Launch(primary.Shell.Pinned, primary.Shell.Windows!, primary.Shell.ResolvePin!);
             input.Start();
             Volatile.Write(ref runningInput, input);
             if (secondary is not null)

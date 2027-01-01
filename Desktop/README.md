@@ -275,11 +275,12 @@ effect when ATOMIC next starts; editing the file does not reload it live.
 The ChatGPT launcher uses the installed application's normal profile and
 connects to Wayland.
 
-To start a pinned app automatically, right-click its dock icon and choose
-**Start at Login**. Select it again to turn it off. Selections are saved per
-machine and launch once on the primary desktop after ATOMIC starts.
+To start an app automatically, right-click its Dashboard icon (or its pinned
+Taskbar icon) and choose **Start at Login**. Select it again to turn it off.
+The two menus share the same per-machine setting. The app launches once on the
+primary desktop after ATOMIC starts, even if it isn't pinned.
 
-In the same menu, **Start in Fullscreen** opens new windows for that app
+In the Taskbar menu, **Start in Fullscreen** opens new windows for that app
 without the ATOMIC title bar. It applies whether you open the app manually
 or use **Start at Login**. These settings are independent and off by default.
 Move the pointer to the top edge of the screen to reveal two round buttons.

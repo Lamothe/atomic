@@ -178,9 +178,13 @@ internal sealed partial class AppsWidget
         var items = new List<DashboardMenuItem>
         {
             pinned ? new("On taskbar", null) : new("Add to taskbar", () => input.AddPin(app.Id)),
-            new(current is null ? "Add to section" : "Move to section",
-                () => dashboard.Menu = SectionPicker(input, x, y, app, current?.Name)),
         };
+        if (!app.IsKeyboard && input.Shell.LaunchPreferences is { } preferences)
+        {
+            items.Add(new("Start at Login", () => preferences.ToggleStartup(app.Id), preferences.StartsAtLogin(app.Id)));
+        }
+        items.Add(new(current is null ? "Add to section" : "Move to section",
+            () => dashboard.Menu = SectionPicker(input, x, y, app, current?.Name)));
         if (current is not null)
         {
             items.Add(new("Remove from section", () => ChangeSections(input, () => dashboard.MoveAppToSection(app.Id, null))));

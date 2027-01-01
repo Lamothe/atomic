@@ -9,7 +9,7 @@ internal readonly record struct DashboardWidgetFrame(
 internal readonly record struct DashboardAppsFrame(
     DashboardAppGrid Grid, int FirstRow, int SelectedIndex, DashboardAppMenu? Menu, Func<string, int, IconImage?> Icon);
 
-internal sealed record DashboardMenuItem(string Label, Action? Activate);
+internal sealed record DashboardMenuItem(string Label, Action? Activate, bool Checked = false);
 
 internal sealed record DashboardAppMenu(Rect Bounds, IReadOnlyList<DashboardMenuItem> Items)
 {

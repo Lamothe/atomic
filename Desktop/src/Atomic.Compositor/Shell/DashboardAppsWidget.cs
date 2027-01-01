@@ -79,7 +79,13 @@ internal sealed partial class AppsWidget : IDashboardWidget, IDashboardInput
             for (var index = 0; index < menu.Items.Count; index++)
             {
                 var item = menu.Items[index];
-                DrawMenuRow(pixels, frame, menu.Row(index), item.Label, item.Activate is not null);
+                var row = menu.Row(index);
+                DrawMenuRow(pixels, frame, row, item.Label, item.Activate is not null);
+                if (item.Checked)
+                {
+                    PowerIcons.Draw(pixels, width, height, stride, PowerGlyph.Check,
+                        row.X + row.W - 16, row.Y + row.H / 2, 0xFF7BB7FF, scale, 16);
+                }
             }
         }
     }

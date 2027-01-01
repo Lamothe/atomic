@@ -468,6 +468,46 @@ public class DashboardTests
     }
 
     [Fact]
+    public void AppMenu_TogglesStartAtLoginWithoutPinning()
+    {
+        using var directory = new TempDirectories();
+        var app = new DashboardApp("atomic-home.desktop", "Home", "");
+        var dashboard = new Dashboard(() => [app], appSectionsPath: Path.Combine(directory.User, "sections.json"));
+        var startup = Path.Combine(directory.User, "startup");
+        var preferences = new AppLaunchPreferences(startup, Path.Combine(directory.User, "fullscreen"));
+        var shell = new Shell { Dashboard = dashboard, LaunchPreferences = preferences };
+        var layout = DashboardLayout.Create(1920, 1080);
+        var input = new DashboardInputContext(shell, layout, dashboard.Close,
+            _ => throw new InvalidOperationException("Unexpected taskbar pin"),
+            _ => throw new InvalidOperationException("Unexpected app launch"));
+        dashboard.Open();
+        var widget = dashboard.Widgets.Active.Input;
+        var tile = layout.Tile(0);
+        CompositorSessionTests.WaitFor(() => dashboard.AppAt(layout, tile.X + 1, tile.Y + 1), item => item == app);
+
+        void Click(Rect rect, int button) => widget.Press(input, rect.X + 1, rect.Y + 1, 1080, button, () => false);
+        (DashboardMenuItem Item, Rect Row) OpenStartupMenu()
+        {
+            Click(tile, InputConstants.ButtonRight);
+            var menu = Assert.IsType<DashboardAppMenu>(dashboard.Menu);
+            var (item, index) = Assert.Single(menu.Items.Select((item, index) => (item, index)),
+                entry => entry.item.Label == "Start at Login");
+            return (item, menu.Row(index));
+        }
+
+        var (before, row) = OpenStartupMenu();
+        Assert.False(before.Checked);
+        Click(row, InputConstants.ButtonLeft);
+        Assert.Equal(app.Id, Assert.Single(File.ReadAllLines(startup)));
+        var (after, checkedRow) = OpenStartupMenu();
+        Assert.True(after.Checked);
+        Click(checkedRow, InputConstants.ButtonLeft);
+        Assert.False(preferences.StartsAtLogin(app.Id));
+        Assert.Empty(shell.Pinned);
+        Assert.True(dashboard.IsOpen);
+    }
+
+    [Fact]
     public void AppSectionMenus_MoveAppsAndReturnThemToTheGridWhenTheSectionIsRemoved()
     {
         using var directory = new TempDirectories();

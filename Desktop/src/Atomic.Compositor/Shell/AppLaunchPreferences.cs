@@ -77,7 +77,8 @@ internal sealed class AppLaunchPreferences(string startupPath, string fullscreen
         }
     }
 
-    internal void Launch(IReadOnlyList<PinnedLauncher> pins, IWindowRegistry windows)
+    internal void Launch(IReadOnlyList<PinnedLauncher> pins, IWindowRegistry windows,
+        Func<string, PinnedLauncher?> resolveApp)
     {
         HashSet<string> ids;
         lock (_gate)
@@ -90,6 +91,14 @@ internal sealed class AppLaunchPreferences(string startupPath, string fullscreen
             if (ids.Remove(pin.DesktopId))
             {
                 pin.Click(windows, atLogin: true);
+            }
+        }
+
+        foreach (var id in ids.Order(StringComparer.Ordinal))
+        {
+            if (id != OnScreenKeyboard.DesktopId && PinnedConfiguration.IsValidDesktopId(id))
+            {
+                resolveApp(id)?.Click(windows, atLogin: true);
             }
         }
     }

@@ -307,7 +307,7 @@ public class PinnedAppsTests
     }
 
     [Fact]
-    public void StartupApps_UsesSavedDockSelectionAndPreparesLaunchOnlyOnce()
+    public void StartupApps_LaunchesPinnedAndUnpinnedSelectionsOnce()
     {
         var directory = Directory.CreateTempSubdirectory("atomic-startup-");
         try
@@ -317,22 +317,33 @@ public class PinnedAppsTests
             var chrome = new PinnedLauncher("Browser", "browser.desktop", [], ["browser"], null, null,
                 argv => [.. argv, "--wayland"]);
             var editor = new PinnedLauncher("Editor", "editor.desktop", [], ["editor"], null, null);
-            File.WriteAllLines(startup, [chrome.DesktopId]); // Preserve the existing Start at Login file.
+            var home = new PinnedLauncher("Home", "atomic-home.desktop", [], ["atomic-home"], null, null);
+            File.WriteAllLines(startup, [chrome.DesktopId, home.DesktopId, home.DesktopId, "missing.desktop", "../invalid.desktop"]);
             new AppLaunchPreferences(startup, fullscreen).ToggleFullscreen(editor.DesktopId);
 
             var loaded = new AppLaunchPreferences(startup, fullscreen);
             var registry = new FakeWindowRegistry();
             Assert.True(loaded.StartsAtLogin(chrome.DesktopId));
-            loaded.Launch([chrome, editor, chrome], registry);
-            Assert.Equal(["/usr/bin/env", "ATOMIC_START_AT_LOGIN=1", "browser", "--wayland"], Assert.Single(registry.Launched));
+            List<string> resolved = [];
+            loaded.Launch([chrome, editor, chrome], registry, id =>
+            {
+                resolved.Add(id);
+                return id == home.DesktopId ? home : null;
+            });
+            Assert.Equal([home.DesktopId, "missing.desktop"], resolved);
+            Assert.Collection(registry.Launched,
+                browser => Assert.Equal(["/usr/bin/env", "ATOMIC_START_AT_LOGIN=1", "browser", "--wayland"], browser),
+                hiddenHome => Assert.Equal(["/usr/bin/env", "ATOMIC_START_AT_LOGIN=1", "atomic-home"], hiddenHome));
 
             Assert.True(loaded.StartsFullscreen(editor.DesktopId));
             Assert.False(loaded.StartsAtLogin(editor.DesktopId));
             Assert.False(loaded.StartsFullscreen(chrome.DesktopId));
             loaded.ToggleStartup(chrome.DesktopId);
-            Assert.True(loaded.StartsFullscreen(editor.DesktopId));;
+            loaded.ToggleStartup(home.DesktopId);
+            Assert.True(loaded.StartsFullscreen(editor.DesktopId));
             registry.Launched.Clear();
-            new AppLaunchPreferences(startup, fullscreen).Launch([chrome, editor], registry);
+            new AppLaunchPreferences(startup, fullscreen).Launch([chrome, editor], registry,
+                id => id == home.DesktopId ? home : null);
             Assert.Empty(registry.Launched);
         }
         finally
