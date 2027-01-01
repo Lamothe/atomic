@@ -28,6 +28,14 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
         Refresh();
     }
 
+    public void RefreshAfterUpload()
+    {
+        if (Busy)
+            reloadPending = true;
+        else
+            Refresh();
+    }
+
     public void Refresh() => _ = RunAsync(async () =>
     {
         Connection = await client.GetStatusAsync(lifetime.Token);
@@ -114,12 +122,9 @@ internal sealed class GoogleDriveBrowser(FileWindow owner, string folderId, Acti
     private async Task UploadAsync(Gio.File[] files, string? replace)
     {
         // Check every source first; do not silently skip folders or move the originals.
-        var paths = await Task.Run(() => files.Select(file => file.GetPath() is { } path &&
-            file.QueryFileType(Gio.FileQueryInfoFlags.NofollowSymlinks, null) == Gio.FileType.Regular ? path :
-            throw new GoogleDriveException("Choose regular files on this computer to upload.")).ToArray(), lifetime.Token);
+        var paths = await GoogleDriveTransfers.UploadPathsAsync(files, lifetime.Token);
         reloadPending = true;
-        foreach (var path in paths)
-            await client.UploadAsync(folderId, path, replace, lifetime.Token);
+        await GoogleDriveTransfers.UploadAsync(client, folderId, paths, replace, lifetime.Token);
         owner.Notify(replace is not null ? "File replaced." : paths.Length == 1 ? "File uploaded." : $"{paths.Length} files uploaded.");
     }
 

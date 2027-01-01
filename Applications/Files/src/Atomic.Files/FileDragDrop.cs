@@ -5,25 +5,29 @@ namespace Atomic.Files;
 
 internal static class FileDragDrop
 {
-    private static readonly ConditionalWeakTable<Gdk.Drag, Gio.File[]> FileDrags = new();
+    private static readonly ConditionalWeakTable<Gdk.Drag, Sources> FileDrags = new();
     private const Gdk.DragAction TransferActions = Gdk.DragAction.Copy | Gdk.DragAction.Move;
-    internal sealed record Destination(Gio.File Folder, Gtk.Widget? Highlight = null);
+    internal abstract record Sources;
+    internal sealed record FileSources(Gio.File[] Files) : Sources;
+    internal sealed record DriveSources(GoogleDriveTransfers.Download[] Files, Func<bool> IsAvailable) : Sources;
+    internal sealed record Destination(BrowserLocation Location, Gtk.Widget? Highlight = null);
 
-    public static void EnableDrag(Gtk.Widget widget, Func<Gio.File[]?> files)
+    public static void EnableDrag(Gtk.Widget widget, Func<Sources?> files)
     {
         var source = Gtk.DragSource.New();
         source.Actions = TransferActions;
-        Gio.File[]? prepared = null;
+        Sources? prepared = null;
         // Resolve item drags before the view's rubber-band gesture handles them.
         source.PropagationPhase = Gtk.PropagationPhase.Capture;
         source.OnPrepare += (_, _) =>
         {
             prepared = files();
-            if (prepared is not { Length: > 0 } locations)
+            if (prepared is null or FileSources { Files.Length: 0 } or DriveSources { Files.Length: 0 })
                 return null!;
 
+            source.Actions = prepared is DriveSources ? Gdk.DragAction.Copy : TransferActions;
             source.SetState(Gtk.EventSequenceState.Claimed);
-            return MakeContent(locations);
+            return prepared is FileSources locations ? MakeContent(locations.Files) : MakeDriveContent();
         };
         source.OnDragBegin += (_, args) =>
         {
@@ -43,73 +47,109 @@ internal static class FileDragDrop
     }
 
     public static void EnableDrop(Gtk.Widget widget, Func<double, double, Destination?> locate,
-        Action<Gio.File, Gio.File[], bool> transfer)
+        Action<BrowserLocation, Sources, bool> transfer)
     {
-        var target = Gtk.DropTarget.New(Gdk.FileList.GetGType(), TransferActions);
-        Gtk.Widget? highlighted = null;
-        Gio.File? lastFolder = null;
-        bool sameFilesystem = false;
+        AddTarget(Gdk.FileList.GetGType(), drive: false);
+        AddTarget(Gio.ListStore.GetGType(), drive: true);
 
-        void Highlight(Gtk.Widget? next)
+        void AddTarget(GObject.Type type, bool drive)
         {
-            if (ReferenceEquals(highlighted, next))
-                return;
-            highlighted?.RemoveCssClass("file-drop-target");
-            highlighted = next;
-            highlighted?.AddCssClass("file-drop-target");
-        }
+            var target = Gtk.DropTarget.New(type, drive ? Gdk.DragAction.Copy : TransferActions);
+            Gtk.Widget? highlighted = null;
+            Gio.File? lastFolder = null;
+            bool sameFilesystem = false;
 
-        Gdk.DragAction ActionFor(Destination? destination)
-        {
-            if (destination is null || target.GetCurrentDrop() is not { } drop)
-                return 0;
-            if (drop.GetDrag() is { } drag && FileDrags.TryGetValue(drag, out var files))
+            void Highlight(Gtk.Widget? next)
             {
-                var folder = destination.Folder;
-                if (files.Any(file => folder.Equal(file) || folder.HasPrefix(file)))
-                    return 0;
-                if (lastFolder is null || !lastFolder.Equal(folder))
-                {
-                    lastFolder = folder;
-                    sameFilesystem = FileSystem.ShareLocalFilesystem(files, folder);
-                }
-                if (sameFilesystem && (drop.GetActions() & Gdk.DragAction.Move) != 0 &&
-                    (drop.GetDevice().GetModifierState() & Gdk.ModifierType.ControlMask) == 0)
-                    return Gdk.DragAction.Move;
+                if (ReferenceEquals(highlighted, next))
+                    return;
+                highlighted?.RemoveCssClass("file-drop-target");
+                highlighted = next;
+                highlighted?.AddCssClass("file-drop-target");
             }
-            return drop.GetActions() & Gdk.DragAction.Copy;
-        }
 
-        Gdk.DragAction Hover(double x, double y)
-        {
-            var destination = locate(x, y);
-            var action = ActionFor(destination);
-            Highlight(action != 0 ? destination?.Highlight : null);
-            return action;
-        }
+            Gdk.DragAction ActionFor(Destination? destination, Gdk.Drop drop, Sources? sources)
+            {
+                if (destination is null || drive && sources is not DriveSources || !CanCopy(sources, destination.Location))
+                    return 0;
+                var copy = drop.GetActions() & Gdk.DragAction.Copy;
+                if (drive || destination.Location.IsGoogleDrive)
+                    return copy;
 
-        target.OnEnter += (_, args) => Hover(args.X, args.Y);
-        target.OnMotion += (_, args) => Hover(args.X, args.Y);
-        target.OnLeave += (_, _) =>
+                if (sources is FileSources(var files) && drop.GetDrag() is not null)
+                {
+                    var folder = destination.Location.File;
+                    if (files.Any(file => folder.Equal(file) || folder.HasPrefix(file)))
+                        return 0;
+                    if (lastFolder is null || !lastFolder.Equal(folder))
+                    {
+                        lastFolder = folder;
+                        sameFilesystem = FileSystem.ShareLocalFilesystem(files, folder);
+                    }
+                    if (sameFilesystem && (drop.GetActions() & Gdk.DragAction.Move) != 0 &&
+                        (drop.GetDevice().GetModifierState() & Gdk.ModifierType.ControlMask) == 0)
+                        return Gdk.DragAction.Move;
+                }
+                return copy;
+            }
+
+            Gdk.DragAction Hover(double x, double y)
+            {
+                var destination = locate(x, y);
+                var action = target.GetCurrentDrop() is { } drop ? ActionFor(destination, drop, SourcesFor(drop)) : 0;
+                Highlight(action != 0 ? destination?.Highlight : null);
+                return action;
+            }
+
+            target.OnEnter += (_, args) => Hover(args.X, args.Y);
+            target.OnMotion += (_, args) => Hover(args.X, args.Y);
+            target.OnLeave += (_, _) =>
+            {
+                Highlight(null);
+                lastFolder = null;
+            };
+            target.OnDrop += (_, args) =>
+            {
+                Highlight(null);
+                var destination = locate(args.X, args.Y);
+                var drop = target.GetCurrentDrop();
+                var sources = drop is null ? null : SourcesFor(drop);
+                var action = drop is null ? 0 : ActionFor(destination, drop, sources);
+                lastFolder = null;
+                if (destination is null || action == 0)
+                    return false;
+                if (!drive && sources is null)
+                    sources = new FileSources(GetFiles(args.Value));
+                if (sources is null or FileSources { Files.Length: 0 } || !CanCopy(sources, destination.Location))
+                    return false;
+                transfer(destination.Location, sources, action == Gdk.DragAction.Move);
+                return true;
+            };
+            widget.AddController(target);
+        }
+    }
+
+    private static Sources? SourcesFor(Gdk.Drop drop) => drop.GetDrag() is { } drag && FileDrags.TryGetValue(drag, out var sources)
+        ? sources : null;
+
+    internal static bool CanCopy(Sources? sources, BrowserLocation destination) => sources switch
+    {
+        DriveSources drive => !destination.IsGoogleDrive && destination.File.GetPath() is not null && drive.IsAvailable(),
+        FileSources files when destination.IsGoogleDrive => files.Files.All(file => file.GetPath() is not null),
+        _ => true
+    };
+
+    private static Gdk.ContentProvider MakeDriveContent()
+    {
+        // This GTK format stays in-process. Only local sources offer a URI list.
+        using var marker = Gio.ListStore.New(Gio.FileInfo.GetGType());
+        using var value = new GObject.Value().Init(Gio.ListStore.GetGType());
+        try
         {
-            Highlight(null);
-            lastFolder = null;
-        };
-        target.OnDrop += (_, args) =>
-        {
-            Highlight(null);
-            var destination = locate(args.X, args.Y);
-            var action = ActionFor(destination);
-            lastFolder = null;
-            if (destination is null || action == 0)
-                return false;
-            var files = GetFiles(args.Value);
-            if (files.Length == 0)
-                return false;
-            transfer(destination.Folder, files, action == Gdk.DragAction.Move);
-            return true;
-        };
-        widget.AddController(target);
+            value.SetObject(marker);
+            return Gdk.ContentProvider.NewForValue(value);
+        }
+        finally { value.Unset(); }
     }
 
     private static Gdk.ContentProvider MakeContent(Gio.File[] files)

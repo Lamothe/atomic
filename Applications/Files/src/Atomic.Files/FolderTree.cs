@@ -34,7 +34,7 @@ internal sealed class FolderTree : IDisposable
     private bool expandPath;
     private uint pendingReveal;
 
-    public FolderTree(Preferences preferences, Action<BrowserLocation> navigate, Action<Gio.File, Gio.File[], bool> transfer,
+    public FolderTree(Preferences preferences, Action<BrowserLocation> navigate, Action<BrowserLocation, FileDragDrop.Sources, bool> transfer,
         Action<Gio.Volume> openVolume, Action<SidebarMount> removeMount,
         Action<Gtk.Widget, double, double, Gio.FileInfo, bool, SidebarMount?, bool, BrowserLocation?> showContext,
         Action<string> notify)
@@ -106,8 +106,10 @@ internal sealed class FolderTree : IDisposable
                 {
                     if (item.Item is not Gtk.TreeListRow treeRow || treeRow.GetItem() is not Gio.FileInfo entry)
                         return null;
+                    if (DriveLocationOf(treeRow) is { } driveLocation)
+                        return new FileDragDrop.Destination(driveLocation, expander);
                     var location = LocationOf(entry);
-                    return HasFileSystemChildren(location) ? new FileDragDrop.Destination(location, expander) : null;
+                    return HasFileSystemChildren(location) ? new FileDragDrop.Destination(new BrowserLocation(location), expander) : null;
                 }, transfer);
                 return expander;
             },

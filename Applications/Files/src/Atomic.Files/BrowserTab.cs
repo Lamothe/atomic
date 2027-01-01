@@ -25,6 +25,7 @@ internal sealed class BrowserTab
     private readonly Gtk.Label loadingMessage = Gtk.Label.New(null);
     private readonly List<BrowserLocation> history = [];
     private GoogleDriveBrowser? driveBrowser;
+    private bool emptyDropTarget;
     private Gtk.Widget? connectDrive;
     private Gtk.DirectoryList? directory;
     private Gio.Cancellable? mountCancellation;
@@ -77,6 +78,8 @@ internal sealed class BrowserTab
         view.AddNamed(ScrollWithSelection(grid, enabled => grid.EnableRubberband = enabled), "grid");
         view.AddNamed(ScrollWithSelection(list, enabled => list.EnableRubberband = enabled), "list");
         view.AddNamed(status, "status");
+        FileDragDrop.EnableDrop(status, (_, _) => emptyDropTarget ? CurrentDropDestination(status) : null,
+            owner.TransferDropped);
         var loadingBox = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
         loadingBox.Halign = loadingBox.Valign = Gtk.Align.Center;
         loadingBox.Append(loading);
@@ -473,8 +476,9 @@ internal sealed class BrowserTab
         view.VisibleChildName = "loading";
     }
 
-    private void SetStatus(string title, string? description, string icon, Gtk.Widget? child = null)
+    private void SetStatus(string title, string? description, string icon, Gtk.Widget? child = null, bool acceptDrops = false)
     {
+        emptyDropTarget = acceptDrops;
         loading.Stop();
         status.Title = title;
         status.Description = description;
@@ -530,7 +534,7 @@ internal sealed class BrowserTab
         {
             pendingSelection = null;
             SetStatus(HasSearch ? "No Results Found" : "Folder is Empty",
-                null, HasSearch ? "edit-find-symbolic" : "folder-symbolic");
+                null, HasSearch ? "edit-find-symbolic" : "folder-symbolic", acceptDrops: true);
             return;
         }
         if (pendingSelection is not null)
@@ -578,19 +582,23 @@ internal sealed class BrowserTab
     {
         FileDragDrop.EnableDrop(widget, (x, y) =>
         {
-            if (IsVirtual)
+            if (CurrentDropDestination() is not { } destination)
                 return null;
             if (ItemAt(widget, x, y) is not { Item: Gio.FileInfo info, Child: { } cell } || !FileSystem.IsDirectory(info))
-                return new FileDragDrop.Destination(Location);
+                return destination;
 
+            var folder = IsGoogleDrive ? DriveFolder(info) : new BrowserLocation(FileSystem.DestinationOf(info));
             for (var ancestor = cell.GetParent(); ancestor is not null && ancestor != widget; ancestor = ancestor.GetParent())
             {
                 if (ancestor.GetCssName() is "row" or "child")
-                    return new FileDragDrop.Destination(FileSystem.DestinationOf(info), ancestor);
+                    return new FileDragDrop.Destination(folder, ancestor);
             }
-            return new FileDragDrop.Destination(FileSystem.DestinationOf(info), cell);
+            return new FileDragDrop.Destination(folder, cell);
         }, owner.TransferDropped);
     }
+
+    private FileDragDrop.Destination? CurrentDropDestination(Gtk.Widget? highlight = null) =>
+        !IsVirtual || Drive?.CanWrite == true ? new FileDragDrop.Destination(Current, highlight) : null;
 
     private Gtk.ScrolledWindow ScrollWithSelection(Gtk.Widget widget, Action<bool> setRubberband)
     {
@@ -624,11 +632,17 @@ internal sealed class BrowserTab
         widget.CanTarget = true;
         FileDragDrop.EnableDrag(widget, () =>
         {
-            if (IsGoogleDrive || Location.HasUriScheme("trash") || item.Item is not Gio.FileInfo)
+            if (Location.HasUriScheme("trash") || item.Item is not Gio.FileInfo)
                 return null;
             if (!selection.IsSelected(item.Position))
                 SelectOnly(item.Position);
-            return Selected().Select(FileSystem.DestinationOf).ToArray();
+            var entries = Selected();
+            if (!IsGoogleDrive)
+                return new FileDragDrop.FileSources(entries.Select(FileSystem.DestinationOf).ToArray());
+            if (Drive is not { Ready: true, Connection: { } connection } drive ||
+                GoogleDriveTransfers.SelectDownloads(entries) is not { Length: > 0 } files)
+                return null;
+            return new FileDragDrop.DriveSources(files, () => drive.Ready && ReferenceEquals(drive.Connection, connection));
         });
         return widget;
     }

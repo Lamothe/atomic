@@ -1095,10 +1095,11 @@ internal sealed class FileWindow
                 crumb.AddCssClass("dim-label");
                 crumb.OnClicked += (_, _) => Navigate(folder);
             }
-            if (!tab.IsVirtual)
+            if (!tab.IsVirtual || tab.IsGoogleDrive)
             {
-                var destination = new FileDragDrop.Destination(folder.File, crumb);
-                FileDragDrop.EnableDrop(crumb, (_, _) => destination, TransferDropped);
+                var destination = new FileDragDrop.Destination(folder, crumb);
+                FileDragDrop.EnableDrop(crumb, (_, _) => !tab.IsGoogleDrive || tab.Drive?.CanWrite == true ? destination : null,
+                    TransferDropped);
             }
             breadcrumbs.Append(crumb);
             if (ancestors.Count > 0)
@@ -1439,10 +1440,62 @@ internal sealed class FileWindow
         Notify(cut ? "Ready to move" : "Copied to clipboard");
     }
 
-    public async void TransferDropped(Gio.File destination, Gio.File[] files, bool move)
+    public async void TransferDropped(BrowserLocation destination, FileDragDrop.Sources sources, bool move)
     {
-        if (Active is { } tab)
-            await RunFileOperation(tab, () => transfers.Run(files, destination, move));
+        if (sources is FileDragDrop.FileSources(var files) && !destination.IsGoogleDrive)
+        {
+            if (Active is { } tab)
+                await RunFileOperation(tab, () => transfers.Run(files, destination.File, move));
+            return;
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        void CancelOnAccountChange(GoogleDriveBrowser _) => cancellation.Cancel();
+        GoogleDriveBrowser.AccountChanged += CancelOnAccountChange;
+        application.Hold();
+        try
+        {
+            using var client = new DesktopDriveClient();
+            switch (sources)
+            {
+                case FileDragDrop.FileSources(var uploads) when destination.IsGoogleDrive:
+                    var paths = await GoogleDriveTransfers.UploadPathsAsync(uploads, cancellation.Token);
+                    var folderId = destination.DriveFolder?.Id ?? "root";
+                    Notify("Uploading to Google Drive…");
+                    try
+                    {
+                        await GoogleDriveTransfers.UploadAsync(client, folderId, paths, null, cancellation.Token);
+                        Notify(paths.Length == 1 ? "File uploaded." : $"{paths.Length} files uploaded.");
+                    }
+                    finally
+                    {
+                        if (!closed && !cancellation.IsCancellationRequested)
+                            foreach (var browser in browsers.Values.Where(tab => tab.Current.SameAs(destination)).ToArray())
+                                browser.Drive?.RefreshAfterUpload();
+                    }
+                    break;
+                case FileDragDrop.DriveSources(var downloads, var available) when available() && destination.File.GetPath() is { } path:
+                    Notify("Downloading from Google Drive…");
+                    await GoogleDriveTransfers.DownloadAsync(client, path, downloads, cancellation.Token);
+                    Notify(downloads.Length == 1 ? "Download complete." : $"{downloads.Length} files downloaded.");
+                    break;
+            }
+        }
+        catch (OperationCanceledException) { Notify("The Google Drive transfer timed out or was cancelled."); }
+        catch (GLib.GException error)
+        {
+            using (error)
+                Notify(error.Message);
+        }
+        catch (Exception error) when (error is GoogleDriveException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Notify(error.Message);
+        }
+        finally
+        {
+            GoogleDriveBrowser.AccountChanged -= CancelOnAccountChange;
+            application.Release();
+        }
     }
 
     private async void Paste()
