@@ -47,6 +47,7 @@ app.OnActivate += async (_, _) =>
 {
     try
     {
+        await CheckRefreshSpinner(app);
         await CheckLocalFleet(app);
         await CheckFleetPage(app);
         await CheckConcurrentUpdates(app);
@@ -133,6 +134,40 @@ static void CheckModuleStatus()
     finally { root.Delete(recursive: true); }
 }
 
+static async Task CheckRefreshSpinner(Adw.Application app)
+{
+    FleetTests.Inventory.Save("");
+    var check = new TaskCompletionSource<FleetResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var backend = new FakeFleetBackend { CheckUpdatesOverride = _ => check.Task };
+    var window = new ManagerWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory).Window;
+    window.Present();
+    try
+    {
+        var spinner = Find<Adw.Spinner>(window, _ => true);
+        var paintable = WidgetPaintable.New(spinner);
+        var frames = 0;
+        paintable.OnInvalidateContents += (_, _) => frames++;
+        var refresh = Find<Button>(window, button => button.TooltipText == "Recheck status and updates for all computers");
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            Assert(spinner.GetMapped(), $"Check {attempt} shows the spinner.");
+            // A single redraw on map doesn't mean the spinner is animating.
+            var previousFrames = frames;
+            for (var tries = 0; frames - previousFrames < 3 && tries < 50; tries++) await Task.Delay(20);
+            Assert(frames - previousFrames >= 3, $"Check {attempt} animates the spinner.");
+            check.SetResult(new(FleetOutcome.Succeeded, "RPMs are up to date", PendingPackages: []));
+            for (var tries = 0; spinner.Visible && tries < 50; tries++) await Task.Delay(20);
+            Assert(!spinner.Visible, $"Check {attempt} hides the spinner when finished.");
+            if (attempt == 1)
+            {
+                check = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                await Click(refresh);
+            }
+        }
+    }
+    finally { window.Close(); }
+}
+
 static async Task CheckLocalFleet(Adw.Application app)
 {
     FleetTests.Inventory.Save("");
@@ -215,7 +250,7 @@ static async Task CheckFleetPage(Adw.Application app)
     for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "Up to date") && tries < 50; tries++) await Task.Delay(20);
     var localRow = Find<ListBoxRow>(list, row => Walk(row).OfType<Label>().Any(label => label.Label_ == FleetComputer.Local.Host));
     var localCaption = Find<Label>(localRow, label => label.HasCssClass("caption"));
-    Assert(localCaption.Label_ == "Up to date" && localCaption.HasCssClass("dim-label") && !Find<Spinner>(localRow, _ => true).Visible &&
+    Assert(localCaption.Label_ == "Up to date" && localCaption.HasCssClass("dim-label") && !Find<Adw.Spinner>(localRow, _ => true).Visible &&
         Find<Label>(Find<Box>(window, box => box.HasCssClass("manager-status-badge")), label => label.Label_ == "Up to date").HasCssClass("success"),
         "The sidebar displays status under the computer name in the existing caption style, without an IP or local suffix.");
     Assert(!Walk(window).OfType<Label>().Any(l => l.Label_ is "Sudo missing" or "Unverified"),
@@ -234,15 +269,15 @@ static async Task CheckFleetPage(Adw.Application app)
     await SelectComputer(window, "beta");
     var update = Find<Button>(window, b => b.Label == "Update");
     var betaRow = Find<ListBoxRow>(list, row => Walk(row).OfType<Label>().Any(label => label.Label_ == "beta"));
-    var betaSpinner = Find<Spinner>(betaRow, _ => true);
-    Assert(!update.Sensitive && betaSpinner.Visible && betaSpinner.Spinning &&
+    var betaSpinner = Find<Adw.Spinner>(betaRow, _ => true);
+    Assert(!update.Sensitive && betaSpinner.Visible &&
         Find<Label>(betaRow, label => label.HasCssClass("caption")).Label_ == "Connecting…",
         "A computer waiting for a response shows a spinner and a connection caption.");
     slow.SetResult(new FleetStatus("Connectivity not confirmed", ["192.0.2.27"], false, Detail: "Connection timed out"));
     for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "Unreachable") && tries < 30; tries++)
         await Task.Delay(20);
     Find<Label>(window, l => l.Label_ == "Unreachable");
-    Assert(!betaSpinner.Visible && !betaSpinner.Spinning && Walk(window).OfType<Label>().Count(l => l.Label_ == "Unreachable") == 2 &&
+    Assert(!betaSpinner.Visible && Walk(window).OfType<Label>().Count(l => l.Label_ == "Unreachable") == 2 &&
         !Walk(window).OfType<Label>().Any(l => l.Label_ == "Not checked"),
         "An unreachable computer reports the connection failure in its Status, not a separate not-checked state.");
     Assert(!backend.Calls.Contains("check:beta"), "Unreachable hosts are not marked up to date and do not get another SSH attempt for RPMs.");
@@ -333,9 +368,9 @@ static async Task CheckConcurrentUpdates(Adw.Application app)
     {
         await StartUpdate("alpha");
         var alphaRow = Find<ListBoxRow>(list, row => Walk(row).OfType<Label>().Any(label => label.Label_ == "alpha"));
-        var alphaSpinner = Find<Spinner>(alphaRow, _ => true);
+        var alphaSpinner = Find<Adw.Spinner>(alphaRow, _ => true);
         Assert(list.IsSensitive() && !update.IsSensitive() && operation.Label_ == "Installing RPM updates…" &&
-            alphaSpinner.Visible && alphaSpinner.Spinning && Find<Label>(alphaRow, label => label.HasCssClass("caption")).Label_ == "Installing RPM updates…",
+            alphaSpinner.Visible && Find<Label>(alphaRow, label => label.HasCssClass("caption")).Label_ == "Installing RPM updates…",
             "Only alpha's conflicting actions are locked while it is being updated.");
         await SelectComputer(window, FleetComputer.Local.Host);
         Assert(update.IsSensitive() && !Find<MenuButton>(toolbar, button => button.IconName == "view-more-symbolic").IsSensitive(),

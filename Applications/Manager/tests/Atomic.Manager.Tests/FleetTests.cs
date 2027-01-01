@@ -395,6 +395,7 @@ internal sealed class FakeFleetBackend : IFleetBackend, IFleetPackageManager
     public Dictionary<string, FleetPackageUpdate[]> PackagesByHost { get; } = [];
     public Dictionary<FleetComputer, int> SampleCounts { get; } = [];
     public Func<FleetComputer, Task<FleetStatus>?>? InspectOverride { get; init; }
+    public Func<FleetComputer, Task<FleetResult>?>? CheckUpdatesOverride { get; init; }
     public Func<FleetComputer, Task<FleetResult>>? InstallOverride { get; init; }
     public Func<FleetComputer, Task<FleetResult>>? RestartOverride { get; init; }
     public Func<FleetComputer, Task<bool>>? NeedsRestartOverride { get; init; }
@@ -418,6 +419,7 @@ internal sealed class FakeFleetBackend : IFleetBackend, IFleetPackageManager
     public Task<FleetResult> CheckUpdates(FleetComputer computer)
     {
         Calls.Enqueue($"check:{computer.Host}");
+        if (CheckUpdatesOverride?.Invoke(computer) is { } check) return check;
         if (computer.IsLocal && OfflinePrepared)
             return Task.FromResult(new FleetResult(FleetOutcome.Succeeded, "Restart to install",
                 PendingPackages: [new(new("atomic-desktop", "2-1", "x86_64", ""), [])], RestartToInstall: true));

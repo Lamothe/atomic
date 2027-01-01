@@ -7,7 +7,8 @@ internal sealed class FleetRow
 {
     private readonly Label caption = Cell("");
     private readonly Label metadata = Cell("OS version unavailable");
-    private readonly Spinner activity = new() { Valign = Align.Center, Visible = false };
+    // Adw.Spinner restarts its animation when shown again after a check.
+    private readonly Adw.Spinner activity = new() { Valign = Align.Center, Visible = false };
     private string statusText = "Not checked";
     private readonly Label hostname;
     private readonly Image deviceIcon;
@@ -253,7 +254,6 @@ internal sealed class FleetRow
     public void RefreshSidebar()
     {
         var working = Busy || IsProbing || connectionState == ConnectionState.Restarting;
-        activity.Spinning = working;
         activity.Visible = working;
         var text = progress ?? (Packages?.Busy == true ? "Managing packages…" :
             IsProbing ? (probingConnection ? "Connecting…" : "Checking…") :
