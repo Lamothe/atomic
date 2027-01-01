@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using Atomic.Updater;
+using Atomic.Manager;
 
 internal static class FleetTests
 {
@@ -17,6 +17,20 @@ internal static class FleetTests
         Inventory.Save("alpha\n# Comment\nmichael@beta\n");
         Assert(FleetInventory.Parse(Inventory.Read()).Select(computer => computer.Endpoint).SequenceEqual(["alpha", "michael@beta"]),
             "Inventory round-trips through disk.");
+
+        var config = Directory.CreateTempSubdirectory("atomic-manager-inventory-");
+        try
+        {
+            var oldPath = Path.Combine(config.FullName, "atomic-updater", "computers");
+            var newPath = Path.Combine(config.FullName, "atomic-manager", "computers");
+            new FleetInventory(oldPath).Save("alpha");
+            var managerInventory = new FleetInventory(newPath, oldPath);
+            Assert(managerInventory.Read() == "alpha\n", "The previous inventory is read before the new file is created.");
+            managerInventory.Save("");
+            Assert(FleetInventory.Parse(managerInventory.Read()).Length == 0 && File.ReadAllText(oldPath) == "alpha\n",
+                "Clearing the new inventory does not bring back the old entries or change the old file.");
+        }
+        finally { config.Delete(recursive: true); }
 
         var backend = new FakeFleetBackend();
         var batch = new FleetBatch(backend);

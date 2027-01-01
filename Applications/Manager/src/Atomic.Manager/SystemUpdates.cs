@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Tmds.DBus.Protocol;
 
-namespace Atomic.Updater;
+namespace Atomic.Manager;
 
 internal sealed record SystemPackage(string Id, string Name, string Version, string Architecture, bool Blocked = false)
 {

@@ -35,13 +35,13 @@ if [[ "$dry_run" == 0 ]]; then
     gh auth status >/dev/null 2>&1 || { printf 'Not logged in: run gh auth login first.\n' >&2; exit 1; }
 fi
 
-# Resolve --only through the Updater target manifest, which owns the
+# resolve --only through the Manager target manifest, which owns the
 # target-to-package mapping. only_target selects the staged build;
 # only_package is the RPM that gets built and published.
 only_target=""
 only_package=""
 if [[ -n "$only" ]]; then
-    targets_tsv="$repo/Applications/Updater/targets.tsv"
+    targets_tsv="$repo/Applications/Manager/targets.tsv"
     only_package="$(awk -F '\t' -v x="$only" '$1 == x || $3 == x { print $3; exit }' "$targets_tsv")"
     only_target="$(awk -F '\t' -v x="$only" '$1 == x { print $1; exit }' "$targets_tsv")"
     if [[ -z "$only_target" ]]; then

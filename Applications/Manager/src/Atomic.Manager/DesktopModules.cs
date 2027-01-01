@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Net.Sockets;
 using System.Text;
 
-namespace Atomic.Updater;
+namespace Atomic.Manager;
 
 internal sealed record DesktopModule(string Id, string Name, string Active, string Installed, string? Path = null)
 {

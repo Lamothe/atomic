@@ -64,7 +64,7 @@ internal static class DesktopLocator
             "comfyui-launcher.desktop" => "atomic-comfyui-launcher.desktop",
             "smart-home.desktop" => "atomic-home.desktop",
             "katana.desktop" => "atomic-katana.desktop",
-            "local.atomic.Updater.desktop" => "atomic-updater.desktop",
+            "local.atomic.Updater.desktop" or "atomic-updater.desktop" => "atomic-manager.desktop",
             _ => null
         };
         return current is not null && FindDesktopFile([current], searchDirs) is { } path &&

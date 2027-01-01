@@ -39,4 +39,4 @@ The harness feeds actual grand piano [key samples](tests/Atomic.Piano.Tests/Fixt
 
 The [on-screen piano samples](src/Atomic.Piano/Instrument/README.md) are from Alexander Holm’s Salamander Grand Piano v3 (CC BY 3.0).
 
-To stage just Piano, run `scripts/build-suite.sh /path/to/stage piano`. The launcher is `release/bin/atomic-piano` in the staging tree. The full installer and ATOMIC Updater register **ATOMIC Piano** in the application menu.
+To stage just Piano, run `scripts/build-suite.sh /path/to/stage piano`. The launcher is `release/bin/atomic-piano` in the staging tree. The full installer and ATOMIC Manager register **ATOMIC Piano** in the application menu.

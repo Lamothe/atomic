@@ -132,7 +132,7 @@ messages are in `/tmp/atomic.log`.
 
 ### Reload desktop modules in an installed session
 
-In **ATOMIC Updater**, choose **Reload modules** when newer desktop modules
+In **ATOMIC Manager**, choose **Reload modules** when newer desktop modules
 are ready and no RPM update is actionable. After a live RPM update, Updater
 tries to reload any newer modules the current session can load. These reloads
 leave open applications and keyboard focus in place. When a full ATOMIC RPM
@@ -147,7 +147,7 @@ such as `reload dashboard-weather` to reload just that widget.
 
 Use `scripts/deploy.sh --window-chrome` to publish title-bar drawing, button
 placement and hit targets. Choose **Reload modules** in
-ATOMIC Updater, or run `dotnet run --project tools/Atomic.Driver -- reload window-chrome`.
+ATOMIC Manager, or run `dotnet run --project tools/Atomic.Driver -- reload window-chrome`.
 The current windows keep their geometry and focus. Wayland decoration
 negotiation, title-bar menu behaviour and the tiling layout still require a
 compositor update.
@@ -191,7 +191,7 @@ connector. A resolution or refresh rate change still takes effect at the next
 login. Without a saved choice, ATOMIC picks an initial scale from the display's
 DPI and resolution. Output and microphone
 controls are in the separate **Audio** section. On smaller screens, **Display**
-and **Audio** each have their own tab. For updates, open **ATOMIC Updater**.
+and **Audio** each have their own tab. For updates, open **ATOMIC Manager**.
 
 The taskbar stays visible, with power buttons in the Dashboard footer.
 Alt+F4 closes a window, Alt+Tab switches windows and Super+Esc quits.

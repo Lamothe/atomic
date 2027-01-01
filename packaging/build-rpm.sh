@@ -31,9 +31,9 @@ command -v rpmbuild >/dev/null || { printf 'rpmbuild is required (dnf install rp
 command -v createrepo_c >/dev/null || { printf 'createrepo_c is required (dnf install createrepo_c)\n' >&2; exit 1; }
 
 # Resolve a build target (files) or package name (atomic-files) through
-# the Updater target manifest, which owns the target-to-package mapping.
+# the Manager target manifest, which owns the target-to-package mapping.
 if [[ -n "$only" ]]; then
-    targets_tsv="$repo/Applications/Updater/targets.tsv"
+    targets_tsv="$repo/Applications/Manager/targets.tsv"
     package_id="$(awk -F '\t' -v x="$only" '$1 == x || $3 == x { print $3; exit }' "$targets_tsv")"
     if [[ -z "$package_id" || "$package_id" == "-" ]]; then
         printf 'Unknown application for --only: %s (expected a target such as files or atomic-files)\n' "$only" >&2
@@ -115,7 +115,7 @@ else
     expected=(atomic-desktop atomic-electron)
     while IFS=$'\t' read -r target label id; do
         [[ "$id" == - ]] || expected+=("$id")
-    done < "$repo/Applications/Updater/targets.tsv"
+    done < "$repo/Applications/Manager/targets.tsv"
 fi
 actual=()
 for rpm_file in "${built_rpms[@]}"; do

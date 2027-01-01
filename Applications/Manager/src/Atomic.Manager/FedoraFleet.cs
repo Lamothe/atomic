@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Text.RegularExpressions;
 
-namespace Atomic.Updater;
+namespace Atomic.Manager;
 
 internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : IFleetBackend, IFleetPackageManager
 {
@@ -92,7 +92,7 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         if (response.ExitCode is not (0 or 100))
             return new(FleetOutcome.Failed, "Couldn’t check for updates", response.Log);
         if (response.OutputTruncated)
-            return new(FleetOutcome.Failed, "Couldn’t check for updates", "DNF returned a package list larger than Updater can read.");
+            return new(FleetOutcome.Failed, "Couldn’t check for updates", "DNF returned a package list larger than Manager can read.");
         try
         {
             var packages = FleetPackages.ParseUpdates(response.Output);
@@ -161,7 +161,7 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
     {
         if (response.ExitCode != 0)
             throw new IOException(FleetRow.ShortDetail(response.Error) ?? message);
-        if (response.OutputTruncated) throw new IOException("DNF returned more package data than Updater can read. Try a narrower search.");
+        if (response.OutputTruncated) throw new IOException("DNF returned more package data than Manager can read. Try a narrower search.");
         return response.Output;
     }
 

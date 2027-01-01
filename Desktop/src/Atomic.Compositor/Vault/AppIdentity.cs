@@ -29,6 +29,7 @@ internal static class AppIdentity
         ["Atomic3dViewer"] = "atomic-3d-viewer",
         ["ComfyUILauncher"] = "atomic-comfyui-launcher",
         ["Updater"] = "atomic-updater",
+        ["Manager"] = "atomic-manager",
     };
 
     internal static string? DeriveAppId(string exePath, string[] cmdLine)

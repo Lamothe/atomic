@@ -1,12 +1,15 @@
 using System.Globalization;
 using Gtk;
 
-namespace Atomic.Updater;
+namespace Atomic.Manager;
 
 internal sealed class FleetRow
 {
     private readonly Label caption = Cell("");
-    private readonly Label detailCaption = Cell("");
+    private readonly Label hostname;
+    private readonly Image deviceIcon;
+    private readonly Box banner;
+    private string? tone;
     private string? address;
     private string? addressDetail;
     private readonly CellStatus status = new();
@@ -15,12 +18,10 @@ internal sealed class FleetRow
     private ConnectionState connectionState;
     private bool probingConnection;
     private (string Text, string Tone, string? Glyph)? transientStatus;
-    private readonly Button packageLink = new() { Valign = Align.Center, Hexpand = true, Visible = false };
-    private readonly CellStatus packageSummary = new();
-    private readonly Meter cpu = new();
-    private readonly Meter gpu = new();
-    private readonly Meter memory = new();
-    private readonly Meter disk = new();
+    private readonly ResourceGraph cpu = new("CPU", "cpu");
+    private readonly ResourceGraph gpu = new("GPU", "gpu");
+    private readonly ResourceGraph memory = new("Memory", "memory");
+    private readonly ResourceGraph disk = new("Disk", "disk");
     private FleetStatus? snapshot;
     private FleetMetrics? lastSample;
     private bool telemetryInterrupted;
@@ -31,81 +32,64 @@ internal sealed class FleetRow
 
     private enum ConnectionState { NotChecked, Online, Local, LocalAlias, SshFailed, Unreachable, NotConfirmed, Restarting, NotResponding }
 
-    public FleetRow(FleetComputer computer, Action<FleetComputer, IReadOnlyList<FleetPackageUpdate>, bool> openPackages)
+    public FleetRow(FleetComputer computer)
     {
         Computer = computer;
-        var hostname = Cell(computer.Endpoint);
+        hostname = Cell(computer.Endpoint);
         hostname.AddCssClass("heading");
-        var name = Box.New(Orientation.Vertical, 1);
+        var name = Box.New(Orientation.Vertical, 2);
         name.Hexpand = true;
         name.Valign = Align.Center;
-        name.MarginTop = name.MarginBottom = 5;
         name.Append(hostname);
         name.Append(caption);
         caption.AddCssClass("caption");
         caption.AddCssClass("dim-label");
-        Name = name;
-        var software = Box.New(Orientation.Horizontal, 0);
-        software.Hexpand = true;
-        software.Valign = Align.Center;
-        software.MarginTop = software.MarginBottom = 4;
-        var linkContent = Box.New(Orientation.Horizontal, 4);
-        linkContent.Append(packageSummary.Widget);
-        linkContent.Append(new Image { IconName = "go-next-symbolic", PixelSize = 12 });
-        packageLink.Child = linkContent;
-        packageLink.AddCssClass("flat");
-        packageLink.AddCssClass("fleet-package-link");
-        packageLink.OnClicked += (_, _) =>
-        {
-            if (updateResult is { PendingPackages.Length: > 0 } result)
-                openPackages(Computer, result.PendingPackages, result.RestartToInstall);
-        };
-        software.Append(status.Widget);
-        software.Append(packageLink);
-        Status = software;
-        // The details pane shown on the right when this computer is selected in the list.
-        var detailName = Cell(computer.Endpoint);
-        detailName.AddCssClass("heading");
-        detailCaption.AddCssClass("caption");
-        detailCaption.AddCssClass("dim-label");
-        Details = Box.New(Orientation.Vertical, 10);
-        Details.MarginStart = Details.MarginEnd = 16;
-        Details.MarginTop = Details.MarginBottom = 14;
-        Details.Append(detailName);
-        Details.Append(detailCaption);
-        Details.Append(DetailRow("Status", Status));
-        Details.Append(DetailRow("OS", OperatingSystem));
-        Details.Append(DetailRow("CPU", cpu.Widget));
-        Details.Append(DetailRow("GPU", gpu.Widget));
-        Details.Append(DetailRow("Memory", memory.Widget));
-        Details.Append(DetailRow("Disk", disk.Widget));
-        Actions = FlowBox.New();
-        Actions.SelectionMode = SelectionMode.None;
-        Actions.Homogeneous = false;
-        Actions.RowSpacing = 8;
-        Actions.ColumnSpacing = 8;
-        Actions.MarginTop = 6;
-        Details.Append(Actions);
-        ListRow = new ListBoxRow { Child = Name, Activatable = true };
+        deviceIcon = new Image { IconName = "computer-symbolic", PixelSize = 20 };
+        var identity = Box.New(Orientation.Horizontal, 10);
+        identity.AddCssClass("manager-identity");
+        identity.Append(deviceIcon);
+        identity.Append(name);
+        ListRow = new ListBoxRow { Child = identity, Activatable = true };
+
+        Details = Box.New(Orientation.Vertical, 18);
+        Details.AddCssClass("manager-details");
+        banner = Box.New(Orientation.Vertical, 4);
+        banner.AddCssClass("manager-banner");
+        banner.Append(status.Widget);
+        OperatingSystem.MarginStart = 37;
+        OperatingSystem.AddCssClass("dim-label");
+        banner.Append(OperatingSystem);
+        Details.Append(banner);
+
+        var resources = Box.New(Orientation.Vertical, 8);
+        resources.Append(SectionLabel("Resource usage"));
+        var graphs = Box.New(Orientation.Horizontal, 8);
+        graphs.Homogeneous = true;
+        graphs.AddCssClass("manager-graphs");
+        foreach (var graph in new[] { cpu, gpu, memory, disk }) graphs.Append(graph.Widget);
+        resources.Append(graphs);
+        Details.Append(resources);
         connectionState = computer.IsLocal ? ConnectionState.Local : ConnectionState.NotChecked;
         ApplyCaption();
-        ShowUpdateStatus("Not checked", "dim-label");
+        ShowUpdateStatus("Not checked", "dim-label", "dialog-information-symbolic");
+    }
+
+    public static Label SectionLabel(string text)
+    {
+        var label = Cell(text);
+        label.AddCssClass("heading");
+        return label;
     }
 
     public FleetComputer Computer { get; }
     public ListBoxRow ListRow { get; }
     public Box Details { get; }
-    public FlowBox Actions { get; }
-    public Widget Name { get; }
-    public Widget Status { get; }
-    public Label OperatingSystem { get; } = Cell("—");
-    public Widget Cpu => cpu.Widget;
-    public Widget Gpu => gpu.Widget;
-    public Widget Memory => memory.Widget;
-    public Widget Disk => disk.Widget;
+    public PackagesPanel? Packages { get; set; }
+    public Label OperatingSystem { get; } = Cell("OS version unavailable");
     public FleetPackageUpdate[]? PendingPackages => updateResult?.PendingPackages;
+    public string? ActionSummary => lastAction?.Summary;
     public bool RestartToInstall => updateResult?.RestartToInstall == true;
-    public bool PackageNavigationEnabled { set => packageLink.Sensitive = value; }
+    public bool CanAct => !IsProbing && connectionState is ConnectionState.Local or ConnectionState.Online;
     public bool CanPoll { get; private set; }
     public bool Polling { get; set; }
     public long NextPoll { get; private set; }
@@ -114,7 +98,6 @@ internal sealed class FleetRow
     public bool IsProbing { get; private set; }
     public bool IsUpToDate => updateResult is { PendingPackages.Length: 0, RestartToInstall: false };
     public bool HasUpdates => updateResult is { PendingPackages.Length: > 0 } or { RestartToInstall: true };
-    public bool HasCheckIssue => !IsProbing && !IsUpToDate && !HasUpdates;
 
     public void BeginProbe(bool checkingConnection)
     {
@@ -186,10 +169,7 @@ internal sealed class FleetRow
             var atomic = pending.Count(package => package.IsAtomic);
             var label = updateResult.RestartToInstall ? "Restart to install" : FleetPackages.CountLabel(pending.Length);
             if (!updateResult.RestartToInstall && atomic > 0) label += $" · {atomic} ATOMIC";
-            packageSummary.Show(label, "warning", "software-update-available-symbolic");
-            packageLink.TooltipText = $"View {FleetPackages.CountLabel(pending.Length)} for {Computer.Endpoint}";
-            status.Widget.Visible = false;
-            packageLink.Visible = true;
+            ShowStatus(label, "warning", "software-update-available-symbolic");
             return;
         }
         if (updateResult is { RestartToInstall: true })
@@ -201,13 +181,22 @@ internal sealed class FleetRow
         else ShowStatus("Not checked", "dim-label");
     }
 
-    private void ShowStatus(string text, string tone, string? glyph = null)
+    private void ShowStatus(string text, string colour, string? glyph = null)
     {
-        packageLink.Visible = false;
-        status.Widget.Visible = true;
-        status.Show(text, tone, glyph);
+        if (tone is not null)
+        {
+            hostname.RemoveCssClass(tone);
+            deviceIcon.RemoveCssClass(tone);
+            banner.RemoveCssClass(tone);
+        }
+        tone = colour;
+        hostname.AddCssClass(tone);
+        deviceIcon.AddCssClass(tone);
+        banner.AddCssClass(tone);
+        status.Show(text, colour, glyph ?? "dialog-information-symbolic");
         var details = new[] { connectionDetail, updateDetail }.Where(detail => detail is { Length: > 0 }).Distinct().ToArray();
-        if (details.Length > 0) status.Widget.TooltipText = string.Join("\n", details);
+        banner.TooltipText = details.Length > 0 ? string.Join("\n", details) : text;
+        ListRow.TooltipText = $"{Computer.Endpoint} · {text}";
     }
 
     public void Queue(FleetAction action)
@@ -257,25 +246,10 @@ internal sealed class FleetRow
         var suffix = progress ?? (lastAction is { Outcome: not FleetOutcome.Succeeded } action ? action.Summary
             : Computer.IsLocal ? "This computer" : null);
         var text = address is { } ip ? suffix is { } status ? $"{ip} \u2013 {status}" : ip : suffix ?? "";
-        foreach (var label in new[] { caption, detailCaption })
-        {
-            Apply(label, text);
-            label.Visible = text.Length > 0;
-        }
-        var tooltip = lastAction is { Outcome: not FleetOutcome.Succeeded } failed
+        Apply(caption, text);
+        caption.Visible = text.Length > 0;
+        caption.TooltipText = lastAction is { Outcome: not FleetOutcome.Succeeded } failed
             ? ShortDetail(failed.Detail) ?? failed.Summary : addressDetail;
-        if (tooltip is not null) { caption.TooltipText = tooltip; detailCaption.TooltipText = tooltip; }
-    }
-
-    private static Box DetailRow(string title, Widget value)
-    {
-        var row = Box.New(Orientation.Horizontal, 12);
-        var heading = new Label { Label_ = title, Xalign = 0, WidthRequest = 64, Valign = Align.Center };
-        heading.AddCssClass("dim-label");
-        value.Hexpand = true;
-        row.Append(heading);
-        row.Append(value);
-        return row;
     }
 
     private void SetSnapshot(FleetStatus? report)
@@ -298,17 +272,20 @@ internal sealed class FleetRow
         addressDetail = report is { Addresses.Length: > 0 } ? string.Join("\n", report.Addresses) : null;
         ApplyCaption();
         var os = report?.OperatingSystem?.Split(" (", 2, StringSplitOptions.None)[0];
-        Apply(OperatingSystem, os?.Replace("Fedora Linux ", "Fedora ", StringComparison.Ordinal) ?? "—");
+        Apply(OperatingSystem, os?.Replace("Fedora Linux ", "Fedora ", StringComparison.Ordinal) ?? "OS version unavailable");
         OperatingSystem.TooltipText = report?.OperatingSystem ?? "OS version unavailable";
         RefreshStatus();
-        SetResources(report?.Disks ?? [], report?.Memory);
+        if (lastSample is null) SetResources(report?.Disks ?? [], report?.Memory, append: false);
     }
 
     public void RecordMetrics(FleetMetrics sample)
     {
         NextPoll = 0;
-        if (!Computer.IsLocal && lastSample is { } previousBoot && previousBoot.BootId != sample.BootId)
-            telemetryInterrupted = true;
+        if (lastSample is { } previousBoot && previousBoot.BootId != sample.BootId)
+        {
+            telemetryInterrupted = !Computer.IsLocal;
+            foreach (var graph in new[] { cpu, gpu, memory, disk }) graph.Clear();
+        }
         var usage = sample.Cpu is { } current && lastSample is { Cpu: { } previous } last && last.BootId == sample.BootId
             ? current.UsageSince(previous) : null;
         cpu.Show(usage, "CPU busy since the previous sample", sample.Cpu is not null && usage is null ? "Sampling…" : null);
@@ -338,19 +315,19 @@ internal sealed class FleetRow
         }
     }
 
-    private void SetResources(FleetDisk[] disks, FleetMemory? usage)
+    private void SetResources(FleetDisk[] disks, FleetMemory? usage, bool append = true)
     {
         if (usage is { } ram)
             memory.Show((ram.TotalKiB - ram.AvailableKiB) / (double)ram.TotalKiB,
-                $"{Size(ram.TotalKiB - ram.AvailableKiB)} used of {Size(ram.TotalKiB)}; {Size(ram.AvailableKiB)} available");
-        else memory.Show(null, "Memory usage unavailable");
+                $"{Size(ram.TotalKiB - ram.AvailableKiB)} used of {Size(ram.TotalKiB)}; {Size(ram.AvailableKiB)} available", append: append);
+        else memory.Show(null, "Memory usage unavailable", append: append);
         var volumes = disks.Select(volume => (Volume: volume, Percent: int.TryParse(volume.UsedPercent.TrimEnd('%'),
             CultureInfo.InvariantCulture, out var value) && value >= 0 ? value : (int?)null)).Where(entry => entry.Percent.HasValue).ToArray();
         if (volumes.Length > 0 && volumes.MaxBy(entry => entry.Percent) is { Percent: { } percent })
             disk.Show(Math.Clamp(percent / 100d, 0, 1), string.Join('\n', volumes.Select(entry =>
                 $"{entry.Volume.Path}: {entry.Percent}% used · {Size(entry.Volume.AvailableKiB)} free of {Size(entry.Volume.TotalKiB)}")),
-                $"{percent}%", warn: true);
-        else disk.Show(null, "Disk usage unavailable");
+                $"{percent}%", warn: true, append: append);
+        else disk.Show(null, "Disk usage unavailable", append: append);
     }
 
     internal static string? ShortDetail(string detail)
@@ -366,44 +343,16 @@ internal sealed class FleetRow
 
     private static void Apply(Label label, string text) => label.Label_ = label.TooltipText = text;
 
-    private sealed class Meter
-    {
-        private readonly Label text = Cell("—");
-        private readonly ProgressBar bar = new() { Inverted = true, Valign = Align.Center, Visible = false };
-
-        public Meter()
-        {
-            bar.SetOrientation(Orientation.Vertical);
-            bar.AddCssClass("fleet-meter");
-            Widget = Box.New(Orientation.Horizontal, 7);
-            Widget.Hexpand = true;
-            Widget.Valign = Align.Center;
-            Widget.Append(bar);
-            Widget.Append(text);
-        }
-
-        public Box Widget { get; }
-
-        public void Show(double? fraction, string tooltip, string? label = null, bool warn = false)
-        {
-            text.Label_ = label ?? (fraction is { } used ? $"{used * 100:0}%" : "—");
-            Widget.TooltipText = tooltip;
-            bar.Visible = fraction.HasValue;
-            bar.Fraction = fraction ?? 0;
-            if (warn && fraction >= 0.9) bar.AddCssClass("fleet-disk-full");
-            else bar.RemoveCssClass("fleet-disk-full");
-        }
-    }
-
     private sealed class CellStatus
     {
-        private readonly Image icon = new() { PixelSize = 16, Visible = false };
+        private readonly Image icon = new() { PixelSize = 24, Visible = false };
         private readonly Label label = Cell("");
         private string? cssClass;
 
         public CellStatus()
         {
-            Widget = Box.New(Orientation.Horizontal, 6);
+            Widget = Box.New(Orientation.Horizontal, 13);
+            label.AddCssClass("title-2");
             Widget.Hexpand = true;
             Widget.Valign = Align.Center;
             Widget.Append(icon);
@@ -417,7 +366,8 @@ internal sealed class FleetRow
             label.AddCssClass(colour);
             icon.AddCssClass(colour);
             cssClass = colour;
-            label.Label_ = Widget.TooltipText = text;
+            label.Label_ = text;
+            label.TooltipText = null;
             icon.IconName = glyph;
             icon.Visible = glyph is not null;
         }

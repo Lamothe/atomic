@@ -15,7 +15,7 @@ application RPM without rebuilding the whole suite. From a clean
 
 `--only` accepts either the build target (`files`) or the package name
 (`atomic-files`). The publisher resolves it through
-`Applications/Updater/targets.tsv`, stages only that target, builds and
+`Applications/Manager/targets.tsv`, stages only that target, builds and
 signs only its RPM, and uploads only that RPM to a new
 `atomic-rpms-<version-release>` GitHub release. It then merges that
 package's metadata into the published repository, so every other package

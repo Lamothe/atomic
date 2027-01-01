@@ -4,8 +4,11 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Atomic.Updater/Atomic.Updater.csproj" />
+    <PackageReference Include="GirCore.Adw-1" Version="0.7.0" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.1" />
+    <InternalsVisibleTo Include="Atomic.Manager.Tests" />
   </ItemGroup>
 </Project>

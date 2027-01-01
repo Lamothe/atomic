@@ -7,7 +7,7 @@ reinitialises the module with its existing code. For dashboard widgets, publish 
 use `reload dashboard` or `reload <widget ID>` with the same driver.
 For window chrome, publish with `scripts/deploy.sh --window-chrome` and use `reload window-chrome` with the same driver.
 
-On the main **ATOMIC Updater** screen, **Update** reloads eligible modules after a live RPM install.
+On the main **ATOMIC Manager** screen, **Update** reloads eligible modules after a live RPM install.
 **Reload modules** appears when newer modules can be loaded into the running session and there are no actionable
 RPM updates. If the running compositor is from a superseded RPM release, sign out and back in instead.
 Changes to shared compositor code also take effect on the next ATOMIC login.

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 
-namespace Atomic.Updater;
+namespace Atomic.Manager;
 
 internal sealed record FleetComputer(string Host, string? User = null, bool IsLocal = false)
 {
@@ -9,7 +9,7 @@ internal sealed record FleetComputer(string Host, string? User = null, bool IsLo
     public string Endpoint => User is null ? Host : $"{User}@{Host}";
 }
 
-internal sealed class FleetInventory(string path)
+internal sealed class FleetInventory(string path, string? previousPath = null)
 {
     private static readonly Regex HostName = new(@"\A[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,252}\z");
     private static readonly Regex UserName = new(@"\A[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}\z");
@@ -19,14 +19,17 @@ internal sealed class FleetInventory(string path)
         var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
         if (!Path.IsPathFullyQualified(config ?? ""))
             config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
-        return new(Path.Combine(config!, "atomic-updater", "computers"));
+        return new(Path.Combine(config!, "atomic-manager", "computers"),
+            Path.Combine(config!, "atomic-updater", "computers"));
     }
 
-    public string Read()
+    public string Read() => ReadFile(path) ?? (previousPath is null ? null : ReadFile(previousPath)) ?? "";
+
+    private static string? ReadFile(string path)
     {
         try { return File.ReadAllText(path); }
-        catch (FileNotFoundException) { return ""; }
-        catch (DirectoryNotFoundException) { return ""; }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
     }
 
     public void Save(string text)

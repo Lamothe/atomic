@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Atomic.Updater;
+namespace Atomic.Manager;
 
 internal sealed record FleetCpu(ulong Total, ulong Idle)
 {

@@ -8,7 +8,7 @@ ATOMIC Terminal is a native .NET 10 app for Fedora, using GTK 4, libadwaita and 
 
 ## Build and run
 
-On Fedora, install `dotnet-sdk-10.0`, `gtk4`, `libadwaita`, `vte291-gtk4` and `adwaita-mono-fonts`. The full suite installer installs these packages automatically. For an existing installation using ATOMIC Updater, install the VTE and font packages if they are missing.
+On Fedora, install `dotnet-sdk-10.0`, `gtk4`, `libadwaita`, `vte291-gtk4` and `adwaita-mono-fonts`. The full suite installer installs these packages automatically. For an existing installation using ATOMIC Manager, install the VTE and font packages if they are missing.
 
 From the repository root:
 

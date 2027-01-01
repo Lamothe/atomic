@@ -1,4 +1,4 @@
-using Atomic.Updater;
+using Atomic.Manager;
 using Gtk;
 
 [assembly: System.Runtime.Versioning.SupportedOSPlatform("linux")]
@@ -38,7 +38,7 @@ await FleetTests.CheckBackend();
 CheckModuleStatus();
 CheckDnfHistory();
 Adw.Module.Initialize();
-var app = Adw.Application.New("atomic.updater.test", Gio.ApplicationFlags.NonUnique);
+var app = Adw.Application.New("atomic.manager.test", Gio.ApplicationFlags.NonUnique);
 int exitCode = 1;
 app.OnActivate += async (_, _) =>
 {
@@ -48,13 +48,13 @@ app.OnActivate += async (_, _) =>
         await CheckFleetPage(app);
         await CheckLongFleetList(app);
         await CheckPackageWorkspace(app);
-        Console.WriteLine("Passed: Fleet-only Updater, local module reloads, automatic checks, Fleet actions and package search and install preview.");
+        Console.WriteLine("Passed: Fleet-only Manager, local module reloads, automatic checks, Fleet actions and package search and install preview.");
         exitCode = 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); }
     finally { app.Quit(); }
 };
-app.RunWithSynchronizationContext(["Atomic.Updater.Tests"]);
+app.RunWithSynchronizationContext(["Atomic.Manager.Tests"]);
 return exitCode;
 
 static void CheckDnfHistory()
@@ -92,7 +92,7 @@ static void CheckModuleStatus()
 {
     var build = new string('a', 64);
     var oldBuild = new string('b', 64);
-    var root = Directory.CreateTempSubdirectory("atomic-updater-modules-");
+    var root = Directory.CreateTempSubdirectory("atomic-manager-modules-");
     try
     {
         var released = root.CreateSubdirectory("releases/new");
@@ -137,10 +137,10 @@ static async Task CheckLocalFleet(Adw.Application app)
         State = new([FakeDesktopModules.Taskbar, FakeDesktopModules.Audio, FakeDesktopModules.Current]),
         FailId = "taskbar",
     };
-    var window = new UpdaterWindow(app, backend, modules, FleetTests.Inventory).Window;
+    var window = new ManagerWindow(app, backend, modules, FleetTests.Inventory).Window;
     window.Present();
     var list = Find<ListBox>(window, widget => widget.GetMapped());
-    Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Even without enrolled remotes, Updater opens Fleet with the local computer and no tab switcher.");
+    Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Even without enrolled remotes, Manager opens Fleet with the local computer and no tab switcher.");
     for (var tries = 0; backend.Calls.Count < 2 && tries < 30; tries++) await Task.Delay(20);
     Assert(backend.Calls.SequenceEqual([$"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}"]) &&
         Walk(window).OfType<Label>().Any(l => l.Label_ == "192.0.2.15 \u2013 This computer"),
@@ -150,7 +150,7 @@ static async Task CheckLocalFleet(Adw.Application app)
     Assert(reload.Visible, "Eligible local module updates appear when the local RPMs are up to date.");
     await Click(reload);
     Assert(modules.Reloads.SequenceEqual(["taskbar", "dashboard-audio"]) && reload.Visible,
-        "A failed reload does not stop other modules and can be retried from Fleet.");
+         $"A failed reload does not stop other modules and can be retried from Fleet ({string.Join(",", modules.Reloads)}; reload visible: {reload.Visible}).");
     modules.FailId = null;
     await Click(reload);
     Assert(modules.Reloads.SequenceEqual(["taskbar", "dashboard-audio", "taskbar"]) && !reload.Visible &&
@@ -164,7 +164,7 @@ static async Task CheckLocalFleet(Adw.Application app)
     Assert(backend.Calls.Contains($"install:{FleetComputer.Local.Host}") && modules.Reloads[^1] == "dashboard-audio",
         "Updating this computer from Fleet retains automatic module reload for the running release.");
 
-    var refresh = Find<Button>(window, button => button.Label == "Refresh");
+    var refresh = Find<Button>(window, button => button.IconName == "view-refresh-symbolic");
     modules.State = new([FakeDesktopModules.Taskbar], SessionSuperseded: true);
     await Click(refresh);
     Assert(!reload.Visible, "Modules in a superseded compositor session cannot be reloaded.");
@@ -186,20 +186,22 @@ static async Task CheckFleetPage(Adw.Application app)
         new(new("systemd", "1:258-4.fc45", "x86_64", "updates"), [new("systemd-old", "257-1.fc45", "x86_64", "fedora")]),
     ];
     FleetTests.Inventory.Save("alpha\nbeta\n");
-    var updater = new UpdaterWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory);
-    var window = updater.Window;
+    var manager = new ManagerWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory);
+    var window = manager.Window;
     Assert(backend.Calls.Count == 0, "Fleet checks start when the window opens, not when it is constructed.");
     window.Present();
     var list = Find<ListBox>(window, widget => widget.GetMapped());
     Assert(!Walk(window).OfType<ColumnView>().Any() && !Walk(window).OfType<CheckButton>().Any(),
         "Fleet is a list of computers with a details pane: no table and no selection column.");
-    Assert(!Walk(window).OfType<Label>().Any(l => l.Label_ is "IP address" or "Access" or "Connection" or "Updates"),
+    Assert(!Walk(window).OfType<Label>().Any(l => l.Label_ is "IP address" or "Access" or "Connection"),
         "There are no separate IP, access, connection or updates columns.");
     Assert(Walk(window).OfType<Adw.NavigationSplitView>().Any(), "The computer list and details page sit side by side in a split view.");
-    Assert(Walk(window).OfType<Button>().Count(b => b.Label == "Packages") == 1,
-        "Packages is only in the details pane, not in the top bar.");
+    Assert(window.Title == "ATOMIC Manager" && Find<Adw.HeaderBar>(window, _ => true).DecorationLayout == ":minimize,close" &&
+        !Walk(window).OfType<Label>().Any(l => l.Label_ == "Computers") &&
+        Find<Label>(window, l => l.Label_ == "Packages").GetMapped(),
+        "Manager has no maximise control or Computers heading, and packages are part of the details.");
     for (var tries = 0; backend.Calls.Count < 5 && tries < 50; tries++) await Task.Delay(20);
-    var refresh = Find<Button>(window, button => button.Label == "Refresh" && button.GetMapped());
+    var refresh = Find<Button>(window, button => button.IconName == "view-refresh-symbolic" && button.GetMapped());
     Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
         $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
         "Opening checks status and RPM availability even while another computer is still connecting.");
@@ -234,24 +236,22 @@ static async Task CheckFleetPage(Adw.Application app)
     Assert(diskTooltip?.StartsWith("/: 50% used", StringComparison.Ordinal) == true && diskTooltip.Contains("/var: 90% used"),
         "The disk cell shows only the fullest filesystem's percentage; mount points and capacities stay in the tooltip.");
     var gpu = Find<Label>(window, l => l.Label_ == "25%");
-    var meter = Find<ProgressBar>(gpu.GetParent()!, bar => bar.HasCssClass("fleet-meter"));
-    Assert(meter.GetOrientation() == Orientation.Vertical && meter.Inverted && meter.Fraction == 0.25 &&
-        meter.GetHeight() >= 24 && meter.GetWidth() <= 12 && gpu.GetWidth() > 0,
-        $"The GPU meter fills upwards and fits beside its value ({meter.GetWidth()}\u00d7{meter.GetHeight()} pixels).");
+    var graphs = Find<Box>(window, box => box.HasCssClass("manager-graphs"));
+    var plots = Walk(graphs).OfType<DrawingArea>().ToArray();
+    Assert(graphs.Homogeneous && plots.Length == 4 && plots.All(plot => plot.GetWidth() > 30) &&
+        plots.Max(plot => plot.GetWidth()) - plots.Min(plot => plot.GetWidth()) <= 1 && Walk(graphs).Contains(gpu),
+        "CPU, GPU, memory and disk display equal-width live graphs in one row.");
     for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "35%") && tries < 65; tries++) await Task.Delay(100);
     Find<Label>(window, l => l.Label_ == "35%");
-    Assert(backend.SampleCounts.Values.All(count => count > 1), "Repeated background samples update live CPU meters.");
-    var nav = Find<Adw.NavigationView>(window, view => view.GetMapped());
+    Assert(backend.SampleCounts.Values.All(count => count > 1), "Repeated background samples update live CPU graphs.");
     await SelectComputer(window, "alpha");
-    await Click(Find<Button>(window, button => button.TooltipText == "View 2 updates for alpha"));
-    var packages = nav.GetVisiblePage();
-    Assert(packages?.Title == "Packages", "The pending-count link in alpha's Status opens its Packages page.");
-    Assert(Find<Adw.WindowTitle>(packages!, title => title.Title == "Packages").Subtitle == "alpha",
-        "The package view clearly identifies the target computer.");
-    Assert(Find<Adw.ActionRow>(packages!, row => row.Title == "atomic-browser").Subtitle == "2-1.fc45 \u00b7 x86_64 \u00b7 atomic-desktop" &&
-        Find<Adw.ActionRow>(packages!, row => row.Title == "systemd").Subtitle!.Contains("Replaces: systemd-old.x86_64 257-1.fc45"),
-        "The list shows each offered version and repository, with replacement information.");
-    Assert(nav.Pop(), "The Packages page can return to Fleet.");
+    Assert(Walk(window).OfType<Label>().Count(label => label.Label_ == "alpha") == 1 &&
+        Find<Label>(window, label => label.Label_ == "alpha").HasCssClass("warning") &&
+        Find<Label>(window, label => label.Label_ == FleetComputer.Local.Host).HasCssClass("success"),
+        "Computer names appear only in the list and reflect their update state.");
+    Assert(Find<Adw.ActionRow>(window, row => row.Title == "atomic-browser").Subtitle == "2-1.fc45 · x86_64 · atomic-desktop" &&
+        Find<Adw.ActionRow>(window, row => row.Title == "systemd").Subtitle!.Contains("Replaces: systemd-old.x86_64 257-1.fc45"),
+        "The embedded RPM list shows offered versions, repositories, and replacements.");
     backend.Calls.Clear();
     await Click(update);
     var confirmation = window.GetVisibleDialog() as Adw.AlertDialog;
@@ -279,47 +279,47 @@ static async Task CheckFleetPage(Adw.Application app)
 static async Task CheckLongFleetList(Adw.Application app)
 {
     FleetTests.Inventory.Save(string.Join('\n', Enumerable.Range(1, 26).Select(i => $"test-host-{i:D2}")));
-    var updater = new UpdaterWindow(app, new FakeFleetBackend(), new FakeDesktopModules(), FleetTests.Inventory);
-    var window = updater.Window;
-    window.SetDefaultSize(840, 420);
+    var manager = new ManagerWindow(app, new FakeFleetBackend(), new FakeDesktopModules(), FleetTests.Inventory);
+    var window = manager.Window;
+    window.SetDefaultSize(1080, 490);
     window.Present();
-    var frame = Find<ScrolledWindow>(window, scroll => scroll.HasCssClass("fleet-frame"));
+    var frame = Find<ScrolledWindow>(window, scroll => scroll.HasCssClass("manager-list-scroll"));
     var adjustment = frame.GetVadjustment();
     for (var tries = 0; (adjustment.PageSize <= 0 || adjustment.Upper <= adjustment.PageSize) && tries < 30; tries++)
         await Task.Delay(20);
     Assert(frame.GetHeight() > 0 && adjustment.Upper > adjustment.PageSize,
-        "A long computer list scrolls instead of growing past the window.");
-    Assert(Find<Button>(window, b => b.Label == "Update then restart").GetMapped(), "Detail actions stay visible beside a long list.");
+        $"A long computer list scrolls instead of growing past the window ({window.GetWidth()}×{window.GetHeight()}; {frame.GetWidth()}×{frame.GetHeight()}; page {adjustment.PageSize}, upper {adjustment.Upper}).");
+    Assert(Find<Button>(window, b => b.Label == "Update").GetMapped() &&
+        Find<Button>(window, b => b.Label == "Manage computers…").GetMapped(),
+        "The update action and computer management remain visible beside scrollable content.");
     var split = Find<Adw.NavigationSplitView>(window, view => view.GetMapped());
     for (var tries = 0; split.Collapsed && tries < 30; tries++) await Task.Delay(20);
     Assert(!split.Collapsed, "At this width the list and the details page are side by side.");
     Assert(split.ShowContent, "Selecting a computer shows its details beside the list.");
-    var back = Find<Button>(window, b => b.IconName == "go-previous-symbolic");
-    back.Visible = true; // it is shown automatically when the split view collapses
-    Assert(back.Activate(), "The details back button activates.");
-    await Task.Delay(350); // GTK emits "clicked" after the activation animation.
-    Assert(!split.ShowContent,
-        "The details back button (shown when the split view collapses, like side tabs) returns to the computer list.");
     window.Close();
+    var narrowWindow = new ManagerWindow(app, new FakeFleetBackend(), new FakeDesktopModules(), FleetTests.Inventory).Window;
+    narrowWindow.SetDefaultSize(560, 480);
+    narrowWindow.Present();
+    var narrowSplit = Find<Adw.NavigationSplitView>(narrowWindow, _ => true);
+    for (var tries = 0; !narrowSplit.Collapsed && tries < 30; tries++) await Task.Delay(20);
+    Assert(narrowSplit.Collapsed, "A narrow window switches to single-pane navigation.");
+    await SelectComputer(narrowWindow, "test-host-01");
+    Assert(narrowSplit.ShowContent, "Choosing a computer in the narrow view opens its details.");
+    await Click(Find<Button>(narrowWindow, b => b.TooltipText == "Back to computer list"));
+    Assert(!narrowSplit.ShowContent, "The narrow-view back button returns to the computer list.");
+    narrowWindow.Close();
 }
 
 static async Task CheckPackageWorkspace(Adw.Application app)
 {
     FleetTests.Inventory.Save("alpha\n");
     var backend = new FakeFleetBackend();
-    var window = new UpdaterWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory).Window;
+    var window = new ManagerWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory).Window;
     window.Present();
     await SelectComputer(window, "alpha");
-    var launcher = Find<Button>(window, button => button.Label == "Packages");
-    for (var tries = 0; !launcher.Sensitive && tries < 50; tries++) await Task.Delay(20);
-    Assert(launcher.Sensitive && launcher.TooltipText == "Manage packages on alpha",
-        "The details Packages button opens the package workspace for the displayed computer.");
-    await Click(launcher);
-    var nav = Find<Adw.NavigationView>(window, widget => widget.GetMapped());
-    var page = nav.GetVisiblePage()!;
-    Assert(Find<Adw.WindowTitle>(page, title => title.Title == "Packages").Subtitle == "alpha" &&
-        Find<ToggleButton>(page, button => button.Label == "Available").Active,
-        "An up-to-date computer can open Packages directly in Available.");
+    var page = Find<Box>(window, box => box.HasCssClass("manager-details"));
+    await Click(Find<ToggleButton>(page, button => button.Label == "Available"));
+    for (var tries = 0; !Find<Entry>(page, _ => true).Sensitive && tries < 50; tries++) await Task.Delay(20);
     var entry = Find<Entry>(page, _ => true);
     entry.SetText("demo");
     var search = Find<Button>(page, button => button.Label == "Search");
@@ -388,9 +388,11 @@ static async Task SelectComputer(Widget window, string endpoint)
 static async Task Click(Button button)
 {
     for (var tries = 0; !button.GetMapped() && tries < 30; tries++) await Task.Delay(20);
-    Assert(button.GetMapped() && button.IsSensitive(), $"Button is not ready: {button.Label ?? button.TooltipText}.");
-    Assert(button.Activate(), $"Could not activate {button.Label ?? button.TooltipText}.");
-    await Task.Delay(350); // GTK animates keyboard activation before emitting "clicked".
+    Assert(button.GetMapped() && button.IsSensitive(), $"Button is not ready: {button.Label ?? button.TooltipText}, visible {button.Visible}, mapped {button.GetMapped()}, sensitive {button.IsSensitive()}.");
+    // A headless X server need not deliver focus or keyboard animation events.
+    // Emit the same signal as a pointer click after checking the real widget state.
+    GtkTestSignals.Click(button.Handle.DangerousGetHandle(), "clicked");
+    await Task.Delay(100);
 }
 
 internal sealed class FakeDesktopModules : IDesktopModules
@@ -416,4 +418,10 @@ internal sealed class FakeDesktopModules : IDesktopModules
         };
         return Task.CompletedTask;
     }
+}
+
+internal static class GtkTestSignals
+{
+    [System.Runtime.InteropServices.DllImport("libgobject-2.0.so.0", EntryPoint = "g_signal_emit_by_name")]
+    internal static extern void Click(IntPtr widget, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string signal);
 }

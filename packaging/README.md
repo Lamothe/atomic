@@ -56,8 +56,8 @@ back in to start the new compositor and reopen your apps. There is no module
 reload that can switch the running compositor to the new RPM release. Review
 `dnf autoremove --assumeno` separately if you want to remove unused dependencies.
 
-ATOMIC Updater can manage Fedora and ATOMIC RPM updates on other computers
-over SSH. Managed computers do not need their own copy of Updater.
+ATOMIC Manager can manage Fedora and ATOMIC RPM updates on other computers
+over SSH. Managed computers do not need their own copy of Manager.
 
 ## Build and publish
 

@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Atomic.Updater;
+namespace Atomic.Manager;
 
 internal sealed record FleetProcessResult(int ExitCode, string Output, string Error, bool OutputTruncated = false)
 {

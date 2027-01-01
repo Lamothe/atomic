@@ -29,7 +29,7 @@ The greeter uses Fedora's `greetd` and PAM. **Ctrl+Alt+Esc** opens the text logi
 
 ATOMIC starts the Fedora `lxqt-policykit` agent at login so desktop apps can ask for administrator authorisation. On an existing installation, sign out and back in after upgrading to start the agent.
 
-Open **ATOMIC Updater** to manage installed Fedora and ATOMIC RPM updates. See [ATOMIC Updater](Applications/Updater/README.md) for setup on an existing installation.
+Open **ATOMIC Manager** to manage installed Fedora and ATOMIC RPM updates. See [ATOMIC Manager](Applications/Manager/README.md) for setup on an existing installation.
 
 The `atomic-desktop` RPM also includes an optional [ATOMIC boot splash](Desktop/docs/boot-splash.md).
 
@@ -41,7 +41,7 @@ Suite launchers and desktop-entry IDs use `atomic-<app>` (for example, `atomic-d
 | --- | --- | --- |
 | [ATOMIC Desktop](Desktop/README.md) | `Desktop/` | Wayland desktop environment and compositor |
 | [ATOMIC Keyboard](Desktop/README.md#atomic-keyboard) | `Desktop/` | Built-in on-screen keyboard for ATOMIC Desktop |
-| [ATOMIC Updater](Applications/Updater/README.md) | `Applications/Updater/` | Fetch, build, and publish updates for the ATOMIC suite |
+| [ATOMIC Manager](Applications/Manager/README.md) | `Applications/Manager/` | Manage computers and Fedora and ATOMIC RPM packages |
 | [ATOMIC Images](Applications/Images/README.md) | `Applications/Images/` | View images, capture screenshots, and mark them up or redact them |
 | [ATOMIC Files](Applications/Files/README.md) | `Applications/Files/` | Native file manager with a folder tree and network share browsing |
 | [ATOMIC Terminal](Applications/Terminal/README.md) | `Applications/Terminal/` | Native terminal with tabs and fixed Ptyxis-style defaults |

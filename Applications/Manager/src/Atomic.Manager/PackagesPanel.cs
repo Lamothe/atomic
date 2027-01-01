@@ -1,20 +1,22 @@
 using Adw;
 using Gtk;
-using HeaderBar = Adw.HeaderBar;
 
-namespace Atomic.Updater;
+namespace Atomic.Manager;
 
-internal sealed class PackagesPage
+internal sealed class PackagesPanel
 {
     private enum View { Updates, Installed, Available }
     private readonly Adw.ApplicationWindow window;
     private readonly FleetComputer computer;
     private readonly IFleetPackageManager? manager;
-    private readonly Action<FleetComputer> changed;
-    private readonly bool prepared;
+    private readonly Action changed;
+    private readonly Action busyChanged;
+    private bool enabled;
+    private bool checking;
+    private bool prepared;
     private IReadOnlyList<FleetPackageUpdate>? pending;
-    private readonly Box content = Box.New(Orientation.Vertical, 14);
-    private readonly Box results = Box.New(Orientation.Vertical, 14);
+    public Box Content { get; } = Box.New(Orientation.Vertical, 8);
+    private readonly Box results = Box.New(Orientation.Vertical, 12);
     private readonly Box filters = Box.New(Orientation.Horizontal, 0);
     private readonly Box searchRow = Box.New(Orientation.Horizontal, 8);
     private readonly Entry query = new() { PlaceholderText = "Search by package name", Hexpand = true, PrimaryIconName = "system-search-symbolic" };
@@ -26,21 +28,15 @@ internal sealed class PackagesPage
     private int request;
     private bool searching;
 
-    public PackagesPage(Adw.ApplicationWindow window, FleetComputer computer, IFleetPackageManager? manager,
-        IReadOnlyList<FleetPackageUpdate>? pending, bool prepared, bool openUpdates, Action<FleetComputer> changed)
+    public PackagesPanel(Adw.ApplicationWindow window, FleetComputer computer, IFleetPackageManager? manager,
+        Action changed, Action busyChanged)
     {
         this.window = window;
         this.computer = computer;
         this.manager = manager;
-        this.pending = pending;
-        this.prepared = prepared;
         this.changed = changed;
-        view = openUpdates ? View.Updates : View.Available;
-        var title = new WindowTitle { Title = "Packages", Subtitle = computer.IsLocal ? $"{computer.Host} · This computer" : computer.Endpoint };
-        var toolbar = new ToolbarView();
-        toolbar.AddTopBar(new HeaderBar { TitleWidget = title });
-        content.MarginTop = content.MarginBottom = 20;
-        content.MarginStart = content.MarginEnd = 20;
+        this.busyChanged = busyChanged;
+        view = View.Updates;
         filters.AddCssClass("linked");
         filters.Halign = Align.Start;
         ToggleButton? first = null;
@@ -61,19 +57,34 @@ internal sealed class PackagesPage
         query.OnActivate += async (_, _) => await Search();
         search.OnClicked += async (_, _) => await Search();
         status.AddCssClass("dim-label");
-        content.Append(filters);
-        content.Append(searchRow);
-        content.Append(receipt);
-        content.Append(status);
-        content.Append(results);
-        toolbar.Content = new ScrolledWindow { Vexpand = true, HscrollbarPolicy = PolicyType.Never,
-            Child = new Clamp { MaximumSize = 900, Child = content } };
-        Page = new NavigationPage { Title = "Packages", Child = toolbar };
+        var heading = Box.New(Orientation.Horizontal, 8);
+        heading.Append(FleetRow.SectionLabel("Packages"));
+        heading.Append(filters);
+        Content.Append(heading);
+        Content.Append(searchRow);
+        Content.Append(receipt);
+        Content.Append(status);
+        Content.Append(results);
+        receipt.WrapMode = status.WrapMode = Pango.WrapMode.WordChar;
         ShowView(view);
     }
 
-    public NavigationPage Page { get; }
     public bool Busy { get; private set; }
+
+    public void SetEnabled(bool value)
+    {
+        enabled = value;
+        UpdateControls();
+    }
+
+    public void SetUpdates(IReadOnlyList<FleetPackageUpdate>? updates, bool restartToInstall, bool isChecking)
+    {
+        if (ReferenceEquals(pending, updates) && prepared == restartToInstall && checking == isChecking) return;
+        pending = updates;
+        prepared = restartToInstall;
+        checking = isChecking;
+        if (view == View.Updates) ShowView(view);
+    }
 
     private void ShowView(View filter)
     {
@@ -81,13 +92,12 @@ internal sealed class PackagesPage
         searchRow.Visible = view != View.Updates;
         ResetSearch();
         if (view != View.Updates) return;
-        if (pending is null)
-        {
-            status.Label_ = "No current update list. Refresh this computer in Fleet to get one.";
-            return;
-        }
-        status.Label_ = prepared ? $"{FleetPackages.CountLabel(pending.Count)} prepared. Use Restart in Fleet to install them."
-            : pending.Count == 0 ? "No RPM updates available." : $"{FleetPackages.CountLabel(pending.Count)} available on this computer.";
+        if (checking || pending is null || pending.Count == 0 || prepared)
+            status.Label_ = checking ? "Checking for RPM updates…" : prepared ? "Restart this computer to install prepared updates."
+                : pending is null ? "No update list available." : "No RPM updates available.";
+        else status.Label_ = "";
+        status.Visible = status.Label_.Length > 0;
+        if (checking || pending is null) return;
         AddUpdateGroup("ATOMIC packages", pending.Where(entry => entry.IsAtomic));
         AddUpdateGroup("Other RPM packages", pending.Where(entry => !entry.IsAtomic));
     }
@@ -95,6 +105,7 @@ internal sealed class PackagesPage
     private void ResetSearch()
     {
         request++;
+        status.Visible = true;
         searching = false;
         ClearResults();
         status.Label_ = manager is null ? "Package search is unavailable." : view switch
@@ -109,7 +120,7 @@ internal sealed class PackagesPage
     private async Task Search()
     {
         var term = query.GetText().Trim();
-        if (manager is null || Busy || searching || view == View.Updates || !PackageManagement.SearchTerm().IsMatch(term)) return;
+        if (!enabled || manager is null || Busy || searching || view == View.Updates || !PackageManagement.SearchTerm().IsMatch(term)) return;
         var id = ++request;
         var installed = view == View.Installed;
         searching = true;
@@ -155,9 +166,9 @@ internal sealed class PackagesPage
 
     private async Task Install(FleetPackage package)
     {
-        if (manager is null || Busy || searching || view != View.Available) return;
+        if (!enabled || manager is null || Busy || searching || view != View.Available) return;
         Busy = true;
-        Page.CanPop = false;
+        busyChanged();
         ShowReceipt($"Preparing the install for {package.Name}…", "dim-label");
         UpdateControls();
         var attempted = false;
@@ -182,14 +193,13 @@ internal sealed class PackagesPage
         {
             if (attempted)
             {
-                pending = null;
-                changed(computer);
+                // The transaction may have changed which packages are still available.
+                ResetSearch();
+                changed();
             }
             Busy = false;
-            Page.CanPop = true;
-            UpdateControls();
+            busyChanged();
         }
-        if (attempted) await Search();
     }
 
     private Task<bool> Confirm(FleetInstallPlan plan)
@@ -247,9 +257,9 @@ internal sealed class PackagesPage
     private void UpdateControls()
     {
         filters.Sensitive = !Busy;
-        query.Sensitive = !Busy && manager is not null;
-        search.Sensitive = !Busy && !searching && manager is not null && PackageManagement.SearchTerm().IsMatch(query.GetText().Trim());
-        foreach (var install in installButtons) install.Sensitive = !Busy && !searching;
+        query.Sensitive = enabled && !Busy && manager is not null;
+        search.Sensitive = enabled && !Busy && !searching && manager is not null && PackageManagement.SearchTerm().IsMatch(query.GetText().Trim());
+        foreach (var install in installButtons) install.Sensitive = enabled && !Busy && !searching;
     }
 
     private void ShowReceipt(string message, string tone)

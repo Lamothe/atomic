@@ -215,9 +215,11 @@ Requires:       alsa-lib
 Edit BOSS Katana Artist settings and manage presets.
 %endif
 
-%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-updater"
-%package -n atomic-updater
-Summary:        ATOMIC RPM and fleet updater
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-manager"
+%package -n atomic-manager
+Summary:        ATOMIC computer and RPM package manager
+Provides:       atomic-updater = %{version}-%{release}
+Obsoletes:      atomic-updater <= %{version}-%{release}
 Requires:       dotnet-runtime-10.0
 Requires:       gtk4
 Requires:       libadwaita
@@ -225,7 +227,7 @@ Requires:       PackageKit
 Requires:       dnf5
 Requires:       openssh-clients
 Requires:       sudo
-%description -n atomic-updater
+%description -n atomic-manager
 Manage Fedora and ATOMIC RPM updates locally or across a fleet over SSH.
 %endif
 
@@ -418,9 +420,9 @@ fi
 %app_files atomic-katana
 %endif
 
-%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-updater"
-%files -n atomic-updater
-%app_files atomic-updater
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-manager"
+%files -n atomic-manager
+%app_files atomic-manager
 %endif
 
 %changelog

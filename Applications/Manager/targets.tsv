@@ -12,4 +12,4 @@ viewer	ATOMIC 3D Viewer	atomic-3d-viewer
 comfyui	ATOMIC ComfyUI Launcher	atomic-comfyui-launcher
 home	ATOMIC Home	atomic-home
 katana	ATOMIC Katana	atomic-katana
-updater	ATOMIC Updater	atomic-updater
+manager	ATOMIC Manager	atomic-manager

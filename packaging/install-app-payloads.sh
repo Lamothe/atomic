@@ -9,7 +9,7 @@ buildroot="${2:?Pass the RPM build root}"
 # --only). Empty installs every application, as in a full-suite build.
 only="${3:-}"
 case "$only" in
-    ""|atomic-desktop|atomic-electron|atomic-files|atomic-terminal|atomic-browser|atomic-downloader|atomic-studio|atomic-piano|atomic-videos|atomic-slicer|atomic-images|atomic-3d-viewer|atomic-comfyui-launcher|atomic-home|atomic-katana|atomic-updater) ;;
+    ""|atomic-desktop|atomic-electron|atomic-files|atomic-terminal|atomic-browser|atomic-downloader|atomic-studio|atomic-piano|atomic-videos|atomic-slicer|atomic-images|atomic-3d-viewer|atomic-comfyui-launcher|atomic-home|atomic-katana|atomic-manager) ;;
     *) printf 'Unknown single-package selection: %s\n' "$only" >&2; exit 2 ;;
 esac
 want() { [[ -z "$only" || "$only" == "$1" ]]; }
@@ -120,8 +120,8 @@ fi
 if want atomic-katana; then
     install_app atomic-katana Katana/Atomic.Katana.Desktop shared
 fi
-if want atomic-updater; then
-    install_app atomic-updater Updater native
+if want atomic-manager; then
+    install_app atomic-manager Manager native
 fi
 
 # The Browser compatibility launcher is for source installs only.

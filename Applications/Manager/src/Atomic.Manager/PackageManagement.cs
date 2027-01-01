@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace Atomic.Updater;
+namespace Atomic.Manager;
 
 internal sealed record FleetPackageChange(string Identity, string Action, string Reason);
 

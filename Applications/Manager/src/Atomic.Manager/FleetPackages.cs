@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Atomic.Updater;
+namespace Atomic.Manager;
 
 internal sealed record FleetPackage(string Name, string Version, string Architecture, string Repository);
 

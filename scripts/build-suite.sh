@@ -11,11 +11,11 @@ tree="${1:?Pass the staging tree path.}"
 shift
 targets=( "$@" )
 if (( ${#targets[@]} == 0 )); then
-    targets=(desktop slicer studio piano videos downloader katana home files terminal browser images viewer comfyui updater)
+    targets=(desktop slicer studio piano videos downloader katana home files terminal browser images viewer comfyui manager)
 fi
 for target in "${targets[@]}"; do
     case "$target" in
-        desktop|slicer|studio|piano|videos|downloader|katana|home|files|terminal|browser|images|viewer|comfyui|updater) ;;
+        desktop|slicer|studio|piano|videos|downloader|katana|home|files|terminal|browser|images|viewer|comfyui|manager) ;;
         *) printf 'Unknown ATOMIC target: %s\n' "$target" >&2; exit 2 ;;
     esac
 done
@@ -275,19 +275,19 @@ for target in "${targets[@]}"; do
             ;;
         viewer) build_viewer ;;
         comfyui) build_comfyui ;;
-        updater)
-            printf '\nStaging ATOMIC Updater\n'
-            "$applications/Updater/stage.sh" "$tree"
+        manager)
+            printf '\nStaging ATOMIC Manager\n'
+            "$applications/Manager/stage.sh" "$tree"
             ;;
     esac
 done
 
-# An already-installed Updater can still publish a new build using its old
+# An already-installed Manager can still publish a new build using its old
 # manifest. Only stage the extra IDs when that consumer actually needs them.
-consumer="${ATOMIC_UPDATER_ASSETS:-$applications/Updater}/targets.tsv"
+consumer="${ATOMIC_MANAGER_ASSETS:-$applications/Manager}/targets.tsv"
 if [[ -f "$consumer" ]]; then
     for target in "${targets[@]}"; do
-        canonical="$(awk -F '\t' -v key="$target" '$1 == key { print $3 }' "$applications/Updater/targets.tsv")"
+        canonical="$(awk -F '\t' -v key="$target" '$1 == key { print $3 }' "$applications/Manager/targets.tsv")"
         if [[ -n "$canonical" && "$canonical" != - ]]; then
             test -x "$release/bin/$canonical"
             test -f "$system/applications/$canonical.desktop"
