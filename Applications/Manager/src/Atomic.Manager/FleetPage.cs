@@ -264,6 +264,7 @@ internal sealed class FleetPage
         {
             row.Packages?.SetUpdates(row.PendingPackages, row.RestartToInstall, row.IsProbing);
             row.Packages?.SetEnabled(row == selected && CanAct(row));
+            row.RefreshSidebar();
         }
         manage.Sensitive = !Busy && !localRestartRequested;
         refresh.Sensitive = !localRestartPending && !localRestartRequested && rows.Any(CanProbe);

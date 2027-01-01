@@ -147,7 +147,7 @@ static async Task CheckLocalFleet(Adw.Application app)
     Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Even without enrolled remotes, Manager opens Fleet with the local computer and no tab switcher.");
     for (var tries = 0; backend.Calls.Count < 3 && tries < 30; tries++) await Task.Delay(20);
     Assert(backend.Calls.SequenceEqual([$"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}", $"installed:{FleetComputer.Local.Host}"]) &&
-        Walk(window).OfType<Label>().Any(l => l.Label_ == "192.0.2.15 \u2013 This computer"),
+        Walk(window).OfType<Label>().Any(l => l.Label_ == "192.0.2.15 · Fedora 45"),
         "The local computer is listed first, selected, and checked automatically.");
     var reload = Find<Button>(window, button => button.Label == "Reload modules");
     for (var tries = 0; !reload.Visible && tries < 50; tries++) await Task.Delay(20);
@@ -212,30 +212,36 @@ static async Task CheckFleetPage(Adw.Application app)
         "Opening checks status and RPM availability even while another computer is still connecting.");
     Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Fleet has no tab switcher when remotes are enrolled either.");
     for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "Up to date") && tries < 50; tries++) await Task.Delay(20);
-    Assert(Find<Label>(window, l => l.Label_ == "Up to date").HasCssClass("success"),
-        "This computer is shown first, with its update status in the details pane.");
-    Assert(Walk(window).OfType<Label>().Any(l => l.Label_ == "192.0.2.15 \u2013 This computer" && l.HasCssClass("caption")) &&
-        Walk(window).OfType<Label>().Count(l => l.Label_ == "192.0.2.15" && l.HasCssClass("caption")) >= 1,
-        "Each computer shows its IP address under its name in caption style; the local one adds \u201cThis computer\u201d.");
+    var localRow = Find<ListBoxRow>(list, row => Walk(row).OfType<Label>().Any(label => label.Label_ == FleetComputer.Local.Host));
+    var localCaption = Find<Label>(localRow, label => label.HasCssClass("caption"));
+    Assert(localCaption.Label_ == "Up to date" && localCaption.HasCssClass("dim-label") && !Find<Spinner>(localRow, _ => true).Visible &&
+        Find<Label>(Find<Box>(window, box => box.HasCssClass("manager-status-badge")), label => label.Label_ == "Up to date").HasCssClass("success"),
+        "The sidebar displays status under the computer name in the existing caption style, without an IP or local suffix.");
     Assert(!Walk(window).OfType<Label>().Any(l => l.Label_ is "Sudo missing" or "Unverified"),
         "There is no passwordless-sudo access check in the details.");
     await SelectComputer(window, "alpha");
     var heading = Find<Box>(window, box => box.HasCssClass("manager-detail-heading"));
-    var operatingSystem = Find<Label>(heading, label => label.Label_ == "Fedora 45");
+    var identity = (Box)heading.GetFirstChild()!;
+    var computerName = Find<Label>(identity, label => label.Label_ == "ALPHA");
+    var metadata = Find<Label>(identity, label => label.Label_ == "192.0.2.15 · Fedora 45");
     var badge = Find<Box>(heading, box => box.HasCssClass("manager-status-badge"));
-    Assert(heading.GetOrientation() == Orientation.Horizontal && heading.GetFirstChild() == operatingSystem &&
-        operatingSystem.HasCssClass("title-1") && operatingSystem.Hexpand && !operatingSystem.HasCssClass("warning") &&
+    Assert(heading.GetOrientation() == Orientation.Horizontal && identity.Hexpand &&
+        computerName.HasCssClass("title-1") && metadata.HasCssClass("dim-label") &&
         heading.GetLastChild() == badge && badge.HasCssClass("warning") && !badge.Hexpand &&
         Find<Label>(badge, label => label.Label_ == "2 updates · 1 ATOMIC").GetMapped(),
-        "The details header puts the neutral OS heading on the left and a compact status badge on the right.");
+        "The header displays the uppercase computer name over its IP and OS, with the status badge on the right.");
     await SelectComputer(window, "beta");
     var update = Find<Button>(window, b => b.Label == "Update");
-    Assert(!update.Sensitive, "While beta is still connecting, its detail actions are disabled.");
+    var betaRow = Find<ListBoxRow>(list, row => Walk(row).OfType<Label>().Any(label => label.Label_ == "beta"));
+    var betaSpinner = Find<Spinner>(betaRow, _ => true);
+    Assert(!update.Sensitive && betaSpinner.Visible && betaSpinner.Spinning &&
+        Find<Label>(betaRow, label => label.HasCssClass("caption")).Label_ == "Connecting…",
+        "A computer waiting for a response shows a spinner and a connection caption.");
     slow.SetResult(new FleetStatus("Connectivity not confirmed", ["192.0.2.27"], false, Detail: "Connection timed out"));
     for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "Unreachable") && tries < 30; tries++)
         await Task.Delay(20);
     Find<Label>(window, l => l.Label_ == "Unreachable");
-    Assert(Walk(window).OfType<Label>().Count(l => l.Label_ == "Unreachable") == 1 &&
+    Assert(!betaSpinner.Visible && !betaSpinner.Spinning && Walk(window).OfType<Label>().Count(l => l.Label_ == "Unreachable") == 2 &&
         !Walk(window).OfType<Label>().Any(l => l.Label_ == "Not checked"),
         "An unreachable computer reports the connection failure in its Status, not a separate not-checked state.");
     Assert(!backend.Calls.Contains("check:beta"), "Unreachable hosts are not marked up to date and do not get another SSH attempt for RPMs.");
@@ -312,7 +318,10 @@ static async Task CheckConcurrentUpdates(Adw.Application app)
     try
     {
         await StartUpdate("alpha");
-        Assert(list.IsSensitive() && !update.IsSensitive() && operation.Label_ == "Installing RPM updates…",
+        var alphaRow = Find<ListBoxRow>(list, row => Walk(row).OfType<Label>().Any(label => label.Label_ == "alpha"));
+        var alphaSpinner = Find<Spinner>(alphaRow, _ => true);
+        Assert(list.IsSensitive() && !update.IsSensitive() && operation.Label_ == "Installing RPM updates…" &&
+            alphaSpinner.Visible && alphaSpinner.Spinning && Find<Label>(alphaRow, label => label.HasCssClass("caption")).Label_ == "Installing RPM updates…",
             "Only alpha's conflicting actions are locked while it is being updated.");
         await SelectComputer(window, FleetComputer.Local.Host);
         Assert(update.IsSensitive() && !Find<MenuButton>(toolbar, button => button.IconName == "view-more-symbolic").IsSensitive(),
@@ -332,7 +341,8 @@ static async Task CheckConcurrentUpdates(Adw.Application app)
         Assert(backend.Calls.Contains("check:alpha") && operation.Label_ == "Installing RPM updates…" && !update.IsSensitive(),
             "Alpha's completion rechecks alpha without replacing gamma's progress or unlocking it.");
         await SelectComputer(window, "alpha");
-        Assert(update.IsSensitive() && operation.Label_ == "Alpha updated", "Alpha can be used again while gamma is still updating.");
+        Assert(update.IsSensitive() && operation.Label_ == "Alpha updated" && !alphaSpinner.Visible,
+            "Alpha stops spinning when it finishes and can be used again while gamma is still updating.");
         await SelectComputer(window, "gamma");
         Assert(!update.IsSensitive() && operation.Label_ == "Installing RPM updates…", "Switching panes preserves each computer's progress.");
         gamma.SetResult(new(FleetOutcome.Failed, "Gamma update failed"));

@@ -6,11 +6,12 @@ namespace Atomic.Manager;
 internal sealed class FleetRow
 {
     private readonly Label caption = Cell("");
+    private readonly Label metadata = Cell("OS version unavailable");
+    private readonly Spinner activity = new() { Valign = Align.Center, Visible = false };
+    private string statusText = "Not checked";
     private readonly Label hostname;
     private readonly Image deviceIcon;
     private string? tone;
-    private string? address;
-    private string? addressDetail;
     private readonly CellStatus status = new();
     private string? connectionDetail;
     private string? updateDetail;
@@ -48,14 +49,23 @@ internal sealed class FleetRow
         identity.AddCssClass("manager-identity");
         identity.Append(deviceIcon);
         identity.Append(name);
+        identity.Append(activity);
         ListRow = new ListBoxRow { Child = identity, Activatable = true };
 
         Details = Box.New(Orientation.Vertical, 18);
         Details.AddCssClass("manager-details");
         var heading = Box.New(Orientation.Horizontal, 12);
         heading.AddCssClass("manager-detail-heading");
-        OperatingSystem.AddCssClass("title-1");
-        heading.Append(OperatingSystem);
+        var title = Cell(computer.Host.ToUpperInvariant());
+        title.AddCssClass("title-1");
+        metadata.AddCssClass("caption");
+        metadata.AddCssClass("dim-label");
+        var systemIdentity = Box.New(Orientation.Vertical, 2);
+        systemIdentity.Hexpand = true;
+        systemIdentity.Valign = Align.Center;
+        systemIdentity.Append(title);
+        systemIdentity.Append(metadata);
+        heading.Append(systemIdentity);
         heading.Append(status.Widget);
         Details.Append(heading);
 
@@ -68,7 +78,6 @@ internal sealed class FleetRow
         resources.Append(graphs);
         Details.Append(resources);
         connectionState = computer.IsLocal ? ConnectionState.Local : ConnectionState.NotChecked;
-        ApplyCaption();
         ShowUpdateStatus("Not checked", "dim-label", "dialog-information-symbolic");
     }
 
@@ -83,7 +92,6 @@ internal sealed class FleetRow
     public ListBoxRow ListRow { get; }
     public Box Details { get; }
     public PackagesPanel? Packages { get; set; }
-    public Label OperatingSystem { get; } = Cell("OS version unavailable");
     public FleetPackageUpdate[]? PendingPackages => updateResult?.PendingPackages;
     public bool RunningAction { get; set; }
     public bool Busy => RunningAction || Packages?.Busy == true;
@@ -195,7 +203,8 @@ internal sealed class FleetRow
         status.Show(text, colour, glyph ?? "dialog-information-symbolic");
         var details = new[] { connectionDetail, updateDetail }.Where(detail => detail is { Length: > 0 }).Distinct().ToArray();
         status.Widget.TooltipText = details.Length > 0 ? string.Join("\n", details) : text;
-        ListRow.TooltipText = $"{Computer.Endpoint} · {text}";
+        statusText = text;
+        RefreshSidebar();
     }
 
     public void Queue(FleetAction action)
@@ -209,14 +218,14 @@ internal sealed class FleetRow
             ShowUpdateStatus("Queued", "dim-label");
         }
         progress = "Queued…";
-        ApplyCaption();
+        RefreshSidebar();
     }
 
     public void Working(string message)
     {
         progress = message;
         if (changingUpdates) ShowUpdateStatus("In progress", "dim-label");
-        ApplyCaption();
+        RefreshSidebar();
     }
 
     public void Complete(FleetAction action, FleetResult result)
@@ -238,18 +247,21 @@ internal sealed class FleetRow
         if (Computer.IsLocal && action is (FleetAction.Restart or FleetAction.UpdateAndRestart) && result.Outcome == FleetOutcome.Succeeded)
             connectionState = ConnectionState.Restarting;
         RefreshStatus();
-        ApplyCaption();
+        RefreshSidebar();
     }
 
-    private void ApplyCaption()
+    public void RefreshSidebar()
     {
-        var suffix = progress ?? (lastAction is { Outcome: not FleetOutcome.Succeeded } action ? action.Summary
-            : Computer.IsLocal ? "This computer" : null);
-        var text = address is { } ip ? suffix is { } status ? $"{ip} \u2013 {status}" : ip : suffix ?? "";
-        Apply(caption, text);
-        caption.Visible = text.Length > 0;
-        caption.TooltipText = lastAction is { Outcome: not FleetOutcome.Succeeded } failed
-            ? ShortDetail(failed.Detail) ?? failed.Summary : addressDetail;
+        var working = Busy || IsProbing || connectionState == ConnectionState.Restarting;
+        activity.Spinning = working;
+        activity.Visible = working;
+        var text = progress ?? (Packages?.Busy == true ? "Managing packages…" :
+            IsProbing ? (probingConnection ? "Connecting…" : "Checking…") :
+            RunningAction && Feedback is { } message ? message : statusText);
+        caption.Label_ = text;
+        caption.TooltipText = !working && lastAction is { Outcome: not FleetOutcome.Succeeded } failed
+            ? ShortDetail(failed.Detail) ?? failed.Summary : text;
+        ListRow.TooltipText = $"{Computer.Endpoint} · {text}";
     }
 
     private void SetSnapshot(FleetStatus? report)
@@ -268,12 +280,11 @@ internal sealed class FleetRow
             _ => ConnectionState.Unreachable,
         };
         if (report is not null) connectionDetail = ShortDetail(report.Detail) ?? report.Network;
-        address = report is { Addresses.Length: > 0 } ? report.Addresses[0] : null;
-        addressDetail = report is { Addresses.Length: > 0 } ? string.Join("\n", report.Addresses) : null;
-        ApplyCaption();
+        var addresses = report?.Addresses ?? [];
         var os = report?.OperatingSystem?.Split(" (", 2, StringSplitOptions.None)[0];
-        Apply(OperatingSystem, os?.Replace("Fedora Linux ", "Fedora ", StringComparison.Ordinal) ?? "OS version unavailable");
-        OperatingSystem.TooltipText = report?.OperatingSystem ?? "OS version unavailable";
+        var osName = os?.Replace("Fedora Linux ", "Fedora ", StringComparison.Ordinal) ?? "OS version unavailable";
+        metadata.Label_ = addresses.Length == 0 ? osName : $"{addresses[0]} · {osName}";
+        metadata.TooltipText = string.Join("\n", addresses.Append(report?.OperatingSystem ?? osName));
         RefreshStatus();
         if (lastSample is null) SetResources(report?.Disks ?? [], report?.Memory, append: false);
     }
@@ -340,8 +351,6 @@ internal sealed class FleetRow
     private static string Size(long kib) => kib >= 1024 * 1024 ? $"{kib / (1024d * 1024):0.0} GiB" : $"{kib / 1024d:0.0} MiB";
     private static Label Cell(string text) => new() { Label_ = text, Xalign = 0, Hexpand = true,
         Valign = Align.Center, Ellipsize = Pango.EllipsizeMode.End, TooltipText = text };
-
-    private static void Apply(Label label, string text) => label.Label_ = label.TooltipText = text;
 
     private sealed class CellStatus
     {
