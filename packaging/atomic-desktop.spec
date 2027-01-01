@@ -225,6 +225,7 @@ Requires:       gtk4
 Requires:       libadwaita
 Requires:       PackageKit
 Requires:       dnf5
+Requires:       dnf5-plugins
 Requires:       openssh-clients
 Requires:       sudo
 %description -n atomic-manager

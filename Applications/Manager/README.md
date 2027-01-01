@@ -80,6 +80,33 @@ respectively. No remote ATOMIC installation or agent is required. On the
 management computer, Fleet uses local passwordless `/usr/bin/dnf` for updates
 and the desktop session’s normal authorisation for restart.
 
+## Nightly fleet updates
+
+On the management computer, enable unattended updates with
+`atomic-manager --enable-nightly-updates`. Add **ATOMIC Manager** to the ATOMIC
+Desktop startup apps. It opens without a window at login; on another desktop,
+use `atomic-manager --start-hidden` as the login command. Closing the window
+leaves Manager running. Open it from the app menu to show it again. Use
+`atomic-manager --quit` to exit when idle, or `--disable-nightly-updates` to
+prevent future scheduled runs without quitting.
+
+At 4 am in the management computer’s local time, Manager updates the enrolled
+computers and the management computer. Manager must be running and the
+management computer must be awake. It can start up to five minutes late but
+won’t catch up during the day. Sleeping, unreachable or busy computers are
+skipped or reported in the log; they are not woken or retried that day.
+
+A successful update is followed by `dnf needs-restarting --json`. Only a valid
+positive recommendation triggers a restart. The management computer restarts
+last, and only without an authentication prompt or overriding restart
+inhibitors. An existing prepared or scheduled offline update is not run by the
+nightly job. Install `dnf5-plugins` on the managed computers for reboot checks.
+A computer with `/etc/cron.d/daily-system-updates` is skipped until the old
+job is moved out of `/etc/cron.d`.
+
+Per-day logs are saved under `$XDG_STATE_HOME/atomic-manager/nightly` (normally
+`~/.local/state/atomic-manager/nightly`).
+
 ## Command line
 
 `system`, `--system` and `atomic-manager://system/` all open the same window.

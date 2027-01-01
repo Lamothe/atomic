@@ -50,6 +50,7 @@ app.OnActivate += async (_, _) =>
         await CheckLocalFleet(app);
         await CheckFleetPage(app);
         await CheckConcurrentUpdates(app);
+        await CheckHiddenNightlyRun(app);
         await CheckLongFleetList(app);
         await CheckPackageWorkspace(app);
         Console.WriteLine("Passed: Fleet-only Manager, local module reloads, automatic checks, Fleet actions and package listing, filtering, install and removal.");
@@ -356,6 +357,44 @@ static async Task CheckConcurrentUpdates(Adw.Application app)
         await Task.Delay(100);
         window.Close();
     }
+}
+
+static async Task CheckHiddenNightlyRun(Adw.Application app)
+{
+    FleetTests.Inventory.Save("alpha\nfailed\ngamma\n");
+    var gamma = new TaskCompletionSource<FleetResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var backend = new FakeFleetBackend
+    {
+        InstallOverride = computer => computer.Host switch
+        {
+            "gamma" => gamma.Task,
+            "failed" => Task.FromResult(new FleetResult(FleetOutcome.Failed, "Update failed")),
+            _ => Task.FromResult(new FleetResult(FleetOutcome.Succeeded, "Update completed")),
+        },
+        NeedsRestartOverride = computer => Task.FromResult(computer.Host != "alpha"),
+    };
+    var manager = new ManagerWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory, keepRunning: true);
+    var log = new List<string>();
+    var work = manager.RunNightly(log.Add);
+    Assert(!manager.Window.GetMapped() && manager.Busy && !work.IsCompleted &&
+        backend.Calls.Contains($"needs-restart:{FleetComputer.Local.Host}") &&
+        !backend.Calls.Any(call => call.StartsWith("restart:")),
+        "Nightly work runs while hidden and a required local restart waits for remote work.");
+    gamma.SetResult(new(FleetOutcome.Succeeded, "Update completed"));
+    await work;
+    Assert(!manager.Window.GetMapped() && !manager.Busy &&
+        backend.Calls.Where(call => call.StartsWith("restart:")).SequenceEqual(["restart:gamma", $"restart:{FleetComputer.Local.Host}"]) &&
+        !backend.Calls.Contains("needs-restart:failed") && log.Any(line => line.Contains("alpha:") && line.Contains("no restart needed")),
+        "Only successful updates with a positive recommendation restart, and the local restart comes last.");
+    manager.Window.Present();
+    await Task.Delay(100);
+    manager.Window.Close();
+    for (var tries = 0; manager.Window.GetMapped() && tries < 30; tries++) await Task.Delay(20);
+    Assert(!manager.Window.GetMapped(), "Closing a resident Manager hides its window.");
+    manager.Window.Present();
+    Assert(manager.Window.GetMapped(), "The resident Manager window can be reopened.");
+    manager.Stop();
+    manager.Window.Destroy();
 }
 
 static async Task CheckLongFleetList(Adw.Application app)

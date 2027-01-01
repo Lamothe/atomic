@@ -356,6 +356,14 @@ internal sealed class SystemUpdates : ISystemUpdates
         await Reboot(bus);
     }
 
+    internal static async Task RestartComputerUnattended()
+    {
+        using var bus = SystemBus();
+        if (await CheckOffline(bus) is not null)
+            throw new IOException("An offline update is pending; an unattended restart was not requested.");
+        await Call(bus, Logind, LogindPath, LogindManager, "Reboot", "b", static (ref w) => w.WriteBool(false));
+    }
+
     private static async Task EnsureCanReboot(DBusConnection bus)
     {
         var canReboot = await bus.CallMethodAsync(Message(bus, Logind, LogindPath, LogindManager, "CanReboot"),

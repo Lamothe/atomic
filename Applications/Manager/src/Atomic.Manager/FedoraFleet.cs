@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Atomic.Manager;
 
-internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : IFleetBackend, IFleetPackageManager
+internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal, Func<Task>? restartLocalScheduled = null) : IFleetBackend, IFleetPackageManager
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan UpdateCheckTimeout = TimeSpan.FromMinutes(10);
@@ -179,15 +179,27 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         return response.Output;
     }
 
-    public async Task<FleetResult> Install(FleetComputer computer)
+    public Task<FleetResult> Install(FleetComputer computer) => InstallCore(computer, scheduled: false);
+
+    public Task<FleetResult> InstallScheduled(FleetComputer computer) => InstallCore(computer, scheduled: true);
+
+    private const string LegacyScheduleGuard = """
+        if [ -e /etc/cron.d/daily-system-updates ]; then
+            echo 'The old 4 am update cron job is still installed.' >&2
+            exit 56
+        fi
+        """;
+
+    private async Task<FleetResult> InstallCore(FleetComputer computer, bool scheduled)
     {
         try
         {
-            var response = await Shell(computer, ForMutation(computer, OfflineGuard + "\n" +
+            var response = await Shell(computer, ForMutation(computer, (scheduled ? LegacyScheduleGuard + "\n" : "") + OfflineGuard + "\n" +
                 "exec /usr/bin/sudo -n -k /usr/bin/dnf --assumeyes --refresh --setopt='*.skip_if_unavailable=False' upgrade"), Timeout.InfiniteTimeSpan);
             return response.ExitCode switch
             {
                 0 => new(FleetOutcome.Succeeded, "Update completed", response.Log),
+                56 when scheduled => new(FleetOutcome.Failed, "Nightly update skipped · old cron job still installed", response.Log),
                 255 when !computer.IsLocal => new(FleetOutcome.Unconfirmed, "SSH failed · update not confirmed", response.Log),
                 _ => new(FleetOutcome.Failed, "Update failed or did not start", response.Log),
             };
@@ -198,7 +210,39 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         }
     }
 
-    public async Task<FleetResult> Restart(FleetComputer computer, Action<string> progress)
+    public async Task<bool> NeedsRestart(FleetComputer computer)
+    {
+        var response = await Shell(computer, "exec /usr/bin/dnf --quiet needs-restarting --json", ProbeTimeout, structuredOutput: true);
+        try
+        {
+            if (!response.OutputTruncated && response.ExitCode is 0 or 1)
+            {
+                using var document = System.Text.Json.JsonDocument.Parse(response.Output);
+                var root = document.RootElement;
+                if (root.ValueKind == System.Text.Json.JsonValueKind.Array && root.GetArrayLength() == 1 &&
+                    root[0].ValueKind == System.Text.Json.JsonValueKind.Object &&
+                    root[0].TryGetProperty("type", out var type) && type.ValueKind == System.Text.Json.JsonValueKind.String && type.GetString() == "reboot" &&
+                    root[0].TryGetProperty("reboot_required", out var required))
+                {
+                    if (response.ExitCode == 0 && required.ValueKind == System.Text.Json.JsonValueKind.False) return false;
+                    if (response.ExitCode == 1 && required.ValueKind == System.Text.Json.JsonValueKind.True) return true;
+                }
+            }
+        }
+        catch (System.Text.Json.JsonException) { }
+        throw new IOException(FleetRow.ShortDetail(response.Error) ?? "DNF did not return a valid restart recommendation.");
+    }
+
+    public async Task<FleetResult> RestartScheduled(FleetComputer computer, Action<string> progress)
+    {
+        if (!computer.IsLocal) return await RestartCore(computer, progress, scheduled: true);
+        await (restartLocalScheduled ?? throw new InvalidOperationException("Unattended local restart is not configured."))();
+        return new(FleetOutcome.Succeeded, "Restart requested");
+    }
+
+    public Task<FleetResult> Restart(FleetComputer computer, Action<string> progress) => RestartCore(computer, progress, scheduled: false);
+
+    private async Task<FleetResult> RestartCore(FleetComputer computer, Action<string> progress, bool scheduled)
     {
         if (computer.IsLocal)
         {
@@ -210,7 +254,7 @@ internal sealed class FedoraFleet(FleetCommand run, Func<Task> restartLocal) : I
         FleetProcessResult response;
         try
         {
-            response = await Shell(computer, ForMutation(computer, """
+            response = await Shell(computer, ForMutation(computer, (scheduled ? LegacyScheduleGuard + "\n" + OfflineGuard + "\n" : "") + """
                 printf 'BOOT\t%s\n' "$boot"
                 exec /usr/bin/sudo -n -k /usr/bin/systemctl --when=+15s reboot
                 """), ProbeTimeout);

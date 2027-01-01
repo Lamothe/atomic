@@ -89,6 +89,9 @@ internal interface IFleetBackend
     Task<FleetMetrics> ReadMetrics(FleetComputer computer);
     Task<FleetResult> CheckUpdates(FleetComputer computer);
     Task<FleetResult> Install(FleetComputer computer);
+    Task<FleetResult> InstallScheduled(FleetComputer computer);
+    Task<bool> NeedsRestart(FleetComputer computer);
+    Task<FleetResult> RestartScheduled(FleetComputer computer, Action<string> progress);
     Task<FleetResult> Restart(FleetComputer computer, Action<string> progress);
 }
 
@@ -164,6 +167,30 @@ internal sealed class FleetBatch(IFleetBackend backend)
         {
             return new(FleetOutcome.Failed, installed is not null ? "Updates completed · restart failed" : "Action failed",
                 installed is null ? error.Message : $"{error.Message}\n\n{installed.Detail}");
+        }
+    }
+
+    public async Task<FleetResult> RunNightlyOne(FleetComputer computer, Action<string> progress, Func<Task<bool>> allowRestart)
+    {
+        FleetResult? installed = null;
+        try
+        {
+            progress("Installing nightly updates…");
+            installed = await backend.InstallScheduled(computer);
+            if (installed.Outcome != FleetOutcome.Succeeded) return installed;
+            progress("Checking if a restart is required…");
+            if (!await backend.NeedsRestart(computer))
+                return installed with { Summary = "Nightly updates complete · no restart needed" };
+            if (!await allowRestart())
+                return new(FleetOutcome.Unconfirmed, "Nightly updates complete · restart deferred", "Other operations are still running.");
+            progress("Restart required; requesting restart…");
+            var restart = await backend.RestartScheduled(computer, progress);
+            return restart with { Summary = $"Nightly updates complete · {restart.Summary}" };
+        }
+        catch (Exception error) when (IsExpected(error))
+        {
+            return new(FleetOutcome.Failed, installed?.Outcome == FleetOutcome.Succeeded
+                ? "Nightly updates complete · could not verify or request restart" : "Nightly update failed", error.Message);
         }
     }
 

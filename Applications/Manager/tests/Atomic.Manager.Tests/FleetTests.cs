@@ -45,6 +45,7 @@ internal static class FleetTests
             results["restart-failed"].Summary == "Updates completed · Restart failed", "Update and restart outcomes stay distinct per host.");
 
         await CheckParallelOperations();
+        await CheckNightlySchedule();
         await CheckPackageManagement(computers[1]);
         const string largeOutput = "BEGIN { for (i = 0; i < 40000; i++) printf \"x\" }";
         var captured = await FleetProcess.Run("/usr/bin/awk", [largeOutput], TimeSpan.FromSeconds(5), structuredOutput: true);
@@ -131,6 +132,51 @@ internal static class FleetTests
         Assert(arguments[^1].Contains("df -Pk / /home /var ") && !arguments[^1].Contains(" /boot "),
             "Fleet measures root, home and var without checking the boot filesystem.");
         Console.WriteLine("Passed: Fleet inventory, command handling, status and telemetry parsing, and batch safeguards.");
+    }
+
+    private static async Task CheckNightlySchedule()
+    {
+        var tmp = Directory.CreateTempSubdirectory("atomic-manager-nightly-");
+        try
+        {
+            var setting = Path.Combine(tmp.FullName, "enabled");
+            var state = Path.Combine(tmp.FullName, "runs");
+            var runs = 0;
+            NightlySchedule Create() => new(setting, state, log => { runs++; log("Test run"); return Task.CompletedTask; });
+            var scheduler = Create();
+            var first = new DateTimeOffset(2027, 1, 2, 4, 0, 0, TimeSpan.FromHours(11));
+            await scheduler.Tick(first);
+            Assert(runs == 0, "Nightly changes require explicit opt-in.");
+            File.WriteAllText(setting, "enabled");
+            await scheduler.Tick(first.AddMinutes(-1));
+            await scheduler.Tick(first.AddMinutes(5));
+            Assert(runs == 0, "Nightly runs do not start early or catch up after waking too late.");
+            await scheduler.Tick(first);
+            await scheduler.Tick(first.AddMinutes(1));
+            await Create().Tick(first.AddMinutes(2));
+            Assert(runs == 1 && File.ReadAllText(Path.Combine(state, "2027-01-02.log")).Contains("Test run"),
+                "The durable run claim prevents duplicates even after restarting Manager.");
+            await scheduler.Tick(first.AddDays(1));
+            Assert(runs == 2, "A new local day can run once again.");
+        }
+        finally { tmp.Delete(recursive: true); }
+
+        var response = new FleetProcessResult(1, "[{\"type\":\"reboot\",\"reboot_required\":true}]", "");
+        string command = "";
+        var fedora = new FedoraFleet((_, args, _, _) => { command = args[^1]; return Task.FromResult(response); }, () => Task.CompletedTask);
+        var local = FleetComputer.Local;
+        Assert(await fedora.NeedsRestart(local) && command.Contains("needs-restarting --json"), "A valid DNF recommendation permits restart.");
+        response = new(0, "[{\"type\":\"reboot\",\"reboot_required\":false}]", "");
+        Assert(!await fedora.NeedsRestart(local), "DNF can explicitly say no restart is required.");
+        response = new(1, "invalid report", "");
+        try { _ = await fedora.NeedsRestart(local); throw new Exception("An invalid report must not allow a restart."); }
+        catch (IOException) { }
+        response = new(56, "", "Old cron job");
+        Assert((await fedora.InstallScheduled(local)).Summary.Contains("old cron job") &&
+            command.IndexOf("daily-system-updates", StringComparison.Ordinal) < command.IndexOf(" upgrade", StringComparison.Ordinal),
+            "The legacy cron guard runs before a scheduled package update.");
+        await fedora.Install(local);
+        Assert(!command.Contains("daily-system-updates"), "The legacy guard does not block manual updates.");
     }
 
     private static async Task CheckPackageManagement(FleetComputer computer)
@@ -351,6 +397,7 @@ internal sealed class FakeFleetBackend : IFleetBackend, IFleetPackageManager
     public Func<FleetComputer, Task<FleetStatus>?>? InspectOverride { get; init; }
     public Func<FleetComputer, Task<FleetResult>>? InstallOverride { get; init; }
     public Func<FleetComputer, Task<FleetResult>>? RestartOverride { get; init; }
+    public Func<FleetComputer, Task<bool>>? NeedsRestartOverride { get; init; }
 
     public Task<FleetStatus> Inspect(FleetComputer computer)
     {
@@ -390,6 +437,16 @@ internal sealed class FakeFleetBackend : IFleetBackend, IFleetPackageManager
             _ => new(FleetOutcome.Succeeded, "Update completed"),
         });
     }
+
+    public Task<FleetResult> InstallScheduled(FleetComputer computer) => Install(computer);
+
+    public Task<bool> NeedsRestart(FleetComputer computer)
+    {
+        Calls.Enqueue($"needs-restart:{computer.Host}");
+        return NeedsRestartOverride?.Invoke(computer) ?? Task.FromResult(false);
+    }
+
+    public Task<FleetResult> RestartScheduled(FleetComputer computer, Action<string> progress) => Restart(computer, progress);
 
     public Task<FleetPackage[]> ListInstalledPackages(FleetComputer computer)
     {
