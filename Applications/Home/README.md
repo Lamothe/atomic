@@ -29,13 +29,19 @@ Configuration lives in `~/.config/atomic-home/settings.json`. Set `Dirigera.Ip` 
 
 Prefer device IDs from `list` where names overlap. Each job file contains an array of objects with `deviceName`, `action` and optional `brightness`. `check` resolves targets without changing device state. `run` applies absolute settings and returns a nonzero status if any action fails.
 
-The migrated cron lines are in `~/.config/atomic-home/crontab`. Add them to the existing crontab without replacing unrelated jobs, then disable the corresponding Atomic rules to avoid duplicate runs. The job files include the disabled Wakeup Lights rule, which has no schedule.
+On an RPM installation, use `/usr/bin/atomic-home` in place of `./bin/atomic-home`.
+The CLI subcommands don't require the desktop app or a graphical session. When
+updating legacy cron entries, replace the old `smart-home` executable with
+`/usr/bin/atomic-home` and use the current job paths under
+`~/.config/atomic-home/jobs/`. Check each job before enabling it, and avoid
+scheduling the same actions in both cron and the app.
 
 ## Automations
 
 The desktop app can run automations while it is open, including when its window is
-closed to the system tray. Use the tray icon to reopen ATOMIC Home or quit it. Your
-existing start-at-login setting launches it hidden at login. Normal launches and the
+closed to the system tray. Use the tray icon to reopen ATOMIC Home or quit it.
+Right-click Home in the ATOMIC Dashboard and select **Start at Login** to launch
+it hidden at login without a Taskbar pin. Normal launches and the
 tray icon open the window. You can also launch it hidden with
 `./bin/atomic-home-desktop --start-hidden`; automations do not run when
 ATOMIC Home is quit or the user session is unavailable.

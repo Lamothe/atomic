@@ -155,6 +155,15 @@ LAUNCH
 export ATOMIC_VIDEOS_CONFIG_DIR="${ATOMIC_VIDEOS_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/atomic/atomic-videos}"
 LAUNCH
     fi
+    if [[ "$id" == atomic-home ]]; then
+        cat >> "$release/bin/$id" <<'LAUNCH'
+case "${1:-}" in
+    list|on|off|dim|check|run|help|--help)
+        exec /usr/bin/dotnet "$root/Applications/Home/Atomic.Home.Desktop/dist/backend/Atomic.Home.dll" "$@"
+        ;;
+esac
+LAUNCH
+    fi
     printf 'exec "$root/electron/electron" "${flags[@]}" "$root/Applications/%s" "$@"\n' "$app" >> "$release/bin/$id"
     chmod 755 "$release/bin/$id"
 
