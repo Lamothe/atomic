@@ -270,6 +270,15 @@ static async Task CheckFleetPage(Adw.Application app)
     Assert(Find<Adw.ActionRow>(window, row => row.Title == "atomic-browser").Subtitle == "2-1.fc45 · x86_64 · atomic-desktop" &&
         Find<Adw.ActionRow>(window, row => row.Title == "systemd").Subtitle!.Contains("Replaces: systemd-old.x86_64 257-1.fc45"),
         "The embedded RPM list shows offered versions, repositories, and replacements.");
+    var more = Find<MenuButton>(window, button => button.IconName == "view-more-symbolic");
+    more.Popup();
+    await Click(Find<Button>(more.Popover!, button => button.Label == "Restart…"));
+    var restart = window.GetVisibleDialog() as Adw.AlertDialog;
+    Assert(restart is { Heading: "Restart?", Body: not null } &&
+        restart.Body.EndsWith("Save your work first.", StringComparison.Ordinal) &&
+        !restart.Body.Contains("alpha", StringComparison.Ordinal),
+        "The Restart confirmation shows the warning without the selected computer name.");
+    await Click(Find<Button>(restart!, button => button.Label == "Cancel"));
     backend.Calls.Clear();
     await Click(update);
     var confirmation = window.GetVisibleDialog() as Adw.AlertDialog;
