@@ -74,6 +74,18 @@ public class QuickSettingsTests
     }
 
     [Theory]
+    [InlineData(0, 0)]
+    [InlineData(550, 401)]
+    [InlineData(970, 672)]
+    public void OutputPopupCentresOnTheSpeakerAndStaysOnScreen(int speakerX, int expectedX)
+    {
+        var panel = new SettingsPanel(new FakeSystemActions(), new FakeVolumeControl(), outputOnly: true);
+        var bounds = panel.PanelRect(new Rect(speakerX, 730, 30, 42), 1000, 800);
+        Assert.Equal(expectedX, bounds.X);
+        Assert.Equal(bounds.Y + bounds.H / 2, panel.VolumeTrackRect(bounds).Y + 3);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

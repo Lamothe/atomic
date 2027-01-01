@@ -1431,7 +1431,9 @@ public class ShellTests
         Assert.False(shell.Dashboard.IsOpen);
         Assert.False(shell.Settings.IsOpen);
         var panel = shell.FloatingSettingsBounds(shell.OutputAudio, layout, 1920, 1080);
+        Assert.Equal(x, panel.X + panel.W / 2);
         var track = shell.OutputAudio.VolumeTrackRect(panel);
+        Assert.Equal(panel.Y + panel.H / 2, track.Y + track.H / 2);
         harness.ClickAt(track.X + (track.W - 1) * 3 / 4, track.Y + track.H / 2);
         Assert.InRange(audio.Percent, 74, 76);
         Assert.False(shell.OutputAudio.IsDraggingSlider);

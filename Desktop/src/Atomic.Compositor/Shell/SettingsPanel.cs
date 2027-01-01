@@ -23,6 +23,7 @@ internal sealed class SettingsPanel : ISettingsPanel
     private const int DashboardInset = 10;
     private const int SliderSectionHeight = 44;
     private const int CaptionHeight = 14;
+    private const int SliderControlsHeight = SliderSectionHeight - CaptionHeight;
     private const int AudioIconSize = 18;
     private const int AudioButtonSize = 26;
     private const int AudioGap = 12;
@@ -297,9 +298,10 @@ internal sealed class SettingsPanel : ISettingsPanel
     public Rect PanelRect(Rect clock, int outputWidth, int outputHeight)
     {
         var width = clock == default && (InDashboard || _fillWidth) ? outputWidth : Math.Min(PanelWidth, outputWidth);
-        var height = _outputOnly ? DashboardHeight - SliderSectionHeight :
+        var height = _outputOnly ? 2 * DashboardInset + SliderControlsHeight :
             InDashboard ? DashboardHeight : 2 * PanelPad + AudioSectionHeight + PanelGap + ActionHeight;
-        return new Rect(Math.Clamp(clock.X + clock.W - width, 0, Math.Max(0, outputWidth - width)),
+        var left = _outputOnly ? clock.X + (clock.W - width) / 2 : clock.X + clock.W - width;
+        return new Rect(Math.Clamp(left, 0, Math.Max(0, outputWidth - width)),
             Math.Max(0, outputHeight - Shell.BarHeight - PanelGap - height), width, height);
     }
 
@@ -367,29 +369,32 @@ internal sealed class SettingsPanel : ISettingsPanel
 
     internal Rect MicrophoneTrackRect(Rect panel) => SliderTrackRect(AudioPanel(panel), 1);
 
-    internal static Rect AudioIconRect(Rect panel, AudioEndpoint endpoint)
+    private Rect AudioIconRect(Rect panel, AudioEndpoint endpoint)
     {
         var index = SliderIndex(endpoint);
         return new Rect(panel.X + PanelPad + (AudioIconSize - AudioButtonSize) / 2,
-            panel.Y + PanelPad + index * SliderSectionHeight + CaptionHeight + (SliderSectionHeight - CaptionHeight - AudioButtonSize) / 2,
+            SliderCentreY(panel, index) - AudioButtonSize / 2,
             AudioButtonSize, AudioButtonSize);
     }
 
     internal Rect DeviceButtonRect(Rect panel, AudioEndpoint endpoint) => DeviceButtonInAudioPanel(AudioPanel(panel), endpoint);
 
-    private static Rect DeviceButtonInAudioPanel(Rect panel, AudioEndpoint endpoint) => AudioIconRect(panel, endpoint) with
+    private Rect DeviceButtonInAudioPanel(Rect panel, AudioEndpoint endpoint) => AudioIconRect(panel, endpoint) with
     {
         X = panel.X + panel.W - PanelPad - AudioButtonSize,
     };
 
     private const int DeviceButtonSpace = AudioButtonSize + AudioGap;
 
-    private static Rect SliderTrackRect(Rect panel, int index)
+    private int SliderCentreY(Rect panel, int index) => panel.Y + PanelPad + index * SliderSectionHeight +
+        (_outputOnly ? 0 : CaptionHeight) + SliderControlsHeight / 2;
+
+    private Rect SliderTrackRect(Rect panel, int index)
     {
         var left = PanelPad + AudioIconSize + AudioGap;
         var right = PanelPad + ShellText.Measure("150%", SliderLabelEm).Width + AudioGap + DeviceButtonSpace;
         return new Rect(panel.X + left,
-            panel.Y + PanelPad + (index * SliderSectionHeight) + CaptionHeight + (SliderSectionHeight - CaptionHeight - TrackHeight) / 2,
+            SliderCentreY(panel, index) - TrackHeight / 2,
             Math.Max(0, panel.W - left - right), TrackHeight);
     }
 
@@ -573,9 +578,12 @@ internal sealed class SettingsPanel : ISettingsPanel
         var track = SliderTrackRect(panel, SliderIndex(endpoint));
         var button = AudioIconRect(panel, endpoint);
         var centreY = track.Y + (track.H / 2);
-        ShellText.DrawText(pixels, clipW, clipH, stride, endpoint == AudioEndpoint.Output ? "Output volume" : "Microphone",
-            (panel.X + PanelPad) * scale, (panel.Y + PanelPad + SliderIndex(endpoint) * SliderSectionHeight) * scale,
-            palette.Secondary, LabelEm, scale);
+        if (!_outputOnly)
+        {
+            ShellText.DrawText(pixels, clipW, clipH, stride, endpoint == AudioEndpoint.Output ? "Output volume" : "Microphone",
+                (panel.X + PanelPad) * scale, (panel.Y + PanelPad + SliderIndex(endpoint) * SliderSectionHeight) * scale,
+                palette.Secondary, LabelEm, scale);
+        }
         var glyph = endpoint == AudioEndpoint.Output
             ? PowerIcons.VolumeGlyph(new AudioLevel(percent, muted))
             : muted ? PowerGlyph.MicrophoneMuted : PowerGlyph.Microphone;

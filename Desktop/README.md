@@ -223,9 +223,9 @@ The greeter keypad responds as soon as you touch it.
 
 ### Taskbar audio
 
-Click the speaker to open the output volume slider. Scroll over the speaker
+Click the speaker to open the volume slider above it. Scroll over the speaker
 icon to adjust the volume in 5% steps. Its sound waves reflect the volume,
-and it shows a cross when muted. The down arrow beside **Output volume** opens
+and it shows a cross when muted. The down arrow beside the slider opens
 the device list over the panel without moving the slider. The Dashboard has
 the same dropdown for **Output volume** and **Microphone**. Neither panel has
 a mute button; the Taskbar popup contains no microphone controls.
