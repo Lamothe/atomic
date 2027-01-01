@@ -220,9 +220,14 @@ static async Task CheckFleetPage(Adw.Application app)
     Assert(!Walk(window).OfType<Label>().Any(l => l.Label_ is "Sudo missing" or "Unverified"),
         "There is no passwordless-sudo access check in the details.");
     await SelectComputer(window, "alpha");
-    Assert(Find<Label>(window, l => l.Label_ == "2 updates \u00b7 1 ATOMIC").HasCssClass("warning") &&
-        Find<Label>(window, l => l.Label_ == "Fedora 45") is not null,
-        "Selecting alpha shows its pending updates, OS and other details on the right.");
+    var heading = Find<Box>(window, box => box.HasCssClass("manager-detail-heading"));
+    var operatingSystem = Find<Label>(heading, label => label.Label_ == "Fedora 45");
+    var badge = Find<Box>(heading, box => box.HasCssClass("manager-status-badge"));
+    Assert(heading.GetOrientation() == Orientation.Horizontal && heading.GetFirstChild() == operatingSystem &&
+        operatingSystem.HasCssClass("title-1") && operatingSystem.Hexpand && !operatingSystem.HasCssClass("warning") &&
+        heading.GetLastChild() == badge && badge.HasCssClass("warning") && !badge.Hexpand &&
+        Find<Label>(badge, label => label.Label_ == "2 updates · 1 ATOMIC").GetMapped(),
+        "The details header puts the neutral OS heading on the left and a compact status badge on the right.");
     await SelectComputer(window, "beta");
     var update = Find<Button>(window, b => b.Label == "Update");
     Assert(!update.Sensitive, "While beta is still connecting, its detail actions are disabled.");

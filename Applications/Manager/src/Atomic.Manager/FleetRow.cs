@@ -8,7 +8,6 @@ internal sealed class FleetRow
     private readonly Label caption = Cell("");
     private readonly Label hostname;
     private readonly Image deviceIcon;
-    private readonly Box banner;
     private string? tone;
     private string? address;
     private string? addressDetail;
@@ -53,13 +52,12 @@ internal sealed class FleetRow
 
         Details = Box.New(Orientation.Vertical, 18);
         Details.AddCssClass("manager-details");
-        banner = Box.New(Orientation.Vertical, 4);
-        banner.AddCssClass("manager-banner");
-        banner.Append(status.Widget);
-        OperatingSystem.MarginStart = 37;
-        OperatingSystem.AddCssClass("dim-label");
-        banner.Append(OperatingSystem);
-        Details.Append(banner);
+        var heading = Box.New(Orientation.Horizontal, 12);
+        heading.AddCssClass("manager-detail-heading");
+        OperatingSystem.AddCssClass("title-1");
+        heading.Append(OperatingSystem);
+        heading.Append(status.Widget);
+        Details.Append(heading);
 
         var resources = Box.New(Orientation.Vertical, 8);
         resources.Append(SectionLabel("Resource usage"));
@@ -190,15 +188,13 @@ internal sealed class FleetRow
         {
             hostname.RemoveCssClass(tone);
             deviceIcon.RemoveCssClass(tone);
-            banner.RemoveCssClass(tone);
         }
         tone = colour;
         hostname.AddCssClass(tone);
         deviceIcon.AddCssClass(tone);
-        banner.AddCssClass(tone);
         status.Show(text, colour, glyph ?? "dialog-information-symbolic");
         var details = new[] { connectionDetail, updateDetail }.Where(detail => detail is { Length: > 0 }).Distinct().ToArray();
-        banner.TooltipText = details.Length > 0 ? string.Join("\n", details) : text;
+        status.Widget.TooltipText = details.Length > 0 ? string.Join("\n", details) : text;
         ListRow.TooltipText = $"{Computer.Endpoint} · {text}";
     }
 
@@ -349,15 +345,16 @@ internal sealed class FleetRow
 
     private sealed class CellStatus
     {
-        private readonly Image icon = new() { PixelSize = 24, Visible = false };
+        private readonly Image icon = new() { PixelSize = 16, Visible = false };
         private readonly Label label = Cell("");
         private string? cssClass;
 
         public CellStatus()
         {
-            Widget = Box.New(Orientation.Horizontal, 13);
-            label.AddCssClass("title-2");
-            Widget.Hexpand = true;
+            Widget = Box.New(Orientation.Horizontal, 6);
+            Widget.AddCssClass("manager-status-badge");
+            label.AddCssClass("heading");
+            label.Hexpand = false;
             Widget.Valign = Align.Center;
             Widget.Append(icon);
             Widget.Append(label);
@@ -366,7 +363,13 @@ internal sealed class FleetRow
         public Box Widget { get; }
         public void Show(string text, string colour, string? glyph = null)
         {
-            if (cssClass is { } previous) { label.RemoveCssClass(previous); icon.RemoveCssClass(previous); }
+            if (cssClass is { } previous)
+            {
+                Widget.RemoveCssClass(previous);
+                label.RemoveCssClass(previous);
+                icon.RemoveCssClass(previous);
+            }
+            if (colour != "dim-label") Widget.AddCssClass(colour);
             label.AddCssClass(colour);
             icon.AddCssClass(colour);
             cssClass = colour;

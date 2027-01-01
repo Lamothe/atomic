@@ -35,10 +35,10 @@ internal static class ManagerStyle
             .manager-identity { min-height: 50px; padding: 2px 6px; }
             .manager-sidebar-controls, .manager-actions { padding: 10px 12px; }
             .manager-details { padding: 18px; }
-            .manager-banner { padding: 14px 16px; border-radius: 14px; background: var(--card-bg-color); }
-            .manager-banner.success { background: linear-gradient(105deg, alpha(var(--success-color), .16), alpha(var(--success-color), .045)), var(--card-bg-color); }
-            .manager-banner.warning { background: linear-gradient(105deg, alpha(var(--warning-color), .16), alpha(var(--warning-color), .045)), var(--card-bg-color); }
-            .manager-banner.error { background: linear-gradient(105deg, alpha(var(--error-color), .14), alpha(var(--error-color), .04)), var(--card-bg-color); }
+            .manager-status-badge { padding: 6px 10px; border-radius: 999px; background: var(--card-bg-color); }
+            .manager-status-badge.success { background: alpha(var(--success-color), .12); }
+            .manager-status-badge.warning { background: alpha(var(--warning-color), .12); }
+            .manager-status-badge.error { background: alpha(var(--error-color), .12); }
             .manager-graph { border-radius: 12px; padding: 9px 10px; background: var(--card-bg-color); box-shadow: 0 0 0 1px alpha(currentColor, .08); }
             .manager-installed-list { background: var(--card-bg-color); border-radius: 12px; }
             .manager-installed-list row { min-height: 42px; padding: 5px 10px; border-bottom: 1px solid alpha(currentColor, .08); }
