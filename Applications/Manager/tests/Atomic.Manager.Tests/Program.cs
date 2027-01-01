@@ -49,6 +49,7 @@ app.OnActivate += async (_, _) =>
     {
         await CheckLocalFleet(app);
         await CheckFleetPage(app);
+        await CheckConcurrentUpdates(app);
         await CheckLongFleetList(app);
         await CheckPackageWorkspace(app);
         Console.WriteLine("Passed: Fleet-only Manager, local module reloads, automatic checks, Fleet actions and package listing, filtering, install and removal.");
@@ -277,6 +278,66 @@ static async Task CheckFleetPage(Adw.Application app)
     await SelectComputer(window, FleetComputer.Local.Host);
     Find<Label>(window, label => label.Label_ == "1 update");
     window.Close();
+}
+
+static async Task CheckConcurrentUpdates(Adw.Application app)
+{
+    FleetTests.Inventory.Save("alpha\ngamma\n");
+    var alpha = new TaskCompletionSource<FleetResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var gamma = new TaskCompletionSource<FleetResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var backend = new FakeFleetBackend { InstallOverride = computer => computer.Host == "alpha" ? alpha.Task : gamma.Task };
+    var window = new ManagerWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory).Window;
+    window.Present();
+    var toolbar = Find<Box>(window, box => box.HasCssClass("manager-actions"));
+    var operation = (Label)toolbar.GetFirstChild()!;
+    var list = Find<ListBox>(window, box => box.HasCssClass("manager-computer-list"));
+    var update = Find<Button>(toolbar, button => button.Label == "Update");
+    async Task StartUpdate(string target)
+    {
+        await SelectComputer(window, target);
+        for (var tries = 0; !update.IsSensitive() && tries < 30; tries++) await Task.Delay(20);
+        await Click(update);
+        var dialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
+        Assert(dialog.Body?.EndsWith(target, StringComparison.Ordinal) == true, "Confirmation identifies the selected update target.");
+        await Click(Find<Button>(dialog, button => button.Label == "Update"));
+    }
+    try
+    {
+        await StartUpdate("alpha");
+        Assert(list.IsSensitive() && !update.IsSensitive() && operation.Label_ == "Installing RPM updates…",
+            "Only alpha's conflicting actions are locked while it is being updated.");
+        await SelectComputer(window, FleetComputer.Local.Host);
+        Assert(update.IsSensitive() && !Find<MenuButton>(toolbar, button => button.IconName == "view-more-symbolic").IsSensitive(),
+            "The local computer can update but cannot restart and interrupt active remote work.");
+        await StartUpdate("gamma");
+        Assert(backend.Calls.Contains("install:alpha") && backend.Calls.Contains("install:gamma") && !alpha.Task.IsCompleted && !gamma.Task.IsCompleted,
+            "Two confirmed updates run concurrently, rather than queuing behind one another.");
+        window.Close();
+        Assert(window.GetMapped(), "The Manager cannot be closed while updates are in progress.");
+        var refresh = Find<Button>(window, button => button.TooltipText == "Recheck status and updates for all computers");
+        backend.Calls.Clear();
+        await Click(refresh);
+        Assert(!backend.Calls.Any(call => call.EndsWith(":alpha") || call.EndsWith(":gamma")),
+            "Refresh does not start a conflicting probe on either updating computer.");
+        alpha.SetResult(new(FleetOutcome.Succeeded, "Alpha updated"));
+        for (var tries = 0; !backend.Calls.Contains("check:alpha") && tries < 30; tries++) await Task.Delay(20);
+        Assert(backend.Calls.Contains("check:alpha") && operation.Label_ == "Installing RPM updates…" && !update.IsSensitive(),
+            "Alpha's completion rechecks alpha without replacing gamma's progress or unlocking it.");
+        await SelectComputer(window, "alpha");
+        Assert(update.IsSensitive() && operation.Label_ == "Alpha updated", "Alpha can be used again while gamma is still updating.");
+        await SelectComputer(window, "gamma");
+        Assert(!update.IsSensitive() && operation.Label_ == "Installing RPM updates…", "Switching panes preserves each computer's progress.");
+        gamma.SetResult(new(FleetOutcome.Failed, "Gamma update failed"));
+        for (var tries = 0; operation.Label_ != "Gamma update failed" && tries < 30; tries++) await Task.Delay(20);
+        Assert(update.IsSensitive() && operation.Label_ == "Gamma update failed", "Gamma shows its own result and unlocks when finished.");
+    }
+    finally
+    {
+        alpha.TrySetResult(new(FleetOutcome.Failed, "Test ended"));
+        gamma.TrySetResult(new(FleetOutcome.Failed, "Test ended"));
+        await Task.Delay(100);
+        window.Close();
+    }
 }
 
 static async Task CheckLongFleetList(Adw.Application app)

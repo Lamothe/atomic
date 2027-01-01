@@ -39,7 +39,10 @@ writes the new path.
   expose GPU utilisation to the normal user. A supported idle GPU shows **0%**.
 - **Update** installs Fedora and ATOMIC RPMs live with DNF. Checks and updates
   do not silently skip an unavailable repository. The computer is rechecked
-  automatically after a successful operation. For this computer, a live update
+  automatically after a successful operation. You can switch computers and
+  start more updates while one is running. Progress and results stay with
+  their computer. The local restart action is unavailable while remote
+  operations are running. For this computer, a live update
   also reloads eligible modules in the running ATOMIC session. **Reload modules**
   appears when this computer has no pending RPM updates and can reload newer
   modules into the current session. Fleet does not reload remote modules.

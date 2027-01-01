@@ -261,13 +261,13 @@ internal sealed class PackagesPanel
         }
         finally
         {
+            Busy = false;
             if (attempted)
             {
                 InvalidateInstalled();
                 if (view == View.Available) ResetSearch();
                 changed();
             }
-            Busy = false;
             busyChanged();
         }
     }

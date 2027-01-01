@@ -87,7 +87,10 @@ internal sealed class FleetRow
     public PackagesPanel? Packages { get; set; }
     public Label OperatingSystem { get; } = Cell("OS version unavailable");
     public FleetPackageUpdate[]? PendingPackages => updateResult?.PendingPackages;
-    public string? ActionSummary => lastAction?.Summary;
+    public bool RunningAction { get; set; }
+    public bool Busy => RunningAction || Packages?.Busy == true;
+    public string? Feedback { get; set; }
+    public string? OperationText => progress ?? Feedback ?? lastAction?.Summary;
     public bool RestartToInstall => updateResult?.RestartToInstall == true;
     public bool CanAct => !IsProbing && connectionState is ConnectionState.Local or ConnectionState.Online;
     public bool CanPoll { get; private set; }
@@ -202,6 +205,7 @@ internal sealed class FleetRow
     public void Queue(FleetAction action)
     {
         lastAction = null;
+        Feedback = null;
         changingUpdates = action is FleetAction.Update or FleetAction.UpdateAndRestart;
         if (changingUpdates)
         {

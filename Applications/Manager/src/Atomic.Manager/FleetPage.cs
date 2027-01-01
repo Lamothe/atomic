@@ -20,7 +20,7 @@ internal sealed class FleetPage
     private readonly ListBox computerList = new() { SelectionMode = SelectionMode.Single };
     private readonly Box detailsHost = Box.New(Orientation.Vertical, 0);
     private readonly NavigationSplitView split = NavigationSplitView.New();
-    private readonly List<Button> actions = [];
+    private readonly Dictionary<FleetAction, Button> actions = [];
     private FleetRow? selectedRow;
     private readonly Label operation = new() { Xalign = 0, Hexpand = true, Ellipsize = Pango.EllipsizeMode.End };
     private readonly Label setup = Text("");
@@ -30,8 +30,7 @@ internal sealed class FleetPage
     private readonly Button manage = new() { Label = "Manage computers…" };
     private readonly MenuButton more = new() { IconName = "view-more-symbolic", TooltipText = "Restart options" };
     private readonly Button update;
-    private bool fleetBusy;
-    private string? feedback;
+    private bool localRestartPending;
     private bool localRestartRequested;
     private bool closed;
 
@@ -89,7 +88,7 @@ internal sealed class FleetPage
         var restartOptions = Box.New(Orientation.Vertical, 4);
         restartOptions.Append(ActionButton("Restart…", FleetAction.Restart));
         restartOptions.Append(ActionButton("Update then restart…", FleetAction.UpdateAndRestart));
-        foreach (var button in actions.Where(button => button != update)) button.AddCssClass("flat");
+        foreach (var button in actions.Values.Where(button => button != update)) button.AddCssClass("flat");
         more.Popover = new Popover { Child = restartOptions };
         footer.Append(more);
         detailToolbar.AddBottomBar(footer);
@@ -115,8 +114,7 @@ internal sealed class FleetPage
         reload.OnClicked += async (_, _) => await ReloadLocalModules();
         refresh.OnClicked += (_, _) =>
         {
-            if (Busy || localRestartRequested || closed) return;
-            feedback = null;
+            if (localRestartPending || localRestartRequested || closed) return;
             StartProbes(rows);
         };
         try { SetComputers(FleetInventory.Parse(inventory.Read())); }
@@ -129,18 +127,20 @@ internal sealed class FleetPage
     }
 
     public Widget Page { get; }
-    public bool Busy => fleetBusy || rows.Any(row => row.Packages?.Busy == true);
+    public bool Busy => rows.Any(row => row.Busy);
 
     public void StartProbes() => StartProbes(rows.Where(row => !row.ProbeStarted));
 
     private void StartProbes(IEnumerable<FleetRow> targets)
     {
         if (closed) return;
-        var pending = targets.Where(row => !row.IsProbing).ToArray();
+        var pending = targets.Where(CanProbe).ToArray();
         foreach (var row in pending) row.BeginProbe(checkingConnection: true);
         UpdateActions();
         foreach (var row in pending) _ = Probe(row);
     }
+
+    private static bool CanProbe(FleetRow row) => !row.Busy && !row.IsProbing;
 
     public void StopProbes()
     {
@@ -164,14 +164,14 @@ internal sealed class FleetPage
 
     private void PollVisibleRows()
     {
-        if (closed || Busy || localRestartRequested || !Page.GetMapped()) return;
+        if (closed || localRestartRequested || !Page.GetMapped()) return;
         var now = Environment.TickCount64;
-        foreach (var row in rows.Where(row => row.CanPoll && !row.Polling && row.NextPoll <= now).ToArray()) _ = Poll(row);
+        foreach (var row in rows.Where(row => row.CanPoll && !row.Busy && !row.Polling && row.NextPoll <= now).ToArray()) _ = Poll(row);
     }
 
     private async Task Poll(FleetRow row)
     {
-        bool Active() => !closed && !Busy && !localRestartRequested && Page.GetMapped() && rows.Contains(row);
+        bool Active() => !closed && !row.Busy && !localRestartRequested && Page.GetMapped() && rows.Contains(row);
         row.Polling = true;
         await metricSlots.WaitAsync();
         try
@@ -219,7 +219,7 @@ internal sealed class FleetPage
                     if (action == FleetAction.Status)
                     {
                         row.RecordStatus(result);
-                        if (result.Outcome == FleetOutcome.Succeeded && !row.Polling && !Busy && Page.GetMapped()) _ = Poll(row);
+                        if (result.Outcome == FleetOutcome.Succeeded && !row.Polling && !row.Busy && Page.GetMapped()) _ = Poll(row);
                     }
                     else row.RecordUpdates(result);
                 }
@@ -243,25 +243,37 @@ internal sealed class FleetPage
         }
     }
 
-    public void UpdateActions()
+    private bool CanAct(FleetRow row) => !closed && !localRestartPending && !localRestartRequested && !row.Busy && row.CanAct;
+
+    private bool CanExecute(FleetRow row, FleetAction action) => CanAct(row) &&
+        (action == FleetAction.Restart || !row.RestartToInstall) &&
+        (!row.Computer.IsLocal || action == FleetAction.Update || !rows.Any(other => !other.Computer.IsLocal && other.Busy));
+
+    private void UpdateActions()
     {
         var selected = selectedRow;
-        var canAct = !Busy && !localRestartRequested && selected?.CanAct == true;
-        foreach (var button in actions) button.Sensitive = canAct;
-        update.Sensitive = canAct && selected?.RestartToInstall != true;
-        more.Sensitive = canAct;
+        foreach (var (action, button) in actions)
+            button.Sensitive = selected is not null && CanExecute(selected, action);
+        more.Sensitive = actions[FleetAction.Restart].Sensitive || actions[FleetAction.UpdateAndRestart].Sensitive;
+        more.TooltipText = selected?.Computer.IsLocal == true && rows.Any(row => !row.Computer.IsLocal && row.Busy)
+            ? "Wait for remote operations to finish before restarting this computer" : "Restart options";
         reload.Visible = !localRestartRequested && selected?.Computer.IsLocal == true && selected.IsUpToDate && !selected.IsProbing &&
             moduleState?.Pending.Any() == true;
-        reload.Sensitive = !Busy;
+        reload.Sensitive = selected is not null && CanAct(selected);
         foreach (var row in rows)
         {
             row.Packages?.SetUpdates(row.PendingPackages, row.RestartToInstall, row.IsProbing);
-            row.Packages?.SetEnabled(row == selected && canAct);
+            row.Packages?.SetEnabled(row == selected && CanAct(row));
         }
-        computerList.Sensitive = !Busy;
         manage.Sensitive = !Busy && !localRestartRequested;
-        refresh.Sensitive = !Busy && !localRestartRequested && rows.Any(row => !row.IsProbing);
-        operation.Label_ = localRestartRequested ? "Restart requested for this computer." : feedback ?? "";
+        refresh.Sensitive = !localRestartPending && !localRestartRequested && rows.Any(CanProbe);
+        UpdateOperation();
+    }
+
+    private void UpdateOperation()
+    {
+        operation.Label_ = localRestartRequested && selectedRow?.Computer.IsLocal == true
+            ? "Restart requested for this computer." : selectedRow?.OperationText ?? "";
         operation.TooltipText = operation.Label_.Length > 0 ? operation.Label_ : null;
     }
 
@@ -278,25 +290,24 @@ internal sealed class FleetPage
         detailsHost.Append(row.Details);
         if (detailsHost.GetAncestor(ScrolledWindow.GetGType()) is ScrolledWindow scroll) scroll.GetVadjustment().Value = 0;
         if (computerList.GetSelectedRow() != row.ListRow) computerList.SelectRow(row.ListRow);
-        feedback = null;
         split.ShowContent = true;
         UpdateActions();
     }
 
     private async Task ReloadLocalModules()
     {
-        if (Busy || localRestartRequested || !reload.Visible) return;
-        fleetBusy = true;
-        feedback = "Reloading desktop modules on this computer…";
+        if (selectedRow is not { } row || !row.Computer.IsLocal || !CanAct(row) || !reload.Visible) return;
+        row.RunningAction = true;
+        row.Feedback = "Reloading desktop modules on this computer…";
         UpdateActions();
         try
         {
-            feedback = await localModules.ReloadPending() ?? "No desktop modules were reloaded.";
+            row.Feedback = await localModules.ReloadPending() ?? "No desktop modules were reloaded.";
             moduleState = await localModules.Check();
         }
         finally
         {
-            fleetBusy = false;
+            row.RunningAction = false;
             UpdateActions();
         }
     }
@@ -315,7 +326,6 @@ internal sealed class FleetPage
         foreach (var row in rows) computerList.Append(row.ListRow);
         setup.Label_ = "Add remote computers by hostname, SSH alias or IP address.";
         setup.Visible = computers.Length == 0;
-        feedback = null;
         var selected = selectedRow is { } current && rows.Contains(current) ? current : rows.FirstOrDefault();
         if (selected is not null && selected != selectedRow) SelectRow(selected);
         else if (selected is not null) { computerList.SelectRow(selected.ListRow); UpdateActions(); }
@@ -335,82 +345,67 @@ internal sealed class FleetPage
             more.Popover?.Popdown();
             await Execute(action, label.TrimEnd('…'));
         };
-        actions.Add(button);
+        actions.Add(action, button);
         return button;
     }
 
     private async Task Execute(FleetAction action, string label)
     {
-        if (Busy || localRestartRequested) return;
-        var target = selectedRow;
-        if (target?.CanAct != true || action == FleetAction.Update && target.RestartToInstall) return;
+        if (selectedRow is not { } target || !CanExecute(target, action)) return;
         var computer = target.Computer;
-        var local = computer.IsLocal;
-        var updates = action is FleetAction.Update or FleetAction.UpdateAndRestart;
         var restarts = action is FleetAction.Restart or FleetAction.UpdateAndRestart;
-        if (updates || restarts)
+        var description = action switch
         {
-            var description = action switch
-            {
-                FleetAction.Update => "Install available Fedora and ATOMIC RPM updates live using DNF.",
-                FleetAction.Restart => "Restart this computer. Already prepared or scheduled offline updates may run at boot. Save your work first.",
-                _ => "Install RPM updates live using DNF, then restart this computer only if its update succeeds, even if it was already up to date. Save your work first.",
-            };
-            var targets = local ? $"{computer.Host} (this computer)" : computer.Endpoint;
-            if (!await Confirm(label + "?", description + "\n\n" + targets, label, restarts)) return;
-        }
-        if (Busy || localRestartRequested || closed || !rows.Contains(target) || !target.CanAct) return;
-        fleetBusy = true;
-        FleetRow? updatedLocal = null;
-        FleetStatus? updatedLocalStatus = null;
-        string? moduleFeedback = null;
+            FleetAction.Update => "Install available Fedora and ATOMIC RPM updates live using DNF.",
+            FleetAction.Restart => "Restart this computer. Already prepared or scheduled offline updates may run at boot. Save your work first.",
+            _ => "Install RPM updates live using DNF, then restart this computer only if its update succeeds, even if it was already up to date. Save your work first.",
+        };
+        var endpoint = computer.IsLocal ? $"{computer.Host} (this computer)" : computer.Endpoint;
+        if (!await Confirm(label + "?", description + "\n\n" + endpoint, label, restarts) ||
+            !rows.Contains(target) || !CanExecute(target, action)) return;
+
+        var restartingLocal = computer.IsLocal && restarts;
+        if (restartingLocal) localRestartPending = true;
+        target.RunningAction = true;
+        FleetResult? result = null;
         try
         {
             target.Queue(action);
-            feedback = updates ? "Installing updates…" : "Requesting restart…";
             UpdateActions();
-            await batch.Run(action, [computer],
-                (ignored, text) => target.Working(text),
-                (ignoredComputer, result) =>
-                {
-                    target.Complete(action, result);
-                    if (result.Outcome == FleetOutcome.Succeeded)
-                    {
-                        if (computer.IsLocal && restarts) localRestartRequested = true;
-                        else if (computer.IsLocal)
-                        {
-                            updatedLocal = target;
-                            updatedLocalStatus = result.Status;
-                        }
-                        else
-                        {
-                            target.BeginProbe(checkingConnection: result.Status is null);
-                            _ = Probe(target, result.Status);
-                        }
-                    }
-                    feedback = result.Summary;
-                    UpdateActions();
-                });
-            if (updatedLocal is not null)
+            result = await batch.RunOne(action, computer, text =>
             {
-                feedback = "Reloading eligible desktop modules on this computer…";
-                UpdateActions();
-                moduleFeedback = await localModules.ReloadPending();
-                updatedLocal.BeginProbe(checkingConnection: updatedLocalStatus is null);
-                _ = Probe(updatedLocal, updatedLocalStatus);
+                target.Working(text);
+                if (selectedRow == target) UpdateOperation();
+            });
+            target.Complete(action, result);
+            if (result.Outcome == FleetOutcome.Succeeded && computer.IsLocal)
+            {
+                if (restarts) localRestartRequested = true;
+                else
+                {
+                    target.Feedback = "Reloading eligible desktop modules on this computer…";
+                    UpdateActions();
+                    var moduleFeedback = await localModules.ReloadPending();
+                    target.Feedback = moduleFeedback is null ? result.Summary : $"{result.Summary} · {moduleFeedback}";
+                }
             }
         }
         finally
         {
-            fleetBusy = false;
-            feedback = target.ActionSummary ?? "Operation did not complete.";
-            if (moduleFeedback is not null) feedback += $" · {moduleFeedback}";
+            target.RunningAction = false;
+            if (restartingLocal) localRestartPending = false;
+            if (result is { Outcome: FleetOutcome.Succeeded } && !restartingLocal)
+            {
+                target.BeginProbe(checkingConnection: result.Status is null);
+                _ = Probe(target, result.Status);
+            }
             UpdateActions();
         }
     }
 
     private async Task ManageComputers()
     {
+        if (Busy || localRestartRequested || closed) return;
         string text;
         try { text = inventory.Read(); }
         catch (Exception error) when (FleetBatch.IsExpected(error)) { text = ""; }
@@ -433,7 +428,7 @@ internal sealed class FleetPage
         }
         buffer.OnChanged += (_, _) => Validate();
         Validate();
-        if (await Response(dialog) != "save") return;
+        if (await Response(dialog) != "save" || Busy || localRestartRequested || closed) return;
         try
         {
             inventory.Save(text);
