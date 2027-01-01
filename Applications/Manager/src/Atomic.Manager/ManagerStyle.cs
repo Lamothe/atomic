@@ -21,7 +21,8 @@ internal static class ManagerStyle
             --dialog-bg-color: #252525;
             --popover-bg-color: #252525;
         }
-        .manager-actions { background-color: var(--sidebar-bg-color); }
+        .manager-sidebar { border-right: 1px solid #303030; }
+        .manager-actions { background-color: var(--view-bg-color); }
         """;
 
     public static void Install(Gdk.Display display)
