@@ -403,7 +403,7 @@ public sealed partial class Scene
                 var spread = destination[i].Inflate(FrostedGlass.BlurRadius * scale);
                 // Dock drawing advances all hover animations together. Repaint
                 // the whole dock so the scanout cannot mix two animation steps.
-                var dockDamage = spread.Intersects(dock) ? dock : DamageRect.Empty;
+                var dockDamage = spread.Inflate(DesktopBackdropBlur.LogicalReach * scale).Intersects(dock) ? dock : DamageRect.Empty;
                 _damage.Add(destination[i].Union(dockDamage).Union(spread.Intersect(panel)).Union(spread.Intersect(keyboard)));
             }
 
@@ -1496,8 +1496,8 @@ public sealed partial class Scene
             // the pointer has been drawn. Clip blur work to the damaged area.
             if (dockVisible)
             {
-                var dockCost = PrepareGlass(dockGlass, pixels, width, height, stride, scale, layout.Bounds, region,
-                    dashboard, dashboardWeight);
+                var dockCost = PrepareDockGlass(dockGlass, pixels, width, height, stride, scale, layout.Bounds, region,
+                    desktopIsUncovered: dashboardWeight == 0);
                 cost = new RenderCost(cost.BackgroundPixels + dockCost.BackgroundPixels,
                     cost.SurfacePixels + dockCost.SurfacePixels, Math.Max(cost.Surfaces, dockCost.Surfaces));
             }
@@ -1767,6 +1767,40 @@ public sealed partial class Scene
     }
 
     private byte[] _glassBackdrop = [];
+
+    private readonly DesktopBackdropBlur _dockBackdropBlur = new();
+
+    private RenderCost PrepareDockGlass(FrostedGlass glass, ReadOnlySpan<byte> pixels,
+        int width, int height, int stride, int scale, Rect bounds, in DamageRect region, bool desktopIsUncovered)
+    {
+        var dock = bounds.ToDamage(scale);
+        var area = dock.Intersect(region);
+        if (area.IsEmpty)
+        {
+            glass.Prepare(pixels, width, height, stride, 0, area);
+            return default;
+        }
+
+        // Take the same live desktop sample whether the Dashboard is open or not.
+        // Keep the sample relative to the whole dock so partial paints use the same grid and padding.
+        var sample = DesktopBackdropBlur.SampleRegion(dock, width, height, scale);
+        var backdrop = GlassBackdrop(stride, height);
+        var cost = default(RenderCost);
+        if (desktopIsUncovered && region.Contains(sample))
+        {
+            Blitter.Blit(backdrop, width, height, stride, pixels, width, height, stride,
+                ShmFormats.Xrgb8888, 0, 0, width, height, sample);
+        }
+        else
+        {
+            cost = RenderWindows(backdrop, width, height, stride, scale, sample);
+        }
+
+        var slice = backdrop[(sample.Y * stride + sample.X * 4)..];
+        _dockBackdropBlur.Apply(slice, sample.W, sample.H, stride, scale, slice, stride);
+        glass.Prepare(backdrop, width, height, stride, FrostedGlass.BlurRadius * scale, area);
+        return cost;
+    }
 
     private RenderCost PrepareGlass(FrostedGlass glass, ReadOnlySpan<byte> pixels,
         int width, int height, int stride, int scale, Rect bounds, in DamageRect region, Dashboard? dashboard = null, int dashboardWeight = 0)

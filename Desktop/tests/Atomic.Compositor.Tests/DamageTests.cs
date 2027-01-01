@@ -712,6 +712,38 @@ public class DamageTests
         Assert.Equal(Frame(scene, outputWidth, outputHeight), frame);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void TaskbarGlassMatchesWithTheDashboardOpenAndClosed(int scale)
+    {
+        const int width = 640, height = 400;
+        using var harness = new Harness(width, height, scale);
+        var scene = harness.Scene;
+        var shell = new Shell(volumeControl: new UnavailableAudio()) { Dashboard = new Dashboard(() => []) };
+        scene.Shell = shell;
+        scene.Cursor = (0, 0);
+        shell.UpdateDockReveal(height - 1, height);
+        var window = harness.MapWindow(120, 120, ShmFormats.Xrgb8888, alphaPattern: false);
+        window.Place(width / 2 - 60, height - 120, 120, 120);
+        harness.Settle();
+
+        var outputWidth = width * scale;
+        var outputHeight = height * scale;
+        var stride = outputWidth * 4;
+        var closed = Frame(scene, outputWidth, outputHeight);
+        shell.Dashboard.Open();
+        var open = Frame(scene, outputWidth, outputHeight);
+        var dock = shell.LastBarLayout!.Bounds;
+        // These rows are inside the glass but above any icons or text.
+        for (var y = (dock.Y + 2) * scale; y < (dock.Y + 5) * scale; y++)
+        {
+            var offset = y * stride + (dock.X + 18) * scale * 4;
+            var length = (dock.W - 36) * scale * 4;
+            Assert.True(closed.AsSpan(offset, length).SequenceEqual(open.AsSpan(offset, length)), $"Glass differs on row {y}");
+        }
+    }
+
     private sealed class UnavailableAudio : IVolumeControl
     {
         public AudioLevel? ReadLevel(AudioEndpoint endpoint) => null;

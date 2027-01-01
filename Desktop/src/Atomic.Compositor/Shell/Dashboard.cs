@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using static Atomic.Desktop.Compositor.DashboardWidgetChrome;
 
@@ -123,6 +122,7 @@ internal readonly record struct DashboardLayout(Rect Glass, Rect Applications, R
 internal sealed class Dashboard
 {
     private byte[] _backdrop = [];
+    private readonly DesktopBackdropBlur _backdropBlur = new();
     private readonly Func<DashboardApp[]> _installed;
     private readonly Func<string, int, IconImage?> _icon;
     internal DashboardWidgetModules Widgets { get; } = new();
@@ -528,32 +528,7 @@ internal sealed class Dashboard
             _backdrop = GC.AllocateUninitializedArray<byte>(length);
         }
 
-        // Blur below logical resolution to keep the opening frame quick at 4K.
-        var factor = 2 * scale;
-        var smallWidth = (width + factor - 1) / factor;
-        var smallHeight = (height + factor - 1) / factor;
-        var samples = new uint[smallWidth * smallHeight];
-        var source = MemoryMarshal.Cast<byte, uint>(pixels);
-        var rowStride = stride / 4;
-        for (var y = 0; y < smallHeight; y++)
-        {
-            var top = y * factor * rowStride;
-            var bottom = Math.Min(y * factor + factor - 1, height - 1) * rowStride;
-            for (var x = 0; x < smallWidth; x++)
-            {
-                var left = x * factor;
-                var right = Math.Min(left + factor - 1, width - 1);
-                var topSample = Blitter.MixOpaque(source[top + left], source[top + right], 128);
-                var bottomSample = Blitter.MixOpaque(source[bottom + left], source[bottom + right], 128);
-                samples[y * smallWidth + x] = Blitter.MixOpaque(topSample, bottomSample, 128);
-            }
-        }
-
-        var small = MemoryMarshal.AsBytes(samples.AsSpan());
-        // Each sample spans two logical pixels, so each blur pass has a 36-pixel logical radius.
-        new FrostedGlass(tinted: false).BlurBackdrop(small, smallWidth, smallHeight, radius: 18, dimming: 102);
-        Blitter.Blit(_backdrop, width, height, width * 4, small, smallWidth, smallHeight, smallWidth * 4,
-            ShmFormats.Xrgb8888, 0, 0, width, height);
+        _backdropBlur.Apply(pixels, width, height, stride, scale, _backdrop, width * 4);
     }
 
     internal void DrawBackdrop(Span<byte> pixels, int width, int height, int stride, in DamageRect damage) =>
