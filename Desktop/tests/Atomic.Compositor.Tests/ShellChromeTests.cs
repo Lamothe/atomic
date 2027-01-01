@@ -400,6 +400,41 @@ public class ShellChromeTests
         Assert.Equal(0xFF16171Eu, PixelAt(buffer, stride, idle.X + (idle.W / 2), idle.Y + idle.H - 2));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Draw_UnpinnedWindowShowsTheSameRunningIndicator(bool focused, bool minimized)
+    {
+        const int width = 600;
+        const int stride = width * 4;
+        const string clock = "14:33";
+        var height = Shell.BarHeight;
+        var scene = new Scene();
+        var manager = new SurfaceHandler(scene);
+        BarTask[] tasks =
+        [
+            new("ATOMIC Manager", "atomic.manager", manager, minimized),
+            new("Steam", "steam", new SurfaceHandler(scene)),
+        ];
+        var layout = Bar.ComputeLayout(width, height, clock, tasks, [Pin("Steam")]);
+        var buffer = new byte[stride * height];
+
+        Bar.Draw(buffer, width, height, stride, 1, layout, clock, focused ? manager : null);
+
+        var (task, _) = Assert.Single(layout.Tasks);
+        var pin = Assert.Single(layout.Pinned).Rect;
+        Assert.Equal(Chrome.AccentBlue, PixelAt(buffer, stride, task.X + task.W / 2, task.Y + task.H - 2));
+        for (var y = 1; y <= 3; y++)
+        {
+            for (var x = 0; x < pin.W; x++)
+            {
+                Assert.Equal(PixelAt(buffer, stride, pin.X + x, pin.Y + pin.H - y) == Chrome.AccentBlue,
+                    PixelAt(buffer, stride, task.X + x, task.Y + task.H - y) == Chrome.AccentBlue);
+            }
+        }
+    }
+
     [Fact]
     public void Draw_FallbackTileShowsTheNameFirstLetter()
     {

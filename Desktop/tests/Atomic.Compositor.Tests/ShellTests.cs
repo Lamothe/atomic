@@ -753,10 +753,17 @@ public class ShellTests
         Assert.Equal("Other display", Assert.Single(secondary.Shell.Pinned).Name);
     }
 
-    [Fact]
-    public void DockDrag_SavesPinOrderAcrossDisplaysWithoutLaunching()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DockDrag_SavesPinOrderAcrossDisplaysWithoutLaunching(bool moveKeyboard)
     {
-        var pins = new[] { Pin("One", ["one"]), Pin("Two", ["two"]), Pin("Three", ["three"]) };
+        var firstPin = moveKeyboard
+            ? PinnedApps.Resolve(Bar.IconSize, [], [], [[OnScreenKeyboard.DesktopId]]).Single()
+            : Pin("One", ["one"]);
+        var managerPin = new PinnedLauncher("ATOMIC Manager", "atomic-manager.desktop",
+            PinnedMatch.MatchKeysFor("atomic-manager.desktop", "atomic.manager"), [], null, null);
+        var pins = new[] { firstPin, Pin("Two", ["two"]), managerPin };
         var saved = new List<(string, string, bool)>();
         using var primary = new Harness(savePinMove: (id, anchor, after) => saved.Add((id, anchor, after)));
         using var secondary = new Harness(primary.Seat);
@@ -766,9 +773,12 @@ public class ShellTests
         primary.Shell.Windows = windows;
         primary.Shell.Pinned = pins;
         secondary.Shell.Pinned = pins;
+        primary.MapWindow(8, 11, 12, appId: "atomic.manager");
         primary.RevealDock();
         primary.RenderFrame();
         var layout = primary.Shell.LastBarLayout!;
+        Assert.Empty(layout.Tasks);
+        Assert.True(layout.Pinned[^1].Running);
         var first = layout.Pinned[0].Rect;
         var last = layout.Pinned[^1].Rect;
         primary.Router.PlaceCursor(first.X + first.W / 2, first.Y + first.H / 2);
@@ -786,6 +796,7 @@ public class ShellTests
         Assert.Equal(new[] { pins[1], pins[2], pins[0] }, primary.Shell.Pinned);
         Assert.Equal(primary.Shell.Pinned, secondary.Shell.Pinned);
         Assert.Empty(windows.Launched);
+        Assert.False(primary.Shell.Keyboard.IsOpen);
         Assert.Null(primary.Shell.TaskbarPress);
     }
 

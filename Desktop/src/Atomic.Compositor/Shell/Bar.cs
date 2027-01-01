@@ -308,12 +308,6 @@ internal static class Bar
             var isFocused = task.Surface == focused;
             SettingsPalette.Fill(pixels, clipW, clipH, stride, rect, 10,
                 light ? (isFocused ? 0x29FFFFFFu : 0x12FFFFFFu) : (isFocused ? TaskFocusedBackground : TaskBackground), scale);
-            if (isFocused)
-            {
-                Chrome.FillRoundedRect(pixels, clipW, clipH, stride,
-                    new Rect(rect.X + (rect.W - 16) / 2, rect.Y + rect.H - 4, 16, 3), 1, Chrome.AccentBlue, scale);
-            }
-
             var hovered = pointer is { } point && rect.Contains(point.X, point.Y);
             var zoom = animation?.Zoom(task.Surface, rect, pointer) ?? (hovered ? 1d : 0d);
             var resting = IconRect(rect).Scaled(scale);
@@ -335,6 +329,8 @@ internal static class Bar
             {
                 MutedIconShade.Draw(pixels, clipW, clipH, stride, box);
             }
+
+            DrawRunningIndicator(pixels, clipW, clipH, stride, scale, rect);
         }
     }
 
