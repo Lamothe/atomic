@@ -8,7 +8,7 @@
 %global __provides_exclude_from ^%{atomic_root}/
 %global __requires_exclude ^libffmpeg[.]so[(]
 # atomic_only (passed by packaging/build-rpm.sh --only) limits the build to
-# one subpackage, for a single-application release. Unset builds the full
+# one package, for a single-package release. Unset builds the full
 # Desktop + applications set from one staged suite.
 
 Name:           atomic-desktop
@@ -235,7 +235,7 @@ Manage Fedora and ATOMIC RPM updates locally or across a fleet over SSH.
 %install
 stage="%{atomic_stage}"
 source_dir="%{atomic_packaging}"
-%if "%{?atomic_only}" == ""
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-desktop"
 payload="%{buildroot}%{desktop_payload}"
 mkdir -p "$payload/system" "%{buildroot}/usr/bin" "%{buildroot}%{_datadir}/wayland-sessions"
 for directory in session driver pin; do
@@ -282,7 +282,7 @@ install -Dm755 "$source_dir/atomic-videos-ffmpeg" "%{buildroot}%{_libexecdir}/at
 install -Dm644 "$source_dir/%{ffmpeg_unit}" "%{buildroot}%{_unitdir}/%{ffmpeg_unit}"
 %endif
 
-%if "%{?atomic_only}" == ""
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-desktop"
 %posttrans
 # Publish only a completed Desktop release for the running Drive supervisor.
 root=%{atomic_root}
@@ -320,7 +320,7 @@ if [ "$1" -eq 0 ]; then
 fi
 %endif
 
-%if "%{?atomic_only}" == ""
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-desktop"
 %files
 %dir %{atomic_root}
 %dir %{atomic_root}/releases

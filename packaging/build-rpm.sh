@@ -33,8 +33,12 @@ command -v createrepo_c >/dev/null || { printf 'createrepo_c is required (dnf in
 # Resolve a build target (files) or package name (atomic-files) through
 # the Manager target manifest, which owns the target-to-package mapping.
 if [[ -n "$only" ]]; then
-    targets_tsv="$repo/Applications/Manager/targets.tsv"
-    package_id="$(awk -F '\t' -v x="$only" '$1 == x || $3 == x { print $3; exit }' "$targets_tsv")"
+    if [[ "$only" == desktop || "$only" == atomic-desktop ]]; then
+        package_id=atomic-desktop
+    else
+        targets_tsv="$repo/Applications/Manager/targets.tsv"
+        package_id="$(awk -F '\t' -v x="$only" '$1 == x || $3 == x { print $3; exit }' "$targets_tsv")"
+    fi
     if [[ -z "$package_id" || "$package_id" == "-" ]]; then
         printf 'Unknown application for --only: %s (expected a target such as files or atomic-files)\n' "$only" >&2
         exit 2

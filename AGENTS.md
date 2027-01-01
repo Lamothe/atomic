@@ -35,9 +35,9 @@ normal update for just the selected application. Without `--only`, the
 existing full-suite process publishes Desktop and all applications and
 replaces the repository metadata.
 
-This path has been tested for every application target other than
-Desktop: each one builds singly with a payload identical to its
-full-build RPM, and Files was also published live as the pilot.
+For a Desktop-only change, use `--only atomic-desktop`. The other
+application targets also build singly with the same payload as in a
+full-suite RPM.
 
 Do not scope a change to one application merely because it exposed the
 problem. If a change touches shared code or shared runtime behaviour,
@@ -47,4 +47,4 @@ an Electron runtime or ABI change affects `atomic-electron` and its
 dependent applications. The same caution applies to packaging changes
 that alter several RPMs.
 
-See “Publish one application” in `packaging/README.md` for the commands.
+See “Publish one package” in `packaging/README.md` for the commands.

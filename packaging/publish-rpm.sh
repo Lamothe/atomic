@@ -41,11 +41,16 @@ fi
 only_target=""
 only_package=""
 if [[ -n "$only" ]]; then
-    targets_tsv="$repo/Applications/Manager/targets.tsv"
-    only_package="$(awk -F '\t' -v x="$only" '$1 == x || $3 == x { print $3; exit }' "$targets_tsv")"
-    only_target="$(awk -F '\t' -v x="$only" '$1 == x { print $1; exit }' "$targets_tsv")"
-    if [[ -z "$only_target" ]]; then
-        only_target="$(awk -F '\t' -v x="$only" '$3 == x { print $1; exit }' "$targets_tsv")"
+    if [[ "$only" == desktop || "$only" == atomic-desktop ]]; then
+        only_target=desktop
+        only_package=atomic-desktop
+    else
+        targets_tsv="$repo/Applications/Manager/targets.tsv"
+        only_package="$(awk -F '\t' -v x="$only" '$1 == x || $3 == x { print $3; exit }' "$targets_tsv")"
+        only_target="$(awk -F '\t' -v x="$only" '$1 == x { print $1; exit }' "$targets_tsv")"
+        if [[ -z "$only_target" ]]; then
+            only_target="$(awk -F '\t' -v x="$only" '$3 == x { print $1; exit }' "$targets_tsv")"
+        fi
     fi
     if [[ -z "$only_package" || "$only_package" == "-" || -z "$only_target" ]]; then
         printf 'Unknown application for --only: %s (expected a target such as files or atomic-files)\n' "$only" >&2
