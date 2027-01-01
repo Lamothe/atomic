@@ -10,6 +10,7 @@ const { clipboardWriteAllowed, permissionOrigin, SitePermissions } = require('./
 const { Bookmarks } = require('./bookmarks.cjs');
 const { loadFavicon } = require('./favicons.cjs');
 const { runPasswordFill } = require('./password-fill.cjs');
+const { configureSiteUserAgents } = require('./site-user-agents.cjs');
 const { findSiteStyle, globalSiteStyles, siteStyleEnabled, siteScripts } = require('./site-styles.cjs');
 
 const chromeOrigin = 'atomic://ui';
@@ -91,6 +92,7 @@ class Browser {
       const userAgent = profile.getUserAgent();
       const compatibleAgent = userAgent.replace(/ ATOMICBrowser\/[^ ]+(?= |$)/, '');
       if (compatibleAgent !== userAgent) profile.setUserAgent(compatibleAgent);
+      configureSiteUserAgents(profile.webRequest);
     }
     if (!ai && process.platform !== 'darwin') {
       const supported = new Set(profile.availableSpellCheckerLanguages);
