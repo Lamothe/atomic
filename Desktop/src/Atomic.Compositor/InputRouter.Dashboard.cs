@@ -25,6 +25,7 @@ internal sealed partial class InputRouter
         CloseKeyboard(shell);
         shell.DockMenu = null;
         shell.TaskbarPress = null;
+        shell.OutputAudio.Close();
         shell.Settings.Close();
         shell.Settings.InDashboard = true;
         shell.Settings.Toggle();

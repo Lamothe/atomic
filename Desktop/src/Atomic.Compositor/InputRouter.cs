@@ -265,6 +265,7 @@ internal sealed partial class InputRouter
                 keyboardShell.Keyboard.Physical = OnScreenModifiers.None;
             }
             _shell?.Settings.PointerReleased();
+            _shell?.OutputAudio.Close();
             if (_shell is { Dashboard.IsOpen: true } dashboardShell)
             {
                 dashboardShell.Dashboard.Close();
@@ -384,6 +385,7 @@ internal sealed partial class InputRouter
         if (_settingsPressConsumedButtons.Remove(code))
         {
             _shell?.Settings.PointerReleased();
+            _shell?.OutputAudio.PointerReleased();
         }
         if (code == InputConstants.ButtonLeft)
         {
@@ -450,7 +452,7 @@ internal sealed partial class InputRouter
                     break;
 
                 case InputConstants.EventRelative when e.Code == InputConstants.RelativeWheel:
-                    SendAxis(axis: 0, value: -e.Value * WheelAxisPerNotch, e.TimeMs);
+                    if (!ScrollTaskbarVolume(e.Value)) SendAxis(axis: 0, value: -e.Value * WheelAxisPerNotch, e.TimeMs);
                     break;
 
                 case InputConstants.EventRelative when e.Code == InputConstants.RelativeHWheel:
@@ -479,7 +481,7 @@ internal sealed partial class InputRouter
                         (e.Value == InputConstants.KeyRepeated && e.Code != InputConstants.KeyMute))
                     {
                         shell.VolumePopup.ShowPending();
-                        shell.Settings.HandleVolumeKey(e.Code, e.Value, shell.VolumePopup.Show);
+                        (shell.FloatingSettings ?? shell.Settings).HandleVolumeKey(e.Code, e.Value, shell.VolumePopup.Show);
                     }
                     break;
 
@@ -777,14 +779,14 @@ internal sealed partial class InputRouter
             _scene.MagnifyCursor();
         }
 
-        if (dialogProcess == 0 && _shell is { Settings.IsOpen: true } settingsShell)
+        if (dialogProcess == 0 && _shell is { FloatingSettings: { } settings } settingsShell)
         {
             var settingsLayout = settingsShell.LastBarLayout
                 ?? settingsShell.ComputeBarLayout(outputWidth, outputHeight, _scene.TaskWindows());
-            settingsShell.Settings.PointerMoved(_cursorX, settingsLayout.Clock, outputWidth, outputHeight);
-            var panel = settingsShell.Settings.PanelRect(settingsLayout.Clock, outputWidth, outputHeight);
+            var panel = settingsShell.FloatingSettingsBounds(settings, settingsLayout, outputWidth, outputHeight);
+            settings.PointerMoved(_cursorX, panel);
             if (panel.Contains(previous.X, previous.Y) || panel.Contains(_cursorX, _cursorY)
-                || settingsShell.Settings.IsDraggingSlider)
+                || settings.IsDraggingSlider)
             {
                 var physical = panel.Scaled(scale);
                 _scene.MarkDirty(new DamageRect(physical.X, physical.Y, physical.W, physical.H));
@@ -844,7 +846,7 @@ internal sealed partial class InputRouter
         var layout = shell.LastBarLayout
             ?? shell.ComputeBarLayout(width, height, _scene.TaskWindows());
         return layout.Bounds.Contains(x, y)
-            || (shell.Settings.IsOpen && shell.Settings.PanelRect(layout.Clock, width, height).Contains(x, y));
+            || (shell.FloatingSettings is { } panel && shell.FloatingSettingsBounds(panel, layout, width, height).Contains(x, y));
     }
 
     /// <summary>
@@ -961,6 +963,7 @@ internal sealed partial class InputRouter
                 if (_shell is { } settingsOwner)
                 {
                     settingsOwner.Settings.PointerReleased();
+                    settingsOwner.OutputAudio.PointerReleased();
                 }
 
                 return;
@@ -1182,16 +1185,14 @@ internal sealed partial class InputRouter
             return;
         }
 
-        if (_shell is { Dashboard.IsOpen: false, Settings.IsOpen: true } settingsShell)
+        if (_shell is { FloatingSettings: { } settings } settingsShell)
         {
             var (width, height) = _scene.OutputSize;
-            var settingsLayout = settingsShell.LastBarLayout
-                ?? settingsShell.ComputeBarLayout(width, height, _scene.TaskWindows());
-            var inPanel = settingsShell.Settings.PanelRect(settingsLayout.Clock, width, height).Contains(_cursorX, _cursorY);
-            if (inPanel || settingsShell.Settings.IsDraggingSlider)
+            var layout = settingsShell.LastBarLayout ?? settingsShell.ComputeBarLayout(width, height, _scene.TaskWindows());
+            var panel = settingsShell.FloatingSettingsBounds(settings, layout, width, height);
+            if (panel.Contains(_cursorX, _cursorY) || settings.IsDraggingSlider)
             {
-                if (code != InputConstants.ButtonLeft ||
-                    settingsShell.Settings.HandlePointer(_cursorX, _cursorY, settingsLayout.Clock, width, height, pressed))
+                if (code != InputConstants.ButtonLeft || settings.HandlePointer(_cursorX, _cursorY, panel, pressed))
                 {
                     _settingsPressConsumedButtons.Add(code);
                     _scene.MarkDirty();
@@ -1199,9 +1200,11 @@ internal sealed partial class InputRouter
                 }
             }
 
-            if (pressed && !settingsLayout.Clock.Contains(_cursorX, _cursorY) && !settingsShell.Settings.IsDraggingSlider)
+            var anchor = ReferenceEquals(settings, settingsShell.OutputAudio) ? layout.Volume : layout.Clock;
+            if (pressed && !anchor.Contains(_cursorX, _cursorY) && !settings.IsDraggingSlider)
             {
-                settingsShell.Settings.Close();
+                settings.Close();
+                settingsShell.UpdateDockReveal(_cursorY, height);
                 _scene.MarkDirty();
             }
         }
@@ -1228,9 +1231,9 @@ internal sealed partial class InputRouter
                 return;
             }
 
-            if (shell.Settings.IsOpen)
+            if (shell.FloatingSettings is { } remainingPanel)
             {
-                shell.Settings.Close();
+                remainingPanel.Close();
                 _scene.MarkDirty();
                 _chromePressConsumedButtons.Add(code);
                 return;
@@ -1516,8 +1519,9 @@ internal sealed partial class InputRouter
 
         // The settings panel, when open, eats Esc: it closes the panel, and
         // the key never reaches a client (press and release alike).
-        if (pressed && _shell is { Settings.IsOpen: true } settingsShell && settingsShell.Settings.HandleKey(e.Code))
+        if (pressed && _shell is { FloatingSettings: { } settings } settingsShell && settings.HandleKey(e.Code))
         {
+            settingsShell.UpdateDockReveal(_cursorY, _scene.OutputSize.Height);
             _consumedKeys.Add(e.Code);
             SendModifiers(_seat.KeyboardFocus);
             return;
@@ -1935,6 +1939,15 @@ internal sealed partial class InputRouter
 
     private void BeginTaskbarPress(Shell shell, BarLayout layout, int x, int y)
     {
+        if (layout.Volume.Contains(x, y))
+        {
+            if (shell.Dashboard.IsOpen) CloseDashboard(shell);
+            shell.Settings.Close();
+            shell.OutputAudio.Toggle();
+            _scene.MarkDirty();
+            return;
+        }
+
         if (shell.Settings.IsOpen && !shell.Dashboard.IsOpen && !layout.Clock.Contains(x, y))
         {
             shell.Settings.Close();
@@ -2102,6 +2115,28 @@ internal sealed partial class InputRouter
         UpdateKeyboardModifiers(depressed);
         _seat.Drag.SetModifiers(ShiftDown, CtrlDown);
         _seat.SendModifiers(target, depressed, locked);
+    }
+
+    private bool ScrollTaskbarVolume(int notches)
+    {
+        if (notches == 0 || _scene.DashboardDialogProcess != 0 || _heldButtons.Count != 0 ||
+            _scene.TopmostPopupGrab is not null || _shell is not
+                { DockOnScreen: true, ConfirmDialog.IsOpen: false, Screenshot.IsSelecting: false, DockMenu: null } shell)
+        {
+            return false;
+        }
+
+        var (width, height) = _scene.OutputSize;
+        var layout = shell.LastBarLayout ?? shell.ComputeBarLayout(width, height, _scene.TaskWindows());
+        if (!layout.Volume.Contains(_cursorX, _cursorY)) return false;
+
+        var key = notches > 0 ? InputConstants.KeyVolumeUp : InputConstants.KeyVolumeDown;
+        var steps = Math.Abs(Math.Clamp(notches, -16, 16));
+        for (var step = 0; step < steps; step++)
+        {
+            shell.OutputAudio.HandleVolumeKey(key, InputConstants.KeyRepeated);
+        }
+        return true;
     }
 
     private void SendAxis(int axis, int value, uint time)

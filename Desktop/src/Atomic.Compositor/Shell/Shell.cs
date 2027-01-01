@@ -20,7 +20,7 @@ internal sealed class Shell
     private volatile TaskbarGeneration _taskbar;
     private volatile string? _lastReload;
 
-    internal bool DockVisible => _dockRevealed || Dashboard.IsOpen || Settings.IsOpen ||
+    internal bool DockVisible => _dockRevealed || Dashboard.IsOpen || Settings.IsOpen || OutputAudio.IsOpen ||
         Keyboard.IsOpen || DockMenu is { KeepsDockVisible: true } || TaskbarPress is not null;
 
     // The layout and the slide offset are published from the scene's paint pass.
@@ -55,6 +55,7 @@ internal sealed class Shell
             actions.SetPresenter(ConfirmDialog.Ask);
         }
         _volume = volumeControl ?? new WpctlVolumeControl();
+        OutputAudio = new SettingsPanel(_systemActions, _volume, outputOnly: true);
         _taskbarPath = taskbarPath;
         _windowChrome = windowChromePath is null ? null : new WindowChromeModules(windowChromePath);
         var builtIn = new TaskbarImplementation();
@@ -81,6 +82,13 @@ internal sealed class Shell
 
     /// <summary>The clock-anchored system settings and power panel.</summary>
     internal ISettingsPanel Settings => Dashboard.Widgets.Active.Settings ?? _taskbar.Settings;
+    internal SettingsPanel OutputAudio { get; }
+    internal ISettingsPanel? FloatingSettings => Dashboard.IsOpen ? null :
+        OutputAudio.IsOpen ? OutputAudio : Settings.IsOpen ? Settings : null;
+
+    internal Rect FloatingSettingsBounds(ISettingsPanel panel, BarLayout layout, int width, int height) =>
+        panel.PanelRect(ReferenceEquals(panel, OutputAudio) && layout.Volume.W > 0 ? layout.Volume : layout.Clock, width, height);
+
     internal TaskbarGeneration Taskbar => _taskbar;
     internal bool CanReloadTaskbar => _taskbarPath is not null;
     internal IWindowChromeModule WindowChromeModule => _windowChrome?.Module ?? WindowChrome.BuiltIn;
@@ -415,7 +423,11 @@ internal sealed class Shell
                 layout.Pinned[index] = layout.Pinned[index] with { Running = true };
             }
         }
-        return (layout with { Battery = Bar.BatteryHover(layout.Clock, clock) }).SlideDown(DockSlideOffset);
+        return (layout with
+        {
+            Battery = Bar.BatteryHover(layout.Clock, clock),
+            OutputLevel = OutputAudio.Level(AudioEndpoint.Output),
+        }).SlideDown(DockSlideOffset);
     }
 
     internal DockLabel? HoverLabel(BarLayout layout, (int X, int Y)? pointer, int width)
@@ -425,6 +437,8 @@ internal sealed class Shell
         {
             return null;
         }
+
+        if (OutputAudio.IsOpen && layout.Volume.Contains(point.X, point.Y)) return null;
 
         if (layout.HoveredIcon(point) is { } item)
         {
@@ -441,7 +455,7 @@ internal sealed class Shell
     /// physical scanout. The pointer drives hover highlighting.
     /// </summary>
     internal void Draw(TaskbarGeneration taskbar, Span<byte> pixels, int width, int height, int stride, int scale, string clock,
-        IReadOnlyList<BarTask> tasks, BarLayout layout, bool dockVisible, FrostedGlass dockGlass, Rect? settingsPanel, SurfaceHandler? focused,
+        IReadOnlyList<BarTask> tasks, BarLayout layout, bool dockVisible, FrostedGlass dockGlass, ISettingsPanel? floatingSettings, Rect? settingsPanel, SurfaceHandler? focused,
         in DamageRect damage, (int X, int Y)? pointer)
     {
         if (dockVisible && dockGlass.HasDamage)
@@ -456,7 +470,7 @@ internal sealed class Shell
 
         if (settingsPanel is { } panel && SettingsGlass.HasDamage)
         {
-            Settings.Draw(pixels, stride, scale, panel, pointer, SettingsGlass);
+            floatingSettings?.Draw(pixels, stride, scale, panel, pointer, SettingsGlass);
         }
 
         DockMenu?.Draw(pixels, stride, scale, pointer);

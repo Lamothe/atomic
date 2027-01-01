@@ -32,7 +32,7 @@ internal sealed class TaskbarImplementation : ITaskbarModule
     internal Func<long> Now { get; set; } = () => Environment.TickCount64;
 
     public BarLayout ComputeLayout(int width, int height, string clock, IReadOnlyList<BarTask> tasks,
-        IReadOnlyList<PinnedLauncher> pinned) => Bar.ComputeLayout(width, height, clock, tasks, pinned, _weather.Tile);
+        IReadOnlyList<PinnedLauncher> pinned) => Bar.ComputeLayout(width, height, clock, tasks, pinned, _weather.Tile, showVolume: true);
 
     public void Draw(Span<byte> pixels, int width, int height, int stride, int scale, BarLayout layout,
         string clock, SurfaceHandler? focused, (int X, int Y)? pointer, int pressedPin, FrostedGlass glass)

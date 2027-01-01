@@ -177,7 +177,7 @@ internal static class Bar
     }
 
     /// <summary>Packs launchers, unpinned windows and the clock into a centred dock.</summary>
-    internal static BarLayout ComputeLayout(int width, int height, string clock, IReadOnlyList<BarTask> tasks, IReadOnlyList<PinnedLauncher>? pinned = null, WeatherTile? weather = null)
+    internal static BarLayout ComputeLayout(int width, int height, string clock, IReadOnlyList<BarTask> tasks, IReadOnlyList<PinnedLauncher>? pinned = null, WeatherTile? weather = null, bool showVolume = false)
     {
         var inset = Math.Min(SideGap, width / 8);
         var maxWidth = width - (2 * inset);
@@ -188,11 +188,15 @@ internal static class Bar
             ShellText.Measure(face, ShellText.BarEm).Width + batterySpace + (2 * Pad));
         var buttonWidth = IconBoxSize + PinGap;
         var available = maxWidth - (2 * padding) - clockWidth;
+        const int volumeButtonWidth = 34;
+        var minimumAppSpace = tasks.Count > 0 || pinned?.Count > 0 ? buttonWidth : 0;
+        var volumeWidth = showVolume && available >= volumeButtonWidth + minimumAppSpace ? volumeButtonWidth : 0;
+        available -= volumeWidth;
         var weatherWidth = 0;
         var temperatureWidth = weather is null ? 0 : Math.Max(ShellText.Measure("−99°", ShellText.BarEm).Width,
             ShellText.Measure(weather.Temperature, ShellText.BarEm).Width);
         var desiredWeatherWidth = 2 * Pad + WeatherIcons.Size + WeatherIconGap + temperatureWidth;
-        if (weather is not null && available >= desiredWeatherWidth + (tasks.Count + (pinned?.Count ?? 0) > 0 ? buttonWidth : 0))
+        if (weather is not null && available >= desiredWeatherWidth + minimumAppSpace)
         {
             weatherWidth = desiredWeatherWidth;
             available -= weatherWidth;
@@ -233,14 +237,15 @@ internal static class Bar
             occupied += buttonWidth;
         }
 
-        var barWidth = occupied + weatherWidth + clockWidth + (2 * padding);
+        var barWidth = occupied + volumeWidth + weatherWidth + clockWidth + (2 * padding);
         var bounds = new Rect((width - barWidth) / 2, height - Shell.BarHeight, barWidth, Shell.BarHeight - BottomGap);
         var contentX = bounds.X + padding;
-        var clockRect = new Rect(contentX + occupied + weatherWidth, innerY, clockWidth, IconBoxSize);
+        var clockRect = new Rect(contentX + occupied + volumeWidth + weatherWidth, innerY, clockWidth, IconBoxSize);
         return new BarLayout(bounds, clockRect,
             pins.Select(pin => pin with { Rect = pin.Rect with { X = pin.Rect.X + contentX } }).ToArray(),
             taskButtons.Select(button => (button.Rect with { X = button.Rect.X + contentX }, button.Task)).ToArray())
         {
+            Volume = volumeWidth > 0 ? new Rect(contentX + occupied, innerY, volumeWidth, IconBoxSize) : default,
             Weather = weather is not null && weatherWidth > 0
                 ? (new Rect(clockRect.X - weatherWidth, innerY, weatherWidth, IconBoxSize), weather) : null,
         };
@@ -294,6 +299,16 @@ internal static class Bar
         }
         ShellText.DrawText(pixels, clipW, clipH, stride, face, clockX * scale,
             clockY * scale, TextColour, ShellText.BarEm, scale);
+
+        if (layout.Volume is { W: > 0 } volume)
+        {
+            if (pointer is { } point && volume.Contains(point.X, point.Y))
+            {
+                SettingsPalette.Fill(pixels, clipW, clipH, stride, volume, 10, light ? 0x29FFFFFF : ClockHoverColour, scale);
+            }
+            PowerIcons.Draw(pixels, clipW, clipH, stride, PowerIcons.VolumeGlyph(layout.OutputLevel),
+                volume.X + volume.W / 2, volume.Y + volume.H / 2, TextColour, scale);
+        }
 
         if (layout.Weather is { } weather)
         {

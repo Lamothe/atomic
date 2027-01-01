@@ -387,9 +387,9 @@ public sealed partial class Scene
             if (shell is { DockOnScreen: true, LastBarLayout: { } layout })
             {
                 dock = layout.Bounds.ToDamage(scale);
-                if (shell.Settings.IsOpen && !shell.Dashboard.IsOpen)
+                if (shell.FloatingSettings is { } settings)
                 {
-                    panel = shell.Settings.PanelRect(layout.Clock, width / scale, height / scale).ToDamage(scale);
+                    panel = shell.FloatingSettingsBounds(settings, layout, width / scale, height / scale).ToDamage(scale);
                 }
             }
             var keyboard = shell.Keyboard.IsOpen
@@ -833,6 +833,7 @@ public sealed partial class Scene
                 // still uses its own panel's callback to redraw weather and icons.
                 value.Taskbar.Settings.Dirty = MarkDirty;
                 value.Settings.Dirty = MarkDirty;
+                value.OutputAudio.Dirty = MarkDirty;
                 value.Dashboard.Dirty = () =>
                 {
                     Interlocked.Increment(ref _dashboardRevision);
@@ -1480,9 +1481,9 @@ public sealed partial class Scene
             var clock = taskbar.Module.ClockString();
             var tasks = TaskWindows();
             var layout = shell.ComputeBarLayout(taskbar.Module, width / scale, height / scale, clock, tasks);
-            var settingsPanel = shell.Settings;
-            var panel = settingsPanel.IsOpen && !dashboardOpen
-                ? settingsPanel.PanelRect(layout.Clock, width / scale, height / scale) : (Rect?)null;
+            var floatingSettings = shell.FloatingSettings;
+            var panel = floatingSettings is not null
+                ? shell.FloatingSettingsBounds(floatingSettings, layout, width / scale, height / scale) : (Rect?)null;
             var dockVisible = dockOnScreen || panel.HasValue;
             var dockGlass = dashboardWeight == 256 ? shell.DashboardDockGlass : shell.DockGlass;
 
@@ -1503,7 +1504,7 @@ public sealed partial class Scene
             }
 
             shell.Draw(taskbar, pixels, width / scale, height / scale, stride, scale, clock, tasks, layout,
-                dockVisible, dockGlass, panel, FocusedWindow, region, pointer);
+                dockVisible, dockGlass, floatingSettings, panel, FocusedWindow, region, pointer);
         }
         DrawFullscreenControls(pixels, stride, scale, region);
         shell?.Notifications.Draw(pixels, width, height, stride, scale, region, inDashboard: dashboardOpen);
@@ -2003,7 +2004,7 @@ public sealed partial class Scene
             }
         }
 
-        if (!shell.Settings.IsOpen || shell.Dashboard.IsOpen)
+        if (shell.FloatingSettings is not { } settings)
         {
             return false;
         }
@@ -2016,7 +2017,7 @@ public sealed partial class Scene
             return true;
         }
 
-        var panel = shell.Settings.PanelRect(layout.Clock, width / scale, height / scale).Scaled(scale);
+        var panel = shell.FloatingSettingsBounds(settings, layout, width / scale, height / scale).Scaled(scale);
         return region.Intersects(new DamageRect(panel.X, panel.Y, panel.W, panel.H));
     }
 

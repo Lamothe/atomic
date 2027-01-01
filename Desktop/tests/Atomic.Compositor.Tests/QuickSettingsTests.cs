@@ -76,34 +76,51 @@ public class QuickSettingsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AudioDevicePicker_OpensFromItsSliderAndRefreshesItsLevel(bool microphone)
+    public void OutputSelectorExpandsInlineAndRefreshesTheSelectedDevice(bool taskbar)
     {
-        var endpoint = microphone ? AudioEndpoint.Input : AudioEndpoint.Output;
-        var other = microphone ? AudioEndpoint.Output : AudioEndpoint.Input;
+        var audio = new SelectableDevices();
+        var panel = new SettingsPanel(new FakeSystemActions(), audio, outputOnly: taskbar) { InDashboard = !taskbar };
+        panel.Toggle();
+        try
+        {
+            var main = panel.PanelRect(Clock, OutputWidth, OutputHeight);
+            var selector = panel.OutputSelectorRect(main);
+            Assert.True(selector.Y > panel.VolumeTrackRect(main).Y);
+            Press(panel, selector);
+            var expanded = CompositorSessionTests.WaitFor(() => panel.PanelRect(Clock, OutputWidth, OutputHeight),
+                bounds => bounds.H == main.H + 76);
+            var list = panel.OutputListRect(expanded);
+            Assert.True(list.Y > panel.VolumeTrackRect(expanded).Y);
+            Press(panel, AudioDevicePicker.InlineChoiceRect(list, 1));
+            CompositorSessionTests.WaitFor(() => panel.Level(AudioEndpoint.Output).Percent == 73 &&
+                panel.PanelRect(Clock, OutputWidth, OutputHeight) == main, ready => ready);
+            Assert.Equal("usb", audio.Active(AudioEndpoint.Output));
+            Assert.Equal("built-in", audio.Active(AudioEndpoint.Input));
+            if (taskbar) Assert.Equal(0, audio.InputReads);
+        }
+        finally
+        {
+            panel.Close();
+        }
+    }
+
+    [Fact]
+    public void DashboardInputPickerStillSelectsMicrophoneIndependently()
+    {
         var audio = new SelectableDevices();
         var panel = new SettingsPanel(new FakeSystemActions(), audio) { InDashboard = true };
         panel.Toggle();
         try
         {
             var main = panel.PanelRect(Clock, OutputWidth, OutputHeight);
-            var track = microphone ? panel.MicrophoneTrackRect(main) : panel.VolumeTrackRect(main);
-            var devices = panel.DeviceButtonRect(main, endpoint);
-            Assert.Equal(track.Y + track.H / 2, devices.Y + devices.H / 2);
-            Assert.True(devices.X > track.X + track.W);
-            Press(panel, devices);
-            Assert.False(panel.IsDraggingSlider);
-
-            const int menuHeightForTwoDevices = 132;
+            Press(panel, panel.DeviceButtonRect(main, AudioEndpoint.Input));
             var menu = CompositorSessionTests.WaitFor(() => panel.PanelRect(Clock, OutputWidth, OutputHeight),
-                bounds => bounds.H == menuHeightForTwoDevices);
-            var chosen = AudioDevicePicker.ChoiceRect(menu, 1);
-            Press(panel, chosen);
-            CompositorSessionTests.WaitFor(() => panel.Level(endpoint).Percent == 73 &&
+                bounds => bounds.H == 132);
+            Press(panel, AudioDevicePicker.ChoiceRect(menu, 1));
+            CompositorSessionTests.WaitFor(() => panel.MicrophonePercent == 73 &&
                 panel.PanelRect(Clock, OutputWidth, OutputHeight).H == menu.H, ready => ready);
-            Assert.Equal("usb", audio.Active(endpoint));
-            Assert.Equal("built-in", audio.Active(other));
-
-            Assert.Equal(0xFF273B54u, PixelAt(DrawPanel(panel, null), OutputWidth, chosen.X + 8, chosen.Y + chosen.H / 2));
+            Assert.Equal("usb", audio.Active(AudioEndpoint.Input));
+            Assert.Equal("built-in", audio.Active(AudioEndpoint.Output));
             Assert.True(panel.HandleKey(InputConstants.KeyEsc));
             Assert.True(panel.IsOpen);
             Assert.Equal(main, panel.PanelRect(Clock, OutputWidth, OutputHeight));
@@ -355,12 +372,21 @@ public class QuickSettingsTests
         private volatile string _input = "built-in";
         internal string Active(AudioEndpoint endpoint) => endpoint == AudioEndpoint.Output ? _output : _input;
 
-        public AudioLevel? ReadLevel(AudioEndpoint endpoint) =>
-            new AudioLevel(Active(endpoint) == "usb" ? 73 : 40, false);
+        private int _inputReads;
+        internal int InputReads => Volatile.Read(ref _inputReads);
 
-        public AudioDevice[] ReadDevices(AudioEndpoint endpoint) =>
-            [new AudioDevice(81, "built-in", "Built-in audio", Active(endpoint) == "built-in"),
-             new AudioDevice(48, "usb", "USB audio", Active(endpoint) == "usb")];
+        public AudioLevel? ReadLevel(AudioEndpoint endpoint)
+        {
+            if (endpoint == AudioEndpoint.Input) Interlocked.Increment(ref _inputReads);
+            return new AudioLevel(Active(endpoint) == "usb" ? 73 : 40, false);
+        }
+
+        public AudioDevice[] ReadDevices(AudioEndpoint endpoint)
+        {
+            if (endpoint == AudioEndpoint.Input) Interlocked.Increment(ref _inputReads);
+            return [new AudioDevice(81, "built-in", "Built-in audio", Active(endpoint) == "built-in"),
+                new AudioDevice(48, "usb", "USB audio", Active(endpoint) == "usb")];
+        }
 
         public bool SetDefaultDevice(AudioEndpoint endpoint, string name)
         {

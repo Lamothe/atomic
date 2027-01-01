@@ -164,30 +164,24 @@ public class SettingsPanelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AudioIcon_TogglesMuteAndPreservesBothVolumeLevels(bool microphone)
+    public void AudioIconsInDashboardAreNotButtons(bool microphone)
     {
         var volume = new FakeVolumeControl { Output = 70, Microphone = 30 };
         var panel = CreatePanel(volume);
-        var endpoint = microphone ? AudioEndpoint.Input : AudioEndpoint.Output;
-        var other = microphone ? AudioEndpoint.Output : AudioEndpoint.Input;
-        var clock = new Rect(1700, 1020, 210, 36);
-        var button = SettingsPanel.AudioButtonRect(panel.PanelRect(clock, 1920, 1080), endpoint);
-        panel.RefreshLevels();
+        panel.InDashboard = true;
         panel.Toggle();
-
-        foreach (var muted in new[] { true, false })
-        {
-            var x = button.X + button.W / 2;
-            var y = button.Y + button.H / 2;
-            Assert.True(panel.HandlePointer(x, y, clock, 1920, 1080, pressed: true));
-            Assert.True(panel.HandlePointer(x, y, clock, 1920, 1080, pressed: false));
-            CompositorSessionTests.WaitFor(() => panel.Level(endpoint).IsMuted, value => value == muted);
-            Assert.False(panel.Level(other).IsMuted);
-            Assert.False(panel.IsDraggingSlider);
-            Assert.True(panel.IsOpen);
-            Assert.Equal(70, panel.VolumePercent);
-            Assert.Equal(30, panel.MicrophonePercent);
-        }
+        panel.RefreshLevels();
+        var clock = new Rect(1700, 1020, 210, 36);
+        var bounds = panel.PanelRect(clock, 1920, 1080);
+        var track = microphone ? panel.MicrophoneTrackRect(bounds) : panel.VolumeTrackRect(bounds);
+        var x = bounds.X + 24;
+        var y = track.Y + track.H / 2;
+        Assert.True(panel.HandlePointer(x, y, bounds, pressed: true));
+        Assert.False(panel.IsDraggingSlider);
+        Assert.True(panel.IsOpen);
+        Assert.Equal(new AudioLevel(70, false), panel.Level(AudioEndpoint.Output));
+        Assert.Equal(new AudioLevel(30, false), panel.Level(AudioEndpoint.Input));
+        panel.Close();
     }
 
     [Fact]

@@ -26,6 +26,8 @@ internal sealed class SettingsPanel : ISettingsPanel
     private const int AudioIconSize = 18;
     private const int AudioButtonSize = 26;
     private const int AudioGap = 12;
+    private const int OutputSelectorHeight = 42;
+    private const int OutputSelectorSpace = OutputSelectorHeight + 2 * PanelGap;
     private const int TrackHeight = 6;
     private const int SliderCount = 2;
     private const int ActionGap = 6;
@@ -43,7 +45,10 @@ internal sealed class SettingsPanel : ISettingsPanel
     private readonly ISystemActions _systemActions;
     private readonly IVolumeControl _volume;
     private readonly AudioDevicePicker _outputDevices;
-    private readonly AudioDevicePicker _inputDevices;
+    private readonly AudioDevicePicker? _inputDevices;
+    private readonly bool _outputOnly;
+    private long _nextOutputRead;
+    private int _outputReadPending;
     private readonly bool _fillWidth;
     private readonly object _volumeGate = new();
     private readonly AudioLevel[] _levels = [new(50, false), new(50, false)];
@@ -62,15 +67,19 @@ internal sealed class SettingsPanel : ISettingsPanel
         if (!IsOpen) Toggle();
     }
 
-    internal SettingsPanel(ISystemActions systemActions, IVolumeControl volume, bool fillWidth = false)
+    internal SettingsPanel(ISystemActions systemActions, IVolumeControl volume, bool fillWidth = false, bool outputOnly = false)
     {
         _systemActions = systemActions;
         _volume = volume;
         _fillWidth = fillWidth;
+        _outputOnly = outputOnly;
         _outputDevices = new AudioDevicePicker(volume, AudioEndpoint.Output,
             () => RefreshDeviceLevel(AudioEndpoint.Output), () => Dirty?.Invoke());
-        _inputDevices = new AudioDevicePicker(volume, AudioEndpoint.Input,
-            () => RefreshDeviceLevel(AudioEndpoint.Input), () => Dirty?.Invoke());
+        if (!outputOnly)
+        {
+            _inputDevices = new AudioDevicePicker(volume, AudioEndpoint.Input,
+                () => RefreshDeviceLevel(AudioEndpoint.Input), () => Dirty?.Invoke());
+        }
     }
 
     public bool IsOpen { get; private set; }
@@ -112,7 +121,7 @@ internal sealed class SettingsPanel : ISettingsPanel
         }
 
         var output = _volume.ReadLevel(AudioEndpoint.Output);
-        var input = _volume.ReadLevel(AudioEndpoint.Input);
+        var input = _outputOnly ? null : _volume.ReadLevel(AudioEndpoint.Input);
         lock (_volumeGate)
         {
             if (outputGeneration == _levelGenerations[0] && output is { } currentOutput)
@@ -125,6 +134,32 @@ internal sealed class SettingsPanel : ISettingsPanel
                 _levels[1] = currentInput;
             }
         }
+    }
+
+    internal static readonly TimeSpan OutputPollInterval = TimeSpan.FromSeconds(2);
+
+    internal void PollOutput()
+    {
+        var now = Environment.TickCount64;
+        if (now < Volatile.Read(ref _nextOutputRead) || Interlocked.Exchange(ref _outputReadPending, 1) != 0)
+        {
+            return;
+        }
+
+        Volatile.Write(ref _nextOutputRead, now + (long)OutputPollInterval.TotalMilliseconds);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var previous = Level(AudioEndpoint.Output);
+                RefreshLevels();
+                if (Level(AudioEndpoint.Output) != previous) Dirty?.Invoke();
+            }
+            finally
+            {
+                Volatile.Write(ref _outputReadPending, 0);
+            }
+        });
     }
 
     public void HandleVolumeKey(ushort code, int value) => HandleVolumeKey(code, value, null);
@@ -204,7 +239,7 @@ internal sealed class SettingsPanel : ISettingsPanel
             }
 
             command.ShowLevel?.Invoke(level);
-            if (IsOpen)
+            if (IsOpen || _outputOnly)
             {
                 Dirty?.Invoke();
             }
@@ -221,7 +256,7 @@ internal sealed class SettingsPanel : ISettingsPanel
 
         IsOpen = true;
         _outputDevices.SetActive(true);
-        _inputDevices.SetActive(true);
+        _inputDevices?.SetActive(true);
         lock (_volumeGate)
         {
             _dragging = null;
@@ -238,7 +273,7 @@ internal sealed class SettingsPanel : ISettingsPanel
     {
         IsOpen = false;
         _outputDevices.SetActive(false);
-        _inputDevices.SetActive(false);
+        _inputDevices?.SetActive(false);
         lock (_volumeGate)
         {
             _dragging = null;
@@ -249,7 +284,7 @@ internal sealed class SettingsPanel : ISettingsPanel
     {
         if (IsOpen && key == InputConstants.KeyEsc)
         {
-            if (!_outputDevices.Back() && !_inputDevices.Back())
+            if (!_outputDevices.Back() && _inputDevices?.Back() != true)
             {
                 Close();
             }
@@ -263,8 +298,9 @@ internal sealed class SettingsPanel : ISettingsPanel
     public Rect PanelRect(Rect clock, int outputWidth, int outputHeight)
     {
         var width = clock == default && (InDashboard || _fillWidth) ? outputWidth : Math.Min(PanelWidth, outputWidth);
-        var detailHeight = _outputDevices.PanelHeight ?? _inputDevices.PanelHeight;
-        var height = detailHeight ?? (InDashboard ? DashboardHeight : 2 * PanelPad + AudioSectionHeight + PanelGap + ActionHeight);
+        var baseHeight = _outputOnly ? DashboardHeight - SliderSectionHeight :
+            InDashboard ? DashboardHeight : 2 * PanelPad + AudioSectionHeight + OutputSelectorSpace + PanelGap + ActionHeight;
+        var height = _inputDevices?.PanelHeight ?? (baseHeight + OutputListSpace);
         return new Rect(Math.Clamp(clock.X + clock.W - width, 0, Math.Max(0, outputWidth - width)),
             Math.Max(0, outputHeight - Shell.BarHeight - PanelGap - height), width, height);
     }
@@ -272,13 +308,28 @@ internal sealed class SettingsPanel : ISettingsPanel
     /// <summary>One slider section: its label, track and the gap below it.</summary>
     private const int AudioSectionHeight = SliderSectionHeight * SliderCount;
 
-    internal const int DashboardHeight = 2 * DashboardInset + HeadingHeight + AudioSectionHeight;
+    internal const int DashboardHeight = 2 * DashboardInset + HeadingHeight + AudioSectionHeight + OutputSelectorSpace;
+
+    private int OutputListSpace => _outputDevices.PanelHeight is { } height ? PanelGap + height : 0;
+
+    internal Rect OutputSelectorRect(Rect panel)
+    {
+        var audio = AudioPanel(panel);
+        return new Rect(audio.X + PanelPad, audio.Y + PanelPad + (_outputOnly ? SliderSectionHeight : AudioSectionHeight) + PanelGap,
+            Math.Max(0, audio.W - 2 * PanelPad), OutputSelectorHeight);
+    }
+
+    internal Rect OutputListRect(Rect panel)
+    {
+        var selector = OutputSelectorRect(panel);
+        return selector with { Y = selector.Y + selector.H + PanelGap, H = _outputDevices.PanelHeight ?? 0 };
+    }
 
     internal Rect VolumeTrackRect(Rect panel) => SliderTrackRect(AudioPanel(panel), 0);
 
     internal Rect MicrophoneTrackRect(Rect panel) => SliderTrackRect(AudioPanel(panel), 1);
 
-    internal static Rect AudioButtonRect(Rect panel, AudioEndpoint endpoint)
+    internal static Rect AudioIconRect(Rect panel, AudioEndpoint endpoint)
     {
         var index = SliderIndex(endpoint);
         return new Rect(panel.X + PanelPad + (AudioIconSize - AudioButtonSize) / 2,
@@ -288,7 +339,7 @@ internal sealed class SettingsPanel : ISettingsPanel
 
     internal Rect DeviceButtonRect(Rect panel, AudioEndpoint endpoint) => DeviceButtonInAudioPanel(AudioPanel(panel), endpoint);
 
-    private static Rect DeviceButtonInAudioPanel(Rect panel, AudioEndpoint endpoint) => AudioButtonRect(panel, endpoint) with
+    private static Rect DeviceButtonInAudioPanel(Rect panel, AudioEndpoint endpoint) => AudioIconRect(panel, endpoint) with
     {
         X = panel.X + panel.W - PanelPad - AudioButtonSize,
     };
@@ -298,7 +349,7 @@ internal sealed class SettingsPanel : ISettingsPanel
     private static Rect SliderTrackRect(Rect panel, int index)
     {
         var left = PanelPad + AudioIconSize + AudioGap;
-        var right = PanelPad + ShellText.Measure("100%", SliderLabelEm).Width + AudioGap + DeviceButtonSpace;
+        var right = PanelPad + ShellText.Measure("150%", SliderLabelEm).Width + AudioGap + (index == 0 ? 0 : DeviceButtonSpace);
         return new Rect(panel.X + left,
             panel.Y + PanelPad + (index * SliderSectionHeight) + (SliderSectionHeight - TrackHeight) / 2,
             Math.Max(0, panel.W - left - right), TrackHeight);
@@ -310,10 +361,12 @@ internal sealed class SettingsPanel : ISettingsPanel
         var left = innerWidth * index / Actions.Length;
         var right = innerWidth * (index + 1) / Actions.Length;
         return new Rect(panel.X + PanelPad + left + (index * ActionGap),
-            panel.Y + PanelPad + AudioSectionHeight + PanelGap, right - left, ActionHeight);
+            panel.Y + PanelPad + AudioSectionHeight + OutputSelectorSpace + PanelGap, right - left, ActionHeight);
     }
 
-    private Rect AudioPanel(Rect panel) => InDashboard
+    private bool HasPowerActions => !InDashboard && !_outputOnly;
+
+    private Rect AudioPanel(Rect panel) => InDashboard || _outputOnly
         ? panel with { Y = panel.Y + HeadingHeight + DashboardInset - PanelPad } : panel;
 
     /// <summary>Handles panel press and slider drag. True if the point was consumed.</summary>
@@ -342,17 +395,29 @@ internal sealed class SettingsPanel : ISettingsPanel
             return true;
         }
 
-        if (pressed && (_outputDevices.HandlePress(panel, x, y) || _inputDevices.HandlePress(panel, x, y)))
+        if (pressed && _inputDevices?.HandlePress(panel, x, y) == true)
         {
             Dirty?.Invoke();
             return true;
         }
 
         var audio = AudioPanel(panel);
-        if (pressed && (TryShowDevices(audio, AudioEndpoint.Output, _outputDevices, x, y) ||
-            TryShowDevices(audio, AudioEndpoint.Input, _inputDevices, x, y) ||
-            TryToggleMute(audio, AudioEndpoint.Output, x, y) || TryToggleMute(audio, AudioEndpoint.Input, x, y) ||
-            TryStartDrag(audio, AudioEndpoint.Output, x, y) || TryStartDrag(audio, AudioEndpoint.Input, x, y)))
+        if (pressed && OutputSelectorRect(panel).Contains(x, y))
+        {
+            PointerReleased();
+            if (!_outputDevices.Back()) _outputDevices.Show();
+            Dirty?.Invoke();
+            return true;
+        }
+        var list = OutputListRect(panel);
+        if (pressed && list.Contains(x, y) && _outputDevices.HandlePress(list, x, y))
+        {
+            Dirty?.Invoke();
+            return true;
+        }
+        if (pressed && (TryStartDrag(audio, AudioEndpoint.Output, x, y) ||
+            (_inputDevices is { } inputs && (TryShowDevices(audio, AudioEndpoint.Input, inputs, x, y) ||
+                TryStartDrag(audio, AudioEndpoint.Input, x, y)))))
         {
             return true;
         }
@@ -360,9 +425,9 @@ internal sealed class SettingsPanel : ISettingsPanel
         if (pressed)
         {
             PointerReleased();
-            for (var index = 0; !InDashboard && index < Actions.Length; index++)
+            for (var index = 0; HasPowerActions && index < Actions.Length; index++)
             {
-                if (ActionRect(audio, index).Contains(x, y))
+                if (ActionRect(audio with { Y = audio.Y + OutputListSpace }, index).Contains(x, y))
                 {
                     Activate(index);
                     Close();
@@ -415,7 +480,7 @@ internal sealed class SettingsPanel : ISettingsPanel
             Chrome.DrawPanel(pixels, clipW, clipH, stride, panel, scale);
         }
 
-        DrawControls(pixels, stride, scale, panel, pointer, SettingsPalette.Dark);
+        DrawControls(pixels, stride, scale, panel, pointer, _outputOnly ? SettingsPalette.Glass : SettingsPalette.Dark);
     }
 
     public void DrawControls(Span<byte> pixels, int stride, int scale, Rect panel, (int X, int Y)? pointer) =>
@@ -425,25 +490,26 @@ internal sealed class SettingsPanel : ISettingsPanel
     {
         var clipW = stride / 4;
         var clipH = pixels.Length / stride;
-        var devicePicker = _outputDevices.PanelHeight.HasValue ? _outputDevices :
-            _inputDevices.PanelHeight.HasValue ? _inputDevices : null;
-        if (devicePicker is not null)
+        if (_inputDevices?.PanelHeight.HasValue == true)
         {
-            devicePicker.DrawChoices(pixels, clipW, clipH, stride, scale, panel, pointer, palette);
+            _inputDevices.DrawChoices(pixels, clipW, clipH, stride, scale, panel, pointer, palette);
             return;
         }
 
         var audio = AudioPanel(panel);
-        if (InDashboard)
+        if (InDashboard || _outputOnly)
         {
             ShellText.DrawText(pixels, clipW, clipH, stride, "Audio", (panel.X + PanelPad) * scale,
                 (panel.Y + DashboardInset - 2) * scale, palette.Text, 16, scale);
         }
         DrawSlider(pixels, clipW, clipH, stride, scale, audio, AudioEndpoint.Output, pointer, palette);
-        DrawSlider(pixels, clipW, clipH, stride, scale, audio, AudioEndpoint.Input, pointer, palette);
-        for (var index = 0; !InDashboard && index < Actions.Length; index++)
+        if (!_outputOnly) DrawSlider(pixels, clipW, clipH, stride, scale, audio, AudioEndpoint.Input, pointer, palette);
+        DrawOutputSelector(pixels, clipW, clipH, stride, scale, panel, pointer, palette);
+        var list = OutputListRect(panel);
+        if (list.H > 0) _outputDevices.DrawChoices(pixels, clipW, clipH, stride, scale, list, pointer, palette);
+        for (var index = 0; HasPowerActions && index < Actions.Length; index++)
         {
-            var button = ActionRect(audio, index);
+            var button = ActionRect(audio with { Y = audio.Y + OutputListSpace }, index);
             var hovered = pointer is { } point && button.Contains(point.X, point.Y);
             SettingsPalette.Fill(pixels, clipW, clipH, stride, button, 12, hovered ? palette.Hover : palette.Control, scale);
             PowerIcons.Draw(pixels, clipW, clipH, stride, Actions[index].Glyph,
@@ -492,16 +558,20 @@ internal sealed class SettingsPanel : ISettingsPanel
         return true;
     }
 
-    private bool TryToggleMute(Rect panel, AudioEndpoint endpoint, int x, int y)
+    private void DrawOutputSelector(Span<byte> pixels, int width, int height, int stride, int scale,
+        Rect panel, (int X, int Y)? pointer, SettingsPalette palette)
     {
-        if (!AudioButtonRect(panel, endpoint).Contains(x, y))
-        {
-            return false;
-        }
-
-        PointerReleased();
-        QueueVolumeShortcut(endpoint, VolumeShortcut.ToggleMute);
-        return true;
+        var box = OutputSelectorRect(panel);
+        var hovered = pointer is { } point && box.Contains(point.X, point.Y);
+        SettingsPalette.Fill(pixels, width, height, stride, box, 8, hovered ? palette.Hover : palette.Control, scale);
+        var x = (box.X + 11) * scale;
+        var available = Math.Max(0, box.W - 42);
+        ShellText.DrawText(pixels, width, height, stride, ShellText.Fit("Output device", 11, available),
+            x, (box.Y + 4) * scale, palette.Secondary, 11, scale);
+        ShellText.DrawText(pixels, width, height, stride, ShellText.Fit(_outputDevices.CurrentLabel, 14, available),
+            x, (box.Y + 19) * scale, palette.Text, 14, scale);
+        PowerIcons.Draw(pixels, width, height, stride, _outputDevices.IsExpanded ? PowerGlyph.ChevronUp : PowerGlyph.ChevronDown,
+            box.X + box.W - 16, box.Y + box.H / 2, palette.Text, scale, 16);
     }
 
     private void DrawSlider(Span<byte> pixels, int clipW, int clipH, int stride, int scale,
@@ -509,13 +579,11 @@ internal sealed class SettingsPanel : ISettingsPanel
     {
         var (percent, muted) = Level(endpoint);
         var track = SliderTrackRect(panel, SliderIndex(endpoint));
-        var button = AudioButtonRect(panel, endpoint);
+        var button = AudioIconRect(panel, endpoint);
         var centreY = track.Y + (track.H / 2);
         var glyph = endpoint == AudioEndpoint.Output
-            ? muted ? PowerGlyph.SpeakerMuted : PowerGlyph.Speaker
+            ? PowerIcons.VolumeGlyph(new AudioLevel(percent, muted))
             : muted ? PowerGlyph.MicrophoneMuted : PowerGlyph.Microphone;
-        var hovered = pointer is { } point && button.Contains(point.X, point.Y);
-        SettingsPalette.Fill(pixels, clipW, clipH, stride, button, 8, hovered ? palette.Hover : palette.Control, scale);
         PowerIcons.Draw(pixels, clipW, clipH, stride, glyph,
             button.X + button.W / 2, centreY, muted ? palette.Secondary : palette.Text, scale, AudioIconSize);
 
@@ -523,13 +591,16 @@ internal sealed class SettingsPanel : ISettingsPanel
         var percentWidth = ShellText.Measure(percentText, SliderLabelEm).Width;
         var textY = centreY - (ShellText.LineHeight(SliderLabelEm) / 2);
         ShellText.DrawText(pixels, clipW, clipH, stride, percentText,
-            (panel.X + panel.W - PanelPad - DeviceButtonSpace - percentWidth) * scale, textY * scale, palette.Secondary, SliderLabelEm, scale);
+            (panel.X + panel.W - PanelPad - (endpoint == AudioEndpoint.Input ? DeviceButtonSpace : 0) - percentWidth) * scale, textY * scale, palette.Secondary, SliderLabelEm, scale);
 
-        var devices = DeviceButtonInAudioPanel(panel, endpoint);
-        var devicesHovered = pointer is { } location && devices.Contains(location.X, location.Y);
-        SettingsPalette.Fill(pixels, clipW, clipH, stride, devices, 8, devicesHovered ? palette.Hover : palette.Control, scale);
-        PowerIcons.Draw(pixels, clipW, clipH, stride, PowerGlyph.ChevronRight,
-            devices.X + devices.W / 2, centreY, palette.Text, scale, AudioIconSize);
+        if (endpoint == AudioEndpoint.Input)
+        {
+            var devices = DeviceButtonInAudioPanel(panel, endpoint);
+            var devicesHovered = pointer is { } location && devices.Contains(location.X, location.Y);
+            SettingsPalette.Fill(pixels, clipW, clipH, stride, devices, 8, devicesHovered ? palette.Hover : palette.Control, scale);
+            PowerIcons.Draw(pixels, clipW, clipH, stride, PowerGlyph.ChevronRight,
+                devices.X + devices.W / 2, centreY, palette.Text, scale, AudioIconSize);
+        }
 
         DrawSliderShape(pixels, clipW, clipH, stride, track, palette.Track, scale);
         var fillWidth = (track.W * Math.Clamp(percent, 0, 100)) / 100;

@@ -637,6 +637,8 @@ internal sealed class Scanout : IDisposable
 
             // The clock string the bar draws is the one thing that changes
             // without a commit, so its turn is this loop's own damage.
+            if (_scene.Shell is { DockVisible: true } shell) shell.OutputAudio.PollOutput();
+
             var clockNow = _scene.Shell?.Taskbar.Module.ClockString() ?? Bar.ClockString();
             if (!string.Equals(clock, clockNow, StringComparison.Ordinal))
             {
@@ -897,7 +899,8 @@ internal sealed class Scanout : IDisposable
 
     private TimeSpan IdleWait() => _scene.UntilShellTransitionTick ??
         IdleWait(DateTime.Now, _screenPower?.UntilIdle, _scene.UntilPointerShrinks,
-            _scene.UntilSpinnerTick, _scene.UntilVolumePopupExpires);
+            _scene.UntilSpinnerTick, _scene.UntilVolumePopupExpires,
+            _scene.Shell is { DockVisible: true } ? SettingsPanel.OutputPollInterval : null);
 
     /// <summary>
     /// The awake idle bound: the next clock change, shortened to the blank
@@ -906,7 +909,7 @@ internal sealed class Scanout : IDisposable
     /// desktop), and never so short that the loop spins.
     /// </summary>
     internal static TimeSpan IdleWait(DateTime now, TimeSpan? untilBlank, TimeSpan? untilShrink,
-        TimeSpan? untilSpinner = null, TimeSpan? untilVolumePopup = null)
+        TimeSpan? untilSpinner = null, TimeSpan? untilVolumePopup = null, TimeSpan? untilOutputPoll = null)
     {
         var wait = NextClockWake(now);
         if (untilBlank is { } blank && blank < wait)
@@ -929,6 +932,11 @@ internal sealed class Scanout : IDisposable
             wait = expiry;
         }
 
+        if (untilOutputPoll is { } poll && poll < wait)
+        {
+            wait = poll;
+        }
+
         return wait < MinimumWait ? MinimumWait : wait;
     }
 
@@ -944,7 +952,7 @@ internal sealed class Scanout : IDisposable
             return;
         }
 
-        if (shell.Settings.IsOpen)
+        if (shell.FloatingSettings is not null)
         {
             // A change in dock width also moves the clock's open panel.
             _scene.MarkDirty();

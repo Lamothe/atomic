@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 #if ATOMIC_TASKBAR
+using Atomic.Desktop.Compositor;
+
 namespace Atomic.Desktop.Taskbar;
 #else
 namespace Atomic.Desktop.Compositor;
@@ -23,6 +25,10 @@ internal enum PowerGlyph
     Battery,
     BatteryCharging,
     Keyboard,
+    SpeakerLow,
+    SpeakerSilent,
+    ChevronUp,
+    ChevronDown,
 }
 
 /// <summary>
@@ -60,6 +66,14 @@ internal static class PowerIcons
         [(2, 6), (19, 6), (19, 18), (2, 18), (2, 6)],
         [(22, 10), (22, 14)],
     ];
+
+    internal static PowerGlyph VolumeGlyph(AudioLevel level) => level switch
+    {
+        { IsMuted: true } => PowerGlyph.SpeakerMuted,
+        { Percent: 0 } => PowerGlyph.SpeakerSilent,
+        { Percent: < 50 } => PowerGlyph.SpeakerLow,
+        _ => PowerGlyph.Speaker,
+    };
 
     internal static void ClearCache() => Masks.Clear();
 
@@ -236,12 +250,11 @@ internal static class PowerIcons
             Arc(12, 14, 7.4, 305, 290),
             [(12, 3.6), (12, 13.6)],
         ],
-        PowerGlyph.Speaker =>
-        [
-            [(3, 9), (7, 9), (12, 5), (12, 19), (7, 15), (3, 15), (3, 9)],
-            Arc(12, 12, 5, -48, 96),
-            Arc(12, 12, 9, -48, 96),
-        ],
+        PowerGlyph.ChevronUp => [[(6, 15), (12, 9), (18, 15)]],
+        PowerGlyph.ChevronDown => [[(6, 9), (12, 15), (18, 9)]],
+        PowerGlyph.SpeakerSilent => [[(3, 9), (7, 9), (12, 5), (12, 19), (7, 15), (3, 15), (3, 9)]],
+        PowerGlyph.SpeakerLow => [.. Strokes(PowerGlyph.SpeakerSilent), Arc(12, 12, 5, -48, 96)],
+        PowerGlyph.Speaker => [.. Strokes(PowerGlyph.SpeakerLow), Arc(12, 12, 9, -48, 96)],
         PowerGlyph.SpeakerMuted =>
         [
             [(3, 9), (7, 9), (12, 5), (12, 19), (7, 15), (3, 15), (3, 9)],

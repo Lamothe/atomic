@@ -221,6 +221,15 @@ multi-touch screen, place two fingers before moving them to scroll in that
 mode. Touch hides the mouse cursor until you use the mouse or touchpad again.
 The greeter keypad responds as soon as you touch it.
 
+### Taskbar audio
+
+Click the speaker to open the output volume slider. Scroll over the speaker
+icon to adjust the volume in 5% steps. Its sound waves reflect the volume,
+and it shows a cross when muted. Select **Output device** to see and switch
+outputs without leaving the slider. The Dashboard uses the same inline
+output selector; neither panel has a mute button. The Taskbar popup contains
+no microphone controls.
+
 ### Local weather
 
 The taskbar shows Amaroo’s current temperature in Celsius and a conditions

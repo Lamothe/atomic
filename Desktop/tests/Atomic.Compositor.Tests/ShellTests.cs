@@ -1415,6 +1415,58 @@ public class ShellTests
     }
 
     [Fact]
+    public void TaskbarSpeakerTogglesItsOutputPopupAndWheelAdjustsVolume()
+    {
+        var audio = new WheelVolumeControl();
+        using var harness = new Harness(volumeControl: audio);
+        var shell = harness.Shell;
+        var layout = shell.ComputeBarLayout(1920, 1080, []);
+        var box = layout.Volume;
+        Assert.True(box.W > 0);
+        Assert.True(box.X + box.W <= layout.Weather!.Value.Bounds.X);
+        var x = box.X + box.W / 2;
+        var y = box.Y + box.H / 2;
+        harness.ClickAt(x, y);
+        Assert.True(shell.OutputAudio.IsOpen);
+        Assert.False(shell.Dashboard.IsOpen);
+        Assert.False(shell.Settings.IsOpen);
+        var panel = shell.FloatingSettingsBounds(shell.OutputAudio, layout, 1920, 1080);
+        var track = shell.OutputAudio.VolumeTrackRect(panel);
+        harness.ClickAt(track.X + (track.W - 1) * 3 / 4, track.Y + track.H / 2);
+        Assert.InRange(audio.Percent, 74, 76);
+        Assert.False(shell.OutputAudio.IsDraggingSlider);
+        harness.ClickAt(x, y);
+        Assert.False(shell.OutputAudio.IsOpen);
+
+        var before = audio.Percent;
+        Scroll(2);
+        CompositorSessionTests.WaitFor(() => shell.OutputAudio.VolumePercent, percent => percent == before + 10);
+        Scroll(-1);
+        CompositorSessionTests.WaitFor(() => shell.OutputAudio.VolumePercent, percent => percent == before + 5);
+        Assert.False(shell.OutputAudio.IsOpen);
+        var live = shell.ComputeBarLayout(1920, 1080, []);
+        Assert.Equal((live.Volume, $"Volume {before + 5}%"), live.HoveredIcon((x, y)));
+
+        void Scroll(int notches) => harness.Router.ProcessEvent(
+            new InputEvent(0, 0, InputConstants.EventRelative, InputConstants.RelativeWheel, notches));
+    }
+
+    private sealed class WheelVolumeControl : IVolumeControl
+    {
+        private volatile int _percent = 50;
+        internal int Percent => _percent;
+        public AudioLevel? ReadLevel(AudioEndpoint endpoint) => new(_percent, false);
+        public bool SetPercent(AudioEndpoint endpoint, int percent)
+        {
+            Assert.Equal(AudioEndpoint.Output, endpoint);
+            _percent = percent;
+            return true;
+        }
+        public bool ApplyShortcut(AudioEndpoint endpoint, VolumeShortcut shortcut) =>
+            SetPercent(endpoint, _percent + (shortcut == VolumeShortcut.Raise ? 5 : -5));
+    }
+
+    [Fact]
     public void WeatherButton_OpensAmarooForecastWithoutTogglingDashboard()
     {
         using var harness = new Harness();
@@ -1637,13 +1689,13 @@ public class ShellTests
             Action<string>? savePinRemoval = null, Func<string, PinnedLauncher?>? resolvePin = null,
             Func<string, string?>? findPinDesktopId = null, Action<string>? savePinAddition = null,
             Action<string, string, bool>? savePinMove = null, Func<DashboardApp[]>? installedApps = null, bool animateShell = false,
-            ISystemActions? systemActions = null)
+            ISystemActions? systemActions = null, IVolumeControl? volumeControl = null)
         {
             var socketPath = Path.Combine(Path.GetTempPath(), $"atomic-test-{Guid.NewGuid():N}");
             Scene = new Scene { AnimateShell = animateShell };
             Seat = seat ?? new SeatState { HasKeyboardDevice = true, HasPointerDevice = true };
             Actions = systemActions as FakeSystemActions ?? new FakeSystemActions();
-            Shell = new Shell(systemActions ?? Actions, taskbarPath: taskbarPath)
+            Shell = new Shell(systemActions ?? Actions, volumeControl: volumeControl, taskbarPath: taskbarPath)
             {
                 SocketName = "wayland-test",
                 ResolvePinned = resolvePinned,

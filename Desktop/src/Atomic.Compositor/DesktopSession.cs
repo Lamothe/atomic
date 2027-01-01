@@ -144,6 +144,7 @@ internal sealed class DesktopSession : IDisposable
     public void Dispose()
     {
         Scanout.CancelPendingCapture();
+        Shell.OutputAudio.Close();
         Shell.Settings.Close();
         _xWayland?.Dispose();
         _server.Dispose();

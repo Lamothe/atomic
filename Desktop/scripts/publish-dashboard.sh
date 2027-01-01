@@ -14,7 +14,7 @@ stage="$(mktemp -d "$publish/.dashboard-XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 "${DOTNET:-dotnet}" build "$root/src/Atomic.DashboardWidgets/Atomic.DashboardWidgets.csproj" \
     -c Release -o "$stage" -p:AtomicHostDirectory="$publish" --nologo
-module_dir="$publish/modules/dashboard/v14"
+module_dir="$publish/modules/dashboard/v15"
 mkdir -p "$module_dir"
 mv -f "$stage/Atomic.DashboardWidgets.dll" "$module_dir/Atomic.DashboardWidgets.dll"
 echo "Published the dashboard widgets to $module_dir"
