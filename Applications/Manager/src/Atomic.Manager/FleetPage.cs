@@ -74,7 +74,8 @@ internal sealed class FleetPage
             HscrollbarPolicy = PolicyType.Never, VscrollbarPolicy = PolicyType.Automatic,
             Vexpand = true, Child = new Clamp { MaximumSize = 980, Child = detailsHost },
         };
-        var detailToolbar = new ToolbarView { Content = detailsScroll, BottomBarStyle = ToolbarStyle.Raised };
+        detailsScroll.AddCssClass("manager-details-scroll");
+        var detailToolbar = new ToolbarView { Content = detailsScroll, BottomBarStyle = ToolbarStyle.Flat };
         var footer = Box.New(Orientation.Horizontal, 8);
         footer.AddCssClass("manager-actions");
         operation.AddCssClass("dim-label");

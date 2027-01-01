@@ -381,6 +381,7 @@ static async Task CheckLongFleetList(Adw.Application app)
     var sidebar = split.Sidebar!;
     var details = split.Content!;
     Assert(!Walk(sidebar).OfType<Adw.ToolbarView>().Any() &&
+        details.Child is Adw.ToolbarView { BottomBarStyle: Adw.ToolbarStyle.Flat } &&
         Find<Box>(details, box => box.HasCssClass("manager-actions")).GetMapped() &&
         Find<Button>(sidebar, button => button.Label == "Manage computers…").GetMapped(),
         "Only the details pane has a bottom toolbar; Manage computers remains part of the sidebar.");

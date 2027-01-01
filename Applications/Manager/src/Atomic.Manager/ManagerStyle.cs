@@ -15,14 +15,14 @@ internal static class ManagerStyle
             --view-bg-color: #111111;
             --headerbar-bg-color: #121212;
             --headerbar-backdrop-color: #121212;
-            --sidebar-bg-color: #1e1e1e;
-            --sidebar-backdrop-color: #1e1e1e;
+            --sidebar-bg-color: #2c2c30;
+            --sidebar-backdrop-color: #2c2c30;
             --card-bg-color: #252525;
             --dialog-bg-color: #252525;
             --popover-bg-color: #252525;
         }
-        .manager-sidebar { border-right: 1px solid #303030; }
-        .manager-actions { background-color: var(--view-bg-color); }
+        .manager-details-scroll { background-color: #1d1d20; }
+        .manager-actions { background-color: #212124; }
         """;
 
     public static void Install(Gdk.Display display)
@@ -34,7 +34,8 @@ internal static class ManagerStyle
             .manager-computer-list { background: transparent; padding: 6px; }
             .manager-computer-list row { border-radius: 10px; margin: 2px; }
             .manager-identity { min-height: 50px; padding: 2px 6px; }
-            .manager-sidebar-controls, .manager-actions { padding: 10px 12px; }
+            .manager-sidebar-controls { padding: 6px 12px; }
+            .manager-actions { padding: 6px 12px; }
             .manager-details { padding: 18px; }
             .manager-status-badge { padding: 6px 10px; border-radius: 999px; background: var(--card-bg-color); }
             .manager-status-badge.success { background: alpha(var(--success-color), .12); }
