@@ -210,10 +210,9 @@ internal sealed class ShellConfirmDialog
         var logicalHeight = height / scale;
         var panel = PanelRect(logicalWidth, logicalHeight);
 
-        // Dim everything behind the dialog inside the damaged region. The
-        // damage is the full frame when the dialog opens or closes, and
-        // just the panel for hover moves, where outside pixels are already
-        // dimmed from the opening frame.
+        // The scene recomposites the background inside each damaged region,
+        // even on a hover repaint. Dim it before drawing the opaque panel
+        // so the backdrop showing through its rounded corners matches.
         var region = damage.Intersect(DamageRect.For(width, height));
         if (!region.IsEmpty)
         {
@@ -224,14 +223,6 @@ internal sealed class ShellConfirmDialog
                 var row = y * pitch;
                 for (var x = region.X; x < region.X + region.W; x++)
                 {
-                    // Never inside the panel's bounds: a hover repaint damages
-                    // exactly there, and re-blending would double-dim the
-                    // corners outside the panel's rounded shape.
-                    if (x >= panel.X * scale && x < (panel.X + panel.W) * scale &&
-                        y >= panel.Y * scale && y < (panel.Y + panel.H) * scale)
-                    {
-                        continue;
-                    }
                     Blitter.Blend(ref words[row + x], 0x80000000);
                 }
             }

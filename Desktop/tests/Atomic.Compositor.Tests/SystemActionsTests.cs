@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using Atomic.Desktop.Input;
+
 namespace Atomic.Desktop.Compositor.Tests;
 
 public sealed class SystemActionsTests
@@ -100,5 +102,50 @@ public sealed class SystemActionsTests
         Assert.Equal("Restart?", dialog.Heading);
 
         dialog.Cancel();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ConfirmDialog_DimsAllFourDashboardCornersOnOpenAndHover(int scale)
+    {
+        const int logicalWidth = 800, logicalHeight = 600;
+        var width = logicalWidth * scale;
+        var height = logicalHeight * scale;
+        var stride = width * 4;
+        var dashboard = new Dashboard(() => []);
+        var shell = new Shell { Dashboard = dashboard };
+        var scene = new Scene { Shell = shell, OutputSize = (logicalWidth, logicalHeight), Scale = scale };
+        var dialog = shell.ConfirmDialog;
+        var panel = dialog.PanelRect(logicalWidth, logicalHeight);
+        var bounds = panel.ToDamage(scale);
+        var corners = new (int X, int Y)[]
+        {
+            (bounds.X, bounds.Y), (bounds.X + bounds.W - 1, bounds.Y),
+            (bounds.X, bounds.Y + bounds.H - 1), (bounds.X + bounds.W - 1, bounds.Y + bounds.H - 1),
+        };
+        var pixels = new byte[stride * height];
+        var full = DamageRect.For(width, height);
+        uint Pixel((int X, int Y) point) => BinaryPrimitives.ReadUInt32LittleEndian(
+            pixels.AsSpan(point.Y * stride + point.X * 4));
+
+        dashboard.Open();
+        scene.RenderRegion(pixels, width, height, stride, 0, full, includePointer: false);
+        var undimmed = corners.Select(Pixel).ToArray();
+        var dimmed = undimmed.Select(colour =>
+        {
+            Blitter.Blend(ref colour, 0x80000000);
+            return colour;
+        }).ToArray();
+        Assert.All(undimmed.Zip(dimmed), pair => Assert.NotEqual(pair.First, pair.Second));
+
+        _ = dialog.Ask("Restart?", "The computer will restart.", "_Restart");
+        scene.RenderRegion(pixels, width, height, stride, 1, full, includePointer: false);
+        Assert.Equal(dimmed, corners.Select(Pixel));
+
+        var confirm = ShellConfirmDialog.ConfirmButton(panel);
+        Assert.True(dialog.PointerMoved(logicalWidth, logicalHeight, (confirm.X + confirm.W / 2, confirm.Y + confirm.H / 2)));
+        scene.RenderRegion(pixels, width, height, stride, 2, bounds, includePointer: false);
+        Assert.Equal(dimmed, corners.Select(Pixel));
     }
 }
