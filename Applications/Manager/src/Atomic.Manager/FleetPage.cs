@@ -243,7 +243,7 @@ internal sealed class FleetPage
         }
     }
 
-    private bool CanAct(FleetRow row) => !closed && !localRestartPending && !localRestartRequested && !row.Busy && row.CanAct;
+    private bool CanAct(FleetRow row) => !closed && !localRestartPending && !localRestartRequested && !row.Busy && row.ProbeStarted && row.CanAct;
 
     private bool CanExecute(FleetRow row, FleetAction action) => CanAct(row) &&
         (action == FleetAction.Restart || !row.RestartToInstall) &&

@@ -57,8 +57,10 @@ writes the new path.
 
 ### List, install and remove packages
 
-Select a computer, then choose **Installed** in its **Packages** section to
-see every installed RPM. Type part of a package name to filter the list. Use
+The **Packages** section opens **Installed** by default, or **Updates** when the
+selected computer has pending updates. A tab you select stays selected for that
+computer during the session. **Installed** lists every installed RPM; type part
+of a package name to filter the list. Use
 **Remove…** to review the exact RPM and any dependent packages DNF would
 remove, then confirm. DNF’s protected-package rules still apply, and unused
 dependencies are not automatically removed.

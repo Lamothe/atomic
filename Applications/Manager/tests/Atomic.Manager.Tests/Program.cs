@@ -145,8 +145,8 @@ static async Task CheckLocalFleet(Adw.Application app)
     window.Present();
     var list = Find<ListBox>(window, widget => widget.GetMapped());
     Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Even without enrolled remotes, Manager opens Fleet with the local computer and no tab switcher.");
-    for (var tries = 0; backend.Calls.Count < 2 && tries < 30; tries++) await Task.Delay(20);
-    Assert(backend.Calls.SequenceEqual([$"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}"]) &&
+    for (var tries = 0; backend.Calls.Count < 3 && tries < 30; tries++) await Task.Delay(20);
+    Assert(backend.Calls.SequenceEqual([$"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}", $"installed:{FleetComputer.Local.Host}"]) &&
         Walk(window).OfType<Label>().Any(l => l.Label_ == "192.0.2.15 \u2013 This computer"),
         "The local computer is listed first, selected, and checked automatically.");
     var reload = Find<Button>(window, button => button.Label == "Reload modules");
@@ -176,7 +176,8 @@ static async Task CheckLocalFleet(Adw.Application app)
     backend.OfflinePrepared = true;
     await Click(refresh);
     Find<Label>(window, label => label.Label_ == "Restart to install");
-    Assert(!reload.Visible, "Prepared offline updates remain actionable in the local details and take precedence over module reloads.");
+    Assert(!reload.Visible && Find<ToggleButton>(window, button => button.Label == "Updates").Active,
+        "Prepared offline updates open Updates and take precedence over module reloads.");
     window.Close();
 }
 
@@ -206,7 +207,7 @@ static async Task CheckFleetPage(Adw.Application app)
         "Manager has no maximise control or Computers heading, and packages are part of the details.");
     for (var tries = 0; backend.Calls.Count < 5 && tries < 50; tries++) await Task.Delay(20);
     var refresh = Find<Button>(window, button => button.TooltipText == "Recheck status and updates for all computers" && button.GetMapped());
-    Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
+    Assert(backend.Calls.Where(call => !call.StartsWith("installed:")).Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
         $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
         "Opening checks status and RPM availability even while another computer is still connecting.");
     Assert(!Walk(window).OfType<StackSwitcher>().Any(), "Fleet has no tab switcher when remotes are enrolled either.");
@@ -253,6 +254,7 @@ static async Task CheckFleetPage(Adw.Application app)
         Find<Label>(window, label => label.Label_ == "alpha").HasCssClass("warning") &&
         Find<Label>(window, label => label.Label_ == FleetComputer.Local.Host).HasCssClass("success"),
         "Computer names appear only in the list and reflect their update state.");
+    Assert(Find<ToggleButton>(window, button => button.Label == "Updates").Active, "A computer with pending updates opens Updates automatically.");
     Assert(Find<Adw.ActionRow>(window, row => row.Title == "atomic-browser").Subtitle == "2-1.fc45 · x86_64 · atomic-desktop" &&
         Find<Adw.ActionRow>(window, row => row.Title == "systemd").Subtitle!.Contains("Replaces: systemd-old.x86_64 257-1.fc45"),
         "The embedded RPM list shows offered versions, repositories, and replacements.");
@@ -263,13 +265,14 @@ static async Task CheckFleetPage(Adw.Application app)
     await Click(Find<Button>(confirmation!, button => button.Label == "Update"));
     for (var tries = 0; !backend.Calls.Contains("check:alpha") && tries < 30; tries++) await Task.Delay(20);
     for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "Up to date") && tries < 50; tries++) await Task.Delay(20);
-    Assert(backend.Calls.SequenceEqual(["install:alpha", "status:alpha", "check:alpha"]) &&
+    Assert(backend.Calls.SequenceEqual(["install:alpha", "status:alpha", "check:alpha", "installed:alpha"]) &&
+        Find<ToggleButton>(window, button => button.Label == "Installed").Active &&
         Walk(window).OfType<Label>().Count(l => l.Label_ == "Up to date") >= 1,
         "Successful updates recheck automatically and change the update status without touching other computers.");
     backend.Calls.Clear();
     backend.PackagesByHost[FleetComputer.Local.Host] = [new(new("firefox", "151.0-1", "x86_64", "updates"), [])];
     await Click(refresh);
-    Assert(backend.Calls.Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
+    Assert(backend.Calls.Where(call => !call.StartsWith("installed:")).Order().SequenceEqual(new[] { "status:alpha", "status:beta", "check:alpha",
         $"status:{FleetComputer.Local.Host}", $"check:{FleetComputer.Local.Host}" }.Order()),
         "Refresh rechecks every computer, including unreachable hosts and the management node, without changing any of them.");
     for (var tries = 0; !Walk(window).OfType<Label>().Any(l => l.Label_ == "Up to date") && tries < 50; tries++) await Task.Delay(20);
@@ -393,7 +396,11 @@ static async Task CheckPackageWorkspace(Adw.Application app)
     window.Present();
     await SelectComputer(window, "alpha");
     var page = Find<Box>(window, box => box.HasCssClass("manager-details"));
-    await Click(Find<ToggleButton>(page, button => button.Label == "Available"));
+    var tabs = Walk(page).OfType<ToggleButton>().ToArray();
+    Assert(tabs.Select(button => button.Label).SequenceEqual(["Installed", "Updates", "Available"]) && tabs[0].Active,
+        "Installed comes first and is selected by default for a computer with no updates.");
+    Assert(backend.Calls.Count(call => call == "installed:alpha") == 1, "Opening a current computer loads its installed RPMs without a search.");
+    await Click(tabs[2]);
     for (var tries = 0; !Find<Entry>(page, entry => entry.PlaceholderText == "Search by package name").Sensitive && tries < 50; tries++) await Task.Delay(20);
     var entry = Find<Entry>(page, entry => entry.PlaceholderText == "Search by package name");
     entry.SetText("demo");
@@ -416,17 +423,18 @@ static async Task CheckPackageWorkspace(Adw.Application app)
         backend.Calls.Count(call => call == "check:alpha") == 2 && !backend.Calls.Any(call => call.StartsWith("restart:")),
         "Confirmation installs only on the target, refreshes that Fleet row, and does not restart anything.");
     Find<Label>(page, label => label.Label_ == "Installed demo-package.");
+    Assert(tabs[2].Active, "Rechecking after an install preserves the manually selected tab.");
     await Click(Find<ToggleButton>(page, button => button.Label == "Installed"));
     Find<Label>(page, label => label.Label_ == "2 installed packages");
     Find<Label>(page, label => label.Label_ == "foundational-rpm");
     Find<Label>(page, label => label.Label_ == "demo-package");
-    Assert(backend.Calls.Count(call => call == "installed:alpha") == 1, "Installed loads the complete list on entry without a search term.");
+    Assert(backend.Calls.Count(call => call == "installed:alpha") == 2, "Installed reloads the complete list after an install.");
     var filter = Find<Entry>(page, entry => entry.PlaceholderText == "Filter installed packages");
     filter.SetText("missing");
     Find<Label>(page, label => label.Label_ == "No installed packages match.");
     filter.SetText("DEMO");
     Find<Label>(page, label => label.Label_ == "1 of 2 installed packages");
-    Assert(backend.Calls.Count(call => call == "installed:alpha") == 1, "Filtering is local and case-insensitive.");
+    Assert(backend.Calls.Count(call => call == "installed:alpha") == 2, "Filtering is local and case-insensitive.");
     var remove = Find<Button>(page, button => button.TooltipText?.StartsWith("Preview removal of demo-package ") == true);
     await Click(remove);
     dialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
@@ -439,11 +447,15 @@ static async Task CheckPackageWorkspace(Adw.Application app)
     dialog = (Adw.AlertDialog)window.GetVisibleDialog()!;
     await Click(Find<Button>(dialog, button => button.Label == "Remove"));
     Assert(!backend.DemoPackageInstalled && backend.Calls.Count(call => call == "package-remove:alpha:demo-package") == 1 &&
-        backend.Calls.Count(call => call == "installed:alpha") == 2, "Only the selected host is changed, and the Installed list reloads.");
+        backend.Calls.Count(call => call == "installed:alpha") == 3, "Only the selected host is changed, and the Installed list reloads.");
     Find<Label>(page, label => label.Label_ == "Removed demo-package.");
     Find<Label>(page, label => label.Label_ == "No installed packages match.");
     filter.SetText("");
     Find<Label>(page, label => label.Label_ == "1 installed package");
+    backend.PackagesByHost["alpha"] = [new(new("foundational-rpm", "2.1-1", "noarch", "updates"), [])];
+    await Click(Find<Button>(window, button => button.TooltipText == "Recheck status and updates for all computers"));
+    Assert(tabs[0].Active && Find<Label>(page, label => label.Label_ == "1 update").GetMapped(),
+        "New updates are reported without overriding a tab the user selected.");
     window.Close();
 }
 

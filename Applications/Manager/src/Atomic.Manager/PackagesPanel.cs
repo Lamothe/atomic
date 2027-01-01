@@ -5,7 +5,7 @@ namespace Atomic.Manager;
 
 internal sealed class PackagesPanel
 {
-    private enum View { Updates, Installed, Available }
+    private enum View { Installed, Updates, Available }
     private readonly Adw.ApplicationWindow window;
     private readonly FleetComputer computer;
     private readonly IFleetPackageManager? manager;
@@ -30,7 +30,9 @@ internal sealed class PackagesPanel
     private readonly Label status = new() { Wrap = true, Xalign = 0, UseMarkup = false };
     private readonly Label receipt = new() { Wrap = true, Selectable = true, Xalign = 0, UseMarkup = false, Visible = false };
     private readonly List<Button> installButtons = [];
-    private View view;
+    private readonly Dictionary<View, ToggleButton> tabs = [];
+    private View view = View.Installed;
+    private bool manuallySelected;
     private int request;
     private bool searching;
 
@@ -42,7 +44,6 @@ internal sealed class PackagesPanel
         this.manager = manager;
         this.changed = changed;
         this.busyChanged = busyChanged;
-        view = View.Updates;
         installedList = new(package => ChangePackage(package, PackageOperation.Remove));
         installedTools.Append(installedFilter);
         installedTools.Append(reloadInstalled);
@@ -60,7 +61,13 @@ internal sealed class PackagesPanel
             var button = new ToggleButton { Label = filter.ToString(), Active = filter == view };
             if (first is null) first = button;
             else button.SetGroup(first);
-            button.OnToggled += (_, _) => { if (button.Active && view != filter) ShowView(filter); };
+            button.OnToggled += (_, _) =>
+            {
+                if (!button.Active || view == filter) return;
+                manuallySelected = true;
+                ShowView(filter);
+            };
+            tabs.Add(filter, button);
             filters.Append(button);
         }
         searchRow.Append(query);
@@ -102,6 +109,16 @@ internal sealed class PackagesPanel
         prepared = restartToInstall;
         if (isChecking && !checking) InvalidateInstalled();
         checking = isChecking;
+        if (!manuallySelected && !checking && (pending is not null || prepared))
+        {
+            var preferred = prepared || pending is { Count: > 0 } ? View.Updates : View.Installed;
+            if (view != preferred)
+            {
+                ShowView(preferred);
+                tabs[preferred].Active = true;
+                return;
+            }
+        }
         if (view == View.Updates) ShowView(view);
     }
 
