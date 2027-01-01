@@ -48,6 +48,8 @@ internal static class DriveEndpoints
             await google.CreateFolderAsync(Id(folder.Parent), Name(folder.Name), cancellation);
             return Results.NoContent();
         });
+        app.MapPost("/folders/with-id", async (DriveFolder folder, CancellationToken cancellation) =>
+            Results.Ok(await google.CreateFolderWithIdAsync(Id(folder.Parent), Name(folder.Name), cancellation)));
         app.MapPost("/upload", async (HttpContext context, string parent, string name, string? replace) =>
         {
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { } limit)

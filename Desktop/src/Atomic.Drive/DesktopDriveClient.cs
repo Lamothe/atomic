@@ -149,6 +149,17 @@ public sealed class DesktopDriveClient : IDisposable
         using var response = await SendAsync(request, cancellation);
     }
 
+    public async Task<string> CreateFolderWithIdAsync(string parent, string name, CancellationToken cancellation)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/folders/with-id")
+            { Content = JsonContent.Create(new DriveFolder(parent, name)) };
+        using var response = await SendAsync(request, cancellation, allowNotFound: true);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            throw new GoogleDriveException("Update ATOMIC Desktop to upload folders to Google Drive.");
+        return await response.Content.ReadFromJsonAsync<string>(cancellation) is { Length: > 0 } id ? id :
+            throw new GoogleDriveException("The Desktop Drive service did not return the new folder ID.");
+    }
+
     public async Task UploadAsync(string parent, string localPath, string? replaceId, CancellationToken cancellation)
     {
         await using var file = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536,

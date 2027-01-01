@@ -251,6 +251,8 @@ internal sealed class FolderTree : IDisposable
         return await driveClient.ListAsync(folder, cancellation);
     }
 
+    public void RefreshDriveFolder(string folder) => driveFolders.Load(folder, refresh: true);
+
     public void UpdateDriveFolder(string folder, GoogleDriveEntry[] entries) => driveFolders.Update(folder, entries);
 
     public void ResetDrive(GoogleDriveBrowser _)

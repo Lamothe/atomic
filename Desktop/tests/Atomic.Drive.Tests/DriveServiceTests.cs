@@ -40,6 +40,21 @@ public sealed class DriveServiceTests
             }
             Assert.Equal("www.googleapis.com", uri.Host);
             Assert.Equal("Bearer fixture-access", request.Headers.Authorization?.ToString());
+            if (request.Method == HttpMethod.Post && uri.AbsolutePath == "/drive/v3/files")
+            {
+                using var metadata = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+                var name = metadata.RootElement.GetProperty("name").GetString();
+                var parent = metadata.RootElement.GetProperty("parents")[0].GetString();
+                Assert.Equal(GoogleDriveEntry.FolderType, metadata.RootElement.GetProperty("mimeType").GetString());
+                Assert.Equal("?fields=id", uri.Query);
+                return Json(new { id = (parent, name) switch
+                {
+                    ("root", "Project") => "project-id",
+                    ("project-id", "Nested") => "nested-id",
+                    ("root", "Legacy") => "legacy-id",
+                    _ => throw new InvalidOperationException("Unexpected folder creation."),
+                } });
+            }
             if (request.Method == HttpMethod.Post && uri.AbsolutePath.StartsWith("/upload/", StringComparison.Ordinal))
             {
                 using var metadata = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
@@ -123,6 +138,10 @@ public sealed class DriveServiceTests
             await File.WriteAllTextAsync(chosen, "another synthetic file", cancellation);
             await first.UploadAsync("root", chosen, null, cancellation);
             Assert.Equal("another synthetic file", Encoding.UTF8.GetString(content));
+            await first.CreateFolderAsync("root", "Legacy", cancellation);
+            var project = await first.CreateFolderWithIdAsync("root", "Project", cancellation);
+            Assert.Equal("project-id", project);
+            Assert.Equal("nested-id", await first.CreateFolderWithIdAsync(project, "Nested", cancellation));
             await second.DisconnectAsync(cancellation);
             Assert.False(await first.IsConnectedAsync(cancellation));
             Assert.Null(store.Value);

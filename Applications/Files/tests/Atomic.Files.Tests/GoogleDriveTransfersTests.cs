@@ -42,6 +42,45 @@ public sealed class GoogleDriveTransfersTests
     }
 
     [Fact]
+    public async Task FolderDropPlansNestedAndEmptyFoldersAlongsideRegularFiles()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var root = Directory.CreateDirectory(Path.Combine(folder.FullName, "Project"));
+            var child = Directory.CreateDirectory(Path.Combine(root.FullName, "Nested"));
+            Directory.CreateDirectory(Path.Combine(child.FullName, "Empty"));
+            var nestedFile = Path.Combine(child.FullName, ".notes.txt");
+            var standalone = Path.Combine(folder.FullName, "standalone.txt");
+            File.WriteAllText(nestedFile, "nested example");
+            File.WriteAllText(standalone, "standalone example");
+            using var directory = Gio.FileHelper.NewForPath(root.FullName);
+            using var file = Gio.FileHelper.NewForPath(standalone);
+
+            var items = await GoogleDriveTransfers.PlanDropUploadAsync([directory, file], CancellationToken.None);
+            Assert.Collection(items,
+                item =>
+                {
+                    var project = Assert.IsType<GoogleDriveTransfers.UploadFolder>(item);
+                    Assert.Equal("Project", project.Name);
+                    var nested = Assert.IsType<GoogleDriveTransfers.UploadFolder>(Assert.Single(project.Children));
+                    Assert.Equal("Nested", nested.Name);
+                    var empty = Assert.Single(nested.Children.OfType<GoogleDriveTransfers.UploadFolder>());
+                    Assert.Equal("Empty", empty.Name);
+                    Assert.Empty(empty.Children);
+                    Assert.Equal(nestedFile, Assert.Single(nested.Children.OfType<GoogleDriveTransfers.UploadFile>()).Path);
+                },
+                item => Assert.Equal(standalone, Assert.IsType<GoogleDriveTransfers.UploadFile>(item).Path));
+
+            Directory.CreateSymbolicLink(Path.Combine(child.FullName, "loop"), root.FullName);
+            var error = await Assert.ThrowsAsync<GoogleDriveException>(() =>
+                GoogleDriveTransfers.PlanDropUploadAsync([directory, file], CancellationToken.None));
+            Assert.Contains("loop", error.Message);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task UploadValidationRejectsFoldersAndSymlinks()
     {
         var folder = Directory.CreateTempSubdirectory();

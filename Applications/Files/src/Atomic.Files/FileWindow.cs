@@ -1459,19 +1459,26 @@ internal sealed class FileWindow
             switch (sources)
             {
                 case FileDragDrop.FileSources(var uploads) when destination.IsGoogleDrive:
-                    var paths = await GoogleDriveTransfers.UploadPathsAsync(uploads, cancellation.Token);
+                    var items = await GoogleDriveTransfers.PlanDropUploadAsync(uploads, cancellation.Token);
                     var folderId = destination.DriveFolder?.Id ?? "root";
+                    var hasFolders = items.Any(item => item is GoogleDriveTransfers.UploadFolder);
                     Notify("Uploading to Google Drive…");
                     try
                     {
-                        await GoogleDriveTransfers.UploadAsync(client, folderId, paths, null, cancellation.Token);
-                        Notify(paths.Length == 1 ? "File uploaded." : $"{paths.Length} files uploaded.");
+                        await GoogleDriveTransfers.UploadDropAsync(client, folderId, items, cancellation.Token);
+                        Notify(items is [GoogleDriveTransfers.UploadFolder] ? "Folder uploaded." :
+                            items.Length == 1 ? "File uploaded." : $"{items.Length} items uploaded.");
                     }
                     finally
                     {
                         if (!closed && !cancellation.IsCancellationRequested)
-                            foreach (var browser in browsers.Values.Where(tab => tab.Current.SameAs(destination)).ToArray())
+                        {
+                            if (hasFolders)
+                                tree.RefreshDriveFolder(folderId);
+                            foreach (var browser in browsers.Values.Where(tab => tab.IsGoogleDrive &&
+                                (tab.Current.DriveFolder?.Id ?? "root") == folderId).ToArray())
                                 browser.Drive?.RefreshAfterUpload();
+                        }
                     }
                     break;
                 case FileDragDrop.DriveSources(var downloads, var available) when available() && destination.File.GetPath() is { } path:

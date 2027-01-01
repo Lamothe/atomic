@@ -42,12 +42,25 @@ internal sealed class GoogleDriveApi(HttpClient http, Func<CancellationToken, Ta
 
     public async Task CreateFolderAsync(string parent, string name, CancellationToken cancellation)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Drive}?fields={EntryFields}")
-        {
-            Content = JsonContent.Create(new { name, mimeType = GoogleDriveEntry.FolderType, parents = new[] { parent } }),
-        };
+        using var request = FolderRequest(parent, name);
         using var response = await SendAsync(request, cancellation);
     }
+
+    public async Task<string> CreateFolderWithIdAsync(string parent, string name, CancellationToken cancellation)
+    {
+        using var request = FolderRequest(parent, name);
+        using var response = await SendAsync(request, cancellation);
+        var folder = await response.Content.ReadFromJsonAsync<CreatedFolder>(cancellation);
+        return folder is { Id.Length: > 0 } ? folder.Id :
+            throw new GoogleDriveException("Google Drive did not return the new folder ID.");
+    }
+
+    private static HttpRequestMessage FolderRequest(string parent, string name) => new(HttpMethod.Post, $"{Drive}?fields=id")
+    {
+        Content = JsonContent.Create(new { name, mimeType = GoogleDriveEntry.FolderType, parents = new[] { parent } }),
+    };
+
+    private sealed record CreatedFolder(string Id);
 
     public async Task<GoogleDriveEntry> UploadAsync(string parent, string name, Stream source, long length,
         string? replaceId, CancellationToken cancellation)

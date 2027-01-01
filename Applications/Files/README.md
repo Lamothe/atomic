@@ -51,11 +51,13 @@ where Google gives your account permission. Opening a regular file opens a
 downloaded copy; edits to the copy can be uploaded with **Replace…**. Downloads
 don’t overwrite local files. Files opens Google Docs, Sheets, Slides and
 shortcuts in your browser. Find filters filenames in the current Drive folder.
-Drag regular local files onto Google Drive or one of its folders to upload
-copies. To download, drag regular Drive files onto a local folder in ATOMIC
-Files. These drops leave the originals in place and don't overwrite existing
-local files. Drive folders and Google Docs, Sheets, Slides and shortcuts
-aren't supported as drag sources.
+Drag local files or folders onto Google Drive to upload copies. Folder drops
+preserve subfolders, including empty ones, and don't follow symbolic links.
+Each uploaded folder is a new copy, not a merge into an existing folder with
+the same name. To download, drag regular Drive files onto a local folder in
+ATOMIC Files. Downloads don't overwrite existing local files. Drive folders
+and Google Docs, Sheets, Slides and shortcuts aren't supported as download
+sources for drag and drop.
 
 This is My Drive, not a separate view of Shared drives or Shared with me.
 **Test Connection…** uploads, downloads and trashes one dummy file.
