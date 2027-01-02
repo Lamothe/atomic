@@ -251,6 +251,7 @@ internal static class Program
         using var input = new InputThread(primary.Scene, primary.Seat, cancellation.Cancel, primary.Shell,
             primary.Power, sessionSwitch.SwitchTo,
             secondary: secondary is not null && secondaryRouter is not null ? (secondaryRouter, secondary.Seat) : null);
+        if (supervised) desktopLock.Unlocked = input.RevealEmptyDesktopAfterUnlock;
         primary.AttachInput(input.PrimaryRouter);
         if (secondary is not null && secondaryRouter is not null)
         {

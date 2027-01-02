@@ -80,6 +80,23 @@ public class DesktopLockTests
     }
 
     [Fact]
+    public async Task SupervisedUnlockRevealsDashboardOnAnEmptyDesktop()
+    {
+        var shell = new Shell();
+        var scene = new Scene { Shell = shell, OutputSize = (1440, 900) };
+        using var locker = new DesktopLock("michael", [scene], startLocked: true,
+            authenticate: (_, _, _) => Task.FromResult(true));
+        using var input = new InputThread(scene, new SeatState(), () => { }, shell);
+        locker.Unlocked = input.RevealEmptyDesktopAfterUnlock;
+        input.RevealEmptyDesktopAfterUnlock();
+        Assert.False(shell.Dashboard.IsOpen);
+        input.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyA, InputConstants.KeyPressed));
+        input.ProcessEvent(new InputEvent(0, 0, InputConstants.EventKey, InputConstants.KeyEnter, InputConstants.KeyPressed));
+        await WaitUntil(() => shell.Dashboard.IsOpen);
+        Assert.False(locker.IsLocked);
+    }
+
+    [Fact]
     public void FixedAccountCannotBeClearedByTabEscapeOrBackspace()
     {
         var form = new GreeterState("michael", fixedUser: true, mode: GreeterMode.Password);

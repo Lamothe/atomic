@@ -6,6 +6,17 @@ internal sealed partial class InputRouter
 {
     private SurfaceHandler? _dashboardReturnFocus;
 
+    internal void RevealEmptyDesktopAfterUnlock()
+    {
+        lock (_gate)
+        {
+            if (!_desktopActive || Suspended || SessionLocked) return;
+            SynchroniseLock(false);
+            if (_shell is { Dashboard.IsOpen: false } shell && _scene.TopmostVisible() is null)
+                ToggleDashboard(shell);
+        }
+    }
+
     private DashboardLayout CurrentDashboardLayout()
     {
         var (width, height) = _scene.OutputSize;

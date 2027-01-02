@@ -51,6 +51,17 @@ public class BackgroundTests : IDisposable
         }
     }
 
+    [Fact]
+    public void SupervisedSceneUsesBlackWhenWallpaperIsUnavailable()
+    {
+        const int width = 97, height = 81;
+        var scene = new Scene { OutputSize = (width, height), FallbackBackground = 0xFF000000 };
+        var pixels = new uint[width * height];
+        scene.RenderRegion(MemoryMarshal.AsBytes(pixels.AsSpan()), width, height, width * 4, 0,
+            DamageRect.For(width, height), includePointer: false);
+        Assert.All(pixels, pixel => Assert.Equal(0xFF000000u, pixel));
+    }
+
     [Theory]
     [InlineData(125, 160, 126)]
     [InlineData(150, 134, 104)]

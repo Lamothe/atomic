@@ -92,6 +92,11 @@ internal sealed partial class InputThread : IDisposable
     internal InputRouter Router => _activeRouter;
     internal InputRouter PrimaryRouter => _primaryRouter;
 
+    internal void RevealEmptyDesktopAfterUnlock()
+    {
+        lock (_inputGate) _activeRouter.RevealEmptyDesktopAfterUnlock();
+    }
+
     // Do not accept control-socket input on the unlock screen.
     internal void Inject(InputEvent e)
     {

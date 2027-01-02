@@ -34,6 +34,7 @@ internal sealed class DesktopSession : IDisposable
             PresentationScalePercent = desktopScale.Percent,
             WallpaperSize = (output.Mode.HDisplay, output.Mode.VDisplay),
             AnimateShell = true,
+            FallbackBackground = supervised ? 0xFF000000u : null,
             OutputSize = desktopScale.LogicalSize(output.Mode.HDisplay, output.Mode.VDisplay),
         };
 

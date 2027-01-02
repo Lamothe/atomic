@@ -46,7 +46,7 @@ internal static class Background
     /// pixels written, which is what damage tracking exists to shrink.
     /// </summary>
     internal static int RenderRegion(Span<byte> pixels, int width, int height, int stride, in DamageRect region,
-        (int Width, int Height)? wallpaperSize = null)
+        (int Width, int Height)? wallpaperSize = null, uint? fallbackColour = null)
     {
         var area = region.Intersect(DamageRect.For(width, height));
         if (area.IsEmpty)
@@ -82,7 +82,7 @@ internal static class Background
         {
             // The gradient is one solid colour per row: a span fill is the
             // whole job (JIT memset), not width scalar writes.
-            rows.Slice((y * strideWords) + area.X, area.W).Fill(ColourAt(y, height));
+            rows.Slice((y * strideWords) + area.X, area.W).Fill(fallbackColour ?? ColourAt(y, height));
         }
 
         return area.W * area.H;

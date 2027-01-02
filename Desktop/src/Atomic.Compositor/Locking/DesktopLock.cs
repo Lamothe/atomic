@@ -16,6 +16,7 @@ internal sealed class DesktopLock : IDisposable
     private readonly Timer _caret;
     internal bool IsLocked => _locked;
     internal object Presentation { get; } = new();
+    internal Action? Unlocked { get; set; }
 
     internal DesktopLock(string user, Scene[] scenes, bool startLocked, bool preferPin = false,
         Func<string, GreeterMode, string, Task<bool>>? authenticate = null)
@@ -111,6 +112,7 @@ internal sealed class DesktopLock : IDisposable
                     _form.Fail(mode == GreeterMode.Pin ? "PIN not accepted. Try again or use your password." : "Password not accepted. Try again.");
                 }
             }
+            if (authenticated) Unlocked?.Invoke();
             Repaint();
         });
     }

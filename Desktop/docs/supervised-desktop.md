@@ -10,6 +10,8 @@ The unit restarts the desktop after an ordinary exit or a crash. Repeated
 failures are limited to five starts in a minute. The dashboard's **Reload
 Desktop** action exits cleanly; systemd starts the newest installed release.
 Save work first. Wayland clients may exit or lose their display connection.
+After unlocking, ATOMIC opens the Dashboard if there are no visible windows.
+The desktop is black when no wallpaper is available.
 Use systemd's journal to distinguish a reload from a crash:
 
 ```sh

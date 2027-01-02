@@ -50,6 +50,8 @@ public sealed partial class Scene
     /// <summary>The pixels this frame has to repaint (guarded by <see cref="_gate"/>).</summary>
     private readonly DamageTracker _damage = new();
 
+    internal uint? FallbackBackground { get; init; }
+
     internal bool AnimateShell { get; init; }
     internal volatile bool GpuWindows;
     private ShellTransition _dockSlide;
@@ -1963,13 +1965,13 @@ public sealed partial class Scene
         long backgroundPixels = 0;
         if (_uncovered.Overflowed)
         {
-            backgroundPixels += Background.RenderRegion(pixels, width, height, stride, region, WallpaperSize);
+            backgroundPixels += Background.RenderRegion(pixels, width, height, stride, region, WallpaperSize, FallbackBackground);
         }
         else
         {
             for (var index = 0; index < _uncovered.Count; index++)
             {
-                backgroundPixels += Background.RenderRegion(pixels, width, height, stride, _uncovered[index], WallpaperSize);
+                backgroundPixels += Background.RenderRegion(pixels, width, height, stride, _uncovered[index], WallpaperSize, FallbackBackground);
             }
         }
 
@@ -2002,7 +2004,7 @@ public sealed partial class Scene
                     var under = wasOpaqueRect.Intersect(region);
                     if (!under.IsEmpty)
                     {
-                        backgroundPixels += Background.RenderRegion(pixels, width, height, stride, under, WallpaperSize);
+                        backgroundPixels += Background.RenderRegion(pixels, width, height, stride, under, WallpaperSize, FallbackBackground);
                     }
                 }
 
