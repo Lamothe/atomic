@@ -1,3 +1,4 @@
+using Atomic.Desktop.Compositor.Locking;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -169,6 +170,10 @@ internal static class Program
         // Both CRTC snapshots must be taken before either modeset changes them.
         var secondaryCandidate = displays.Outputs.Length > 1 ? CreateDellDesktop(ResolutionPicker.Select(displays.Outputs[1])) : null;
 
+        using var desktopLock = new DesktopLock(Environment.UserName,
+            secondaryCandidate is { } lockSecond ? [primary.Scene, lockSecond.Scene] : [primary.Scene],
+            startLocked: args.Contains("--start-locked", StringComparer.Ordinal),
+            preferPin: args.Contains("--lock-pin", StringComparer.Ordinal));
         InputThread? runningInput = null;
         InputRouter? secondaryRouter = null;
         InputThread ControlInput() => Volatile.Read(ref runningInput) ?? throw new InvalidOperationException("Atomic is starting or stopping");
@@ -179,7 +184,7 @@ internal static class Program
         try
         {
             control = new ControlServer(ControlClient.DefaultSocketPath,
-                new ControlAdapter(ActiveDesktop, ControlInput, () => sessionSwitch.VtState));
+                new ControlAdapter(ActiveDesktop, ControlInput, () => sessionSwitch.VtState, desktopLock));
             Console.WriteLine($"atomic: control socket at {control.SocketPath}");
         }
         catch (ControlSocketInUseException exception)
@@ -224,6 +229,7 @@ internal static class Program
                         retry.Dispose();
                         secondaryCandidate = null;
                     }
+                    if (secondaryCandidate is { } replacement) desktopLock.Attach(replacement.Scene);
                 }
             }
         }
@@ -289,7 +295,7 @@ internal static class Program
         using var sigwinch = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.Create(PosixSignal.SIGWINCH, context =>
         {
             context.Cancel = true;
-            if (Volatile.Read(ref runningInput) is { } current)
+            if (!desktopLock.IsLocked && Volatile.Read(ref runningInput) is { } current)
             {
                 (current.Router == secondaryRouter ? secondary : primary)?.Scanout.RequestDump();
             }

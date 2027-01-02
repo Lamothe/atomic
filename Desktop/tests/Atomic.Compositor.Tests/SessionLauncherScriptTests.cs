@@ -30,7 +30,7 @@ public sealed class SessionLauncherScriptTests : IDisposable
         var digest = Convert.ToHexString(SHA256.HashData(scriptBytes));
         // Fail closed if launcher code changes: the test must be re-reviewed
         // before any modified shell script can execute on a development host.
-        Assert.Equal("88104F9CE4B0F68E0F4962982CA5F487CFF58BE966838C17EE8D76B3C1938D70", digest);
+        Assert.Equal("06DD6891475857D692E7F05C07FC2A2B5AE0B7732A88E2C314B2D173C6B13BA8", digest);
         const string fallbackPath = "/usr/local/lib/atomic/Atomic.Compositor";
         Assert.Contains(fallbackPath, script);
         script = script.Replace(fallbackPath, _fallback, StringComparison.Ordinal);
@@ -58,13 +58,10 @@ public sealed class SessionLauncherScriptTests : IDisposable
             for arg in "$@"; do printf '%s\n' "$arg" >> "$CAPTURE"; done
             """);
 
-        var output = Run(hasInputGroup, ["argument with spaces"]);
+        var output = Run(hasInputGroup, ["--start-locked", "--lock-pin"]);
 
         Assert.Equal(0, output.ExitCode);
-        var expected = hasInputGroup
-            ? new[] { "user", "ATOMIC:GNOME", "wayland", "argument with spaces" }
-            : new[] { "user", "ATOMIC:GNOME", "wayland" }; // The display manager passes no arguments via sg.
-        Assert.Equal(expected, File.ReadAllLines(_capture));
+        Assert.Equal(new[] { "user", "ATOMIC:GNOME", "wayland", "--start-locked", "--lock-pin" }, File.ReadAllLines(_capture));
         Assert.Equal("ATOMIC", File.ReadAllText(_capture + ".portal"));
     }
 

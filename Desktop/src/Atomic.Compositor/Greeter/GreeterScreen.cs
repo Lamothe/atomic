@@ -36,14 +36,16 @@ internal sealed class GreeterScreen : ISceneOverlay
     private readonly Func<long> _milliseconds;
     private readonly Func<(int X, int Y)>? _pointer;
     private readonly Func<bool>? _cursorVisible;
+    private readonly bool _unlock;
     private long _caretEpoch;
     private (int Width, int Height, int Scale) _backdropSize;
     private uint[]? _backdrop;
 
     internal GreeterScreen(GreeterState state, IconImage? wallpaper = null, Func<long>? milliseconds = null,
-        Func<(int X, int Y)>? pointer = null, Func<bool>? cursorVisible = null)
+        Func<(int X, int Y)>? pointer = null, Func<bool>? cursorVisible = null, bool unlock = false)
     {
         _state = state;
+        _unlock = unlock;
         _wallpaper = wallpaper;
         _pointer = pointer;
         _cursorVisible = cursorVisible;
@@ -143,7 +145,7 @@ internal sealed class GreeterScreen : ISceneOverlay
         const uint submitFill = 0xF0265493;
         const uint submitHover = 0xF03067AC;
 
-        var submit = snapshot.AwaitingInput ? "Continue" : "Sign in";
+        var submit = snapshot.AwaitingInput ? "Continue" : _unlock ? "Unlock" : "Sign in";
         if (snapshot.HasKeypad)
         {
             for (var index = 0; index < GreeterLayout.Keypad.Length; index++)

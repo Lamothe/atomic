@@ -632,7 +632,7 @@ internal sealed class Scanout : IDisposable
                 continue;
             }
 
-            ProcessScreenshot(frame);
+            if (_scene.DesktopLock?.IsLocked != true) ProcessScreenshot(frame);
             ApplyRequestedScale();
 
             // The clock string the bar draws is the one thing that changes
@@ -673,8 +673,9 @@ internal sealed class Scanout : IDisposable
 
             ServePendingDiagnostics();
             var renderStarted = Stopwatch.GetTimestamp();
+            var lockAtRender = _scene.DesktopLock?.IsLocked == true;
             uint gpuFramebuffer = 0;
-            if (_scene.GpuWindows)
+            if (!lockAtRender && _scene.GpuWindows)
             {
                 try
                 {
@@ -703,7 +704,21 @@ internal sealed class Scanout : IDisposable
             wakeDeadline?.CancelAfter(TimeSpan.FromSeconds(1));
             try
             {
-                var flip = QueueFlip(framebuffer, frame);
+                Task? flip;
+                if (_scene.DesktopLock is { } locker)
+                {
+                    lock (locker.Presentation)
+                    {
+                        if (lockAtRender != locker.IsLocked)
+                        {
+                            _age.MarkFull();
+                            _scene.MarkDirty();
+                            continue;
+                        }
+                        flip = QueueFlip(framebuffer, frame);
+                    }
+                }
+                else flip = QueueFlip(framebuffer, frame);
                 // Let clients prepare the next frame while KMS waits for vblank.
                 _scene.CompleteFrame();
                 WaitForFlip(frame, flip, wakeDeadline?.Token ?? token);
@@ -860,7 +875,21 @@ internal sealed class Scanout : IDisposable
 
     private void SetOutputMode(uint framebuffer)
     {
-        _device.SetCrtc(_output.CrtcId, framebuffer, [_output.Connector.Id], _output.Mode);
+        if (_scene.DesktopLock is { } locker)
+        {
+            lock (locker.Presentation)
+            {
+                // A hotplug, VT return or blanking transition can remodeset
+                // before the next flip. Never restore an old desktop frame.
+                if (locker.IsLocked)
+                {
+                    RenderDamage(_front, frame: 0, [DamageRect.For(OutputSize.Width, OutputSize.Height)]);
+                    _displayFramebuffer = framebuffer = _framebuffers[_front];
+                }
+                _device.SetCrtc(_output.CrtcId, framebuffer, [_output.Connector.Id], _output.Mode);
+            }
+        }
+        else _device.SetCrtc(_output.CrtcId, framebuffer, [_output.Connector.Id], _output.Mode);
         // Atomic composites its own pointer. Legacy modesetting can keep
         // the previous session's independent cursor plane enabled.
         try
@@ -1162,6 +1191,12 @@ internal sealed class Scanout : IDisposable
             fileDump = _fileDumpPending;
             _fileDumpPending = false;
             _dumpRequested = false;
+        }
+
+        if (_scene.DesktopLock?.IsLocked == true)
+        {
+            capture?.TrySetException(new InvalidOperationException("Session is locked."));
+            return;
         }
 
         try

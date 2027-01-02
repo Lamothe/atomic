@@ -25,8 +25,9 @@ internal sealed partial class InputThread
 
     private void RouteTouchscreenFrame(DeviceEntry entry, TouchscreenPointer.Frame frame, InputEvent input)
     {
-        if (_isGreeter)
+        if (_isGreeter || _activeRouter.SessionLocked)
         {
+            _touchGesture = null;
             _activeRouter.MoveTouchscreenPointer(frame.X, frame.Y, input.TimeMs);
             if (frame.Pressed is { } pressed)
             {

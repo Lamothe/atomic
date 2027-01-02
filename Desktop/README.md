@@ -69,7 +69,7 @@ byte order; ATOMIC targets x86_64/ARM64).
 
 Two entry points, both running the same build.
 
-See [ATOMIC login](docs/atomic-login.md) to use the native ATOMIC login screen with greetd.
+See [ATOMIC login](docs/atomic-login.md) to use the native ATOMIC login screen with greetd. Press **Super+L** to lock a running ATOMIC session, or see [ATOMIC desktop lock](docs/desktop-lock.md) for boot-time locking.
 
 ### As a login session (the normal way)
 

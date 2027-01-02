@@ -87,6 +87,7 @@ ln -s "releases/${next##*/}" "$registration/current"
 mv -Tf -- "$registration/current" "$base/current"
 published=1
 install -m 755 "$registration/"{atomic-session,atomic-greeter,atomic-driver,atomic-pin} "$tree/system/"{atomic-askpass,atomic-login-pin,atomic-web-browser} /usr/local/bin/
+install -Dm644 "$tree/system/atomic-lock.pam" /usr/lib/pam.d/atomic-lock
 install -m 644 "$tree/system/atomic.desktop" /usr/share/wayland-sessions/atomic.desktop
 install -d /usr/local/share/icons
 cp -a --no-preserve=ownership "$tree/system/icons/Atomic-Orbit" /usr/local/share/icons/

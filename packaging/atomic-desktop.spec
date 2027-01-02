@@ -22,6 +22,7 @@ BuildArch:      x86_64
 Obsoletes:      atomic-fedora-dependencies < 1.1
 Requires:       aspnetcore-runtime-10.0
 Requires:       greetd
+Requires:       pam
 Requires:       dbus-tools
 Requires:       gtk4
 Requires:       fontconfig
@@ -261,6 +262,8 @@ ln -s "releases/%{name}-%{version}-%{release}" "%{buildroot}%{atomic_root}/curre
 # Owned by RPM but published only by the completed transaction scriptlet.
 install -m 644 /dev/null "%{buildroot}%{atomic_root}/drive-release"
 
+install -Dm644 "$stage/system/atomic-lock.pam" "%{buildroot}%{_prefix}/lib/pam.d/atomic-lock"
+
 # Do not select the greeter, boot target or Plymouth theme in an RPM transaction.
 sed -e 's|/usr/local/lib/atomic-suite/current|%{atomic_root}/current|g' \
     -e 's|/usr/local/bin/atomic-session|/usr/bin/atomic-session|g' \
@@ -358,6 +361,7 @@ fi
 %{_datadir}/icons/Atomic-Orbit/
 /usr/bin/atomic-session
 /usr/bin/atomic-greeter
+%{_prefix}/lib/pam.d/atomic-lock
 %endif
 
 %if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-electron"

@@ -26,6 +26,7 @@ if [ "${1:-}" = --install-published ]; then
     cp -R "$publish/." /usr/local/lib/atomic/
     install -m 755 "$root/scripts/atomic-session" /usr/local/bin/atomic-session
     install -m 755 "$root/scripts/atomic-askpass" /usr/local/bin/atomic-askpass
+    install -Dm644 "$root/pam/atomic-lock" /usr/lib/pam.d/atomic-lock
     install -m 644 "$root/scripts/atomic.desktop" /usr/share/wayland-sessions/atomic.desktop
 
     usermod -aG input "$seat_user"

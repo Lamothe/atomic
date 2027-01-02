@@ -64,4 +64,13 @@ systemctl --user start graphical-session.target 2>/dev/null || true
 if id -nG | tr ' ' '\n' | grep -qx input; then
     exec "$binary" "$@"
 fi
-exec sg input -c "$binary"
+# sg takes a shell command and otherwise drops the arguments. Preserve the
+# only supported lock startup flags without interpolating arbitrary arguments.
+printf -v command '%q' "$binary"
+for argument in "$@"; do
+    case "$argument" in
+        --start-locked|--lock-pin) command+=" $argument" ;;
+        *) printf 'atomic-session: unsupported argument while joining input group\n' >&2; exit 2 ;;
+    esac
+done
+exec sg input -c "$command"

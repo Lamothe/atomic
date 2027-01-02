@@ -92,11 +92,22 @@ internal sealed partial class InputThread : IDisposable
     internal InputRouter Router => _activeRouter;
     internal InputRouter PrimaryRouter => _primaryRouter;
 
-    internal void ProcessEvent(InputEvent e, bool touchpad = false, bool fromTouchscreen = false)
+    // Do not accept control-socket input on the unlock screen.
+    internal void Inject(InputEvent e)
+    {
+        lock (_inputGate)
+        {
+            if (_activeRouter.SessionLocked) throw new InvalidOperationException("Session is locked.");
+            ProcessEvent(e, injected: true);
+        }
+    }
+
+
+    internal void ProcessEvent(InputEvent e, bool touchpad = false, bool fromTouchscreen = false, bool injected = false)
     {
         if (_secondaryRouter is not { } secondary)
         {
-            _primaryRouter.ProcessEvent(e, touchpad, fromTouchscreen);
+            _primaryRouter.ProcessEvent(e, touchpad, fromTouchscreen, injected);
             return;
         }
 
@@ -104,6 +115,14 @@ internal sealed partial class InputThread : IDisposable
         {
             if (_activeRouter.Suspended)
             {
+                return;
+            }
+
+            if (_activeRouter.SessionLocked)
+            {
+                _held.Clear();
+                _untilRelease.Clear();
+                _activeRouter.ProcessEvent(e, touchpad, fromTouchscreen, injected);
                 return;
             }
 
@@ -134,7 +153,7 @@ internal sealed partial class InputThread : IDisposable
                         }
                         else
                         {
-                            _activeRouter.ProcessEvent(e, touchpad, fromTouchscreen);
+                            _activeRouter.ProcessEvent(e, touchpad, fromTouchscreen, injected);
                         }
                     }
                     return;
@@ -158,7 +177,7 @@ internal sealed partial class InputThread : IDisposable
                 }
             }
 
-            _activeRouter.ProcessEvent(e, touchpad, fromTouchscreen);
+            _activeRouter.ProcessEvent(e, touchpad, fromTouchscreen, injected);
         }
     }
 

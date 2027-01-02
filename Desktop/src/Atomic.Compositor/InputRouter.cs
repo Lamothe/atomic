@@ -60,6 +60,28 @@ internal sealed partial class InputRouter
     private int _lastLocked = -1;
     private bool _desktopActive = true;
     private SurfaceHandler? _desktopFocus;
+    private bool _routedWhileLocked;
+    internal bool SessionLocked => _scene.DesktopLock?.IsLocked == true;
+
+    private void SynchroniseLock(bool locked)
+    {
+        if (_routedWhileLocked == locked) return;
+        _routedWhileLocked = locked;
+        if (locked)
+        {
+            ResetInputState();
+            _scene.DismissPopupGrabs();
+            _shell?.Switcher.Cancel();
+            _seat.SetKeyboardFocus(null, []);
+            _seat.SetPointerFocus(null, 0, 0);
+        }
+        else
+        {
+            ResetInputState();
+            _seat.SetKeyboardFocus(_scene.TopmostVisible(), []);
+        }
+    }
+
 
     internal InputRouter(Scene scene, SeatState seat, Action quit, Shell? shell = null, ScreenPower? screenPower = null, Action<int>? switchVt = null, Action<ushort, int>? greeterKey = null, Action<int, int>? greeterClick = null)
     {
@@ -106,6 +128,7 @@ internal sealed partial class InputRouter
     {
         lock (_gate)
         {
+            if (SessionLocked) return;
             var dialogProcess = _scene.DashboardDialogProcess;
             if (dialogProcess != 0 && !Scene.IsDashboardDialog(surface, dialogProcess))
             {
@@ -136,7 +159,7 @@ internal sealed partial class InputRouter
 
             _desktopActive = active;
             _scene.SetDesktopActive(active);
-            if (active)
+            if (active && !SessionLocked)
             {
                 var focus = _desktopFocus is { IsInputVisible: true } remembered && remembered.Scene == _scene
                     ? remembered : _scene.TopmostVisible();
@@ -402,7 +425,7 @@ internal sealed partial class InputRouter
     }
 
     /// <summary>Processes one evdev event (thread-safe; called by device readers).</summary>
-    internal void ProcessEvent(InputEvent e, bool touchpad = false, bool fromTouchscreen = false)
+    internal void ProcessEvent(InputEvent e, bool touchpad = false, bool fromTouchscreen = false, bool injected = false)
     {
         if (Suspended)
         {
@@ -413,6 +436,17 @@ internal sealed partial class InputRouter
         {
             if (!_desktopActive || Suspended)
             {
+                return;
+            }
+
+            var locker = _scene.DesktopLock;
+            var locked = locker?.IsLocked == true;
+            SynchroniseLock(locked);
+            if (!locked && locker is not null && e is { Type: InputConstants.EventKey, Code: InputConstants.KeyL, Value: InputConstants.KeyPressed }
+                && SuperDown && !CtrlDown && !AltDown && !ShiftDown)
+            {
+                locker.Lock();
+                SynchroniseLock(true);
                 return;
             }
 
@@ -431,6 +465,30 @@ internal sealed partial class InputRouter
             if (_screenPower is not null && IsUserActivity(e) && _screenPower.MarkActivity() == ScreenPowerAction.Unblank)
             {
                 _scene.MarkDirty();
+            }
+
+            if (locked)
+            {
+                if (injected) return;
+                switch (e.Type)
+                {
+                    case InputConstants.EventKey when e.Code < 0x100:
+                        locker!.Key(e.Code, e.Value);
+                        break;
+                    case InputConstants.EventKey when e.Code == InputConstants.ButtonLeft && e.Value == InputConstants.KeyPressed:
+                        HandleButton(e.Code, true, e.TimeMs);
+                        break;
+                    case InputConstants.EventRelative when e.Code == InputConstants.RelativeX:
+                        MoveCursor(e.Value * 100L, 0, e.TimeMs);
+                        break;
+                    case InputConstants.EventRelative when e.Code == InputConstants.RelativeY:
+                        MoveCursor(0, e.Value * 100L, e.TimeMs);
+                        break;
+                    case InputConstants.EventAbsolute when touchpad:
+                        HandleTouchpadAbs(e);
+                        break;
+                }
+                return;
             }
 
             // Greeter keys go to the sign-in form. Pointer events reuse mouse
@@ -654,7 +712,7 @@ internal sealed partial class InputRouter
     {
         lock (_gate)
         {
-            if (!_desktopActive || Suspended || _greeterKey is not null || _shell?.Screenshot.IsSelecting == true)
+            if (!_desktopActive || Suspended || SessionLocked || _greeterKey is not null || _shell?.Screenshot.IsSelecting == true)
             {
                 return;
             }
@@ -706,7 +764,7 @@ internal sealed partial class InputRouter
         var (outputWidth, outputHeight) = _scene.OutputSize;
         var current = (X: Math.Clamp(_cursorX + moveX, 0, Math.Max(0, outputWidth - 1)),
             Y: Math.Clamp(_cursorY + moveY, 0, Math.Max(0, outputHeight - 1)));
-        if (_greeterKey is not null)
+        if (SessionLocked || _routedWhileLocked || _greeterKey is not null)
         {
             (_cursorX, _cursorY) = current;
             _scene.Cursor = current;
@@ -875,6 +933,13 @@ internal sealed partial class InputRouter
 
     private void HandleButton(int code, bool pressed, uint time)
     {
+        if (_scene.DesktopLock is { IsLocked: true } locker)
+        {
+            if (code == InputConstants.ButtonLeft && pressed)
+                locker.Click(_cursorX, _cursorY, _scene.OutputSize.Width, _scene.OutputSize.Height);
+            return;
+        }
+        if (_routedWhileLocked) return;
         if (_greeterKey is not null)
         {
             if (code == InputConstants.ButtonLeft && pressed)
@@ -1598,7 +1663,7 @@ internal sealed partial class InputRouter
         var reply = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
-            if (!_desktopActive || Suspended || _greeterKey is not null || _heldButtons.Count != 0 ||
+            if (!_desktopActive || Suspended || SessionLocked || _greeterKey is not null || _heldButtons.Count != 0 ||
                 _shell?.Screenshot is not { } available)
             {
                 throw new InvalidOperationException("The desktop is not ready to capture a screenshot.");
@@ -2200,7 +2265,7 @@ internal sealed partial class InputRouter
     private void SendTouchpadScroll(int dx, int dy, uint time)
     {
         _scene.TouchscreenCursorHidden = false;
-        if (_greeterKey is not null || _shell?.Screenshot.IsSelecting == true)
+        if (SessionLocked || _greeterKey is not null || _shell?.Screenshot.IsSelecting == true)
         {
             return;
         }

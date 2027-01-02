@@ -6,7 +6,7 @@ internal sealed partial class InputRouter
     {
         lock (_gate)
         {
-            if (!_desktopActive || Suspended || _greeterKey is not null ||
+            if (!_desktopActive || Suspended || SessionLocked || _greeterKey is not null ||
                 _shell?.Screenshot.IsSelecting == true || _shell?.ConfirmDialog.IsOpen == true ||
                 _shell?.DockMenu is not null || _shell?.TaskbarPress is not null)
                 return false;
@@ -34,7 +34,7 @@ internal sealed partial class InputRouter
     {
         lock (_gate)
         {
-            if (!_desktopActive || Suspended)
+            if (!_desktopActive || Suspended || SessionLocked)
             {
                 _seat.CancelTouch();
                 return;

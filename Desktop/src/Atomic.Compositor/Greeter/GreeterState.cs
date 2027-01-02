@@ -56,10 +56,13 @@ internal sealed class GreeterState
     private bool _awaitingInput;
     private bool _secretPrompt = true;
     private GreeterMode _mode;
+    private readonly bool _fixedUser;
     private GreeterField _focus = GreeterField.Username;
 
-    internal GreeterState(string? defaultUsername = null)
+    internal GreeterState(string? defaultUsername = null, bool fixedUser = false, GreeterMode mode = GreeterMode.Pin)
     {
+        _fixedUser = fixedUser;
+        _mode = mode;
         // Open on the credential field when the account is known. Tab reaches
         // the username, and Esc clears it so another account can sign in.
         if (defaultUsername is not null && GreeterUser.IsValidName(defaultUsername))
@@ -231,7 +234,7 @@ internal sealed class GreeterState
     {
         lock (_gate)
         {
-            if (_busy || _focus == field)
+            if (_busy || _focus == field || (_fixedUser && field == GreeterField.Username))
             {
                 return;
             }
@@ -247,7 +250,7 @@ internal sealed class GreeterState
     {
         lock (_gate)
         {
-            if (_busy)
+            if (_busy || _fixedUser)
             {
                 return false;
             }
@@ -422,6 +425,18 @@ internal sealed class GreeterState
         }
 
         Dirty?.Invoke();
+    }
+
+    internal void ResetAfterUnlock()
+    {
+        lock (_gate)
+        {
+            _busy = false;
+            _awaitingInput = false;
+            _message = string.Empty;
+            _messageIsError = false;
+            _secret.Clear();
+        }
     }
 
     /// <summary>A consistent view for one frame.</summary>

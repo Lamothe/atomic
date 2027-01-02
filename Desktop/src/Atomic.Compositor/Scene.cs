@@ -1,3 +1,4 @@
+using Atomic.Desktop.Compositor.Locking;
 using Atomic.Desktop.Server;
 
 using System.Runtime.InteropServices;
@@ -274,6 +275,7 @@ public sealed partial class Scene
     {
         lock (_gate)
         {
+            if (DesktopLock?.IsLocked == true) return false;
             if (_sessionIdleInhibited)
             {
                 return true;
@@ -358,13 +360,13 @@ public sealed partial class Scene
         lock (_gate)
         {
             AdvanceShellTransitions(width, height);
-            if (Shell?.Screenshot.TakeDamage(width, height, destination) is { } screenshotDamage)
+            if (DesktopLock?.IsLocked != true && Shell?.Screenshot.TakeDamage(width, height, destination) is { } screenshotDamage)
             {
                 return screenshotDamage;
             }
 
             var count = _damage.Take(width, height, destination);
-            if (count > 0 && Overlay is not null)
+            if (count > 0 && EffectiveOverlay is not null)
             {
                 // A full-frame overlay can change more than the cursor footprint
                 // on pointer motion. Present one complete draw, not patches from
@@ -825,6 +827,9 @@ public sealed partial class Scene
     /// produces a complete frame (see <see cref="RenderRegion"/>).
     /// </summary>
     internal ISceneOverlay? Overlay { get; set; }
+    internal ISceneOverlay? LockScreen { get; set; }
+    internal DesktopLock? DesktopLock { get; set; }
+    private ISceneOverlay? EffectiveOverlay => DesktopLock?.IsLocked == true ? LockScreen : Overlay;
 
     /// <summary>The desktop shell, when one is wired in (taskbar and settings panel).</summary>
     internal Shell? Shell
@@ -1384,7 +1389,7 @@ public sealed partial class Scene
         // The greeter's overlay paints the entire frame — background, card
         // and fields — so a partial damage region still yields a complete
         // picture without drawing any of the desktop under it.
-        if (Overlay is { } overlay)
+        if (EffectiveOverlay is { } overlay)
         {
             overlay.Draw(pixels, width, height, stride, scale);
             return new RenderCost((long)width * height, 0, 0);
@@ -1668,7 +1673,7 @@ public sealed partial class Scene
 
     // Complex shell overlays sample the scene or can cross multiple windows.
     // Use the existing software renderer while they are visible.
-    internal bool AllowsGpuWindows => Overlay is null && _dashboardOpacity == 0 &&
+    internal bool AllowsGpuWindows => EffectiveOverlay is null && _dashboardOpacity == 0 &&
         (Shell is not { } shell || (!shell.Dashboard.IsOpen && !shell.Settings.IsOpen &&
          !shell.Screenshot.IsSelecting && !shell.Switcher.IsOpen && !shell.Keyboard.IsOpen && !shell.ConfirmDialog.IsOpen && shell.DockMenu is null &&
          !shell.Notifications.HasVisible && shell.VolumePopup.UntilExpiry() is null));
