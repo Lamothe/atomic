@@ -23,6 +23,7 @@ Obsoletes:      atomic-fedora-dependencies < 1.1
 Requires:       aspnetcore-runtime-10.0
 Requires:       greetd
 Requires:       pam
+Requires:       /usr/bin/setpriv
 Requires:       systemd
 Requires:       dbus-tools
 Requires:       gtk4

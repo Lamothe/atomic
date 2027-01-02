@@ -30,7 +30,7 @@ public sealed class SessionLauncherScriptTests : IDisposable
         var digest = Convert.ToHexString(SHA256.HashData(scriptBytes));
         // Fail closed if launcher code changes: the test must be re-reviewed
         // before any modified shell script can execute on a development host.
-        Assert.Equal("06DD6891475857D692E7F05C07FC2A2B5AE0B7732A88E2C314B2D173C6B13BA8", digest);
+        Assert.Equal("21FE6790DDC46F8554D5691CA94BEA93AAF45B3FDA7F93B7EDB245817076E78A", digest);
         const string fallbackPath = "/usr/local/lib/atomic/Atomic.Compositor";
         Assert.Contains(fallbackPath, script);
         script = script.Replace(fallbackPath, _fallback, StringComparison.Ordinal);
@@ -45,9 +45,11 @@ public sealed class SessionLauncherScriptTests : IDisposable
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ValidUserBuild_IsSelectedForBothInputGroupPaths(bool hasInputGroup)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void ValidUserBuild_IsSelectedForBothInputGroupPaths(bool hasInputGroup, bool supervised)
     {
         var userBuild = Path.Combine(_home, "Projects", "atomic", "Desktop", "build", "atomic");
         Directory.CreateDirectory(userBuild);
@@ -58,7 +60,7 @@ public sealed class SessionLauncherScriptTests : IDisposable
             for arg in "$@"; do printf '%s\n' "$arg" >> "$CAPTURE"; done
             """);
 
-        var output = Run(hasInputGroup, ["--start-locked", "--lock-pin"]);
+        var output = Run(hasInputGroup, ["--start-locked", "--lock-pin"], supervised: supervised);
 
         Assert.Equal(0, output.ExitCode);
         Assert.Equal(new[] { "user", "ATOMIC:GNOME", "wayland", "--start-locked", "--lock-pin" }, File.ReadAllLines(_capture));
@@ -149,7 +151,7 @@ public sealed class SessionLauncherScriptTests : IDisposable
         Assert.Equal(new[] { "installed", installed }, File.ReadAllLines(_capture));
     }
 
-    private (int ExitCode, string Error) Run(bool hasInputGroup, string[]? arguments = null, string? compositorPath = null)
+    private (int ExitCode, string Error) Run(bool hasInputGroup, string[]? arguments = null, string? compositorPath = null, bool supervised = false)
     {
         WriteExecutable(Path.Combine(_bin, "systemctl"), """
             #!/usr/bin/env bash
@@ -184,6 +186,7 @@ public sealed class SessionLauncherScriptTests : IDisposable
             start.ArgumentList.Add(argument);
         }
         start.Environment["HOME"] = _home;
+        start.Environment["ATOMIC_SUPERVISED"] = supervised ? "1" : "0";
         start.Environment.Remove("XDG_DATA_HOME");
         start.Environment["CAPTURE"] = _capture;
         start.Environment["PATH"] = $"{_bin}:{Environment.GetEnvironmentVariable("PATH")}";

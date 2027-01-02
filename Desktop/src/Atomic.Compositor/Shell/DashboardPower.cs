@@ -48,17 +48,6 @@ internal static class DashboardPower
             if (index == 0 && system is not null)
                 (label, glyph) = (system.SessionExitLabel, system.SessionExitGlyph);
             var textWidth = ShellText.Measure(label, em).Width;
-            if (index == 0 && system?.ReloadsDesktop == true && button.W < textWidth + 32 && button.W >= 82)
-            {
-                const int compactEm = 11;
-                PowerIcons.Draw(pixels, stride / 4, pixels.Length / stride, stride, glyph,
-                    button.X + 16, button.Y + button.H / 2, DashboardWidgetChrome.Text, scale, 16);
-                ShellText.DrawText(pixels, stride / 4, pixels.Length / stride, stride, "Reload",
-                    (button.X + 29) * scale, (button.Y + 4) * scale, DashboardWidgetChrome.Text, compactEm, scale);
-                ShellText.DrawText(pixels, stride / 4, pixels.Length / stride, stride, "Desktop",
-                    (button.X + 29) * scale, (button.Y + 17) * scale, DashboardWidgetChrome.Text, compactEm, scale);
-                continue;
-            }
             if (button.W < textWidth + 32)
             {
                 PowerIcons.Draw(pixels, stride / 4, pixels.Length / stride, stride, glyph,

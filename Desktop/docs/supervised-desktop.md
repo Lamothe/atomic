@@ -7,8 +7,7 @@ doesn't collect a password or unlock the keyring. No greeter is needed on this
 boot path. Installing the Desktop RPM doesn't select it automatically.
 
 The unit restarts the desktop after an ordinary exit or a crash. Repeated
-failures are limited to five starts in a minute. The dashboard's **Reload
-Desktop** action exits cleanly; systemd starts the newest installed release.
+failures are limited to five starts in a minute. The dashboard's **Reload** action exits cleanly; systemd starts the newest installed release.
 Save work first. Wayland clients may exit or lose their display connection.
 After unlocking, ATOMIC opens the Dashboard if there are no visible windows.
 The desktop is black when no wallpaper is available.
@@ -50,7 +49,7 @@ console can start in place of `getty@tty1` and retain the graphics device;
 disabling the text getty alone does not prevent that. Keep an ordinary recovery
 console on a different VT.
 
-On the pilot, verify cold boot, unlock, **Reload Desktop**, then unlock again.
+On the pilot, verify cold boot, unlock, **Reload**, then unlock again.
 After saving work, test a compositor failure. Check that the service restarts
 and, on protected machines, shows the unlock screen again before any desktop
 content. Do not switch other machines until these checks pass.

@@ -9,8 +9,8 @@ internal interface ISystemActions
     void LogOut();
 
     bool ReloadsDesktop => false;
-    string SessionExitLabel => ReloadsDesktop ? "Reload Desktop" : "Log Out";
-    PowerGlyph SessionExitGlyph => ReloadsDesktop ? PowerGlyph.Restart : PowerGlyph.LogOut;
+    string SessionExitLabel => ReloadsDesktop ? "Reload" : "Log Out";
+    PowerGlyph SessionExitGlyph => ReloadsDesktop ? PowerGlyph.Reload : PowerGlyph.LogOut;
 
     /// <summary>Reboots the machine.</summary>
     void Restart();

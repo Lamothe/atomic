@@ -523,7 +523,7 @@ internal sealed class SettingsPanel : ISettingsPanel
             var button = ActionRect(audio, index);
             var hovered = pointer is { } point && button.Contains(point.X, point.Y);
             SettingsPalette.Fill(pixels, clipW, clipH, stride, button, 12, hovered ? palette.Hover : palette.Control, scale);
-            PowerIcons.Draw(pixels, clipW, clipH, stride, index == 0 && _systemActions.ReloadsDesktop ? PowerGlyph.Restart : Actions[index].Glyph,
+            PowerIcons.Draw(pixels, clipW, clipH, stride, index == 0 && _systemActions.ReloadsDesktop ? PowerGlyph.Reload : Actions[index].Glyph,
                 button.X + (button.W / 2), button.Y + 19, palette.Text, scale);
 
             var label = index == 0 ? _systemActions.SessionExitLabel : Actions[index].Label;

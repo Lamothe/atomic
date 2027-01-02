@@ -29,6 +29,7 @@ internal enum PowerGlyph
     SpeakerSilent,
     ChevronUp,
     ChevronDown,
+    Reload,
 }
 
 /// <summary>
@@ -243,6 +244,13 @@ internal static class PowerIcons
             // pointing clockwise into the gap.
             Arc(12, 12.5, 7.2, 310, 320),
             .. ArrowHead(PointOnArc(12, 12.5, 7.2, 270), Tangent(270)),
+        ],
+        PowerGlyph.Reload =>
+        [
+            Arc(12, 12, 7, 202, 146),
+            .. ArrowHead(PointOnArc(12, 12, 7, 348), Tangent(348)),
+            Arc(12, 12, 7, 22, 146),
+            .. ArrowHead(PointOnArc(12, 12, 7, 168), Tangent(168)),
         ],
         PowerGlyph.ShutDown =>
         [

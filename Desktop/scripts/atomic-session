@@ -61,12 +61,19 @@ systemctl --user start graphical-session.target 2>/dev/null || true
 # membership from the group database and adds it, no password needed for
 # an existing member. No args are passed to the session; the display manager
 # passes none.
+# Fedora grants CAP_WAKE_ALARM to local seat sessions by default. Bubblewrap
+# (used by the image loader) rejects ambient capabilities in an unprivileged
+# process. Drop them before starting the supervised desktop, not its sandbox.
+launch=("$binary")
+if [[ ${ATOMIC_SUPERVISED:-} == 1 ]]; then
+    launch=(/usr/bin/setpriv --ambient-caps=-all --inh-caps=-all -- "$binary")
+fi
 if id -nG | tr ' ' '\n' | grep -qx input; then
-    exec "$binary" "$@"
+    exec "${launch[@]}" "$@"
 fi
 # sg takes a shell command and otherwise drops the arguments. Preserve the
 # only supported lock startup flags without interpolating arbitrary arguments.
-printf -v command '%q' "$binary"
+printf -v command '%q ' "${launch[@]}"
 for argument in "$@"; do
     case "$argument" in
         --start-locked|--lock-pin) command+=" $argument" ;;

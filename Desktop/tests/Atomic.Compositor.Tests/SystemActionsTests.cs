@@ -47,7 +47,8 @@ public sealed class SystemActionsTests
             return Task.FromResult(true);
         }, powerCommand: power.Add, supervised: true);
         var shell = new Shell(actions);
-        Assert.Equal("Reload Desktop", shell.SystemPowerActions.SessionExitLabel);
+        Assert.Equal("Reload", shell.SystemPowerActions.SessionExitLabel);
+        Assert.Equal(PowerGlyph.Reload, shell.SystemPowerActions.SessionExitGlyph);
         shell.RunDashboardPowerAction(0);
         var prompt = Assert.Single(prompts);
         Assert.Equal("Reload Desktop?", prompt.Title);
