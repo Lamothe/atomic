@@ -6,27 +6,24 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
-        // Atomic cursor lab: writes the Atomic-Ring-Glass Xcursor theme. The
-        // ordinary pointer is a translucent disc with a light inner rim, a dark
-        // outline and a grey dot on the click point. Resize and text cursors keep
-        // their conventional shapes.
-        // No external tools: the Xcursor container, the raster and the preview
-        // PNGs are all produced here.
-        //
-        //   dotnet run --project tools/Atomic.CursorLab -- [output-theme-dir]
-        //
-        // Verify the result with the independent libXcursor loader:
-        //
-        //   cc -O2 -o /tmp/cursor-check tools/Atomic.CursorLab/check.c -ldl
-        //   /tmp/cursor-check ~/.local/share/icons/Atomic-Ring-Glass
+        // Generate Xcursor files and optional PNG previews without a display.
+        var orbit = args.Contains("--orbit", StringComparer.Ordinal);
+        var writePreviews = !args.Contains("--no-previews", StringComparer.Ordinal);
+        var paths = args.Where(arg => arg is not ("--orbit" or "--no-previews")).ToArray();
+        if (paths.Length > 1 || paths.Any(path => path.StartsWith("--", StringComparison.Ordinal)))
+        {
+            Console.Error.WriteLine("Usage: atomic-cursor-lab [--orbit] [--no-previews] [output-theme-dir]");
+            return 2;
+        }
 
-        const string ThemeName = "Atomic Ring Glass";
-
-        var root = args.Length > 0
-            ? Path.GetFullPath(args[0])
-            : Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                ".local", "share", "icons", "Atomic-Ring-Glass");
+        var themeName = orbit ? "Atomic Orbit" : "Atomic Ring Glass";
+        var themeDirectory = orbit ? "Atomic-Orbit" : "Atomic-Ring-Glass";
+        var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        var root = paths.Length > 0
+            ? Path.GetFullPath(paths[0])
+            : Path.Combine(string.IsNullOrEmpty(dataHome)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share")
+                : dataHome, "icons", themeDirectory);
 
         // 3x of a nominal size must exist natively, or the shake-to-find
         // enlargement has to ask for the nearest image instead of the exact one:
@@ -35,9 +32,9 @@ internal static class Program
 
         // The distinct art. Every name below resolves to one of these files: a
         // cursor file costs its whole image ladder, so aliases are symlinks.
-        var shapes = new (string File, Shape Kind)[]
+        var shapes = new List<(string File, Shape Kind)>
         {
-            ("left_ptr", Shape.Ring),
+            ("left_ptr", orbit ? Shape.Orbit : Shape.Ring),
             ("ew-resize", Shape.Horizontal),
             ("ns-resize", Shape.Vertical),
             ("nwse-resize", Shape.DiagonalDown),
@@ -47,14 +44,20 @@ internal static class Program
             ("vertical-text", Shape.TextSideways),
         };
 
+        if (orbit)
+        {
+            shapes.Add(("wait", Shape.OrbitBusy));
+        }
+
         // The names clients ask for, and the art each one gets. X11's legacy names
         // (sb_h_double_arrow, top_side) and the CSS names (ew-resize, col-resize)
         // are both listed: GTK uses the former, Chromium and Qt the latter, and a
         // name missing from the theme falls back to the inherited theme's arrow —
-        // exactly the arrow-versus-ring mix this theme exists to avoid.
+        // exactly the arrow-versus-themed-pointer mix these themes avoid.
+        var busy = orbit ? "wait" : "left_ptr";
         var aliases = new (string Name, string Target)[]
         {
-            // The pointer itself, and everything whose shape is not a direction.
+            // The pointer itself, and everything whose shape is not a direction (except busy).
             ("left_ptr", "left_ptr"),
             ("default", "left_ptr"),
             ("top_left_arrow", "left_ptr"),
@@ -68,10 +71,11 @@ internal static class Program
             ("closedhand", "left_ptr"),
             ("grab", "left_ptr"),
             ("grabbing", "left_ptr"),
-            ("watch", "left_ptr"),
-            ("wait", "left_ptr"),
-            ("progress", "left_ptr"),
-            ("left_ptr_watch", "left_ptr"),
+            ("watch", busy),
+            ("wait", busy),
+            ("progress", busy),
+            ("left_ptr_watch", busy),
+            ("0426c94ea35c87780ff01dc239897213", busy), // X11's legacy progress hash.
             ("cross", "left_ptr"),
             ("crosshair", "left_ptr"),
             ("cross_reverse", "left_ptr"),
@@ -140,24 +144,25 @@ internal static class Program
         var marker = Path.Combine(root, "index.theme");
         if (Directory.Exists(root)
             && Directory.EnumerateFileSystemEntries(root).Any()
-            && (!File.Exists(marker) || !File.ReadLines(marker).Contains($"Name={ThemeName}", StringComparer.Ordinal)))
+            && (!File.Exists(marker) || !File.ReadLines(marker).Contains($"Name={themeName}", StringComparer.Ordinal)))
         {
-            Console.Error.WriteLine($"atomic: {root} holds something other than the {ThemeName} theme; pick an empty directory");
+            Console.Error.WriteLine($"atomic: {root} holds something other than the {themeName} theme; pick an empty directory");
             return 1;
         }
 
         var cursors = Path.Combine(root, "cursors");
         Directory.CreateDirectory(cursors);
         var previews = Path.Combine(root, "previews");
-        Directory.CreateDirectory(previews);
-
-        // Previews are regenerated wholesale, and earlier revisions dumped raw RGBA
-        // at the theme root.
-        foreach (var path in Directory.EnumerateFiles(previews))
+        if (writePreviews)
         {
-            File.Delete(path);
+            Directory.CreateDirectory(previews);
+            foreach (var path in Directory.EnumerateFiles(previews))
+            {
+                File.Delete(path);
+            }
         }
 
+        // Earlier revisions dumped previews at the theme root.
         foreach (var legacy in new[] { "preview.png", "preview-96.rgba" })
         {
             var path = Path.Combine(root, legacy);
@@ -169,7 +174,7 @@ internal static class Program
 
         foreach (var (file, kind) in shapes)
         {
-            var images = sizes.Select(size => (Size: size, Pixels: Render(size, kind))).ToArray();
+            var images = Frames(sizes, kind).ToArray();
 
             // A previous run left these names as symlinks to left_ptr; writing
             // through one would overwrite the link's target with this shape's art
@@ -182,20 +187,25 @@ internal static class Program
 
             File.WriteAllBytes(path, Encode(images));
 
-            // 48 px is 2x the usual 24 px pointer, the size a scale-2 output asks
-            // for: big enough to inspect, small enough to still judge legibility.
-            var preview = images.First(image => image.Size == 48);
-            WritePng(Path.Combine(previews, $"{file}.png"), preview.Size, preview.Pixels);
-
-            if (kind is not Shape.Ring)
+            if (writePreviews)
             {
-                PrintAscii(kind, images[0].Size, images[0].Pixels);
+                // 48 px is 2× the usual 24 px pointer: large enough to inspect
+                // while still close to its size on a high-density output.
+                var sample = images.Where(image => image.Size == 48).ToArray();
+                WritePng(Path.Combine(previews, $"{file}.png"), sample[0].Size, sample[0].Pixels);
+                if (kind == Shape.OrbitBusy)
+                {
+                    for (var frame = 0; frame < sample.Length; frame++)
+                    {
+                        WritePng(Path.Combine(previews, $"{file}-{frame:D2}.png"), sample[frame].Size, sample[frame].Pixels);
+                    }
+                }
             }
         }
 
         foreach (var (name, target) in aliases)
         {
-            // The eight shape files are already written; only the other names are
+            // The shape files are already written; only the other names are
             // links. Deleting the file that carries its own name would leave a
             // dangling symlink where the art should be.
             if (name == target)
@@ -213,7 +223,7 @@ internal static class Program
         }
 
         // Anything an earlier version of this theme wrote and the current lists no
-        // longer name would otherwise linger as a stale ring.
+        // longer name would otherwise linger as a stale cursor.
         var known = shapes.Select(shape => shape.File)
             .Concat(aliases.Select(alias => alias.Name))
             .ToHashSet(StringComparer.Ordinal);
@@ -229,14 +239,39 @@ internal static class Program
         File.WriteAllText(Path.Combine(root, "index.theme"),
             $"""
             [Icon Theme]
-            Name={ThemeName}
-            Comment=Translucent ring pointer with directional resize and text shapes
+            Name={themeName}
+            Comment={(orbit ? "Faded ATOMIC mark with an orbiting electron when busy" : "Translucent ring pointer with directional resize and text shapes")}
             Inherits=Adwaita
 
             """);
 
-        Console.WriteLine($"wrote {root}: {sizes.Length} sizes, {shapes.Length} shapes, {aliases.Length} names");
+        Console.WriteLine($"wrote {root}: {sizes.Length} sizes, {shapes.Count} shapes, {aliases.Length} names");
         return 0;
+
+        static IEnumerable<Frame> Frames(int[] sizes, Shape shape)
+        {
+            foreach (var size in sizes)
+            {
+                if (shape == Shape.OrbitBusy)
+                {
+                    // Busy is never magnified during a launch. Keep native art
+                    // through 144 px, under the compositor's 8 MiB file cap.
+                    if (size > 144)
+                    {
+                        continue;
+                    }
+                    var pointer = OrbitArt.Render(size);
+                    for (var frame = 0; frame < OrbitArt.FrameCount; frame++)
+                    {
+                        yield return new Frame(size, OrbitArt.RenderBusy(pointer, size, frame), OrbitArt.FrameMilliseconds);
+                    }
+                }
+                else
+                {
+                    yield return new Frame(size, shape == Shape.Orbit ? OrbitArt.Render(size) : Render(size, shape));
+                }
+            }
+        }
 
         static uint[] Render(int size, Shape shape)
         {
@@ -425,29 +460,7 @@ internal static class Program
             return Math.Abs(u) >= halfLength - serif && Math.Abs(v) <= serifHalf;
         }
 
-        /// <summary>An ASCII dump of one image, for checking a shape without a viewer.</summary>
-        static void PrintAscii(Shape shape, int size, uint[] pixels)
-        {
-            Console.WriteLine($"--- {shape} ({size}px) ---");
-            for (var y = 0; y < size; y++)
-            {
-                var line = new char[size];
-                for (var x = 0; x < size; x++)
-                {
-                    var pixel = pixels[(y * size) + x];
-                    var alpha = (pixel >> 24) & 0xFF;
-                    var value = (pixel >> 16) & 0xFF;
-                    line[x] = alpha == 0 ? ' '
-                        : alpha < 128 ? '.'
-                        : value >= 128 ? '+'
-                        : '#';
-                }
-
-                Console.WriteLine(line);
-            }
-        }
-
-        static byte[] Encode((int Size, uint[] Pixels)[] images)
+        static byte[] Encode(Frame[] images)
         {
             const int FileHeader = 16;
             const int TocEntry = 12;
@@ -481,7 +494,7 @@ internal static class Program
 
             for (var i = 0; i < count; i++)
             {
-                var (size, pixels) = images[i];
+                var (size, pixels, delay) = images[i];
                 var chunk = span[offsets[i]..];
                 BinaryPrimitives.WriteUInt32LittleEndian(chunk, ImageHeader);
                 BinaryPrimitives.WriteUInt32LittleEndian(chunk[4..], ImageType);
@@ -491,7 +504,7 @@ internal static class Program
                 BinaryPrimitives.WriteUInt32LittleEndian(chunk[20..], (uint)size);
                 BinaryPrimitives.WriteUInt32LittleEndian(chunk[24..], (uint)(size / 2));
                 BinaryPrimitives.WriteUInt32LittleEndian(chunk[28..], (uint)(size / 2));
-                BinaryPrimitives.WriteUInt32LittleEndian(chunk[32..], 0);
+                BinaryPrimitives.WriteUInt32LittleEndian(chunk[32..], delay);
 
                 var data = chunk[ImageHeader..];
                 for (var p = 0; p < pixels.Length; p++)
@@ -525,11 +538,10 @@ internal static class Program
                 {
                     var argb = pixels[(y * size) + x];
                     var alpha = (byte)(argb >> 24);
-                    var value = alpha == 0 ? (byte)0 : (byte)Math.Min(255, (((argb >> 16) & 0xFF) * 255) / alpha);
                     var offset = row + (x * 4);
-                    raw[offset] = value;
-                    raw[offset + 1] = value;
-                    raw[offset + 2] = value;
+                    raw[offset] = Unpremultiply(argb >> 16, alpha);
+                    raw[offset + 1] = Unpremultiply(argb >> 8, alpha);
+                    raw[offset + 2] = Unpremultiply(argb, alpha);
                     raw[offset + 3] = alpha;
                 }
             }
@@ -540,6 +552,9 @@ internal static class Program
             WriteChunk(file, "IDAT", ZlibStored(raw));
             WriteChunk(file, "IEND", []);
         }
+
+        static byte Unpremultiply(uint channel, byte alpha) =>
+            alpha == 0 ? (byte)0 : (byte)Math.Min(255, ((channel & 255) * 255) / alpha);
 
         static void WriteChunk(Stream stream, string type, byte[] data)
         {
@@ -606,11 +621,14 @@ internal static class Program
             return output;
         }
     }
+    private sealed record Frame(int Size, uint[] Pixels, uint Delay = 0);
 }
 
 internal enum Shape
 {
     Ring,
+    Orbit,
+    OrbitBusy,
     Horizontal,
     Vertical,
     DiagonalDown,

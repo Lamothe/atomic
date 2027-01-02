@@ -4,10 +4,10 @@ namespace Atomic.Desktop.Compositor;
 
 /// <summary>
 /// One image from an Xcursor file: the nominal size it was drawn for, the
-/// bitmap, and the hotspot in bitmap pixels. Pixels are premultiplied ARGB,
-/// exactly as the file stores them and as wl_shm's argb8888 defines them.
+/// bitmap, hotspot in bitmap pixels, and frame delay in milliseconds. Pixels
+/// are premultiplied ARGB, exactly as the file stores them and as wl_shm's argb8888 defines them.
 /// </summary>
-internal readonly record struct XCursorImage(int Size, int Width, int Height, int HotspotX, int HotspotY, uint[] Pixels);
+internal readonly record struct XCursorImage(int Size, int Width, int Height, int HotspotX, int HotspotY, uint[] Pixels, uint DelayMilliseconds);
 
 /// <summary>
 /// Reads the Xcursor container — the format of every cursor theme under
@@ -130,7 +130,8 @@ internal static class XCursorFile
                 pixels[pixel] = BinaryPrimitives.ReadUInt32LittleEndian(data[(pixel * 4)..]);
             }
 
-            images.Add(new XCursorImage((int)subtype, (int)width, (int)height, (int)xhot, (int)yhot, pixels));
+            var delay = BinaryPrimitives.ReadUInt32LittleEndian(chunk[32..]);
+            images.Add(new XCursorImage((int)subtype, (int)width, (int)height, (int)xhot, (int)yhot, pixels, delay));
         }
 
         return images.Count > 0;

@@ -275,6 +275,9 @@ WRAPPER
     chmod 755 "%{buildroot}/usr/bin/$launcher"
 done
 
+install -d "%{buildroot}%{_datadir}/icons"
+cp -a "$stage/system/icons/Atomic-Orbit" "%{buildroot}%{_datadir}/icons/"
+
 register="%{atomic_boot_splash}/atomic-register"
 theme_dir="%{buildroot}%{_datadir}/plymouth/themes/atomic-register"
 install -d "$theme_dir"
@@ -352,6 +355,7 @@ fi
 %{_datadir}/wayland-sessions/atomic.desktop
 %{_datadir}/atomic/boot-splash/
 %{_datadir}/plymouth/themes/atomic-register/
+%{_datadir}/icons/Atomic-Orbit/
 /usr/bin/atomic-session
 /usr/bin/atomic-greeter
 %endif

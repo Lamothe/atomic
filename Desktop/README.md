@@ -390,25 +390,37 @@ dotnet run --project tools/Atomic.SmokeClient -- wayland-1
 
 ## Cursor theme
 
-`tools/Atomic.CursorLab` writes the `Atomic-Ring-Glass` Xcursor theme.
-The pointer has a translucent centre, a dark outline, a highlighted inner
-rim and a grey dot at the hotspot. Resize and text cursors use their
-conventional arrows and I-beams. Select `Atomic-Ring` to switch back to the
-original ring theme if it is installed.
+The Desktop RPM includes **Atomic Orbit**, a cursor theme based on the ATOMIC
+boot logo. Its translucent mark has a steady click point at the nucleus. A
+lime-green electron follows an orbital line while ATOMIC launches an app or a
+client requests a wait or progress cursor. Resize, move and text cursors keep
+their conventional shapes.
+
+To try it, select the theme and sign out and back into ATOMIC. To switch back,
+set the theme to the name returned by the first command instead.
 
 ```sh
-dotnet run --project tools/Atomic.CursorLab
-dotnet run --project tools/Atomic.CursorLab -- /tmp/atomic-ring-glass
-gsettings set org.gnome.desktop.interface cursor-theme Atomic-Ring-Glass
+gsettings get org.gnome.desktop.interface cursor-theme
+gsettings set org.gnome.desktop.interface cursor-theme Atomic-Orbit
 ```
 
-Previews of every shape at 48 px land in the theme's `previews/`. The
-`check.c` harness asks the real libXcursor to load the generated files, so a
-bad container or a shape aliased back to the ring fails without a desktop:
+To generate a local copy and 48 px previews (including the animation frames),
+run from `Desktop/`. Omit `--orbit` to generate the older `Atomic-Ring-Glass`
+theme instead. Pass a directory after `--orbit` to write it elsewhere.
 
 ```sh
+dotnet run --project tools/Atomic.CursorLab -- --orbit
 cc -O2 -o /tmp/cursor-check tools/Atomic.CursorLab/check.c -ldl
-/tmp/cursor-check ~/.local/share/icons/Atomic-Ring-Glass
+/tmp/cursor-check "${XDG_DATA_HOME:-$HOME/.local/share}/icons/Atomic-Orbit" --orbit
+```
+
+The generator embeds a coverage mask exported from `atomic-mark.svg`, the
+ATOMIC Register boot mark. If the source artwork changes, regenerate the mask
+from `tools/Atomic.CursorLab/` and check the electron track against the result:
+
+```sh
+magick -background none atomic-mark.svg -resize 432x432 -gravity center \
+    -extent 432x432 -alpha extract -strip -depth 8 -define png:color-type=0 atomic-mark-mask.png
 ```
 
 

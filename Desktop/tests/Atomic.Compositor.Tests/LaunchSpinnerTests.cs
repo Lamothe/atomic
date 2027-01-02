@@ -210,6 +210,62 @@ public class LaunchSpinnerTests
         Assert.False(busy.AsSpan().SequenceEqual(next));
     }
 
+    [Fact]
+    public void Draw_AnimatesThemedProgressAtItsHotspotAndRestoresIdlePointer()
+    {
+        const int width = 160, height = 100, stride = width * 4;
+        var root = Directory.CreateTempSubdirectory("atomic-launch-cursor-");
+        try
+        {
+            var now = 0L;
+            var spinner = MakeSpinner(() => now, _ => true);
+            var theme = CursorThemeFixture.Create(root.FullName, "Animated", 24,
+                ("left_ptr", [new(48, 1, 1, 0, 0, [0xFF555555u])]),
+                ("progress", [
+                    new(24, 1, 1, 0, 0, [0xFF00FF00u], 50),
+                    new(48, 2, 1, 1, 0, [0xFFFF0000u, 0xFFFF0000u], 50),
+                    new(48, 1, 2, 0, 1, [0xFF0000FFu, 0xFF0000FFu], 100),
+                ]));
+            var scene = new Scene { Now = () => now, OutputSize = (80, 50), Scale = 2, Cursors = theme };
+            scene.Shell = new Shell(spinner: spinner);
+            scene.Cursor = (40, 20);
+
+            var pixels = new byte[stride * height];
+            var damage = new DamageRect[16];
+            void Draw(long frame)
+            {
+                var regions = scene.TakeDamage(width, height, damage);
+                Assert.True(regions > 0);
+                for (var i = 0; i < regions; i++)
+                {
+                    scene.RenderRegion(pixels, width, height, stride, frame, damage[i]);
+                }
+            }
+
+            spinner.Start(Pin("test"), 4242);
+            Draw(0);
+            Assert.Equal(0xFFFF0000u, PixelAt(pixels, stride, 79, 40));
+
+            now = 50;
+            Draw(1);
+            Assert.Equal(0xFF0000FFu, PixelAt(pixels, stride, 80, 39));
+            Assert.NotEqual(0xFFFF0000u, PixelAt(pixels, stride, 79, 40));
+
+            now = 150;
+            Draw(2);
+            Assert.Equal(0xFFFF0000u, PixelAt(pixels, stride, 79, 40));
+
+            spinner.IsProcessAlive = _ => false;
+            Draw(3);
+            Assert.Equal(0xFF555555u, PixelAt(pixels, stride, 80, 40));
+            Assert.NotEqual(0xFFFF0000u, PixelAt(pixels, stride, 79, 40));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     private sealed class FakeRegistry : IWindowRegistry
     {
         public SurfaceHandler? Match { get; init; }

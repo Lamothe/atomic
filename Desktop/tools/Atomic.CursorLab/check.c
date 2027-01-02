@@ -3,7 +3,7 @@
 // not share code with the generator. No headers needed beyond dlfcn.
 //
 //   cc -O2 -o /tmp/cursor-check tools/Atomic.CursorLab/check.c -ldl
-//   /tmp/cursor-check ~/.local/share/icons/Atomic-Ring
+//   /tmp/cursor-check ~/.local/share/icons/Atomic-Orbit --orbit
 //
 // It checks that every name resolves to the art its table promises (an
 // alias whose checksum differs from its target's, or a resize/text shape
@@ -61,10 +61,13 @@ static unsigned int checksum(XcursorImage *image)
 
 int main(int argc, char **argv)
 {
-    if (argc < 2) {
-        fprintf(stderr, "usage: %s <theme-dir>\n", argv[0]);
+    if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "--orbit") != 0)) {
+        fprintf(stderr, "usage: %s <theme-dir> [--orbit]\n", argv[0]);
         return 2;
     }
+
+    int orbit = argc == 3;
+    const char *busy = orbit ? "wait" : "left_ptr";
 
     void *library = dlopen("libXcursor.so.1", RTLD_NOW);
     if (!library) {
@@ -104,15 +107,19 @@ int main(int argc, char **argv)
         { "bottom_left_corner", "nesw-resize", 0 },
         { "move", "fleur", 0 },
         { "all-scroll", "fleur", 0 },
-        { "left_ptr_watch", "left_ptr", 0 },
+        { "wait", busy, orbit },
+        { "watch", busy, orbit },
+        { "progress", busy, orbit },
+        { "left_ptr_watch", busy, orbit },
+        { "0426c94ea35c87780ff01dc239897213", busy, orbit },
         { "hand2", "left_ptr", 0 },
     };
 
     char path[4096];
     snprintf(path, sizeof path, "%s/cursors/left_ptr", argv[1]);
     XcursorImages *left = load(path, 24);
-    if (!left) {
-        fprintf(stderr, "left_ptr: NOT FOUND\n");
+    if (!left || left->nimage != 1) {
+        fprintf(stderr, "left_ptr: expected one static image\n");
         return 1;
     }
 
@@ -180,6 +187,52 @@ int main(int argc, char **argv)
         if (large->images[0]->width != 144) {
             printf("ew-resize@144 is not native art\n");
             failures++;
+        }
+    }
+
+    if (orbit) {
+        int sizes[] = { 24, 28, 32, 40, 48, 64, 72, 96, 120, 144 };
+        const char *names[] = { "wait", "watch", "progress", "left_ptr_watch", "0426c94ea35c87780ff01dc239897213" };
+        for (unsigned int i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+            int size = sizes[i];
+            snprintf(path, sizeof path, "%s/cursors/left_ptr", argv[1]);
+            XcursorImages *idle = load(path, size);
+            snprintf(path, sizeof path, "%s/cursors/wait", argv[1]);
+            XcursorImages *animation = load(path, size);
+            if (!idle || idle->nimage != 1 || !animation || animation->nimage != 24) {
+                printf("wait@%d: expected 24 frames and one idle frame\n", size);
+                failures++;
+                continue;
+            }
+            for (int frame = 0; frame < animation->nimage; frame++) {
+                XcursorImage *image = animation->images[frame];
+                XcursorImage *next = animation->images[(frame + 1) % animation->nimage];
+                unsigned int hotspot = (image->yhot * image->width) + image->xhot;
+                if (image->width != (unsigned int)size || image->height != (unsigned int)size ||
+                    idle->images[0]->width != image->width || idle->images[0]->height != image->height ||
+                    image->xhot != idle->images[0]->xhot || image->yhot != idle->images[0]->yhot ||
+                    image->xhot != image->width / 2 || image->yhot != image->height / 2 || image->delay != 50 ||
+                    image->pixels[hotspot] != idle->images[0]->pixels[hotspot] || checksum(image) == checksum(next)) {
+                    printf("wait@%d frame %d: bad size, hotspot, delay or motion\n", size, frame);
+                    failures++;
+                }
+            }
+            for (unsigned int j = 1; j < sizeof names / sizeof names[0]; j++) {
+                snprintf(path, sizeof path, "%s/cursors/%s", argv[1], names[j]);
+                XcursorImages *alias = load(path, size);
+                if (!alias || alias->nimage != animation->nimage) {
+                    printf("%s@%d: wrong frame count\n", names[j], size);
+                    failures++;
+                    continue;
+                }
+                for (int frame = 0; frame < alias->nimage; frame++) {
+                    if (checksum(alias->images[frame]) != checksum(animation->images[frame])) {
+                        printf("%s@%d frame %d: wrong art\n", names[j], size, frame);
+                        failures++;
+                        break;
+                    }
+                }
+            }
         }
     }
 

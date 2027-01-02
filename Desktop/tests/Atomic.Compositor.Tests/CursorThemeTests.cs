@@ -192,6 +192,25 @@ public sealed class CursorThemeTests : IDisposable
     }
 
     [Fact]
+    public void LaunchAnimation_UsesNearestSizeWithPerFrameDelaysAndFullBounds()
+    {
+        var theme = CursorThemeFixture.Create(_root, "Progress", 24, ("progress", [
+            new(24, 2, 1, 1, 0, [0xFFFF0000u, 0xFFFF0000u], 50),
+            new(48, 1, 1, 0, 0, [0xFF00FF00u]),
+            new(24, 1, 3, 0, 2, [0xFF0000FFu, 0xFF0000FFu, 0xFF0000FFu], 100),
+        ]));
+        var animation = theme.LaunchAnimation(1);
+        Assert.NotNull(animation);
+        Assert.Same(animation, theme.LaunchAnimation(1));
+        Assert.Null(theme.LaunchAnimation(2));
+        Assert.Equal((-1, -2, 2, 3), animation.Bounds);
+        Assert.Equal(0xFFFF0000u, animation.FrameAt(49).Pixels[0]);
+        Assert.Equal(0xFF0000FFu, animation.FrameAt(50).Pixels[0]);
+        Assert.Equal(0xFF0000FFu, animation.FrameAt(-1).Pixels[0]);
+        Assert.Equal(0xFFFF0000u, animation.FrameAt(150).Pixels[0]);
+    }
+
+    [Fact]
     public void CursorSettings_PrefersGSettings()
     {
         var choice = CursorSettings.Resolve(

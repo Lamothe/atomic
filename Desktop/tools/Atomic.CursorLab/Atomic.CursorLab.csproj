@@ -10,4 +10,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
+    <EmbeddedResource Include="atomic-mark-mask.png" LogicalName="atomic-mark-mask.png" />
+  </ItemGroup>
+
 </Project>

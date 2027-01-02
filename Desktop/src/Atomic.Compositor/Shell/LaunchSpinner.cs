@@ -121,11 +121,12 @@ internal sealed class LaunchSpinner
                 }
             }
 
-            // Steady rotation changes the picture too: the arc moved.
-            var step = StepLocked();
-            if (_pending.Count > 0 && step != _lastStep)
+            // Wake the scanout for the next animation tick, even if the
+            // selected theme has a different loop length from our fallback.
+            var time = AnimationTime;
+            if (_pending.Count > 0 && time != _lastTick)
             {
-                _lastStep = step;
+                _lastTick = time;
                 changed = true;
             }
 
@@ -156,6 +157,9 @@ internal sealed class LaunchSpinner
             }
         }
     }
+
+    /// <summary>The monotonic animation clock, quantised to scanout ticks.</summary>
+    internal long AnimationTime => (Now() / TickMilliseconds) * TickMilliseconds;
 
     internal const int CursorRadius = 12;
 
@@ -212,7 +216,7 @@ internal sealed class LaunchSpinner
 
     private readonly object _gate = new();
     private readonly List<Pending> _pending = [];
-    private int _lastStep = -1;
+    private long _lastTick = long.MinValue;
 
     private sealed record Pending(PinnedLauncher Launcher, int Pid, long StartedAt);
 

@@ -35,6 +35,7 @@ internal sealed class CursorTheme
     private readonly List<string> _directories = [];
     private readonly Dictionary<string, List<XCursorImage>?> _files = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Shape, int Pixels), CursorBitmap?> _bitmaps = [];
+    private readonly Dictionary<int, CursorAnimation?> _launchAnimations = [];
 
     private CursorTheme(int size)
     {
@@ -133,13 +134,40 @@ internal sealed class CursorTheme
                 return cached;
             }
 
-            var bitmap = Load(shape, pixels);
+            var bitmap = Load(shape) is { } images ? Native(Nearest(images, pixels)) : null;
             _bitmaps[(shape, pixels)] = bitmap;
             return bitmap;
         }
     }
 
-    private CursorBitmap? Load(string shape, int pixels)
+    /// <summary>The theme's animated progress cursor, if it has one at this scale.</summary>
+    internal CursorAnimation? LaunchAnimation(int scale)
+    {
+        var pixels = Size * Math.Max(1, scale);
+        lock (_gate)
+        {
+            if (_launchAnimations.TryGetValue(pixels, out var cached))
+            {
+                return cached;
+            }
+
+            CursorAnimation? animation = null;
+            if (Load("progress") is { } images)
+            {
+                var nominal = Nearest(images, pixels).Size;
+                var frames = images.Where(image => image.Size == nominal).ToArray();
+                if (frames.Length > 1)
+                {
+                    animation = new CursorAnimation(frames.Select(image => (Native(image), image.DelayMilliseconds)).ToArray());
+                }
+            }
+
+            _launchAnimations[pixels] = animation;
+            return animation;
+        }
+    }
+
+    private List<XCursorImage>? Load(string shape)
     {
         foreach (var directory in _directories)
         {
@@ -152,7 +180,7 @@ internal sealed class CursorTheme
 
             if (images is not null)
             {
-                return Native(images, pixels);
+                return images;
             }
         }
 
@@ -191,7 +219,7 @@ internal sealed class CursorTheme
     /// wl_cursor_theme_load does not rescale either, so a theme that ships no
     /// image near the request yields a small pointer, exactly as in Chrome.
     /// </summary>
-    private static CursorBitmap Native(List<XCursorImage> images, int pixels)
+    private static XCursorImage Nearest(List<XCursorImage> images, int pixels)
     {
         var chosen = images[0];
         foreach (var image in images)
@@ -202,15 +230,17 @@ internal sealed class CursorTheme
             }
         }
 
-        return new CursorBitmap(
-            chosen.Pixels,
+        return chosen;
+    }
+
+    private static CursorBitmap Native(XCursorImage chosen) =>
+        new(chosen.Pixels,
             chosen.Width,
             chosen.Height,
             chosen.Width,
             chosen.Height,
             chosen.HotspotX,
             chosen.HotspotY);
-    }
 
     private void AddChain(string directory, IReadOnlyList<string> roots, HashSet<string> visited)
     {

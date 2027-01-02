@@ -88,6 +88,8 @@ mv -Tf -- "$registration/current" "$base/current"
 published=1
 install -m 755 "$registration/"{atomic-session,atomic-greeter,atomic-driver,atomic-pin} "$tree/system/"{atomic-askpass,atomic-login-pin,atomic-web-browser} /usr/local/bin/
 install -m 644 "$tree/system/atomic.desktop" /usr/share/wayland-sessions/atomic.desktop
+install -d /usr/local/share/icons
+cp -a --no-preserve=ownership "$tree/system/icons/Atomic-Orbit" /usr/local/share/icons/
 install -m 644 "$tree/system/applications/"*.desktop /usr/local/share/applications/
 
 if [[ -f "$next/Applications/Scheduler/desktop/atomic-scheduler.service" ]]; then

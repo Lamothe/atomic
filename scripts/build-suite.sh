@@ -53,6 +53,8 @@ build_desktop() {
     install -m 755 "$repo/Desktop/scripts/atomic-askpass" "$system/atomic-askpass"
     install -m 755 "$repo/Desktop/scripts/atomic-web-browser" "$system/atomic-web-browser"
     install -m 644 "$repo/Desktop/scripts/atomic.desktop" "$system/atomic.desktop"
+    dotnet run --project "$repo/Desktop/tools/Atomic.CursorLab" --configuration Release -- \
+        --orbit --no-previews "$system/icons/Atomic-Orbit"
 }
 
 # The desktop Electron apps share the runtime locked by Slicer.

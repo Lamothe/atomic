@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Atomic.Desktop.Compositor.Tests;
 
 /// <summary>One image inside a test Xcursor file.</summary>
-internal readonly record struct XCursorSpec(int Size, int Width, int Height, int HotspotX, int HotspotY, uint[] Pixels);
+internal readonly record struct XCursorSpec(int Size, int Width, int Height, int HotspotX, int HotspotY, uint[] Pixels, uint Delay = 0);
 
 /// <summary>
 /// Writes throwaway Xcursor themes for tests, in the real container format,
@@ -94,7 +94,7 @@ internal static class CursorThemeFixture
             BinaryPrimitives.WriteUInt32LittleEndian(chunk[20..], (uint)image.Height);
             BinaryPrimitives.WriteUInt32LittleEndian(chunk[24..], (uint)image.HotspotX);
             BinaryPrimitives.WriteUInt32LittleEndian(chunk[28..], (uint)image.HotspotY);
-            BinaryPrimitives.WriteUInt32LittleEndian(chunk[32..], 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(chunk[32..], image.Delay);
 
             var data = chunk[ImageHeader..];
             for (var pixel = 0; pixel < image.Pixels.Length; pixel++)

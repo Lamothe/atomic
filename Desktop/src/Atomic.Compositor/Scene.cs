@@ -1166,8 +1166,13 @@ public sealed partial class Scene
         return Shell is null ? footprint : Union(footprint, BusyCursorBox(scale));
     }
 
-    private static (int X, int Y, int Width, int Height) BusyCursorBox(int scale)
+    private (int X, int Y, int Width, int Height) BusyCursorBox(int scale)
     {
+        if (Cursors?.LaunchAnimation(scale) is { } animation)
+        {
+            return animation.Bounds;
+        }
+
         var radius = LaunchSpinner.CursorRadius * scale;
         return (-radius, -radius, (2 * radius) + 1, (2 * radius) + 1);
     }
@@ -1588,9 +1593,17 @@ public sealed partial class Scene
         var enlarged = factor > 1 ? Cursors?.Pointer(scale, factor) : null;
         if (Shell?.Spinner is { IsActive: true } spinner)
         {
-            var viewport = pixels.Slice((region.Y * stride) + (region.X * 4));
-            spinner.DrawCursor(viewport, region.W, region.H, stride,
-                (cursorX * scale) - region.X, (cursorY * scale) - region.Y, scale);
+            if (Cursors?.LaunchAnimation(scale) is { } animation)
+            {
+                DrawTheme(pixels, width, height, stride, cursorX, cursorY, scale,
+                    animation.FrameAt(spinner.AnimationTime), region);
+            }
+            else
+            {
+                var viewport = pixels.Slice((region.Y * stride) + (region.X * 4));
+                spinner.DrawCursor(viewport, region.W, region.H, stride,
+                    (cursorX * scale) - region.X, (cursorY * scale) - region.Y, scale);
+            }
         }
         else if (cursor.Hidden)
         {
