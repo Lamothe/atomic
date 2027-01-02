@@ -37,7 +37,10 @@ internal static class Program
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "atomic-katana", "presets");
         var legacyPresetDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Katana", "presets");
         if (!Directory.Exists(presetDirectory) && Directory.Exists(legacyPresetDirectory))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(presetDirectory))!);
             Directory.Move(legacyPresetDirectory, presetDirectory);
+        }
         builder.Services.AddSingleton(new PresetStore(presetDirectory));
         builder.Services.AddSingleton<ConnectedSignal>();
         builder.Services.AddHostedService(provider => provider.GetRequiredService<ConnectedSignal>());

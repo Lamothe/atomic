@@ -18,7 +18,12 @@ try
     var start = new ProcessStartInfo("dotnet") { WorkingDirectory = Path.GetFullPath(webRoot), UseShellExecute = false,
         RedirectStandardOutput = true, RedirectStandardError = true };
     start.ArgumentList.Add(assembly);
-    start.Environment["AtomicKatana__PresetDirectory"] = settings.FullName;
+    start.Environment["XDG_DATA_HOME"] = settings.FullName;
+    start.Environment.Remove("AtomicKatana__PresetDirectory");
+    var legacyPresets = Directory.CreateDirectory(Path.Combine(settings.FullName, "Katana", "presets"));
+    const string marker = "legacy-preset-marker";
+    const string markerContents = "Legacy preset data";
+    File.WriteAllText(Path.Combine(legacyPresets.FullName, marker), markerContents);
     start.Environment["AtomicKatana__MidiPort"] = "unused-test-port";
     start.Environment["AtomicKatana__Port"] = ports[0].ToString();
     start.Environment["Kestrel__Endpoints__Injected__Url"] = $"http://0.0.0.0:{ports[1]}";
@@ -50,7 +55,10 @@ try
         if (parameters.RootElement.GetArrayLength() == 0) throw new IOException("No Katana parameters were served.");
         using var response = await http.GetAsync("/");
         response.EnsureSuccessStatusCode();
-        Console.WriteLine("PASS: sole loopback listener despite Kestrel/hosting URL injection; UI/API ready, amp disconnected");
+        var migrated = Path.Combine(settings.FullName, "atomic-katana", "presets", marker);
+        if (Directory.Exists(legacyPresets.FullName) || !File.Exists(migrated) || File.ReadAllText(migrated) != markerContents)
+            throw new IOException("The legacy presets were not migrated intact into the previously missing ATOMIC Katana folder.");
+        Console.WriteLine("PASS: loopback listener, UI/API, disconnected amp and legacy preset migration");
         return 0;
     }
     catch
