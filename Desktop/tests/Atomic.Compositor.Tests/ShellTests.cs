@@ -1281,7 +1281,7 @@ public class ShellTests
     public void Dashboard_OnShortDisplaysScrollsSettingsWithoutCoveringTheDock()
     {
         using var harness = new Harness();
-        const int height = 280;
+        const int height = 260;
         harness.Scene.OutputSize = (640, height);
         harness.Press(InputConstants.KeyLeftMeta);
         harness.Release(InputConstants.KeyLeftMeta);

@@ -73,6 +73,18 @@ public class QuickSettingsTests
         Assert.True(microphone.X >= bounds.X && microphone.X + microphone.W <= bounds.X + bounds.W, "the microphone slider escapes the panel");
     }
 
+    [Fact]
+    public void DashboardAudioFitsTwoRowsWithoutTitleSpace()
+    {
+        var panel = new SettingsPanel(new FakeSystemActions(), new FakeVolumeControl()) { InDashboard = true };
+        var bounds = panel.PanelRect(default, OutputWidth, OutputHeight);
+        var output = panel.VolumeTrackRect(bounds);
+        var input = panel.MicrophoneTrackRect(bounds);
+        Assert.Equal(80, bounds.H);
+        Assert.Equal(bounds.Y + 25, output.Y + output.H / 2);
+        Assert.Equal(bounds.Y + 55, input.Y + input.H / 2);
+    }
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(550, 401)]
