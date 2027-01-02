@@ -62,18 +62,12 @@ internal sealed class VolumePopup
         Dirty?.Invoke();
     }
 
-    internal void Draw(IVolumePopupRenderer renderer, Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect damage)
+    internal bool TryGetLevel(out AudioLevel? level)
     {
-        AudioLevel? level;
         lock (_gate)
         {
-            if (_deadline is null)
-            {
-                return;
-            }
             level = _level;
+            return _deadline is not null;
         }
-
-        renderer.Draw(pixels, width, height, stride, scale, damage, level);
     }
 }

@@ -282,6 +282,7 @@ internal sealed class Shell
     private static FrostedGlass CreateTaskbarGlass() => new(tinted: false, lightFinish: true);
     internal FrostedGlass DockGlass { get; } = CreateTaskbarGlass();
     internal FrostedGlass OutputAudioGlass { get; } = CreateTaskbarGlass();
+    internal FrostedGlass VolumePopupGlass { get; } = CreateTaskbarGlass();
     internal FrostedGlass SettingsGlass { get; } = new(tinted: false);
     internal Dashboard Dashboard { get; init; } = new();
     internal OnScreenKeyboard Keyboard { get; } = new();

@@ -396,7 +396,9 @@ public sealed partial class Scene
             }
             var keyboard = shell.Keyboard.IsOpen
                 ? shell.Keyboard.Layout(width / scale, height / scale).Bounds.ToDamage(scale) : DamageRect.Empty;
-            if (dock.IsEmpty && panel.IsEmpty && keyboard.IsEmpty)
+            var volume = shell.VolumePopup.TryGetLevel(out _)
+                ? shell.Taskbar.VolumePopupRenderer.Bounds(width / scale, height / scale).ToDamage(scale) : DamageRect.Empty;
+            if (dock.IsEmpty && panel.IsEmpty && keyboard.IsEmpty && volume.IsEmpty)
             {
                 return count;
             }
@@ -408,7 +410,8 @@ public sealed partial class Scene
                 var taskbarSpread = spread.Inflate(DesktopBackdropBlur.LogicalReach * scale);
                 var dockDamage = taskbarSpread.Intersects(dock) ? dock : DamageRect.Empty;
                 var panelDamage = (audioPanel ? taskbarSpread : spread).Intersect(panel);
-                _damage.Add(destination[i].Union(dockDamage).Union(panelDamage).Union(spread.Intersect(keyboard)));
+                _damage.Add(destination[i].Union(dockDamage).Union(panelDamage)
+                    .Union(spread.Intersect(keyboard)).Union(taskbarSpread.Intersect(volume)));
             }
 
             return _damage.Take(width, height, destination);
@@ -1487,6 +1490,17 @@ public sealed partial class Scene
             keyboardLayout = null;
         }
 
+        AudioLevel? popupLevel = null;
+        var popupBounds = shell is not null && taskbar is not null && shell.VolumePopup.TryGetLevel(out popupLevel)
+            ? taskbar.VolumePopupRenderer.Bounds(width / scale, height / scale) : default;
+        if (shell is not null && region.Intersects(popupBounds.ToDamage(scale)))
+        {
+            var popupCost = PrepareTaskbarGlass(shell.VolumePopupGlass, pixels, width, height, stride, scale, popupBounds, region,
+                desktopIsUncovered: dashboardWeight == 0);
+            cost = new RenderCost(cost.BackgroundPixels + popupCost.BackgroundPixels,
+                cost.SurfacePixels + popupCost.SurfacePixels, Math.Max(cost.Surfaces, popupCost.Surfaces));
+        }
+
         var dockOnScreen = shell is not null && (AnimateShell
             ? shell.DockSlideOffset < Atomic.Desktop.Compositor.Shell.BarHeight
             : shell.DockVisible);
@@ -1541,9 +1555,9 @@ public sealed partial class Scene
             cost = DrawDashboardDialog(pixels, width, height, stride, scale, region, dialogProcess, cost);
         }
         shell?.ConfirmDialog.Draw(pixels, width, height, stride, scale, region);
-        if (shell is not null && taskbar is not null)
+        if (shell is not null && taskbar is not null && region.Intersects(popupBounds.ToDamage(scale)))
         {
-            shell.VolumePopup.Draw(taskbar.VolumePopupRenderer, pixels, width, height, stride, scale, region);
+            taskbar.VolumePopupRenderer.Draw(pixels, width, height, stride, scale, region, popupLevel, shell.VolumePopupGlass);
         }
 
         // The cursor: the client's cursor surface when the focused client set

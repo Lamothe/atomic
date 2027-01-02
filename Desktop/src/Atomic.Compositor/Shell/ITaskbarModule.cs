@@ -18,7 +18,7 @@ internal interface ITaskbarModule
 internal interface IVolumePopupRenderer
 {
     Rect Bounds(int width, int height);
-    void Draw(Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect damage, AudioLevel? level);
+    void Draw(Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect damage, AudioLevel? level, FrostedGlass? glass = null);
 }
 
 internal interface ISettingsPanel

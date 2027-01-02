@@ -15,8 +15,7 @@ internal sealed class VolumePopupRenderer : IVolumePopupRenderer
     private const int Padding = 20;
     private const int LabelSize = 13;
 
-    // Only the render loop uses the cached image, which it blits clipped to damage.
-    private (AudioLevel? Level, int Width, int Scale) _painted;
+    // Scratch space for painting controls over the glass, clipped to damage.
     private byte[] _image = [];
 
     public Rect Bounds(int width, int height)
@@ -30,40 +29,38 @@ internal sealed class VolumePopupRenderer : IVolumePopupRenderer
         return new Rect((width - cardWidth) / 2, Math.Max(0, height - Shell.BarHeight - 16 - Height), cardWidth, Height);
     }
 
-    public void Draw(Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect damage, AudioLevel? level)
+    public void Draw(Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect damage, AudioLevel? level, FrostedGlass? glass = null)
     {
         var bounds = Bounds(width / scale, height / scale);
         var area = bounds.ToDamage(scale);
-        if (area.IsEmpty || !area.Intersects(damage))
-        {
-            return;
-        }
+        var clip = area.Intersect(damage);
+        if (clip.IsEmpty) return;
 
         var imageStride = area.W * 4;
-        var key = (level, bounds.W, scale);
-        if (_painted != key)
+        var length = imageStride * area.H;
+        if (_image.Length != length) _image = new byte[length];
+        if (glass is not null)
         {
-            var length = imageStride * area.H;
-            if (_image.Length == length)
+            glass.Draw(pixels, stride, bounds, Chrome.PanelRadius, scale, clip);
+            // Blend antialiased text and icons over the current glass, not a cached flat fill.
+            for (var y = clip.Y; y < clip.Y + clip.H; y++)
             {
-                Array.Clear(_image);
+                pixels.Slice(y * stride + clip.X * 4, clip.W * 4).CopyTo(
+                    _image.AsSpan((y - area.Y) * imageStride + (clip.X - area.X) * 4, clip.W * 4));
             }
-            else
-            {
-                _image = new byte[length];
-            }
-
-            Paint(level, bounds.W, area.W, area.H, imageStride, scale);
-            _painted = key;
         }
-
+        else
+        {
+            Array.Clear(_image);
+            Chrome.DrawPanel(_image, area.W, area.H, imageStride, new Rect(0, 0, bounds.W, Height), scale);
+        }
+        Paint(level, bounds.W, area.W, area.H, imageStride, scale);
         Blitter.Blit(pixels, width, height, stride, _image, area.W, area.H, imageStride,
-            ShmFormats.Argb8888, area.X, area.Y, area.W, area.H, damage);
+            ShmFormats.Argb8888, area.X, area.Y, area.W, area.H, clip);
     }
 
     private void Paint(AudioLevel? level, int width, int imageWidth, int imageHeight, int stride, int scale)
     {
-        Chrome.DrawPanel(_image, imageWidth, imageHeight, stride, new Rect(0, 0, width, Height), scale);
         var muted = level is { IsMuted: true };
         var ink = level is null || muted ? Chrome.PanelSecondaryText : Chrome.PanelText;
         const int centreY = Height / 2;
