@@ -392,7 +392,7 @@ dotnet run --project tools/Atomic.SmokeClient -- wayland-1
 
 The Desktop RPM includes **Atomic Orbit**, a cursor theme based on the ATOMIC
 boot logo. Its translucent mark has a steady click point at the nucleus. A
-lime-green electron follows an orbital line while ATOMIC launches an app or a
+blue electron follows an orbital line while ATOMIC launches an app or a
 client requests a wait or progress cursor. Resize, move and text cursors keep
 their conventional shapes.
 

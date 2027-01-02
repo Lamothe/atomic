@@ -104,8 +104,8 @@ internal static class OrbitArt
             for (var x = Math.Max(0, (int)(centre.X - rim)); x < Math.Min(size, (int)(centre.X + rim + 1)); x++)
             {
                 var distance = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), centre);
-                var edge = Pixel(20, 36, 23, opacity * Coverage(rim - distance));
-                var light = Pixel(196, 249, 149, opacity * Coverage(radius - distance));
+                var edge = Pixel(19, 31, 56, opacity * Coverage(rim - distance));
+                var light = Pixel(100, 164, 255, opacity * Coverage(radius - distance));
                 var i = (y * size) + x;
                 pixels[i] = Over(light, Over(edge, pixels[i]));
             }
