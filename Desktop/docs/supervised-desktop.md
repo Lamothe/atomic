@@ -42,6 +42,12 @@ sudo systemctl enable atomic-desktop@michael.service
 sudo systemctl disable greetd.service getty@tty1.service
 ```
 
+If `kmsconvt@tty1.service` is enabled, mask that **instance** before rebooting
+(`sudo systemctl mask kmsconvt@tty1.service`, without `--now`). Fedora's KMS
+console can start in place of `getty@tty1` and retain the graphics device;
+disabling the text getty alone does not prevent that. Keep an ordinary recovery
+console on a different VT.
+
 On the pilot, verify cold boot, unlock, **Reload Desktop**, then unlock again.
 After saving work, test a compositor failure. Check that the service restarts
 and, on protected machines, shows the unlock screen again before any desktop
@@ -56,6 +62,9 @@ the next reboot. On a greetd system:
 sudo systemctl disable atomic-desktop@michael.service
 sudo systemctl enable greetd.service getty@tty1.service
 ```
+
+If you masked `kmsconvt@tty1.service` for the trial, remove that mask with
+`sudo systemctl unmask kmsconvt@tty1.service` to restore its original policy.
 
 Use `sudo systemctl reset-failed atomic-desktop@michael.service` to clear the
 restart limit once the underlying failure has been fixed.

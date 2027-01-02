@@ -3,8 +3,8 @@ Description=ATOMIC Desktop on tty1 for %I
 Documentation=https://github.com/Lamothe/atomic/blob/main/Desktop/docs/supervised-desktop.md
 ConditionPathExists=/dev/tty1
 Wants=systemd-user-sessions.service plymouth-quit.service
-After=systemd-user-sessions.service plymouth-quit.service getty@tty1.service display-manager.service
-Conflicts=getty@tty1.service display-manager.service greetd.service
+After=systemd-user-sessions.service plymouth-quit.service getty@tty1.service kmsconvt@tty1.service display-manager.service
+Conflicts=getty@tty1.service kmsconvt@tty1.service display-manager.service greetd.service
 StartLimitIntervalSec=60s
 StartLimitBurst=5
 
