@@ -1,3 +1,4 @@
+using Atomic.Scheduling;
 using Adw;
 using Gtk;
 using AlertDialog = Adw.AlertDialog;
@@ -101,6 +102,18 @@ internal sealed class FleetPage
         var header = new Adw.HeaderBar { DecorationLayout = ":minimize,close" };
         header.PackStart(backToList);
         header.PackEnd(refresh);
+        var schedule = Button.NewWithLabel("Nightly schedule…");
+        schedule.OnClicked += (_, _) =>
+        {
+            try { SchedulerJobs.Open(SchedulerJobs.Fleet); }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                var dialog = AlertDialog.New("ATOMIC Scheduler unavailable", "Install ATOMIC Scheduler to edit the nightly fleet update schedule.");
+                dialog.AddResponse("close", "Close");
+                dialog.Present(window);
+            }
+        };
+        header.PackEnd(schedule);
         var toolbar = new ToolbarView { Content = split, TopBarStyle = ToolbarStyle.Raised };
         toolbar.AddTopBar(header);
         Page = toolbar;
@@ -367,6 +380,14 @@ internal sealed class FleetPage
         if (!await Confirm(label + "?", description, label, restarts) ||
             !rows.Contains(target) || !CanExecute(target, action)) return;
 
+        using var fleetLease = ScheduledFleet.TryLease(exclusive: false);
+        if (fleetLease is null)
+        {
+            var dialog = AlertDialog.New("Nightly update running", "Wait for the scheduled fleet operation before making manual changes.");
+            dialog.AddResponse("close", "Close");
+            dialog.Present(window);
+            return;
+        }
         var restartingLocal = computer.IsLocal && restarts;
         if (restartingLocal) localRestartPending = true;
         target.RunningAction = true;
@@ -404,72 +425,6 @@ internal sealed class FleetPage
             }
             UpdateActions();
         }
-    }
-
-    public async Task RunNightly(Action<string> log)
-    {
-        if (closed || localRestartPending || localRestartRequested)
-        {
-            log("Skipped: the management computer is restarting.");
-            return;
-        }
-        var targets = new List<FleetRow>();
-        foreach (var row in rows)
-        {
-            if (!CanProbe(row)) { log($"{row.Computer.Endpoint}: skipped because another operation is running."); continue; }
-            row.RunningAction = true;
-            row.Queue(FleetAction.Update);
-            targets.Add(row);
-        }
-        UpdateActions();
-        using var remoteSlots = new SemaphoreSlim(4);
-        async Task Run(FleetRow row, Func<Task<bool>> canRestart)
-        {
-            FleetResult? result = null;
-            var computer = row.Computer;
-            try
-            {
-                result = await batch.RunNightlyOne(computer, text =>
-                {
-                    row.Working(text);
-                    if (selectedRow == row) UpdateOperation();
-                    log($"{computer.Endpoint}: {text}");
-                }, canRestart);
-                var restarting = computer.IsLocal && localRestartPending && result.Outcome == FleetOutcome.Succeeded;
-                if (restarting) localRestartRequested = true;
-                row.Complete(restarting ? FleetAction.UpdateAndRestart : FleetAction.Update, result);
-                var detail = result.Outcome == FleetOutcome.Succeeded ? null : FleetRow.ShortDetail(result.Detail);
-                log($"{computer.Endpoint}: {result.Summary}{(detail is null ? "" : $" — {detail}")}");
-            }
-            finally
-            {
-                row.RunningAction = false;
-                if (computer.IsLocal) localRestartPending = false;
-                if (result?.Outcome == FleetOutcome.Succeeded && !localRestartRequested && Page.GetMapped()) StartProbes([row]);
-                UpdateActions();
-            }
-        }
-        async Task RunRemote(FleetRow row)
-        {
-            await remoteSlots.WaitAsync();
-            try { await Run(row, static () => Task.FromResult(true)); }
-            finally { remoteSlots.Release(); }
-        }
-        var remotes = Task.WhenAll(targets.Where(row => !row.Computer.IsLocal).Select(RunRemote));
-        if (targets.FirstOrDefault(row => row.Computer.IsLocal) is { } local)
-        {
-            var localWork = Run(local, async () =>
-            {
-                if (!remotes.IsCompleted) local.Working("Waiting for remote work before restarting this computer…");
-                await remotes;
-                if (rows.Any(row => !row.Computer.IsLocal && row.Busy)) return false;
-                localRestartPending = true;
-                UpdateActions();
-                return true;
-            });
-            await Task.WhenAll(remotes, localWork);
-        }
-        else await remotes;
     }
 
     private async Task ManageComputers()

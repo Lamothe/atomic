@@ -38,30 +38,26 @@ scheduling the same actions in both cron and the app.
 
 ## Automations
 
-The desktop app can run automations while it is open, including when its window is
-closed to the system tray. Use the tray icon to reopen ATOMIC Home or quit it.
+Timed automations run through [ATOMIC Scheduler](../Scheduler/README.md), even
+with Home quit. D-Bus event automations need Home running, including when its
+window is closed to the system tray. Use the tray icon to reopen ATOMIC Home or quit it.
 Right-click Home in the ATOMIC Dashboard and select **Start at Login** to launch
 it hidden at login without a Taskbar pin. Normal launches and the
 tray icon open the window. You can also launch it hidden with
-`./bin/atomic-home-desktop --start-hidden`; automations do not run when
-ATOMIC Home is quit or the user session is unavailable.
+`./bin/atomic-home-desktop --start-hidden` for unattended event automations.
 
 The window refreshes device readings and automation status when opened or focused,
 and every 10 minutes while visible. Refreshing does not discard unsaved automation
 edits, and polling pauses while the window is hidden.
 
-In **Automations**, add a rule, choose a local time and weekdays or a D-Bus signal,
-then add one or more actions and save. For Katana's connection signal use path
-`/com/atomic/Katana`, interface `com.atomic.Katana`, and member `Connected` (the
-D-Bus form defaults to these values). Signals are matched on the session bus by
-these three fields; any process on that bus can emit a matching signal. The app
-uses `dbus-monitor`, which must be installed. Signals received while ATOMIC Home is
-not running are missed. A scheduled rule is checked during its scheduled minute;
-missed times are not replayed. Times use the computer's local timezone. Clock
-changes and restarting within the scheduled minute can cause a run to be missed or
-repeated. Actions are executed in order, and a failed action does not prevent the
-remaining actions from being attempted. The editor shows the most recent result
-since startup.
+In **Automations**, add a rule, choose **Time** or **D-Bus signal**, add one or
+more actions and save. For timed rules, select **Edit schedule…** to manage
+recurrence, run the saved rule on demand or view its history in Scheduler.
+Existing timed rules keep their schedules; new rules are paused until you set a
+schedule. Actions run in order and a failed action does not prevent the others
+from being attempted. For Katana's connection signal use path
+`/com/atomic/Katana`, interface `com.atomic.Katana` and member `Connected`.
+The app uses `dbus-monitor`; signals received while Home is not running are missed.
 
 Rules are stored in `~/.config/atomic-home/automations.json`. Existing cron jobs
 remain in place and are not imported or disabled; remove a corresponding cron entry

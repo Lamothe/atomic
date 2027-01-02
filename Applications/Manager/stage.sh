@@ -15,6 +15,7 @@ else
     cp -a "$app/ui/." "$dst/ui/"
 fi
 test -x "$dst/ui/Atomic.Manager"
+touch "$dst/scheduler-provider-v1"
 install -Dm644 "$app/desktop/atomic-manager.png" "$dst/desktop/atomic-manager.png"
 install -m 755 "$app/stage.sh" "$dst/stage.sh"
 cat > "$tree/release/bin/atomic-manager" <<'LAUNCH'

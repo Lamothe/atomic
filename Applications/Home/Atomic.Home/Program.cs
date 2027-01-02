@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Atomic.Scheduling;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,6 +17,13 @@ internal static class Program
     private static async Task<int> Main(string[] args)
     {
         var desktop = args is ["desktop"];
+        if (args is ["scheduler-jobs"])
+        {
+            var jobs = new AutomationStore().Read().Where(rule => rule.Trigger == "time").Select(rule =>
+                new Job(SchedulerJobs.Home(rule.Id), rule.Name, rule.Enabled, rule.Time, rule.Days));
+            Console.WriteLine(JsonSerializer.Serialize(jobs, SchedulerJobs.Json));
+            return 0;
+        }
         if (!desktop && (args.Length == 0 || args is ["--help"] or ["help"]))
         {
             Console.WriteLine("atomic-home list | on <device> [brightness] | off <device> | dim <device> <brightness> | check <job.json> | run <job.json>");
@@ -46,6 +55,24 @@ internal static class Program
         builder.Services.AddSingleton<IDirigeraHub, DirigeraHub>();
         builder.Services.AddSingleton<IHomeService, HomeService>();
         builder.Services.AddSingleton<IPowerControl, HomePowerControl>();
+        builder.Services.AddSingleton<AutomationActions>();
+
+        if (args is ["scheduler-run", var id])
+        {
+            var rule = new AutomationStore().Read().FirstOrDefault(rule => SchedulerJobs.Home(rule.Id) == id && rule.Trigger == "time");
+            var result = JobResult.Blocked("The scheduled automation is disabled or no longer exists.");
+            if (rule is { Enabled: true })
+            {
+                await using var host = builder.Build();
+                using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                try { result = await host.Services.GetRequiredService<AutomationActions>().Run(rule, deadline.Token); }
+                catch (OperationCanceledException) { result = JobResult.Failed("Home did not finish before the two-minute deadline."); }
+                catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+                { result = JobResult.Failed(e.Message); }
+            }
+            Console.WriteLine(JsonSerializer.Serialize(result, SchedulerJobs.Json));
+            return result.Outcome == "Succeeded" ? 0 : 1;
+        }
 
         if (!desktop)
         {

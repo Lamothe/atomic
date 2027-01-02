@@ -90,6 +90,12 @@ install -m 755 "$registration/"{atomic-session,atomic-greeter,atomic-driver,atom
 install -m 644 "$tree/system/atomic.desktop" /usr/share/wayland-sessions/atomic.desktop
 install -m 644 "$tree/system/applications/"*.desktop /usr/local/share/applications/
 
+if [[ -f "$next/Applications/Scheduler/desktop/atomic-scheduler.service" ]]; then
+    install -Dm644 "$next/Applications/Scheduler/desktop/atomic-scheduler.service" /usr/local/lib/systemd/user/atomic-scheduler.service
+    install -d /usr/local/lib/systemd/user/default.target.wants
+    ln -sfn ../atomic-scheduler.service /usr/local/lib/systemd/user/default.target.wants/atomic-scheduler.service
+fi
+
 # Remove old suite-generated launchers when installing over a source build.
 for legacy_id in centrestage atomic-image-viewer; do
     legacy_launcher="/usr/local/share/applications/$legacy_id.desktop"

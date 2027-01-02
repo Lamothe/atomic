@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Shared/Scheduling/SchedulerJobs.cs" Link="SchedulerJobs.cs" />
     <Content Remove="UI/**;wwwroot/**" />
   </ItemGroup>
 </Project>

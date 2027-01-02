@@ -11,11 +11,11 @@ tree="${1:?Pass the staging tree path.}"
 shift
 targets=( "$@" )
 if (( ${#targets[@]} == 0 )); then
-    targets=(desktop slicer studio piano videos downloader katana home files terminal browser images viewer comfyui manager)
+    targets=(desktop slicer studio piano videos downloader katana home files terminal browser images viewer comfyui manager scheduler)
 fi
 for target in "${targets[@]}"; do
     case "$target" in
-        desktop|slicer|studio|piano|videos|downloader|katana|home|files|terminal|browser|images|viewer|comfyui|manager) ;;
+        desktop|slicer|studio|piano|videos|downloader|katana|home|files|terminal|browser|images|viewer|comfyui|manager|scheduler) ;;
         *) printf 'Unknown ATOMIC target: %s\n' "$target" >&2; exit 2 ;;
     esac
 done
@@ -158,7 +158,7 @@ LAUNCH
     if [[ "$id" == atomic-home ]]; then
         cat >> "$release/bin/$id" <<'LAUNCH'
 case "${1:-}" in
-    list|on|off|dim|check|run|help|--help)
+    list|on|off|dim|check|run|help|--help|scheduler-jobs|scheduler-run)
         exec /usr/bin/dotnet "$root/Applications/Home/Atomic.Home.Desktop/dist/backend/Atomic.Home.dll" "$@"
         ;;
 esac
@@ -262,6 +262,7 @@ for target in "${targets[@]}"; do
             install_js Home/Atomic.Home/UI
             build_electron_app Home/Atomic.Home.Desktop atomic-home atomic-home.png
             install -m 644 "$applications/Home/Atomic.Home.Desktop/window-visibility.cjs" "$release/Applications/Home/Atomic.Home.Desktop/"
+            touch "$release/Applications/Home/Atomic.Home.Desktop/scheduler-provider-v1"
             ;;
         files)
             printf '\nBuilding ATOMIC Files\n'
@@ -284,6 +285,7 @@ for target in "${targets[@]}"; do
             ;;
         viewer) build_viewer ;;
         comfyui) build_comfyui ;;
+        scheduler) "$applications/Scheduler/stage.sh" "$tree" ;;
         manager)
             printf '\nStaging ATOMIC Manager\n'
             "$applications/Manager/stage.sh" "$tree"

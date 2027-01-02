@@ -82,19 +82,14 @@ and the desktop session’s normal authorisation for restart.
 
 ## Nightly fleet updates
 
-On the management computer, enable unattended updates with
-`atomic-manager --enable-nightly-updates`. Add **ATOMIC Manager** to the ATOMIC
-Desktop startup apps. It opens without a window at login; on another desktop,
-use `atomic-manager --start-hidden` as the login command. Closing the window
-leaves Manager running. Open it from the app menu to show it again. Use
-`atomic-manager --quit` to exit when idle, or `--disable-nightly-updates` to
-prevent future scheduled runs without quitting.
-
-At 4 am in the management computer’s local time, Manager updates the enrolled
-computers and the management computer. Manager must be running and the
-management computer must be awake. It can start up to five minutes late but
-won’t catch up during the day. Sleeping, unreachable or busy computers are
-skipped or reported in the log; they are not woken or retried that day.
+Open **Nightly schedule…** in Manager or select **Nightly fleet update** in
+[ATOMIC Scheduler](../Scheduler/README.md). Edit the days and local time there.
+An existing enabled 4 am schedule is adopted automatically; new schedules are
+paused until enabled. Manager's window and tray process aren't needed for timed
+runs. The management computer must be awake with its Scheduler service running.
+The job can start up to five minutes after its scheduled time and doesn't catch
+up later. Sleeping, unreachable or busy computers aren't woken or retried that
+day. Scheduler records the result for each computer.
 
 A successful update is followed by `dnf needs-restarting --json`. Only a valid
 positive recommendation triggers a restart. The management computer restarts

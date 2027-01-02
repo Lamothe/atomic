@@ -34,6 +34,5 @@ internal sealed class ManagerWindow
 
     public ApplicationWindow Window { get; }
     public bool Busy => fleet.Busy;
-    public Task RunNightly(Action<string> log) => fleet.RunNightly(log);
     public void Stop() => fleet.StopProbes();
 }

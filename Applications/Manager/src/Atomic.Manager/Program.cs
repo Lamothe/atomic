@@ -1,3 +1,4 @@
+using Atomic.Scheduling;
 using System.Text.Json;
 using Atomic.Manager;
 
@@ -32,25 +33,43 @@ if (rest.Count > 0 && rest[0] == "check")
     }
 }
 
-if (rest is ["--enable-nightly-updates"] or ["--disable-nightly-updates"])
+if (rest is ["scheduler-jobs"])
 {
+    var legacy = File.Exists(SchedulerJobs.LegacyNightly);
+    Job[] jobs = [new(SchedulerJobs.Fleet, "Nightly fleet update", true, legacy ? "04:00" : null,
+        legacy ? [0, 1, 2, 3, 4, 5, 6] : null)];
+    Console.WriteLine(JsonSerializer.Serialize(jobs, SchedulerJobs.Json));
+    return 0;
+}
+if (rest is ["scheduler-run", SchedulerJobs.Fleet])
+{
+    JobResult result;
     try
     {
-        var enable = rest[0] == "--enable-nightly-updates";
-        NightlySchedule.Configure(enable);
-        Console.WriteLine(enable ? "Nightly updates enabled for 4 am local time." : "Nightly updates disabled.");
-        return 0;
+        using var lease = ScheduledFleet.TryLease(exclusive: true);
+        if (File.Exists(SchedulerJobs.LegacyNightly))
+            result = JobResult.Blocked("Retire the old nightly schedule before running from Scheduler.");
+        else if (lease is null) result = JobResult.Blocked("Another Manager update or restart is running.");
+        else
+        {
+            var backend = new FedoraFleet(FleetProcess.Run, SystemUpdates.RestartComputer, SystemUpdates.RestartComputerUnattended);
+            result = await new ScheduledFleet(backend).Run(FleetInventory.Parse(FleetInventory.Default().Read()), Console.Error.WriteLine);
+        }
     }
-    catch (Exception error) when (FleetBatch.IsExpected(error))
-    {
-        Console.Error.WriteLine(error.Message);
-        return 1;
-    }
+    catch (Exception error) when (FleetBatch.IsExpected(error) || error is FormatException)
+    { result = JobResult.Failed(error.Message); }
+    Console.WriteLine(JsonSerializer.Serialize(result, SchedulerJobs.Json));
+    return result.Outcome == "Succeeded" ? 0 : 1;
+}
+if (rest is ["--enable-nightly-updates"] or ["--disable-nightly-updates"])
+{
+    Console.Error.WriteLine("Use ATOMIC Scheduler to change nightly fleet updates.");
+    return 2;
 }
 
 if (rest is not ([] or ["system"] or ["fleet"] or ["--start-hidden"] or ["--quit"]))
 {
-    Console.Error.WriteLine("Usage: atomic-manager [--start-hidden|--quit] | [system|fleet] | check [--json] [--refresh] | --enable-nightly-updates | --disable-nightly-updates");
+    Console.Error.WriteLine("Usage: atomic-manager [--start-hidden|--quit] | [system|fleet] | check [--json] [--refresh]");
     return 2;
 }
 
@@ -63,19 +82,8 @@ var hiddenLaunch = rest is ["--start-hidden"];
 var quitLaunch = rest is ["--quit"];
 var app = Adw.Application.New(applicationId, Gio.ApplicationFlags.DefaultFlags);
 ManagerWindow? manager = null;
-uint timer = 0;
-app.OnStartup += (_, _) =>
-{
-    app.Hold();
-    var schedule = new NightlySchedule(NightlySchedule.SettingsPath, NightlySchedule.StateDirectory,
-        log => (manager ??= new ManagerWindow(app)).RunNightly(log));
-    timer = GLib.Functions.TimeoutAdd(0, 15000, () => { _ = schedule.Tick(DateTimeOffset.Now); return true; });
-};
-app.OnShutdown += (_, _) =>
-{
-    if (timer != 0) GLib.Source.Remove(timer);
-    manager?.Stop();
-};
+app.OnStartup += (_, _) => app.Hold();
+app.OnShutdown += (_, _) => manager?.Stop();
 app.OnActivate += (_, _) =>
 {
     if (hiddenLaunch) { hiddenLaunch = false; return; }

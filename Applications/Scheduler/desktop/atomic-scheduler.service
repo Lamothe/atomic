@@ -1,0 +1,12 @@
+[Unit]
+Description=ATOMIC Scheduler
+
+[Service]
+Type=simple
+ExecStart=/usr/local/lib/atomic-suite/current/bin/atomic-scheduler --service
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+
+[Install]
+WantedBy=default.target

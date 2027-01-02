@@ -37,6 +37,11 @@ if (args is ["--check-package-preview", var endpoint, var name])
 if (args is ["--check-removal-preview", var removalEndpoint, var removalName])
     return await FleetTests.CheckRealRemovalPreview(removalEndpoint, removalName);
 
+if (args is ["--check-scheduled-fleet"])
+{
+    await CheckScheduledFleet();
+    return 0;
+}
 await FleetTests.CheckBackend();
 CheckModuleStatus();
 CheckDnfHistory();
@@ -409,7 +414,21 @@ static async Task CheckConcurrentUpdates(Adw.Application app)
 
 static async Task CheckHiddenNightlyRun(Adw.Application app)
 {
-    FleetTests.Inventory.Save("alpha\nfailed\ngamma\n");
+    await CheckScheduledFleet();
+    var manager = new ManagerWindow(app, new FakeFleetBackend(), new FakeDesktopModules(), FleetTests.Inventory, keepRunning: true);
+    manager.Window.Present();
+    await Task.Delay(100);
+    manager.Window.Close();
+    for (var tries = 0; manager.Window.GetMapped() && tries < 30; tries++) await Task.Delay(20);
+    Assert(!manager.Window.GetMapped(), "Closing a resident Manager hides its window.");
+    manager.Window.Present();
+    Assert(manager.Window.GetMapped(), "The resident Manager window can be reopened.");
+    manager.Stop();
+    manager.Window.Destroy();
+}
+
+static async Task CheckScheduledFleet()
+{
     var gamma = new TaskCompletionSource<FleetResult>(TaskCreationOptions.RunContinuationsAsynchronously);
     var backend = new FakeFleetBackend
     {
@@ -421,28 +440,19 @@ static async Task CheckHiddenNightlyRun(Adw.Application app)
         },
         NeedsRestartOverride = computer => Task.FromResult(computer.Host != "alpha"),
     };
-    var manager = new ManagerWindow(app, backend, new FakeDesktopModules(), FleetTests.Inventory, keepRunning: true);
-    var log = new List<string>();
-    var work = manager.RunNightly(log.Add);
-    Assert(!manager.Window.GetMapped() && manager.Busy && !work.IsCompleted &&
+    var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
+    var work = new ScheduledFleet(backend).Run(FleetInventory.Parse("alpha\nfailed\ngamma\n"), log.Enqueue);
+    Assert(!work.IsCompleted &&
         backend.Calls.Contains($"needs-restart:{FleetComputer.Local.Host}") &&
         !backend.Calls.Any(call => call.StartsWith("restart:")),
-        "Nightly work runs while hidden and a required local restart waits for remote work.");
+        "Headless nightly work waits for remote work before the required local restart.");
     gamma.SetResult(new(FleetOutcome.Succeeded, "Update completed"));
-    await work;
-    Assert(!manager.Window.GetMapped() && !manager.Busy &&
+    var result = await work;
+    Assert(result.Outcome == "Partially succeeded" && result.Details.Length == 4 &&
         backend.Calls.Where(call => call.StartsWith("restart:")).SequenceEqual(["restart:gamma", $"restart:{FleetComputer.Local.Host}"]) &&
         !backend.Calls.Contains("needs-restart:failed") && log.Any(line => line.Contains("alpha:") && line.Contains("no restart needed")),
-        "Only successful updates with a positive recommendation restart, and the local restart comes last.");
-    manager.Window.Present();
-    await Task.Delay(100);
-    manager.Window.Close();
-    for (var tries = 0; manager.Window.GetMapped() && tries < 30; tries++) await Task.Delay(20);
-    Assert(!manager.Window.GetMapped(), "Closing a resident Manager hides its window.");
-    manager.Window.Present();
-    Assert(manager.Window.GetMapped(), "The resident Manager window can be reopened.");
-    manager.Stop();
-    manager.Window.Destroy();
+        "Only successful updates with a positive recommendation restart, the local restart comes last, and each result is recorded.");
+    Console.WriteLine("Passed: scheduled fleet reports per-computer results and defers the local restart until the remotes finish.");
 }
 
 static async Task CheckLongFleetList(Adw.Application app)

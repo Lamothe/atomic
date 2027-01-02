@@ -13,7 +13,7 @@
       <div v-if="expanded.has(rule.id)" class="automation-content">
       <div class="row"><input v-model="rule.name" aria-label="Automation name" placeholder="Automation name"><label><input type="checkbox" v-model="rule.enabled"> Enabled</label></div>
       <div class="row"><label>Trigger <select v-model="rule.trigger"><option value="time">Time</option><option value="dbus">D-Bus signal</option></select></label>
-        <template v-if="rule.trigger === 'time'"><label>Time <input type="time" v-model="rule.time"></label><label v-for="(day, n) in days" :key="day"><input type="checkbox" :value="n" v-model="rule.days">{{ day }}</label></template>
+        <button v-if="rule.trigger === 'time'" class="btn" :disabled="saving" @click="editSchedule(rule.id)">Edit schedule…</button>
       </div>
       <div v-if="rule.trigger === 'dbus'" class="row"><label>Object path <input v-model="rule.path" placeholder="/com/atomic/Katana"></label><label>Interface <input v-model="rule.interface" placeholder="com.atomic.Katana"></label><label>Member <input v-model="rule.member" placeholder="Connected"></label></div>
       <h3>Actions</h3>
@@ -34,12 +34,12 @@
 </template>
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { apiGet, apiPut } from '../services/api';
+import { apiGet, apiPost, apiPut } from '../services/api';
 import type { DeviceDto } from '../services/home';
 import { useVisibleRefresh } from '../services/visibleRefresh';
 const props = defineProps<{ devices: DeviceDto[] }>();
 type Action = { deviceId: string; kind: string; brightness: number | null; kelvin?: number | null; color?: string | null; message?: string | null };
-type Rule = { id: string; name: string; enabled: boolean; trigger: string; time: string; days: number[]; path: string; interface: string; member: string; actions: Action[] };
+type Rule = { id: string; name: string; enabled: boolean; trigger: string; time: string | null; days: number[] | null; path: string; interface: string; member: string; actions: Action[] };
 const expanded = ref(new Set<string>());
 const rules = ref<Rule[]>([]);
 const status = ref<Record<string, string>>({});
@@ -49,7 +49,6 @@ const notice = ref('');
 const saving = ref(false);
 let edited = false;
 let revision = 0;
-const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const devicesFor = (kind: string) => props.devices.filter(d => (['toggleOutlet', 'outletOn', 'outletOff'].includes(kind) ? ['outlet', 'plug'] : ['light', 'bulb']).includes(d.deviceType.toLowerCase()));
 useVisibleRefresh(async signal => {
   const requestedRevision = revision;
@@ -88,8 +87,14 @@ async function save() {
     saving.value = false;
   }
 }
+async function editSchedule(id: string) {
+  error.value = '';
+  if (edited) { error.value = 'Save your automation changes before editing its schedule.'; return; }
+  try { await apiPost(`automations/${id}/schedule`); }
+  catch (e) { error.value = e instanceof Error ? e.message : String(e); }
+}
 function toggle(id: string) { if (expanded.value.has(id)) expanded.value.delete(id); else expanded.value.add(id); }
-function add() { const id = crypto.randomUUID(); expanded.value.add(id); rules.value.push({ id, name: '', enabled: true, trigger: 'time', time: '18:00', days: [0,1,2,3,4,5,6], path: '/com/atomic/Katana', interface: 'com.atomic.Katana', member: 'Connected', actions: [{deviceId: '', kind: 'on', brightness: null}] }); }
+function add() { const id = crypto.randomUUID(); expanded.value.add(id); rules.value.push({ id, name: '', enabled: true, trigger: 'time', time: null, days: null, path: '/com/atomic/Katana', interface: 'com.atomic.Katana', member: 'Connected', actions: [{deviceId: '', kind: 'on', brightness: null}] }); }
 function remove(index: number) { expanded.value.delete(rules.value[index].id); rules.value.splice(index, 1); }
 watch(rules, () => {
   revision++;

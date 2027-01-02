@@ -9,7 +9,7 @@ buildroot="${2:?Pass the RPM build root}"
 # --only). Empty installs every application, as in a full-suite build.
 only="${3:-}"
 case "$only" in
-    ""|atomic-desktop|atomic-electron|atomic-files|atomic-terminal|atomic-browser|atomic-downloader|atomic-studio|atomic-piano|atomic-videos|atomic-slicer|atomic-images|atomic-3d-viewer|atomic-comfyui-launcher|atomic-home|atomic-katana|atomic-manager) ;;
+    ""|atomic-desktop|atomic-electron|atomic-files|atomic-terminal|atomic-browser|atomic-downloader|atomic-studio|atomic-piano|atomic-videos|atomic-slicer|atomic-images|atomic-3d-viewer|atomic-comfyui-launcher|atomic-home|atomic-katana|atomic-manager|atomic-scheduler) ;;
     *) printf 'Unknown single-package selection: %s\n' "$only" >&2; exit 2 ;;
 esac
 want() { [[ -z "$only" || "$only" == "$1" ]]; }
@@ -119,6 +119,9 @@ if want atomic-home; then
 fi
 if want atomic-katana; then
     install_app atomic-katana Katana/Atomic.Katana.Desktop shared
+fi
+if want atomic-scheduler; then
+    install_app atomic-scheduler Scheduler native
 fi
 if want atomic-manager; then
     install_app atomic-manager Manager native

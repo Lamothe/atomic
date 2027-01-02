@@ -136,31 +136,6 @@ internal static class FleetTests
 
     private static async Task CheckNightlySchedule()
     {
-        var tmp = Directory.CreateTempSubdirectory("atomic-manager-nightly-");
-        try
-        {
-            var setting = Path.Combine(tmp.FullName, "enabled");
-            var state = Path.Combine(tmp.FullName, "runs");
-            var runs = 0;
-            NightlySchedule Create() => new(setting, state, log => { runs++; log("Test run"); return Task.CompletedTask; });
-            var scheduler = Create();
-            var first = new DateTimeOffset(2027, 1, 2, 4, 0, 0, TimeSpan.FromHours(11));
-            await scheduler.Tick(first);
-            Assert(runs == 0, "Nightly changes require explicit opt-in.");
-            File.WriteAllText(setting, "enabled");
-            await scheduler.Tick(first.AddMinutes(-1));
-            await scheduler.Tick(first.AddMinutes(5));
-            Assert(runs == 0, "Nightly runs do not start early or catch up after waking too late.");
-            await scheduler.Tick(first);
-            await scheduler.Tick(first.AddMinutes(1));
-            await Create().Tick(first.AddMinutes(2));
-            Assert(runs == 1 && File.ReadAllText(Path.Combine(state, "2027-01-02.log")).Contains("Test run"),
-                "The durable run claim prevents duplicates even after restarting Manager.");
-            await scheduler.Tick(first.AddDays(1));
-            Assert(runs == 2, "A new local day can run once again.");
-        }
-        finally { tmp.Delete(recursive: true); }
-
         var response = new FleetProcessResult(1, "[{\"type\":\"reboot\",\"reboot_required\":true}]", "");
         string command = "";
         var fedora = new FedoraFleet((_, args, _, _) => { command = args[^1]; return Task.FromResult(response); }, () => Task.CompletedTask);

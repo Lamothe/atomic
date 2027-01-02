@@ -199,6 +199,7 @@ Start a separately managed ComfyUI installation and open it in a browser.
 %if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-home"
 %package -n atomic-home
 Summary:        ATOMIC smart home controls
+Requires:       atomic-scheduler
 Requires:       atomic-electron-abi = %{atomic_electron_version}
 Requires:       aspnetcore-runtime-10.0
 %description -n atomic-home
@@ -217,6 +218,7 @@ Edit BOSS Katana Artist settings and manage presets.
 
 %if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-manager"
 %package -n atomic-manager
+Requires:       atomic-scheduler
 Summary:        ATOMIC computer and RPM package manager
 Provides:       atomic-updater = %{version}-%{release}
 Obsoletes:      atomic-updater <= %{version}-%{release}
@@ -230,6 +232,17 @@ Requires:       openssh-clients
 Requires:       sudo
 %description -n atomic-manager
 Manage Fedora and ATOMIC RPM updates locally or across a fleet over SSH.
+%endif
+
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-scheduler"
+%package -n atomic-scheduler
+Summary:        ATOMIC schedule editor and user service
+Requires:       dotnet-runtime-10.0
+Requires:       gtk4
+Requires:       libadwaita
+Requires:       systemd
+%description -n atomic-scheduler
+Edit recurring ATOMIC jobs and view their run history.
 %endif
 
 %install
@@ -277,6 +290,14 @@ install -Dm644 "%{atomic_boot_splash}/55-atomic-register.conf" \
 cp -a "$stage/release/electron" "%{buildroot}%{atomic_root}/electron"
 %endif
 bash "$source_dir/install-app-payloads.sh" "$stage" "%{buildroot}" "%{?atomic_only}"
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-scheduler"
+install -d "%{buildroot}%{_userunitdir}/default.target.wants"
+sed 's|/usr/local/lib/atomic-suite/current/bin/atomic-scheduler|/usr/bin/atomic-scheduler|' \
+    "$stage/release/Applications/Scheduler/desktop/atomic-scheduler.service" \
+    > "%{buildroot}%{_userunitdir}/atomic-scheduler.service"
+ln -s ../atomic-scheduler.service "%{buildroot}%{_userunitdir}/default.target.wants/atomic-scheduler.service"
+%endif
+
 %if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-videos"
 install -Dm755 "$source_dir/atomic-videos-ffmpeg" "%{buildroot}%{_libexecdir}/atomic/atomic-videos-ffmpeg"
 install -Dm644 "$source_dir/%{ffmpeg_unit}" "%{buildroot}%{_unitdir}/%{ffmpeg_unit}"
@@ -429,3 +450,10 @@ fi
 %changelog
 * Thu Dec 31 2026 Michael Lamothe - %{atomic_version}-1
 - Package the Desktop and each optional application separately.
+
+%if "%{?atomic_only}" == "" || "%{?atomic_only}" == "atomic-scheduler"
+%files -n atomic-scheduler
+%app_files atomic-scheduler
+%{_userunitdir}/atomic-scheduler.service
+%{_userunitdir}/default.target.wants/atomic-scheduler.service
+%endif

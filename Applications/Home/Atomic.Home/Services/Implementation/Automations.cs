@@ -1,3 +1,4 @@
+using Atomic.Scheduling;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -19,7 +20,7 @@ public sealed class AutomationStore
         foreach (var r in rules)
         {
             if (r.Id == Guid.Empty || string.IsNullOrWhiteSpace(r.Name) || r.Actions is not { Length: > 0 } || r.Actions.Any(a => string.IsNullOrWhiteSpace(a.DeviceId) || a.Kind is not ("on" or "off" or "dim" or "temperature" or "color" or "toggleOutlet" or "outletOn" or "outletOff") || a.Brightness is < 1 or > 100 || (a.Kind == "dim" && a.Brightness is null) || (a.Kind == "off" && a.Brightness is not null) || (a.Kind == "temperature" && a.Kelvin is not (>= 2200 and <= 4000)) || (a.Kind == "color" && (a.Color is null || !Regex.IsMatch(a.Color, "^#[0-9a-fA-F]{6}$"))))) throw new ArgumentException("Provide a name and valid actions; brightness must be 1–100.");
-            if (r.Trigger == "time") { if (!TimeOnly.TryParseExact(r.Time, "HH:mm", out _) || r.Days is not { Length: > 0 } || r.Days.Any(d => d is < 0 or > 6)) throw new ArgumentException("Choose a time and at least one day."); }
+            if (r.Trigger == "time") { if ((r.Time is not null || r.Days is not null) && (!TimeOnly.TryParseExact(r.Time, "HH:mm", out _) || r.Days is not { Length: > 0 } || r.Days.Any(d => d is < 0 or > 6) || r.Days.Distinct().Count() != r.Days.Length)) throw new ArgumentException("The saved legacy schedule is invalid."); }
             else if (r.Trigger == "dbus") { if (string.IsNullOrWhiteSpace(r.Path) || !r.Path.StartsWith('/') || string.IsNullOrWhiteSpace(r.Interface) || string.IsNullOrWhiteSpace(r.Member)) throw new ArgumentException("Provide a D-Bus path, interface and member."); }
             else throw new ArgumentException("Unknown trigger.");
         }
@@ -28,31 +29,13 @@ public sealed class AutomationStore
     }
 }
 
-public sealed partial class AutomationEngine(AutomationStore store, IHomeService home, IPowerControl power, ILogger<AutomationEngine> logger) : BackgroundService
+public sealed partial class AutomationEngine(AutomationStore store, AutomationActions actions, ILogger<AutomationEngine> logger) : BackgroundService
 {
     private readonly SemaphoreSlim execution = new(1, 1);
-    private readonly Dictionary<Guid, string> lastRun = new();
     private readonly Dictionary<Guid, string> status = new();
     private readonly object statusGate = new();
     public Dictionary<Guid, string> Status() { lock (statusGate) return new(status); }
-    protected override Task ExecuteAsync(CancellationToken ct) => Task.WhenAll(Clock(ct), Bus(ct));
-    private async Task Clock(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                var now = DateTime.Now;
-                foreach (var r in store.Read().Where(r => r.Enabled && r.Trigger == "time" && r.Time == now.ToString("HH:mm") && r.Days!.Contains((int)now.DayOfWeek)))
-                {
-                    var minute = now.ToString("yyyy-MM-dd HH:mm");
-                    if (!lastRun.TryGetValue(r.Id, out var previous) || previous != minute) { lastRun[r.Id] = minute; _ = Run(r, ct); }
-                }
-            }
-            catch (Exception e) { logger.LogWarning(e, "Could not check schedules"); }
-            await Task.Delay(TimeSpan.FromSeconds(10), ct);
-        }
-    }
+    protected override Task ExecuteAsync(CancellationToken ct) => Bus(ct);
     [GeneratedRegex(@"path=(?<path>[^;]+); interface=(?<interface>[^;]+); member=(?<member>\S+)")]
     private static partial Regex SignalPattern();
     private async Task Bus(CancellationToken ct)
@@ -88,16 +71,8 @@ public sealed partial class AutomationEngine(AutomationStore store, IHomeService
             await execution.WaitAsync(ct);
             try
             {
-                var failures = new List<string>();
-                foreach (var action in rule.Actions)
-                {
-                    try
-                    {
-                        switch (action.Kind) { case "on": await home.TurnOnAsync(action.DeviceId, action.Brightness, ct); break; case "off": await home.TurnOffAsync(action.DeviceId, ct); break; case "dim": await home.DimAsync(action.DeviceId, action.Brightness!.Value, ct); break; case "temperature": await home.SetColorTemperatureAsync(action.DeviceId, action.Kelvin!.Value, ct); break; case "color": var color = action.Color!; await home.SetColorAsync(action.DeviceId, Convert.ToInt32(color[1..3], 16), Convert.ToInt32(color[3..5], 16), Convert.ToInt32(color[5..7], 16), ct); break; case "toggleOutlet": await home.ToggleOutletAsync(action.DeviceId, ct); break; case "outletOn": await power.SetPowerAsync(action.DeviceId, true, ct); break; case "outletOff": await power.SetPowerAsync(action.DeviceId, false, ct); break; }
-                    }
-                    catch (Exception e) when (e is not OperationCanceledException) { failures.Add($"{action.DeviceId}: {e.Message}"); }
-                }
-                var result = $"{DateTime.Now:g}: " + (failures.Count == 0 ? "Succeeded" : string.Join("; ", failures));
+                var outcome = await actions.Run(rule, ct);
+                var result = $"{DateTime.Now:g}: {outcome.Summary}";
                 lock (statusGate) status[rule.Id] = result;
                 logger.LogWarning("Automation {Name}: {Result}", rule.Name, result);
             }
