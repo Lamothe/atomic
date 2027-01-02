@@ -48,6 +48,29 @@ Verified against libwayland's marshalling code and the protocol docs:
   signature is `"usun"` even though its XML signature is `"un"`. (This is
   poorly documented upstream; confirmed from wayland's marshalling tables.)
 
+## Design decision: one desktop owner per machine
+
+ATOMIC targets one designated owner account per machine and one physical seat.
+Other Linux accounts may exist for administration, SSH or background services;
+choosing between user accounts at the console isn't part of normal ATOMIC
+startup. Multiple displays still belong to the same seat and session.
+
+The intended boot path is direct supervision by a system service configured
+with `User=` for the designated account. Systemd owns service lifetime and
+sets up the console; the compositor and desktop apps run as the owner, not as
+root. Normal startup and recovery do not depend on a display manager. If the
+compositor exits, supervision should restore the desktop with bounded retries,
+not leave the owner at a sign-in prompt. This doesn't guarantee that apps
+survive losing their display connection.
+
+Locking is a separate, explicit machine policy. A kiosk can start unlocked;
+a protected machine must start locked every time, including after a crash,
+before the compositor displays any desktop content. Unlocking the desktop is
+not a new login and does not by itself unlock the keyring. The existing greetd
+path remains available for recovery and installations that still use it; the
+supervised boot path is a design direction, not a description of the current
+installation default.
+
 ## Key decisions
 
 1. **Own compositor, not a Mutter plugin.** More control, more understanding,
