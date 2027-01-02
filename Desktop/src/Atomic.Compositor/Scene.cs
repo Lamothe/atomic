@@ -1445,7 +1445,7 @@ public sealed partial class Scene
                         _dashboardLayerSize = dashboardSize;
                     }
                     dashboard.Draw(_dashboardLayer, width, height, dashboardStride, scale, DamageRect.For(width, height),
-                        shell.Settings, pointer);
+                        shell.Settings, pointer, shell.SystemPowerActions);
                     _dashboardLayerRevision = revision;
                     _lastDashboardPaint = Now();
                     if (dashboardWeight == 0)
@@ -1460,7 +1460,7 @@ public sealed partial class Scene
                 else if (dashboardOpen && (dashboardWeight == 256 ||
                     (revision != _dashboardLayerRevision && Now() - _lastDashboardPaint >= 55)))
                 {
-                    dashboard.Draw(_dashboardLayer, width, height, dashboardStride, scale, region, shell.Settings, pointer);
+                    dashboard.Draw(_dashboardLayer, width, height, dashboardStride, scale, region, shell.Settings, pointer, shell.SystemPowerActions);
                     _dashboardLayerRevision = revision;
                     _lastDashboardPaint = Now();
                 }
@@ -1474,7 +1474,7 @@ public sealed partial class Scene
             }
             else if (dashboardOpen)
             {
-                dashboard.Draw(pixels, width, height, stride, scale, region, shell.Settings, pointer);
+                dashboard.Draw(pixels, width, height, stride, scale, region, shell.Settings, pointer, shell.SystemPowerActions);
             }
         }
 

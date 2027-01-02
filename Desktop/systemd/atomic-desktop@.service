@@ -1,0 +1,31 @@
+[Unit]
+Description=ATOMIC Desktop on tty1 for %I
+Documentation=https://github.com/Lamothe/atomic/blob/main/Desktop/docs/supervised-desktop.md
+ConditionPathExists=/dev/tty1
+Wants=systemd-user-sessions.service plymouth-quit.service
+After=systemd-user-sessions.service plymouth-quit.service getty@tty1.service display-manager.service
+Conflicts=getty@tty1.service display-manager.service greetd.service
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=%I
+PAMName=atomic-desktop
+Environment=XDG_SEAT=seat0 XDG_VTNR=1 XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=atomic
+Environment=ATOMIC_SUPERVISED=1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+ExecStart=/usr/bin/atomic-session
+Restart=always
+RestartSec=3s
+TimeoutStopSec=15s
+TimeoutStopFailureMode=terminate
+
+[Install]
+WantedBy=graphical.target

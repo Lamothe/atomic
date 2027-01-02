@@ -1,0 +1,8 @@
+#%PAM-1.0
+# The administrator has already assigned this machine's console account in the
+# system unit. Register its local seat with logind, without collecting a secret.
+account    required    pam_nologin.so
+account    include     system-auth
+
+session    required    pam_loginuid.so
+session    required    pam_systemd.so class=user type=wayland desktop=atomic

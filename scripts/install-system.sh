@@ -88,6 +88,9 @@ mv -Tf -- "$registration/current" "$base/current"
 published=1
 install -m 755 "$registration/"{atomic-session,atomic-greeter,atomic-driver,atomic-pin} "$tree/system/"{atomic-askpass,atomic-login-pin,atomic-web-browser} /usr/local/bin/
 install -Dm644 "$tree/system/atomic-lock.pam" /usr/lib/pam.d/atomic-lock
+install -Dm644 "$tree/system/atomic-desktop.pam" /usr/lib/pam.d/atomic-desktop
+sed 's|/usr/bin/atomic-session|/usr/local/bin/atomic-session|' "$tree/system/atomic-desktop@.service" > "$registration/atomic-desktop@.service"
+install -Dm644 "$registration/atomic-desktop@.service" /usr/local/lib/systemd/system/atomic-desktop@.service
 install -m 644 "$tree/system/atomic.desktop" /usr/share/wayland-sessions/atomic.desktop
 install -d /usr/local/share/icons
 cp -a --no-preserve=ownership "$tree/system/icons/Atomic-Orbit" /usr/local/share/icons/

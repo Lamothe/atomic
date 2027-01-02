@@ -277,6 +277,8 @@ internal sealed class Shell
         }
     }
 
+    internal ISystemActions SystemPowerActions => _systemActions;
+
     internal void RunDashboardPowerAction(int index) => DashboardPower.Invoke(_systemActions, index);
 
     private static FrostedGlass CreateTaskbarGlass() => new(tinted: false, lightFinish: true);

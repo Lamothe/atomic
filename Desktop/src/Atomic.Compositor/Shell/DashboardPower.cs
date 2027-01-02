@@ -32,7 +32,7 @@ internal static class DashboardPower
     internal static void Invoke(ISystemActions actions, int index) => Actions[index].Invoke(actions);
 
     internal static void Draw(Span<byte> pixels, int stride, int scale, DashboardLayout layout, int height,
-        in DamageRect damage, (int X, int Y)? pointer)
+        in DamageRect damage, (int X, int Y)? pointer, ISystemActions? system = null)
     {
         const int em = 13;
         for (var index = 0; index < Actions.Length; index++)
@@ -45,7 +45,20 @@ internal static class DashboardPower
                 Chrome.BlendRoundedRect(pixels, stride, button, 10, 0x20FFFFFF, scale, damage);
             }
             var (label, glyph, _) = Actions[index];
+            if (index == 0 && system is not null)
+                (label, glyph) = (system.SessionExitLabel, system.SessionExitGlyph);
             var textWidth = ShellText.Measure(label, em).Width;
+            if (index == 0 && system?.ReloadsDesktop == true && button.W < textWidth + 32 && button.W >= 82)
+            {
+                const int compactEm = 11;
+                PowerIcons.Draw(pixels, stride / 4, pixels.Length / stride, stride, glyph,
+                    button.X + 16, button.Y + button.H / 2, DashboardWidgetChrome.Text, scale, 16);
+                ShellText.DrawText(pixels, stride / 4, pixels.Length / stride, stride, "Reload",
+                    (button.X + 29) * scale, (button.Y + 4) * scale, DashboardWidgetChrome.Text, compactEm, scale);
+                ShellText.DrawText(pixels, stride / 4, pixels.Length / stride, stride, "Desktop",
+                    (button.X + 29) * scale, (button.Y + 17) * scale, DashboardWidgetChrome.Text, compactEm, scale);
+                continue;
+            }
             if (button.W < textWidth + 32)
             {
                 PowerIcons.Draw(pixels, stride / 4, pixels.Length / stride, stride, glyph,

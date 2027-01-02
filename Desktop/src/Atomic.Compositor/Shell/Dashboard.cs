@@ -535,11 +535,11 @@ internal sealed class Dashboard
         Blitter.Copy(pixels, width, height, stride, _backdrop, width, height, 0, 0, damage);
 
     internal void Draw(Span<byte> pixels, int width, int height, int stride, int scale, in DamageRect damage,
-        ISettingsPanel settings, (int X, int Y)? pointer)
+        ISettingsPanel settings, (int X, int Y)? pointer, ISystemActions? actions = null)
     {
         DrawBackdrop(pixels, width, height, stride, damage);
         var layout = Layout(width / scale, height / scale);
-        if (ShowsPower(layout)) DashboardPower.Draw(pixels, stride, scale, layout, height / scale, damage, pointer);
+        if (ShowsPower(layout)) DashboardPower.Draw(pixels, stride, scale, layout, height / scale, damage, pointer, actions);
         if (!damage.Intersects(layout.Glass.ToDamage(scale)) &&
             !(layout.TightDisplay && Page == DashboardPage.Display && damage.Intersects(layout.Display.ToDamage(scale))))
         {

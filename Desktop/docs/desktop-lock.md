@@ -14,7 +14,7 @@ protection against someone with access to the underlying disk.
 
 ## Boot into a locked session
 
-This is an **opt-in, per-machine** setting. Install the current Desktop RPM and
+This is an **opt-in, per-machine** setting. For systemd startup without a greeter, follow [supervised desktop](supervised-desktop.md) instead of the greetd steps below. Install the current Desktop RPM and
 first verify that **Super+L** locks and your account password unlocks the live
 session. Keep a way back in through SSH or a local administrator console.
 

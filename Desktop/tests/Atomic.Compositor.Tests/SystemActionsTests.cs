@@ -36,6 +36,28 @@ public sealed class SystemActionsTests
     }
 
     [Fact]
+    public void SupervisedDesktopConfirmsReloadAndExitsWithoutRebooting()
+    {
+        var prompts = new List<(string Title, string Message, string Button)>();
+        var quit = 0;
+        var power = new List<string>();
+        var actions = new SystemActions(() => quit++, confirm: (title, message, button) =>
+        {
+            prompts.Add((title, message, button));
+            return Task.FromResult(true);
+        }, powerCommand: power.Add, supervised: true);
+        var shell = new Shell(actions);
+        Assert.Equal("Reload Desktop", shell.SystemPowerActions.SessionExitLabel);
+        shell.RunDashboardPowerAction(0);
+        var prompt = Assert.Single(prompts);
+        Assert.Equal("Reload Desktop?", prompt.Title);
+        Assert.Contains("open windows may close", prompt.Message);
+        Assert.Equal("_Reload Desktop", prompt.Button);
+        Assert.Equal(1, quit);
+        Assert.Empty(power);
+    }
+
+    [Fact]
     public void SessionAction_WithShellPresenter_OpensTheCompositorDialogAndRunsOnlyOnConfirm()
     {
         var calls = new List<string>();

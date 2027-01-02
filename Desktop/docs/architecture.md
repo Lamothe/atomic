@@ -68,8 +68,8 @@ a protected machine must start locked every time, including after a crash,
 before the compositor displays any desktop content. Unlocking the desktop is
 not a new login and does not by itself unlock the keyring. The existing greetd
 path remains available for recovery and installations that still use it; the
-supervised boot path is a design direction, not a description of the current
-installation default.
+[supervised boot path](supervised-desktop.md) is opt-in, not the installation
+default.
 
 ## Key decisions
 

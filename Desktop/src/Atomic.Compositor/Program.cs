@@ -60,7 +60,13 @@ internal static class Program
             return HeadlessDisplay.Run(Path.Combine(runtimeDirectory, headlessDisplay), renderNode);
         }
 
-        var displayName = args.Length > 0 ? args[0] : Path.GetFileName(DisplayServer.FindFreeSocketPath(runtimeDirectory));
+        if (!DesktopStartupOptions.TryParse(args, out var startup))
+        {
+            Console.Error.WriteLine("Usage: Atomic.Compositor [DISPLAY] [--start-locked] [--lock-pin]");
+            return 2;
+        }
+        var supervised = Environment.GetEnvironmentVariable("ATOMIC_SUPERVISED") == "1";
+        var displayName = startup.DisplayName ?? Path.GetFileName(DisplayServer.FindFreeSocketPath(runtimeDirectory));
         var socketPath = Path.Combine(runtimeDirectory, displayName);
 
         // Single instance per seat, checked before any hardware is touched: a
@@ -137,14 +143,14 @@ internal static class Program
         var dmaBuf = nativeDmaBuf ? renderReader : null;
         using var flips = displays.Outputs.Length > 1 ? new DrmFlipQueue(device) : null;
         IconLoader.InitializeLocalVfs();
-        using var primary = new DesktopSession(device, ResolutionPicker.Select(displays.Outputs[0]), socketPath, cancellation.Cancel, dmaBuf, flips, gpuReader: gpuWindows ? renderReader : null);
+        using var primary = new DesktopSession(device, ResolutionPicker.Select(displays.Outputs[0]), socketPath, cancellation.Cancel, dmaBuf, flips, gpuReader: gpuWindows ? renderReader : null, supervised: supervised);
 
         DesktopSession? CreateDellDesktop(DrmOutput output)
         {
             try
             {
                 var secondaryPath = Path.Combine(runtimeDirectory, $"{displayName}-dell");
-                return new DesktopSession(device, output, secondaryPath, cancellation.Cancel, dmaBuf, flips, primary.Seat, secondary: true, gpuReader: gpuWindows ? renderReader : null);
+                return new DesktopSession(device, output, secondaryPath, cancellation.Cancel, dmaBuf, flips, primary.Seat, secondary: true, gpuReader: gpuWindows ? renderReader : null, supervised: supervised);
             }
             catch (Exception exception) when (exception is DrmException or IOException or SocketException or InvalidOperationException)
             {
@@ -172,8 +178,7 @@ internal static class Program
 
         using var desktopLock = new DesktopLock(Environment.UserName,
             secondaryCandidate is { } lockSecond ? [primary.Scene, lockSecond.Scene] : [primary.Scene],
-            startLocked: args.Contains("--start-locked", StringComparer.Ordinal),
-            preferPin: args.Contains("--lock-pin", StringComparer.Ordinal));
+            startLocked: startup.StartLocked, preferPin: startup.PreferPin);
         InputThread? runningInput = null;
         InputRouter? secondaryRouter = null;
         InputThread ControlInput() => Volatile.Read(ref runningInput) ?? throw new InvalidOperationException("Atomic is starting or stopping");

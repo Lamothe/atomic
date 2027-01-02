@@ -20,7 +20,7 @@ internal sealed class DesktopSession : IDisposable
     internal DrmOutput Output { get; }
 
     internal DesktopSession(DrmDevice device, DrmOutput output, string socketPath, Action quit,
-        DmaBufReader? dmaBuf, DrmFlipQueue? flips, SeatState? sharedSeat = null, bool secondary = false, DmaBufReader? gpuReader = null)
+        DmaBufReader? dmaBuf, DrmFlipQueue? flips, SeatState? sharedSeat = null, bool secondary = false, DmaBufReader? gpuReader = null, bool supervised = false)
     {
         Output = output;
         Seat = sharedSeat ?? new SeatState { HasOnScreenKeyboard = true };
@@ -41,7 +41,7 @@ internal sealed class DesktopSession : IDisposable
         PinnedLauncher[] ResolvePinned() => PinnedApps.Resolve(Bar.IconSize * Scene.Scale, Display, secondary);
         _windows = new SceneWindowRegistry(Scene, Seat, Display);
         var dashboard = new Dashboard();
-        Shell = new Shell(new SystemActions(quit), taskbarPath: taskbarPath,
+        Shell = new Shell(new SystemActions(quit, supervised: supervised), taskbarPath: taskbarPath,
             windowChromePath: WindowChromeModules.PublishedPath(AppContext.BaseDirectory))
         {
             SocketName = Display,

@@ -50,6 +50,8 @@ build_desktop() {
     test -x "$release/pin/atomic-pin"
     install -m 755 "$repo/Desktop/scripts/atomic-login-pin" "$system/atomic-login-pin"
     install -m 644 "$repo/Desktop/pam/atomic-lock" "$system/atomic-lock.pam"
+    install -m 644 "$repo/Desktop/pam/atomic-desktop" "$system/atomic-desktop.pam"
+    install -m 644 "$repo/Desktop/systemd/atomic-desktop@.service" "$system/atomic-desktop@.service"
     install -m 755 "$repo/Desktop/scripts/"{atomic-session,atomic-greeter} "$release/session/"
     install -m 755 "$repo/Desktop/scripts/atomic-askpass" "$system/atomic-askpass"
     install -m 755 "$repo/Desktop/scripts/atomic-web-browser" "$system/atomic-web-browser"

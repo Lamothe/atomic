@@ -8,6 +8,10 @@ internal interface ISystemActions
     /// <summary>Ends the session the graceful way (the Super+Esc quit path).</summary>
     void LogOut();
 
+    bool ReloadsDesktop => false;
+    string SessionExitLabel => ReloadsDesktop ? "Reload Desktop" : "Log Out";
+    PowerGlyph SessionExitGlyph => ReloadsDesktop ? PowerGlyph.Restart : PowerGlyph.LogOut;
+
     /// <summary>Reboots the machine.</summary>
     void Restart();
 
@@ -36,13 +40,14 @@ internal sealed class SystemActions : ISystemActions
     internal SystemActions(
         Action logOut, string? display = null,
         Func<string, string, string, Task<bool>>? confirm = null, Action<string>? powerCommand = null,
-        Dashboard? dashboard = null)
+        Dashboard? dashboard = null, bool supervised = false)
     {
         _logOut = logOut;
         _display = display;
         _explicitConfirm = confirm;
         _powerCommand = powerCommand;
         _dashboard = dashboard;
+        ReloadsDesktop = supervised;
     }
 
     /// <summary>
@@ -58,7 +63,11 @@ internal sealed class SystemActions : ISystemActions
         }
     }
 
-    public void LogOut() => _ = Request("Log Out?", "Your ATOMIC session will end.", "_Log Out", _logOut);
+    public bool ReloadsDesktop { get; }
+
+    public void LogOut() => _ = ReloadsDesktop
+        ? Request("Reload Desktop?", "ATOMIC Desktop will restart. Save your work first: open windows may close.", "_Reload Desktop", _logOut)
+        : Request("Log Out?", "Your ATOMIC session will end.", "_Log Out", _logOut);
 
     public void Restart() => _ = Request("Restart?", "The computer will restart.", "_Restart", () => RunPowerCommand("reboot"));
 

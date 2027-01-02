@@ -127,7 +127,7 @@ internal sealed class SystemMenu
 
             var textColour = hovered ? RowSelectedText : TextColour;
             var textY = row.Y + ((row.H - ShellText.LineHeight(ShellText.MenuEm)) / 2);
-            ShellText.DrawText(pixels, clipW, clipH, stride, Items[i], (row.X + 12) * scale, textY * scale, textColour, ShellText.MenuEm, scale);
+            ShellText.DrawText(pixels, clipW, clipH, stride, i == 0 ? _actions.SessionExitLabel : Items[i], (row.X + 12) * scale, textY * scale, textColour, ShellText.MenuEm, scale);
         }
     }
 
