@@ -74,15 +74,19 @@ public class QuickSettingsTests
     }
 
     [Fact]
-    public void DashboardAudioFitsTwoRowsWithoutTitleSpace()
+    public void DashboardAudioLeavesSpaceBetweenTheTwoRows()
     {
         var panel = new SettingsPanel(new FakeSystemActions(), new FakeVolumeControl()) { InDashboard = true };
         var bounds = panel.PanelRect(default, OutputWidth, OutputHeight);
         var output = panel.VolumeTrackRect(bounds);
         var input = panel.MicrophoneTrackRect(bounds);
-        Assert.Equal(80, bounds.H);
-        Assert.Equal(bounds.Y + 25, output.Y + output.H / 2);
-        Assert.Equal(bounds.Y + 55, input.Y + input.H / 2);
+        var outputButton = panel.DeviceButtonRect(bounds, AudioEndpoint.Output);
+        var inputButton = panel.DeviceButtonRect(bounds, AudioEndpoint.Input);
+        Assert.Equal(98, bounds.H);
+        Assert.Equal(bounds.Y + 29, output.Y + output.H / 2);
+        Assert.Equal(bounds.Y + 69, input.Y + input.H / 2);
+        Assert.Equal(14, inputButton.Y - (outputButton.Y + outputButton.H));
+        Assert.Equal(outputButton.Y - bounds.Y, bounds.Y + bounds.H - (inputButton.Y + inputButton.H));
     }
 
     [Theory]
