@@ -331,6 +331,7 @@ public class DashboardTests
             var home = dashboard.DisplayPanel(layout);
             Assert.True(home.H <= layout.Display.H);
             var scaleRow = display.ChoiceRow(home, scale: true);
+            if (!layout.TightDisplay) Assert.Equal(home.Y + 12, scaleRow.Y);
             if (layout.Compact)
             {
                 Assert.True(layout.Tab(DashboardPage.Display).X < layout.Tab(DashboardPage.Audio).X);

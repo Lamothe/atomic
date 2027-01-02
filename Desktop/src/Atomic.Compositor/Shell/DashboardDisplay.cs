@@ -4,15 +4,14 @@ namespace Atomic.Desktop.Compositor;
 internal sealed class DashboardDisplay
 {
     private const int Inset = 12;
-    private const int HeadingHeight = 20;
     private const int Gap = 6;
-    internal const int HomeHeight = 2 * Inset + HeadingHeight + 2 * SettingsSelector.Height + Gap;
+    internal const int HomeHeight = 2 * Inset + 2 * SettingsSelector.Height + Gap;
 
     internal DesktopScalePicker? Scale { get; set; }
     internal ResolutionPicker? Resolution { get; set; }
     private DisplayPicker? OpenPicker => Scale is { IsOpen: true } ? Scale : Resolution is { IsOpen: true } ? Resolution : null;
     internal int Height => HeightFor(tight: false);
-    internal int HeightFor(bool tight) => OpenPicker?.Height ?? (Scale is null && Resolution is null ? 64 :
+    internal int HeightFor(bool tight) => OpenPicker?.Height ?? (Scale is null && Resolution is null ? 2 * Inset + 20 :
         tight ? SettingsSelector.Height + 16 :
         Scale is null || Resolution is null ? HomeHeight - SettingsSelector.Height - Gap : HomeHeight);
 
@@ -35,7 +34,7 @@ internal sealed class DashboardDisplay
             return new(x, panel.Y + 8, Math.Max(0, available), SettingsSelector.Height);
         }
         return new(panel.X + Inset,
-            panel.Y + Inset + HeadingHeight + (!scale && Scale is not null ? SettingsSelector.Height + Gap : 0),
+            panel.Y + Inset + (!scale && Scale is not null ? SettingsSelector.Height + Gap : 0),
             Math.Max(0, panel.W - 2 * Inset), SettingsSelector.Height);
     }
 
@@ -65,11 +64,6 @@ internal sealed class DashboardDisplay
             picker.Draw(pixels, width, height, stride, scale, panel, pointer, palette);
             return;
         }
-        if (!tight)
-        {
-            ShellText.DrawText(pixels, width, height, stride, "Display", (panel.X + Inset) * scale,
-                (panel.Y + Inset - 2) * scale, palette.Text, 16, scale);
-        }
         if (Scale is { } zoom)
         {
             SettingsSelector.Draw(pixels, width, height, stride, scale, ChoiceRow(panel, scale: true, tight), pointer,
@@ -84,7 +78,7 @@ internal sealed class DashboardDisplay
         {
             var text = ShellText.Fit("No display controls available", 13, Math.Max(0, panel.W - 2 * Inset));
             ShellText.DrawText(pixels, width, height, stride, text, (panel.X + Inset) * scale,
-                (panel.Y + Inset + HeadingHeight) * scale, palette.Secondary, 13, scale);
+                (panel.Y + Inset) * scale, palette.Secondary, 13, scale);
         }
     }
 }
